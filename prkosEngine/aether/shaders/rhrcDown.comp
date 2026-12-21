@@ -52,39 +52,33 @@ void main() {
     const bool leftChild = blk % 2 == 0;
     vec3 il = vec3(0), ir = vec3(0);
     float mm = 0.0;
-    for (int d = 2 * o - 2; d <= 2 * o + 2; d++) {
-        if (d < -2 * m || d > 2 * m) {
+    // Invert rhrcBranches directly. For a fixed offset o there is at most one matching
+    // branch of each parent. Its sibling has offset d - o. Reject missing siblings at
+    // the boundary before applying the special weight of the two outer diagonals.
+    const int rightRow = rhrcMod(y + o, rows);
+    for (int j = -2; j <= 2; ++j) {
+        const int other = o + j;
+        if (abs(other) > m) {
             continue;
         }
-        ivec3 a, b;
-        vec3 w;
-        const int count = rhrcBranches(d, m, a, b, w);
-        for (int k = 0; k < count; k++) {
-            if (leftChild && a[k] == o) {
-                vec3 pl, pr;
-                float pm;
-                readParent(p, d, y, m, rows, pl, pr, pm);
-                vec3 lb, rb;
-                float tb;
-                const int yb = rhrcMod(y + a[k], rows);
-                rhrcUnpack(up[uint(place.x) + rhrcIndex(2 * p + 1, b[k], yb, m, rows)], lb, rb, tb);
-                const float q = w[k] * pm;
-                mm += q;
-                il += w[k] * pl;
-                ir += w[k] * tb * pr + q * lb;
-            } else if (!leftChild && b[k] == o) {
-                const int py = rhrcMod(y - a[k], rows);
-                vec3 pl, pr;
-                float pm;
-                readParent(p, d, py, m, rows, pl, pr, pm);
-                vec3 la, ra;
-                float ta;
-                rhrcUnpack(up[uint(place.x) + rhrcIndex(2 * p, a[k], py, m, rows)], la, ra, ta);
-                const float q = w[k] * pm;
-                mm += q;
-                il += w[k] * ta * pl + q * ra;
-                ir += w[k] * pr;
-            }
+        const int d = 2 * o + j;
+        const float w = j == 0 ? (abs(o) == m ? 1.0 : 0.75) : (abs(j) == 1 ? 0.5 : 0.125);
+        const int py = leftChild ? y : rhrcMod(y - other, rows);
+        vec3 pl, pr;
+        float pm;
+        readParent(p, d, py, m, rows, pl, pr, pm);
+        vec3 l, r;
+        float t;
+        const int row = leftChild ? rightRow : py;
+        rhrcUnpack(up[uint(place.x) + rhrcIndex(blk ^ 1, other, row, m, rows)], l, r, t);
+        const float q = w * pm;
+        mm += q;
+        if (leftChild) {
+            il += w * pl;
+            ir += w * t * pr + q * l;
+        } else {
+            il += w * t * pl + q * r;
+            ir += w * pr;
         }
     }
     const uint i = 7u * rhrcIndex(blk, o, y, m, rows);

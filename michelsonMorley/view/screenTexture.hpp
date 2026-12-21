@@ -2,15 +2,15 @@
 /// @brief Pictures on the window's compositor: one SDL texture per picture shown (the preview, an atlas),
 /// updated only when a new picture arrives, never per frame; and captures written as PNG.
 /// @details `ScreenTexture` keeps one `SDL_Texture` (RGBA8, sRGB bytes as `DisplayImage` has them) and
-/// re-uploads it only through `upload`, which the owner calls when its picture changed (a new preview
-/// result, other display settings); a picture of another size makes a new texture. Draw it with
+/// copies a GPU frame with `present` or uploads bytes with `upload` when the picture changes.
+/// A picture of another size makes a new texture. Draw it with
 /// `ImGui::Image(texture.id(), size)` or a draw list's `AddImage`.
 ///
 /// Captures: `saveWindow` reads the window's drawn frame back (call after the interface is submitted and
 /// before presenting, as Puppetworks does) and `saveImage` writes a picture alone — the clean capture of the
 /// preview, without overlays. Both return what went wrong instead of throwing (the frame loop never throws).
 ///
-/// Window thread only (the compositor's).
+/// Only `GpuPicture` can be used off the compositor's thread.
 ///
 /// @code
 ///   using namespace michelsonMorley::view;
@@ -25,10 +25,26 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace michelsonMorley::view {
+/// @brief An immutable frame while held by the preview. Only GPU operations may touch it off the UI thread.
+struct GpuPicture {
+    std::shared_ptr<SDL_GPUDevice> device;
+    SDL_GPUTexture* texture = nullptr;
+    int width = 0, height = 0;
+    GpuPicture() = default;
+    ~GpuPicture();
+    GpuPicture(const GpuPicture&) = delete;
+    GpuPicture& operator=(const GpuPicture&) = delete;
+
+    /// Explicit download for windowless validation, outside playback timing.
+    std::vector<std::uint8_t> download() const;
+};
+
 class ScreenTexture {
 public:
     /// @param renderer Borrowed; must outlive this object.
@@ -43,6 +59,8 @@ public:
     bool upload(int width, int height, std::span<const std::uint8_t> rgba, bool nearest);
     /// @brief Release the texture (the window goes, or nothing is to be shown).
     void clear();
+    /// Copy an RGBA8 GPU frame to the compositor on the same device, without mapping it.
+    bool present(const GpuPicture& picture);
 
     bool empty() const {
         return texture == nullptr;
@@ -64,6 +82,7 @@ public:
     std::uint64_t source = ~std::uint64_t(0);
 
 private:
+    bool prepare(int width, int height, bool nearest);
     SDL_Renderer* renderer;
     SDL_Texture* texture = nullptr;
     int w = 0, h = 0;

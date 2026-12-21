@@ -101,14 +101,10 @@ std::uint64_t maskKey(std::span<const MaskSource> sources, const aether::GridMap
     return h.value();
 }
 
-ObstacleMasks buildMasks(std::span<const MaskSource> sources, const aether::GridMap& map, int supersample,
-                         MaskRoles roles) {
-    ObstacleMasks masks;
-    masks.map = map;
-    masks.key = maskKey(sources, map);
-    if (!map.valid()) {
-        return masks;
-    }
+namespace {
+void rasterise(ObstacleMasks& masks, std::span<const MaskSource> sources, int supersample, MaskRoles roles,
+               const aether::PlaneRect& dirty) {
+    const auto& map = masks.map;
     const int n = std::clamp(supersample, 1, 8);
     const int samples = n * n;
     const bool anyLight = roles.light && std::any_of(sources.begin(), sources.end(), [](const MaskSource& s) {
@@ -120,18 +116,39 @@ ObstacleMasks buildMasks(std::span<const MaskSource> sources, const aether::Grid
     const bool anyFront = roles.front && std::any_of(sources.begin(), sources.end(), [](const MaskSource& s) {
                               return s.front && !s.parts.empty();
                           });
+    const auto prepare = [&](aether::Grid<float>& grid, bool active) {
+        if (!active) {
+            grid = {};
+        } else if (grid.size != map.size) {
+            grid.reset(map.size);
+        }
+    };
+    prepare(masks.light, anyLight);
+    prepare(masks.collision, anyCollision);
+    prepare(masks.front, anyFront);
+    if (dirty.empty() || !dirty.meets(map.area) || !(anyLight || anyCollision || anyFront)) {
+        return;
+    }
+    const auto first = map.toCells({dirty.left, dirty.top}), last = map.toCells({dirty.right, dirty.bottom});
+    const int x0 = std::max(0, int(std::floor(first.x))), y0 = std::max(0, int(std::floor(first.y)));
+    const int x1 = std::min(map.size.width, int(std::floor(last.x)) + 1);
+    const int y1 = std::min(map.size.height, int(std::floor(last.y)) + 1);
+    const aether::GridSize region{x1 - x0, y1 - y0};
+    const auto index = [&](int i, int j) {
+        return std::size_t(j - y0) * std::size_t(region.width) + std::size_t(i - x0);
+    };
     // Light: the open share of each cell, multiplied down per occluder; collision and front: which samples
     // any obstacle covers (a bit per sample), so overlapping obstacles cover a sample once.
     aether::Grid<float> open;
     std::vector<std::uint64_t> collisionBits, frontBits;
     if (anyLight) {
-        open.reset(map.size, 1.f);
+        open.reset(region, 1.f);
     }
     if (anyCollision) {
-        collisionBits.assign(map.size.cells(), 0);
+        collisionBits.assign(region.cells(), 0);
     }
     if (anyFront) {
-        frontBits.assign(map.size.cells(), 0);
+        frontBits.assign(region.cells(), 0);
     }
     const double w = map.cellWidth(), h = map.cellHeight();
     for (const MaskSource& s : sources) {
@@ -144,9 +161,9 @@ ObstacleMasks buildMasks(std::span<const MaskSource> sources, const aether::Grid
         const aether::PlaneRect b = partsBounds(s.parts);
         const prkos::WorldPoint lo = map.toCells({b.left, b.top});
         const prkos::WorldPoint hi = map.toCells({b.right, b.bottom});
-        const int i0 = std::max(0, int(std::floor(lo.x))), j0 = std::max(0, int(std::floor(lo.y)));
-        const int i1 = std::min(map.size.width - 1, int(std::floor(hi.x)));
-        const int j1 = std::min(map.size.height - 1, int(std::floor(hi.y)));
+        const int i0 = std::max(x0, int(std::floor(lo.x))), j0 = std::max(y0, int(std::floor(lo.y)));
+        const int i1 = std::min(x1 - 1, int(std::floor(hi.x)));
+        const int j1 = std::min(y1 - 1, int(std::floor(hi.y)));
         const float blocked = float(1 - std::clamp(s.transmission, 0., 1.));
         for (int j = j0; j <= j1; ++j) {
             for (int i = i0; i <= i1; ++i) {
@@ -166,7 +183,7 @@ ObstacleMasks buildMasks(std::span<const MaskSource> sources, const aether::Grid
                 if (bits == 0) {
                     continue;
                 }
-                const std::size_t cell = std::size_t(j) * std::size_t(map.size.width) + std::size_t(i);
+                const std::size_t cell = index(i, j);
                 if (light) {
                     const float c = float(std::popcount(bits)) / float(samples);
                     open.cells[cell] *= 1 - c * blocked; // 05.3: blocked share c (1 - tau)
@@ -180,23 +197,30 @@ ObstacleMasks buildMasks(std::span<const MaskSource> sources, const aether::Grid
             }
         }
     }
-    if (anyLight) {
-        masks.light.reset(map.size);
-        for (std::size_t k = 0; k < open.cells.size(); ++k) {
-            masks.light.cells[k] = 1 - open.cells[k];
+    for (int j = y0; j < y1; ++j) {
+        for (int i = x0; i < x1; ++i) {
+            const auto k = index(i, j);
+            if (anyLight) {
+                masks.light.at(i, j) = 1 - open.cells[k];
+            }
+            if (anyCollision) {
+                masks.collision.at(i, j) = float(std::popcount(collisionBits[k])) / float(samples);
+            }
+            if (anyFront) {
+                masks.front.at(i, j) = float(std::popcount(frontBits[k])) / float(samples);
+            }
         }
     }
-    auto coverage = [&](const std::vector<std::uint64_t>& bits, aether::Grid<float>& out) {
-        out.reset(map.size);
-        for (std::size_t k = 0; k < bits.size(); ++k) {
-            out.cells[k] = float(std::popcount(bits[k])) / float(samples);
-        }
-    };
-    if (anyCollision) {
-        coverage(collisionBits, masks.collision);
-    }
-    if (anyFront) {
-        coverage(frontBits, masks.front);
+}
+} // namespace
+
+ObstacleMasks buildMasks(std::span<const MaskSource> sources, const aether::GridMap& map, int supersample,
+                         MaskRoles roles) {
+    ObstacleMasks masks;
+    masks.map = map;
+    masks.key = maskKey(sources, map);
+    if (map.valid()) {
+        rasterise(masks, sources, supersample, roles, map.area);
     }
     return masks;
 }
@@ -227,10 +251,16 @@ const ObstacleMasks& MaskCache::get(std::span<const MaskSource> sources, const a
     for (std::size_t i = sources.size(); i < sourceBounds.size(); ++i) {
         dirty = unite(dirty, sourceBounds[i]);
     }
-    if (valid && !(map.area == masks.map.area && map.size == masks.map.size)) {
-        dirty = map.area; // a new grid: everything is new
+    const bool sameGrid = map.area == masks.map.area && map.size == masks.map.size;
+    if (valid && sameGrid && map.valid() && rk == rolesKey) {
+        rasterise(masks, sources, 4, roles, dirty);
+        masks.key = key;
+    } else {
+        if (valid) {
+            dirty = map.area;
+        }
+        masks = buildMasks(sources, map, 4, roles);
     }
-    masks = buildMasks(sources, map, 4, roles);
     masks.dirty = dirty;
     sourceKeys = std::move(keys);
     sourceBounds = std::move(bounds);

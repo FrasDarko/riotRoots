@@ -64,7 +64,7 @@ void Selection::toggle(const std::string& item) {
 
 Workbench::Workbench(WorkbenchSetup setup, EditorSession session)
     : config(std::move(setup)), editorSession(std::move(session)), drafts(config.localFolder / "drafts"),
-      pictureCache(config.contentRoot), gpuPath(pictureCache, config.shaderFolder),
+      pictureCache(config.contentRoot), gpuPath(pictureCache, config.shaderFolder, config.renderer),
       library(CatalogRoots{config.contentRoot}, jobQueue, pictureCache.probe(),
               config.localFolder / "thumbnails"),
       documents(StoreSetup{config.contentRoot, &jobQueue, &fileWatcher, &library, &drafts,
@@ -72,7 +72,8 @@ Workbench::Workbench(WorkbenchSetup setup, EditorSession session)
       effectSources(jobQueue), previewRun(PreviewSetup{.callbacks = {.images = pictureCache.probe(),
                                                                      .sampler = pictureCache.sampler(),
                                                                      .contentRoot = config.contentRoot,
-                                                                     .gpu = gpuPath.renderer()}}),
+                                                                     .gpu = gpuPath.renderer()},
+                                                       .gpuDisplay = gpuPath.canPresent()}),
       previewPicture(std::make_unique<view::ScreenTexture>(config.renderer)),
       comparer(std::make_unique<CompareBench>(config.renderer)), spaces(makeWorkspaces()) {
     documents.setValidator(DocumentKind::Scene, [](const JsonText& document) {

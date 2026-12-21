@@ -24,6 +24,35 @@ double msSince(Clock::time_point t0) {
     return std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
 }
 
+// Only the changed rectangle of an animated backdrop needs half conversion and upload.
+SDL_Rect changedPixels(const aether::Grid<aether::Rgb>& image, const aether::Grid<aether::Rgb>* last) {
+    const int w = image.size.width, h = image.size.height;
+    if (!last || last->size != image.size) {
+        return {0, 0, w, h};
+    }
+    int left = w, top = h, right = 0, bottom = 0;
+    for (int j = 0; j < h; ++j) {
+        const auto* row = &image.at(0, j);
+        const auto* old = &last->at(0, j);
+        if (std::memcmp(row, old, std::size_t(w) * sizeof(*row)) == 0) {
+            continue;
+        }
+        int i = 0;
+        while (i < left && row[i] == old[i]) {
+            ++i;
+        }
+        left = i;
+        i = w;
+        while (i > right && row[i - 1] == old[i - 1]) {
+            --i;
+        }
+        right = i;
+        top = std::min(top, j);
+        bottom = j + 1;
+    }
+    return right > left ? SDL_Rect{left, top, right - left, bottom - top} : SDL_Rect{};
+}
+
 // ---- Half floats ------------------------------------------------------------------------------------------
 
 std::uint16_t toHalf(float value) {
@@ -88,9 +117,11 @@ float fromHalf(std::uint16_t h) {
 
 struct Vec4 {
     float x = 0, y = 0, z = 0, w = 0;
+    bool operator==(const Vec4&) const = default;
 };
 struct IVec4 {
     std::int32_t x = 0, y = 0, z = 0, w = 0;
+    bool operator==(const IVec4&) const = default;
 };
 Vec4 rectOf(const aether::PlaneRect& r) {
     return {float(r.left), float(r.top), float(r.width()), float(r.height())};
@@ -110,6 +141,7 @@ static_assert(sizeof(MediumBlock) == 16 * (12 + 3 * maxMediumPushes));
 
 struct SplatRecord {
     Vec4 place, shape, emission, cover;
+    bool operator==(const SplatRecord&) const = default;
 };
 static_assert(sizeof(SplatRecord) == 64);
 struct SpriteRecord {
@@ -123,6 +155,7 @@ struct GridBlock {
 struct HousingBlock {
     Vec4 place, shape, power;
     IVec4 cell;
+    bool operator==(const HousingBlock&) const = default;
 };
 constexpr int maxHousings = 16;
 struct InputsBlock {
@@ -130,15 +163,25 @@ struct InputsBlock {
     IVec4 size;
     Vec4 densityArea, maskArea, medium;
     std::array<HousingBlock, maxHousings> housings{};
+    bool operator==(const InputsBlock&) const = default;
 };
 struct RhrcBlock {
     IVec4 shape, place;
     Vec4 scale;
 };
+struct FilmDisc {
+    Vec4 place, power;
+};
+struct FilmBox {
+    Vec4 bounds, axis;
+};
 struct LookBlock {
     Vec4 visible, densityArea, transferArea, lightMaskArea, frontMaskArea, view, ambient, scatter, atmosphere;
     IVec4 grids;
+    std::array<FilmDisc, 4> discs{};
+    std::array<FilmBox, maxShadowBoxes> boxes{};
 };
+static_assert(sizeof(LookBlock) == 16 * (10 + 2 * 4 + 2 * 8));
 struct LayerBlock {
     IVec4 mode;
     Vec4 look, groupMap;
@@ -149,6 +192,80 @@ struct TargetBlock {
 };
 
 constexpr double pi = 3.141592653589793;
+
+struct DiscBlock {
+    Vec4 place, power, cone;
+    bool operator==(const DiscBlock&) const = default;
+};
+struct LightsBlock {
+    IVec4 size;
+    std::array<DiscBlock, 4> discs{};
+    bool operator==(const LightsBlock&) const = default;
+};
+
+// Keep the full transfer for extended emitters, off-grid centres and luminous particles. Never
+// truncate the list: the approximation only applies to scenes it can represent in their entirety.
+bool directLights(const aether::GridMap& map, const aether::FrameProducts& products, LightsBlock& u) {
+    if (products.sources.empty() || products.sources.size() > u.discs.size() ||
+        std::ranges::any_of(products.splats, [](const auto& f) { return f.emission.peak() > 0; })) {
+        return false;
+    }
+    u.size = {map.size.width, map.size.height, int(products.sources.size()), 0};
+    const double cell = map.cellWidth();
+    for (std::size_t k = 0; k < products.sources.size(); ++k) {
+        const auto& src = products.sources[k];
+        const WorldPoint at = map.toCells(src.position);
+        if (src.shape != aether::SourceShape::Disc || at.x < 0 || at.y < 0 || at.x >= map.size.width ||
+            at.y >= map.size.height) {
+            return false;
+        }
+        DiscBlock& d = u.discs[k];
+        const double radius = std::max(src.radius / cell, 0.);
+        const double core = std::max(radius, .75);
+        const double skip =
+            src.directional ? std::max(src.housingM / cell, core + 2.5) : (src.opaque ? radius + .71 : 0.);
+        d.place = {float(at.x), float(at.y), float(core), float(skip)};
+        const aether::Rgb power = src.colour * float(std::max(src.intensity, 0.) / (2 * pi * cell));
+        d.power = {power.r, power.g, power.b, 0};
+        if (src.directional) {
+            d.cone = {float(std::cos(src.directionRad)), float(std::sin(src.directionRad)),
+                      float(std::cos(std::clamp(src.apertureRad * .5, 0., pi))), float(core)};
+        }
+    }
+    return true;
+}
+
+// In homogeneous fog the optical depth is proportional to distance. The film can light each
+// pixel directly, without tracing a long ray through an enlarged transfer texture.
+bool canShadeFilm(const AetherGpuOptions& options, const aether::FrameProducts& products,
+                  const aether::Obstacles& obstacles, const aether::Medium* medium) {
+    if (!options.shadowBoxes || options.shadowBoxes->size() > maxShadowBoxes ||
+        (!obstacles.light.empty() && options.shadowBoxes->empty()) || !obstacles.shapes.empty() ||
+        (medium && (medium->hasSmoke() || medium->settings().atmosphereGradient != 0)) ||
+        !products.splats.empty()) {
+        return false;
+    }
+    return std::ranges::none_of(products.sources, [](const auto& s) { return s.opaque || s.directional; });
+}
+
+void filmShadows(LookBlock& u, const aether::FrameProducts& products, std::span<const AetherShadowBox> boxes,
+                 float pixel, float extinction) {
+    u.grids.z = int(products.sources.size());
+    u.grids.w = int(boxes.size());
+    u.ambient.w = pixel;
+    u.scatter.w = extinction;
+    for (std::size_t k = 0; k < products.sources.size(); ++k) {
+        const auto& src = products.sources[k];
+        const auto power = src.colour * float(std::max(src.intensity, 0.) / (2 * pi));
+        u.discs[k] = {{float(src.position.x), float(src.position.y), float(std::max(0., src.radius)), 0},
+                      {power.r, power.g, power.b, 0}};
+    }
+    for (std::size_t k = 0; k < boxes.size(); ++k) {
+        const auto& b = boxes[k];
+        u.boxes[k] = {{float(b.centre.x), float(b.centre.y), float(b.halfSize.x), float(b.halfSize.y)},
+                      {float(b.axis.x), float(b.axis.y), 0, 0}};
+    }
+}
 
 /// The number of points pointsOver (reference.cpp) spreads a source's light over, and the box's lattice.
 struct SpreadPoints {
@@ -191,6 +308,7 @@ using TransferBuffer = Owned<SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer
 using Shader = Owned<SDL_GPUShader, SDL_ReleaseGPUShader>;
 using Graphics = Owned<SDL_GPUGraphicsPipeline, SDL_ReleaseGPUGraphicsPipeline>;
 using Compute = Owned<SDL_GPUComputePipeline, SDL_ReleaseGPUComputePipeline>;
+using Fence = Owned<SDL_GPUFence, SDL_ReleaseGPUFence>;
 using Sampler = Owned<SDL_GPUSampler, SDL_ReleaseGPUSampler>;
 
 SDL_GPUTextureFormat sdlFormat(aether::GpuFormat f) {
@@ -267,7 +385,12 @@ struct AetherGpu::State {
     std::filesystem::path folder;
     std::string error;
 
-    Compute inputs, leaves, up, down, resolve, medium;
+    Compute inputs, local, leaves, up, down, resolve, medium;
+    Compute display, bloomBox;
+    Fence pending;
+    Texture backdrop, horizontal, vertical;
+    aether::GridSize backdropSize{}, blurSize{};
+    std::shared_ptr<const aether::Grid<aether::Rgb>> lastBackdrop;
     Graphics splat, film, sprite, composite;
     Sampler linear, nearest;
     Texture zeroR8, zeroRgba;
@@ -287,7 +410,14 @@ struct AetherGpu::State {
     struct Mask {
         Texture texture;
         aether::GridSize size{};
+        std::vector<float> previous;
     } lightMask, frontMask;
+    // One live frame. Compare the actual shader inputs, never the addresses of borrowed spans.
+    // Density history bypasses reuse. The film and the sprites are always current.
+    bool masksValid = false, lightingValid = false;
+    InputsBlock lastInputs{};
+    LightsBlock lastLights{};
+    std::vector<SplatRecord> lastSplats;
     Texture densityTexture;
     aether::GridSize densitySize{};
     Buffer splats, sprites;
@@ -437,6 +567,7 @@ struct AetherGpu::State {
 
     void makePipelines() {
         inputs = compute("transferInputs.comp", 4, 0, 3, 0, 8, 8);
+        local = compute("localLight.comp", 1, 0, 1, 0, 8, 8);
         leaves = compute("rhrcLeaves.comp", 2, 0, 0, 1, 64, 1);
         up = compute("rhrcUp.comp", 0, 0, 0, 1, 64, 1);
         down = compute("rhrcDown.comp", 0, 2, 0, 1, 64, 1);
@@ -529,6 +660,7 @@ struct AetherGpu::State {
             gpu = plan;
             return;
         }
+        lightingValid = false;
         textures.clear();
         buffers.clear();
         byName.clear();
@@ -567,15 +699,22 @@ struct AetherGpu::State {
         planKey = key;
     }
 
-    /// A mask as a texture with a border of open cells, so that the GPU's bilinear filter reads 0 beyond it
-    /// as the CPU's CoverageMask::sample does. @return The texture's rectangle of the plane.
-    void
+    /// Upload with a zero border as CoverageMask::sample expects. Return true for a changed texture.
+    bool
     uploadMask(const aether::CoverageMask& mask, Mask& into, std::vector<std::uint8_t>& staging,
-               std::vector<std::pair<SDL_GPUTexture*, std::pair<std::uint32_t, aether::GridSize>>>& uploads) {
+               std::vector<std::pair<SDL_GPUTexture*, std::pair<std::uint32_t, aether::GridSize>>>& uploads,
+               bool reuse = false, bool remember = false) {
         if (mask.empty()) {
-            return;
+            into.previous.clear();
+            return false;
         }
         const aether::GridSize padded{mask.map.size.width + 2, mask.map.size.height + 2};
+        if (reuse && into.size == padded && std::ranges::equal(into.previous, mask.values)) {
+            return false;
+        }
+        if (remember) {
+            into.previous.assign(mask.values.begin(), mask.values.end());
+        }
         if (!into.texture || !(into.size == padded)) {
             into.texture = makeTexture(SDL_GPU_TEXTUREFORMAT_R8_UNORM, padded, SDL_GPU_TEXTUREUSAGE_SAMPLER);
             into.size = padded;
@@ -593,6 +732,7 @@ struct AetherGpu::State {
             }
         }
         uploads.push_back({into.texture.get(), {offset, padded}});
+        return true;
     }
 };
 
@@ -656,6 +796,16 @@ std::string AetherGpu::deviceName() const {
 
 void AetherGpu::releaseTargets() {
     SDL_WaitForGPUIdle(state->device);
+    state->pending.reset();
+    state->lightingValid = state->masksValid = false;
+    state->lastSplats = {};
+    state->lastBackdrop.reset();
+    state->backdrop.reset();
+    state->horizontal.reset();
+    state->vertical.reset();
+    state->backdropSize = state->blurSize = {};
+    state->lightMask.previous = {};
+    state->frontMask.previous = {};
     state->textures.clear();
     state->buffers.clear();
     state->byName.clear();
@@ -680,8 +830,22 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
     SDL_GPUDevice* device = s.device;
     ++s.frames;
     try {
+        // Playback overlaps the following CPU simulation with this submission. Limit the queue
+        // to one unfinished render and keep any wait out of the next frame's upload measurement.
+        if (s.pending) {
+            auto* previous = s.pending.get();
+            if (!SDL_WaitForGPUFences(device, true, &previous, 1)) {
+                throw std::runtime_error(std::string("wait for Aether's display: ") + SDL_GetError());
+            }
+            s.pending.reset();
+        }
         const Clock::time_point recordStart = Clock::now();
-        out.plan = aether::planGpu(plan, 0);
+        const bool diagnostics = options.keepViews || options.timePasses;
+        LightsBlock lights{};
+        out.localLights = options.localLights && !diagnostics && plan.transferOn &&
+                          settings.fog == aether::FogMode::Transfer && plan.light.map.valid() &&
+                          directLights(plan.light.map, products, lights);
+        out.plan = aether::planGpu(plan, 0, out.localLights);
         s.prepare(out.plan);
         out.residentBytes = s.resident;
         if (!obstacles.shapes.empty()) {
@@ -695,12 +859,29 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
         const aether::GridMap& outMap = plan.composite.map;
         const aether::GridSize outSize = outMap.size;
         const bool transferPlanned = plan.transferOn && plan.light.map.valid() && s.texture("light");
-        const bool runTransfer = settings.fog == aether::FogMode::Transfer && transferPlanned;
+        const bool hasEmission = !products.sources.empty() ||
+                                 std::ranges::any_of(products.splats, [](const aether::FieldSplat& f) {
+                                     return f.emission.peak() > 0;
+                                 });
+        out.pixelShadows =
+            out.localLights && transferPlanned && canShadeFilm(options, products, obstacles, medium);
+        const bool runTransfer = !out.pixelShadows && settings.fog == aether::FogMode::Transfer &&
+                                 transferPlanned && (diagnostics || hasEmission);
+        const bool reuse = options.reuseLighting && !diagnostics;
+        const bool oldLight = reuse && s.lightingValid;
+        const bool oldMasks = reuse && s.masksValid;
+        // Any partial or failed upload invalidates the previous contents.
+        s.masksValid = s.lightingValid = false;
         const bool fog = settings.fog != aether::FogMode::None;
-        out.reference.transferRan = runTransfer;
+        out.reference.transferRan = runTransfer || out.pixelShadows;
+        if (out.pixelShadows) {
+            out.notes.push_back("local lighting: per-pixel box shadows in uniform fog");
+        } else if (out.localLights) {
+            out.notes.push_back("local lighting: direct disc shadows during playback");
+        }
 
         // The grid the splats are drawn on: the transfer's, or (no transfer planned) the density's.
-        aether::GridMap splatMap = plan.light.map;
+        aether::GridMap splatMap = out.pixelShadows ? aether::GridMap{} : plan.light.map;
         SDL_GPUTexture *emission = s.texture("emission"), *instant = s.texture("instant density"),
                        *occlusion = s.texture("occlusion");
         if (fog && !transferPlanned) {
@@ -723,9 +904,11 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
         // ---- What is uploaded: masks, the medium's density, the splats, the sprites, new atlases.
         std::vector<std::uint8_t> staging;
         std::vector<std::pair<SDL_GPUTexture*, std::pair<std::uint32_t, aether::GridSize>>> textureUploads;
-        s.uploadMask(obstacles.light, s.lightMask, staging, textureUploads);
-        s.uploadMask(obstacles.front, s.frontMask, staging, textureUploads);
-        const bool hasLightMask = !obstacles.light.empty(), hasFrontMask = !obstacles.front.empty();
+        const auto lightMask = out.pixelShadows ? aether::CoverageMask{} : obstacles.light;
+        const bool maskChanged =
+            s.uploadMask(lightMask, s.lightMask, staging, textureUploads, oldMasks, reuse);
+        s.uploadMask(obstacles.front, s.frontMask, staging, textureUploads, oldMasks, reuse);
+        const bool hasLightMask = !lightMask.empty(), hasFrontMask = !obstacles.front.empty();
         const aether::PlaneRect lightMaskArea =
             hasLightMask ? paddedArea(obstacles.light) : aether::PlaneRect{};
         const aether::PlaneRect frontMaskArea =
@@ -733,15 +916,15 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
 
         bool hasDensity = false;
         aether::PlaneRect densityArea{};
-        if (medium && medium->density().size.cells() > 0 && fog) {
+        if (medium && medium->hasSmoke() && medium->density().size.cells() > 0 && fog) {
             const aether::GridSize size = medium->density().size;
             if (!s.densityTexture || !(s.densitySize == size)) {
                 s.densityTexture =
                     s.makeTexture(SDL_GPU_TEXTUREFORMAT_R16_FLOAT, size, SDL_GPU_TEXTUREUSAGE_SAMPLER);
                 s.densitySize = size;
             }
-            const std::uint32_t offset = std::uint32_t(staging.size());
-            staging.resize(staging.size() + size.cells() * 2);
+            const std::uint32_t offset = std::uint32_t((staging.size() + 1) & ~std::size_t(1));
+            staging.resize(offset + size.cells() * 2);
             auto* h = reinterpret_cast<std::uint16_t*>(staging.data() + offset);
             for (std::size_t k = 0; k < medium->density().cells.size(); ++k) {
                 h[k] = toHalf(std::max(medium->density().cells[k], 0.f));
@@ -803,6 +986,62 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
             housings.resize(maxHousings);
         }
 
+        const aether::MediumSettings mediumSettings = medium ? medium->settings() : aether::MediumSettings{};
+        const float atmosphere = medium ? float(mediumSettings.atmosphere) : 0.f;
+        const float gradient = medium ? float(mediumSettings.atmosphereGradient) : 0.f;
+        const float referenceY = medium ? float(mediumSettings.atmosphereReferenceY) : 0.f;
+        InputsBlock inputs{};
+        if (runTransfer) {
+            const auto& tmap = plan.light.map;
+            const auto tsize = tmap.size;
+            InputsBlock& u = inputs;
+            u.grid = {float(tmap.area.left), float(tmap.area.top), float(tmap.cellWidth()),
+                      settings.thinKeep};
+            u.size = {tsize.width, tsize.height, int(housings.size()), hasLightMask ? 1 : 0};
+            u.densityArea = hasDensity ? rectOf(densityArea) : Vec4{0, 0, 0, 0};
+            u.maskArea = hasLightMask ? rectOf(lightMaskArea) : Vec4{0, 0, 1, 1};
+            u.medium = {atmosphere, gradient, referenceY, settings.look.sigmaPlane};
+            const double cell = tmap.cellWidth();
+            for (std::size_t k = 0; k < housings.size(); ++k) {
+                const aether::LightSource& src = *housings[k];
+                const double core = std::max(src.radius, .75 * cell);
+                const double inner = core + .5 * cell;
+                const double outer = std::max(src.housingM, inner + 2 * cell);
+                const double half = std::clamp(src.apertureRad, 0., 2 * pi) / 2;
+                // The core's cells, as emitDirectional counts them.
+                int cells = 0;
+                const WorldPoint lo = tmap.toCells({src.position.x - core, src.position.y - core});
+                const WorldPoint hi = tmap.toCells({src.position.x + core, src.position.y + core});
+                for (int j = std::max(0, int(std::floor(lo.y)));
+                     j <= std::min(tsize.height - 1, int(std::floor(hi.y))); ++j) {
+                    for (int i = std::max(0, int(std::floor(lo.x)));
+                         i <= std::min(tsize.width - 1, int(std::floor(hi.x))); ++i) {
+                        const WorldPoint c = tmap.cellCentre(i, j);
+                        cells += std::hypot(c.x - src.position.x, c.y - src.position.y) <= core ? 1 : 0;
+                    }
+                }
+                const WorldPoint at = tmap.toCells(src.position);
+                const aether::Rgb power = src.colour * float(std::max(src.intensity, 0.));
+                HousingBlock& h = u.housings[k];
+                h.place = {float(src.position.x), float(src.position.y), float(inner), float(outer)};
+                h.shape = {float(src.directionRad), float(half), float(core), float(cells)};
+                h.power = {power.r, power.g, power.b, 0};
+                h.cell = cells > 0 ? IVec4{-1, -1, 0, 0}
+                                   : IVec4{int(std::floor(at.x)), int(std::floor(at.y)), 0, 0};
+            }
+        }
+        const bool cacheLight = reuse && runTransfer && !hasDensity;
+        out.lightingReused = cacheLight && oldLight && !maskChanged && inputs == s.lastInputs &&
+                             splats == s.lastSplats && lights == s.lastLights;
+        if (cacheLight && !out.lightingReused) {
+            s.lastInputs = inputs;
+            s.lastLights = lights;
+            s.lastSplats = splats;
+        }
+        if (out.lightingReused) {
+            splats.clear();
+        }
+
         // Sprites and ribbon segments, in the order of composition, with their draws.
         struct Item {
             aether::Layer layer;
@@ -812,13 +1051,28 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
             std::size_t index;
         };
         std::vector<Item> items;
+        items.reserve(products.sprites.size() + products.ribbons.size());
         for (std::size_t k = 0; k < products.sprites.size(); ++k) {
             const aether::SpriteInstance& sp = products.sprites[k];
+            if (!sp.frame.visible || !(sp.size.x > 0) || !(sp.size.y > 0)) {
+                continue;
+            }
+            // Enclose every rotation around the anchor. Only cull the sprite: an emitter outside
+            // the picture can still illuminate it from the margin of the transfer grid.
+            if (!sp.screen) {
+                const double x = sp.size.x * std::max(std::abs(sp.anchor.x), std::abs(1. - sp.anchor.x));
+                const double y = sp.size.y * std::max(std::abs(sp.anchor.y), std::abs(1. - sp.anchor.y));
+                if (!outMap.area.expanded(x + y).contains(sp.position.x, sp.position.y)) {
+                    continue;
+                }
+            }
             items.push_back({sp.layer, sp.order, sp.group, false, k});
         }
         for (std::size_t k = 0; k < products.ribbons.size(); ++k) {
             const aether::Ribbon& r = products.ribbons[k];
-            items.push_back({r.layer, r.order, r.group, true, k});
+            if (r.points.size() >= 2 && r.widthM > 0) {
+                items.push_back({r.layer, r.order, r.group, true, k});
+            }
         }
         std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
             return a.layer != b.layer ? int(a.layer) < int(b.layer) : a.order < b.order;
@@ -830,6 +1084,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                                  sharpMap.area.right == outMap.area.right &&
                                  sharpMap.area.bottom == outMap.area.bottom;
         std::vector<SpriteRecord> sprites;
+        sprites.reserve(items.size());
         struct Draw {
             std::uint32_t first = 0, count = 0;
             SDL_GPUTexture* atlas = nullptr;
@@ -888,9 +1143,6 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                     const std::uint32_t first = std::uint32_t(sprites.size());
                     if (items[k].ribbon) {
                         const aether::Ribbon& r = products.ribbons[items[k].index];
-                        if (r.points.size() < 2 || !(r.widthM > 0)) {
-                            continue;
-                        }
                         const double soft =
                             (kind == aether::ResolutionGroup::Soft ? softMap : sharpMap).cellWidth();
                         aether::Rgba colour = r.colour;
@@ -911,9 +1163,6 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                         }
                     } else {
                         const aether::SpriteInstance& sp = products.sprites[items[k].index];
-                        if (!sp.frame.visible || !(sp.size.x > 0) || !(sp.size.y > 0)) {
-                            continue;
-                        }
                         WorldPoint position = sp.position, size = sp.size;
                         if (sp.screen) {
                             position = outMap.toPlane(position);
@@ -961,8 +1210,8 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
         // Staging: masks and density first (already in `staging`), then atlases, then the two lists.
         std::vector<std::pair<SDL_GPUTexture*, std::pair<std::uint32_t, aether::GridSize>>> atlasUploads;
         for (const auto& [key, pic] : newAtlases) {
-            const std::uint32_t offset = std::uint32_t(staging.size());
-            staging.resize(staging.size() + std::size_t(pic.width) * std::size_t(pic.height) * 8);
+            const std::uint32_t offset = std::uint32_t((staging.size() + 7) & ~std::size_t(7));
+            staging.resize(offset + std::size_t(pic.width) * std::size_t(pic.height) * 8);
             auto* h = reinterpret_cast<std::uint16_t*>(staging.data() + offset);
             for (std::size_t k = 0; k < std::size_t(pic.width) * std::size_t(pic.height); ++k) {
                 const aether::Rgba& c = pic.texels[k];
@@ -972,6 +1221,37 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                 h[4 * k + 3] = toHalf(c.a);
             }
             atlasUploads.push_back({s.atlases.at(key).texture.get(), {offset, {pic.width, pic.height}}});
+        }
+        const auto& display = options.display;
+        SDL_Rect dirty{};
+        std::uint32_t backdropOffset = 0;
+        const bool updateBackdrop = display.target && display.backdrop && display.backdrop != s.lastBackdrop;
+        if (updateBackdrop) {
+            const auto& image = *display.backdrop;
+            if (image.size != outSize || image.cells.size() != outSize.cells()) {
+                throw std::runtime_error("the display backdrop must match the composite grid");
+            }
+            dirty = changedPixels(image, s.lastBackdrop.get());
+            s.lastBackdrop.reset(); // only remember the upload once its fence has signalled
+            if (s.backdropSize != outSize) {
+                s.backdrop = s.makeTexture(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, outSize,
+                                           SDL_GPU_TEXTUREUSAGE_SAMPLER);
+                s.backdropSize = outSize;
+            }
+            if (dirty.w) {
+                backdropOffset = std::uint32_t((staging.size() + 7) & ~std::size_t(7));
+                staging.resize(backdropOffset + std::size_t(dirty.w) * std::size_t(dirty.h) * 8);
+                auto* h = reinterpret_cast<std::uint16_t*>(staging.data() + backdropOffset);
+                for (int j = dirty.y; j < dirty.y + dirty.h; ++j) {
+                    for (int i = dirty.x; i < dirty.x + dirty.w; ++i) {
+                        const auto& c = image.at(i, j);
+                        *h++ = toHalf(c.r);
+                        *h++ = toHalf(c.g);
+                        *h++ = toHalf(c.b);
+                        *h++ = toHalf(1.f);
+                    }
+                }
+            }
         }
         const auto appendBytes = [&](const void* data, std::size_t bytes) {
             const std::uint32_t offset = std::uint32_t((staging.size() + 15) & ~std::size_t(15));
@@ -1016,7 +1296,8 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                 return;
             }
             SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-            const auto textureUpload = [&](SDL_GPUTexture* t, std::uint32_t offset, aether::GridSize size) {
+            const auto textureUpload = [&](SDL_GPUTexture* t, std::uint32_t offset, aether::GridSize size,
+                                           int x = 0, int y = 0) {
                 SDL_GPUTextureTransferInfo from{};
                 from.transfer_buffer = s.upload.get();
                 from.offset = offset;
@@ -1024,6 +1305,8 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                 from.rows_per_layer = Uint32(size.height);
                 SDL_GPUTextureRegion to{};
                 to.texture = t;
+                to.x = Uint32(x);
+                to.y = Uint32(y);
                 to.w = Uint32(size.width);
                 to.h = Uint32(size.height);
                 to.d = 1;
@@ -1034,6 +1317,9 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
             }
             for (const auto& [t, at] : atlasUploads) {
                 textureUpload(t, at.first, at.second);
+            }
+            if (dirty.w) {
+                textureUpload(s.backdrop.get(), backdropOffset, {dirty.w, dirty.h}, dirty.x, dirty.y);
             }
             const auto bufferUpload = [&](SDL_GPUBuffer* b, std::uint32_t offset, std::uint32_t bytes) {
                 if (!bytes) {
@@ -1062,10 +1348,6 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
         SDL_GPUTexture* lightMaskTex = hasLightMask ? s.lightMask.texture.get() : s.zeroR8.get();
         SDL_GPUTexture* frontMaskTex = hasFrontMask ? s.frontMask.texture.get() : s.zeroR8.get();
         SDL_GPUTexture* densityTex = hasDensity ? s.densityTexture.get() : s.zeroR8.get();
-        const aether::MediumSettings mediumSettings = medium ? medium->settings() : aether::MediumSettings{};
-        const float atmosphere = medium ? float(mediumSettings.atmosphere) : 0.f;
-        const float gradient = medium ? float(mediumSettings.atmosphereGradient) : 0.f;
-        const float referenceY = medium ? float(mediumSettings.atmosphereReferenceY) : 0.f;
         SDL_GPUSampler* lin = s.linear.get();
         const auto bind = [&](SDL_GPUTexture* t, SDL_GPUSampler* smp = nullptr) {
             SDL_GPUTextureSamplerBinding b{};
@@ -1074,7 +1356,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
             return b;
         };
 
-        if (fog && splatMap.valid()) {
+        if (fog && splatMap.valid() && !out.lightingReused) {
             const aether::GridMap map = splatMap;
             steps.push_back(
                 {"splats",
@@ -1102,52 +1384,16 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                  splats.empty() ? 0 : 1});
         }
 
-        SDL_GPUTexture* lightTex = nullptr;
-        if (runTransfer) {
+        SDL_GPUTexture* lightTex = runTransfer ? s.texture("light") : nullptr;
+        if (runTransfer && !out.lightingReused) {
             const aether::GridMap tmap = plan.light.map;
             const aether::GridSize tsize = tmap.size;
             SDL_GPUTexture* transmittance = s.texture("transmittance");
             SDL_GPUTexture* coverage = s.texture("coverage");
-            lightTex = s.texture("light");
             steps.push_back(
                 {"inputs",
-                 [&, tmap, tsize, transmittance, coverage](SDL_GPUCommandBuffer* cmd) {
-                     InputsBlock u{};
-                     u.grid = {float(tmap.area.left), float(tmap.area.top), float(tmap.cellWidth()),
-                               settings.thinKeep};
-                     u.size = {tsize.width, tsize.height, int(housings.size()), hasLightMask ? 1 : 0};
-                     u.densityArea = hasDensity ? rectOf(densityArea) : Vec4{0, 0, 0, 0};
-                     u.maskArea = hasLightMask ? rectOf(lightMaskArea) : Vec4{0, 0, 1, 1};
-                     u.medium = {atmosphere, gradient, referenceY, settings.look.sigmaPlane};
-                     const double cell = tmap.cellWidth();
-                     for (std::size_t k = 0; k < housings.size(); ++k) {
-                         const aether::LightSource& src = *housings[k];
-                         const double core = std::max(src.radius, .75 * cell);
-                         const double inner = core + .5 * cell;
-                         const double outer = std::max(src.housingM, inner + 2 * cell);
-                         const double half = std::clamp(src.apertureRad, 0., 2 * pi) / 2;
-                         // The core's cells, as emitDirectional counts them.
-                         int cells = 0;
-                         const WorldPoint lo = tmap.toCells({src.position.x - core, src.position.y - core});
-                         const WorldPoint hi = tmap.toCells({src.position.x + core, src.position.y + core});
-                         for (int j = std::max(0, int(std::floor(lo.y)));
-                              j <= std::min(tsize.height - 1, int(std::floor(hi.y))); ++j) {
-                             for (int i = std::max(0, int(std::floor(lo.x)));
-                                  i <= std::min(tsize.width - 1, int(std::floor(hi.x))); ++i) {
-                                 const WorldPoint c = tmap.cellCentre(i, j);
-                                 cells +=
-                                     std::hypot(c.x - src.position.x, c.y - src.position.y) <= core ? 1 : 0;
-                             }
-                         }
-                         const WorldPoint at = tmap.toCells(src.position);
-                         const aether::Rgb power = src.colour * float(std::max(src.intensity, 0.));
-                         HousingBlock& h = u.housings[k];
-                         h.place = {float(src.position.x), float(src.position.y), float(inner), float(outer)};
-                         h.shape = {float(src.directionRad), float(half), float(core), float(cells)};
-                         h.power = {power.r, power.g, power.b, 0};
-                         h.cell = cells > 0 ? IVec4{-1, -1, 0, 0}
-                                            : IVec4{int(std::floor(at.x)), int(std::floor(at.y)), 0, 0};
-                     }
+                 [&, tsize, transmittance, coverage](SDL_GPUCommandBuffer* cmd) {
+                     const InputsBlock& u = inputs;
                      const std::array<SDL_GPUStorageTextureReadWriteBinding, 3> rw{
                          SDL_GPUStorageTextureReadWriteBinding{emission, 0, 0, false, 0, 0, 0},
                          SDL_GPUStorageTextureReadWriteBinding{transmittance, 0, 0, false, 0, 0, 0},
@@ -1164,6 +1410,27 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                  },
                  1});
 
+            if (out.localLights) {
+                steps.push_back(
+                    {"local lights",
+                     [&, tsize, transmittance](SDL_GPUCommandBuffer* cmd) {
+                         const SDL_GPUStorageTextureReadWriteBinding rw{lightTex, 0, 0, false, 0, 0, 0};
+                         SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &rw, 1, nullptr, 0);
+                         SDL_BindGPUComputePipeline(pass, s.local.get());
+                         const auto sampler = bind(transmittance);
+                         SDL_BindGPUComputeSamplers(pass, 0, &sampler, 1);
+                         SDL_PushGPUComputeUniformData(cmd, 0, &lights, sizeof lights);
+                         SDL_DispatchGPUCompute(pass, Uint32((tsize.width + 7) / 8),
+                                                Uint32((tsize.height + 7) / 8), 1);
+                         SDL_EndGPUComputePass(pass);
+                     },
+                     1});
+            }
+        }
+        if (runTransfer && !out.lightingReused && !out.localLights) {
+            const aether::GridMap tmap = plan.light.map;
+            const aether::GridSize tsize = tmap.size;
+            SDL_GPUTexture* transmittance = s.texture("transmittance");
             SDL_GPUBuffer* upBuf = s.buffer("transfer up levels");
             SDL_GPUBuffer* downA = s.buffer("transfer down A");
             SDL_GPUBuffer* downB = s.buffer("transfer down B");
@@ -1293,6 +1560,10 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                      u.atmosphere = {atmosphere, gradient, referenceY, lightTex ? 1.f : 0.f};
                      const aether::GridSize ts = splatMap.valid() ? splatMap.size : aether::GridSize{1, 1};
                      u.grids = {ts.width, ts.height, 0, 0};
+                     if (out.pixelShadows) {
+                         filmShadows(u, products, *options.shadowBoxes, float(outMap.cellWidth()),
+                                     look.sigmaPlane * std::max(atmosphere, 0.f));
+                     }
                      SDL_GPUColorTargetInfo target{};
                      target.texture = filmTex;
                      target.load_op = SDL_GPU_LOADOP_CLEAR;
@@ -1321,9 +1592,13 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
         SDL_GPUTexture* sharpTex = sharpDirect ? nullptr : s.texture("sharp");
         SDL_GPUTexture* sharpBloomTex = sharpDirect ? nullptr : s.texture("sharp bloom");
         int layerDraws = 0;
+        bool splitFilm = false;
         for (const Group& g : groups) {
             layerDraws += int(g.soft.size() + g.sharp.size());
+            layerDraws += int(!g.soft.empty()) + int(!g.sharp.empty() && !sharpDirect);
+            splitFilm |= g.layer == aether::Layer::Inside;
         }
+        layerDraws += fog && filmTex ? (splitFilm ? 2 : 1) : 0;
         steps.push_back(
             {"layers",
              [&](SDL_GPUCommandBuffer* cmd) {
@@ -1387,6 +1662,12 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                      const int wanted = layer == aether::Layer::Behind   ? 0
                                         : layer == aether::Layer::Inside ? 1
                                                                          : 2;
+                     if (filmHalves == 0 && wanted == 2) {
+                         if (fog && filmTex) {
+                             compositeOnto(output, 3, nullptr, nullptr, outMap);
+                         }
+                         filmHalves = 2;
+                     }
                      while (filmHalves < wanted) {
                          ++filmHalves;
                          if (fog && filmTex) {
@@ -1426,7 +1707,73 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                  filmUpTo(aether::Layer::Front);
                  SDL_EndGPURenderPass(output);
              },
-             layerDraws + 2});
+             layerDraws});
+
+        // Both shaders scale bloom independently of colour. Skip a black bloom image.
+        const bool hasBloom = (fog && settings.look.bloomScale != 0) ||
+                              std::ranges::any_of(sprites, [](const auto& r) { return r.flags.y != 0; });
+        if (display.target) {
+            // Only clients asking for a display texture need these pipelines and scratch images.
+            if (!s.display) {
+                s.display = s.compute("display.comp", 3, 0, 1, 0, 8, 8);
+            }
+            const bool blur = hasBloom && display.bloomStrength > 0 && display.bloomBoxRadius > 0;
+            // Three boxes share a tile with two radii of overlap on each side. Larger radii
+            // would leave less than half the tile for output, so use one box per dispatch.
+            const int pairs = !blur ? 0 : (display.bloomBoxRadius <= 16 ? 1 : 3);
+            if (blur) {
+                if (!s.bloomBox) {
+                    s.bloomBox = s.compute("bloomBox.comp", 1, 0, 1, 0, 128, 1);
+                }
+                if (s.blurSize != outSize) {
+                    const auto usage =
+                        SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
+                    s.blurSize = {};
+                    s.horizontal = s.makeTexture(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, outSize, usage);
+                    s.vertical = s.makeTexture(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, outSize, usage);
+                    s.blurSize = outSize;
+                }
+            }
+            steps.push_back(
+                {"display",
+                 [&, pairs](SDL_GPUCommandBuffer* cmd) {
+                     const auto filter = [&](SDL_GPUComputePipeline* pipeline, SDL_GPUTexture* target,
+                                             const auto& samplers, const auto& block, int groupsX,
+                                             int groupsY) {
+                         const SDL_GPUStorageTextureReadWriteBinding rw{target, 0, 0, false, 0, 0, 0};
+                         SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &rw, 1, nullptr, 0);
+                         SDL_BindGPUComputePipeline(pass, pipeline);
+                         SDL_BindGPUComputeSamplers(pass, 0, samplers.data(), Uint32(samplers.size()));
+                         SDL_PushGPUComputeUniformData(cmd, 0, &block, sizeof block);
+                         SDL_DispatchGPUCompute(pass, Uint32(groupsX), Uint32(groupsY), 1);
+                         SDL_EndGPUComputePass(pass);
+                     };
+                     SDL_GPUTexture* halo = bloomTex;
+                     if (pairs) {
+                         const int radius = display.bloomBoxRadius;
+                         const int tile = pairs == 1 ? 128 - 4 * radius : 128;
+                         for (int i = 0; i < pairs; ++i) {
+                             filter(s.bloomBox.get(), s.horizontal.get(), std::array{bind(halo)},
+                                    IVec4{1, 0, radius, tile}, (outSize.width + tile - 1) / tile,
+                                    outSize.height);
+                             filter(s.bloomBox.get(), s.vertical.get(), std::array{bind(s.horizontal.get())},
+                                    IVec4{0, 1, radius, tile}, (outSize.height + tile - 1) / tile,
+                                    outSize.width);
+                             halo = s.vertical.get();
+                         }
+                     }
+                     const auto& c = display.background;
+                     const std::array params{Vec4{c.r, c.g, c.b, 0},
+                                             Vec4{display.exposure, hasBloom ? display.bloomStrength : 0.f,
+                                                  float(display.reinhard), display.backdrop ? 1.f : 0.f}};
+                     filter(s.display.get(), display.target,
+                            std::array{bind(compositeTex), bind(halo),
+                                       bind(display.backdrop ? s.backdrop.get() : s.zeroRgba.get())},
+                            params, (outSize.width + 7) / 8, (outSize.height + 7) / 8);
+                 },
+                 1 + 2 * pairs});
+        }
+        out.residentBytes += 8 * s.backdropSize.cells() + 16 * s.blurSize.cells();
 
         // Read-back: the output, and the views when asked.
         struct Readback {
@@ -1450,7 +1797,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
         const SDL_GPUTextureFormat r16 = SDL_GPU_TEXTUREFORMAT_R16_FLOAT;
         if (options.readBack) {
             want(compositeTex, rgba, outSize);
-            want(bloomTex, rgba, outSize);
+            want(hasBloom ? bloomTex : nullptr, rgba, outSize);
         }
         const bool views = options.keepViews && splatMap.valid() && fog;
         if (views) {
@@ -1524,7 +1871,14 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
             if (!options.timePasses) {
                 recordDownloads(cmd);
             }
-            out.frameMs = submitAndWait(cmd);
+            if (display.target && display.deferWait && !options.readBack && !diagnostics) {
+                s.pending = Fence(SDL_SubmitGPUCommandBufferAndAcquireFence(cmd), {device});
+                if (!s.pending) {
+                    throw std::runtime_error(std::string("submit Aether's display: ") + SDL_GetError());
+                }
+            } else {
+                out.frameMs = submitAndWait(cmd);
+            }
         }
         if (options.timePasses) {
             // Every pass on its own, in the same order: the uploads first again (the lists may be cycled).
@@ -1565,14 +1919,25 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
             if (options.readBack) {
                 const Readback& colour = readbacks[next++];
                 const Readback& bloom = readbacks[next++];
+                // Decode every binary16 pattern once. A single preview needs up to seven of these
+                // conversions per pixel, often for the same few colours.
+                static const auto decoded = [] {
+                    std::vector<float> table(65536);
+                    for (std::size_t k = 0; k < table.size(); ++k) {
+                        table[k] = fromHalf(std::uint16_t(k));
+                    }
+                    return table;
+                }();
                 out.reference.output.reset(outSize);
                 const std::uint16_t* c = halves(colour);
-                const std::uint16_t* b = halves(bloom);
+                const std::uint16_t* b = bloom.texture ? halves(bloom) : nullptr;
                 for (std::size_t k = 0; k < outSize.cells(); ++k) {
                     aether::Paint& p = out.reference.output.cells[k];
-                    p.colour = {fromHalf(c[4 * k]), fromHalf(c[4 * k + 1]), fromHalf(c[4 * k + 2]),
-                                fromHalf(c[4 * k + 3])};
-                    p.bloom = {fromHalf(b[4 * k]), fromHalf(b[4 * k + 1]), fromHalf(b[4 * k + 2])};
+                    p.colour = {decoded[c[4 * k]], decoded[c[4 * k + 1]], decoded[c[4 * k + 2]],
+                                decoded[c[4 * k + 3]]};
+                    if (b) {
+                        p.bloom = {decoded[b[4 * k]], decoded[b[4 * k + 1]], decoded[b[4 * k + 2]]};
+                    }
                 }
             }
             if (views) {
@@ -1633,6 +1998,11 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
             SDL_UnmapGPUTransferBuffer(device, s.download.get());
             out.readBackMs += msSince(t0);
         }
+        if (updateBackdrop) {
+            s.lastBackdrop = display.backdrop;
+        }
+        s.masksValid = reuse;
+        s.lightingValid = cacheLight;
         out.ok = true;
     } catch (const std::exception& e) {
         out.error = e.what();

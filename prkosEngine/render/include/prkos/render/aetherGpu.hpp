@@ -9,8 +9,10 @@
 ///   non-directional sources;
 /// - inputs (transferInputs.comp): masks reduced to the transfer's cells, housings of directional sources;
 /// - leaves, up, down, resolve, for x and y (rhrc*.comp): the light transfer (R-HRC) in both orientations;
-/// - film (aetherFullscreen.vert, fogFilm.frag): the lit fog of every output pixel;
-/// - layers (sprite.vert, sprite.frag, composite.frag): elements by layer and order, the film's halves.
+/// - optionally, localLight.comp in place of R-HRC for at most four disc sources (harder shadows);
+/// - film (aetherFullscreen.vert, fogFilm.frag): lit fog and optional box shadows at output resolution;
+/// - layers (sprite.vert, sprite.frag, composite.frag) combine elements by layer and order with the film.
+/// - optional display (bloomBox.comp, display.comp) writes a supplied RGBA8 texture for presentation.
 ///
 /// Resources are made as the plan lists them, and the plan's aliasing is kept: a resource that shares the
 /// memory of another one uses the same texture or buffer. What the CPU simulation owns comes in as data:
@@ -26,7 +28,7 @@
 /// whole frame is also submitted once as one command buffer and timed the same way. Without
 /// `timePasses` the frame is one submission and only its total is measured.
 ///
-/// Differences from the CPU reference, all small and covered by the tolerance of its tests: images are half
+/// Differences of the default R-HRC path from the CPU reference, covered by its tests: images are half
 /// floats; masks and coverage are 8-bit; atlases are sampled by the GPU's bilinear filter (the CPU clamps to
 /// the cell's inset rectangle); the segments of a ribbon meet with flat ends where the CPU takes the
 /// strongest of them; at most 16 directional sources get a housing (more are noted).
@@ -53,6 +55,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -68,11 +71,39 @@ struct AetherPicture {
 /// @brief Gives the pixels of an effect's texture; an empty picture draws its sprites as soft dots.
 using AetherPictures = std::function<AetherPicture(const aether::EffectDefinition& effect, int texture)>;
 
+/// @brief Optional final pass over a linear scene. The caller owns the target and the device.
+struct AetherGpuDisplay {
+    /// RGBA8 UNORM, compute-write, composite size. Receives opaque sRGB bytes.
+    SDL_GPUTexture* target = nullptr;
+    /// An immutable linear image of the same size, uploaded once per change. Empty uses the flat colour.
+    std::shared_ptr<const aether::Grid<aether::Rgb>> backdrop{};
+    aether::Rgb background{};
+    float exposure = 1; ///< Linear multiplier.
+    bool reinhard = true;
+    float bloomStrength = 0;
+    int bloomBoxRadius = 0; ///< Three separable box filters in pixels. Zero leaves bloom unblurred.
+    /// Submit and return for same-device presentation. The next render waits before reusing targets.
+    /// Reading pixels, keeping views or timing passes always waits for completion.
+    bool deferWait = false;
+};
+
+/// @brief Opaque rectangle in plane metres. The local positive x axis is a unit vector.
+struct AetherShadowBox {
+    WorldPoint centre{}, halfSize{}, axis{1, 0};
+};
+inline constexpr std::size_t maxShadowBoxes = 8;
+
 struct AetherGpuOptions {
-    bool timePasses = false; ///< Submit and time every pass on its own (see the file comment).
-    bool readBack = true;    ///< Copy the output into `reference.output`.
-    bool keepViews = false;  ///< Also read the transfer's images, the light and the film (as keepViews).
+    bool timePasses = false;    ///< Submit and time every pass on its own (see the file comment).
+    bool readBack = true;       ///< Copy the output into `reference.output`.
+    bool keepViews = false;     ///< Also read the transfer's images, the light and the film (as keepViews).
+    bool reuseLighting = false; ///< Live view only. Diagnostics and pass timing always recompute.
+    bool localLights = false;   ///< Trace up to four discs directly. Other emitters need R-HRC.
+    /// Optional complete geometry of the light mask, borrowed for this call. With local lights in
+    /// uniform fog the film can resolve these shadows per output pixel. Null uses the usual grid.
+    std::optional<std::span<const AetherShadowBox>> shadowBoxes{};
     AetherPictures pictures{};
+    AetherGpuDisplay display{};
 };
 
 /// @brief One measured submission: a pass or the whole frame.
@@ -88,12 +119,15 @@ struct AetherGpuFrame {
     aether::ReferenceFrame reference{};
     aether::GpuPlan plan{};
     std::vector<AetherPassTime> passes{}; ///< With `timePasses`: one per pass, in order.
-    double frameMs = 0;                   ///< The whole frame as one submission.
+    double frameMs = 0;                   ///< Submission to completion. Unmeasured with a deferred wait.
     double uploadMs = 0;                  ///< Masks, density, splat and sprite lists (CPU time to record).
     double readBackMs = 0;                ///< Copying the output back (with `readBack`).
     std::uint64_t residentBytes = 0;      ///< Textures and buffers the runner holds for this plan.
     std::vector<std::string> notes{};     ///< What this frame left out, and why.
     bool ok = false;
+    bool lightingReused = false; ///< The previous frame supplied the identical light and coverage.
+    bool localLights = false;    ///< Direct shadows actually drawn, including reuse of their result.
+    bool pixelShadows = false;   ///< Visibility evaluated at the output resolution in the film.
     std::string error{};
 };
 

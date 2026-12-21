@@ -146,6 +146,9 @@ int runShell(const Options& options) {
             .appVersion = "michelson-morley",
             .runtimeVersion = "prkos engine with aether (" + graphics->backendName() + " compositor)"},
         session);
+    if (!options.cleanCapture.empty() || !options.demo.empty()) {
+        bench->preview().disableGpuDisplay(); // clean images and demo checks read the preview's bytes
+    }
     applyOptions(*bench, options);
     if (!std::filesystem::is_directory(bench->contentRoot())) {
         bench->note("The content root " + bench->contentRoot().string() + " is not a folder (--content)",

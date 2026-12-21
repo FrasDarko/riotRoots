@@ -17,9 +17,9 @@
 ///
 /// The grid: square cells of `maskCellFor(plan)` metres, half the transfer's cell, on the plane's lattice
 /// (`snapToLattice`), so masks hold still as the camera moves. A mask larger than `maxMaskCells` takes
-/// coarser cells (doubling until it fits): 3 masks x 2^21 cells x 4 bytes = 24 MiB at most. Aether takes
-/// whole masks, so an edit rebuilds the whole mask; the dirty rectangle (old and new bounds of what changed)
-/// is still worked out and reported, for the viewport and for a later partial update.
+/// coarser cells (doubling until it fits): 3 masks x 2^21 cells x 4 bytes = 24 MiB at most. On a fixed grid
+/// the cache redraws only the union of old and new bounds, including unchanged obstacles in that region.
+/// Aether still receives complete masks.
 ///
 /// @code
 ///   using namespace michelsonMorley;

@@ -26,6 +26,8 @@ const char* usage() {
            "                        [--channel <name>] [--frames N] [--hidden] [--capture <file.png>]\n"
            "                        [--clean-capture <file.png>] [--demo <name>] [--no-session]\n"
            "       michelson-morley --gpu-report <folder> [--quick] [--content <folder>]\n"
+           "       michelson-morley --gpu-compare <folder> [--scene <id>] [--content <folder>]\n"
+           "       michelson-morley --gpu-display <folder> [--scene <id>] [--content <folder>]\n"
            "       michelson-morley --version\n";
 }
 
@@ -63,8 +65,13 @@ std::variant<Options, std::string> parseOptions(std::span<char* const> arguments
             options.capture = arguments[++i];
         } else if (option == "--clean-capture" && hasValue) {
             options.cleanCapture = arguments[++i];
-        } else if (option == "--gpu-report" && hasValue) {
+        } else if ((option == "--gpu-report" || option == "--gpu-compare" || option == "--gpu-display") &&
+                   hasValue) {
             options.gpuReport = arguments[++i];
+            options.comparePlayback = option != "--gpu-report";
+            options.compareDisplay = option == "--gpu-display";
+        } else if (option == "--scene" && hasValue) {
+            options.compareScene = arguments[++i];
         } else if (option == "--quick") {
             options.quick = true;
         } else if (option == "--demo" && hasValue) {
@@ -78,7 +85,10 @@ std::variant<Options, std::string> parseOptions(std::span<char* const> arguments
             return "unknown option or missing value: '" + std::string(option) + "'";
         }
     }
-    if (options.quick && options.gpuReport.empty()) {
+    if (!options.compareScene.empty() && !options.comparePlayback) {
+        return "--scene belongs to --gpu-compare or --gpu-display";
+    }
+    if (options.quick && (options.gpuReport.empty() || options.comparePlayback)) {
         return "--quick belongs to --gpu-report";
     }
     if ((!options.capture.empty() || !options.cleanCapture.empty()) && options.frames == 0) {

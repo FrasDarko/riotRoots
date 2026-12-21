@@ -152,6 +152,24 @@ void viewMenu(Workbench& bench) {
     }
     ImGui::Separator();
     Renderer& renderer = bench.preview().view.renderer;
+    if (ImGui::BeginMenu("Playback light grid")) {
+        auto& limit = bench.preview().view.playbackLightLimit;
+        const auto choice = [&](const char* label, prkos::aether::GridSize size) {
+            if (ImGui::MenuItem(label, nullptr, limit == size)) {
+                limit = size;
+            }
+        };
+        choice("Low profile", {});
+        choice("Up to 195 x 126", {195, 126});
+        choice("Up to 128 x 84", {128, 84});
+        choice("Up to 96 x 63", {96, 63});
+        ImGui::Separator();
+        ImGui::MenuItem("Direct shadows for up to four discs", nullptr,
+                        &bench.preview().view.playbackLocalLights);
+        style::tip(
+            "Faster, harder shadows during GPU playback. Other emitters and diagnostic views use R-HRC.");
+        ImGui::EndMenu();
+    }
     if (ImGui::MenuItem("Draw on the CPU Reference", nullptr, renderer == Renderer::Cpu)) {
         renderer = Renderer::Cpu;
     }
@@ -159,9 +177,8 @@ void viewMenu(Workbench& bench) {
     if (ImGui::MenuItem("Draw on the GPU", nullptr, renderer == Renderer::Gpu)) {
         renderer = Renderer::Gpu;
     }
-    style::tip("Aether's GPU passes on a device of the preview's own: " + bench.gpu().status() +
-               ". The simulation stays on the CPU; a channel the GPU path does not keep is drawn on the CPU "
-               "reference, and the frame says so");
+    style::tip("Aether uses " + bench.gpu().status() +
+               ". The CPU runs the simulation and draws channels unavailable on the GPU.");
     ImGui::EndMenu();
 }
 

@@ -62,6 +62,9 @@ struct Budget {
     std::optional<std::uint64_t>
         memoryBytes{};             ///< For all of Aether's images and the transfer; empty: no limit.
     std::optional<double> gpuMs{}; ///< Target time of Aether's passes; kept for the governor.
+    /// Optional upper bound on the actual light grid, including the margin and lattice slack.
+    /// Zero size keeps the profile. Does not change the simulation or the sprite targets.
+    GridSize transferLimit{};
 };
 
 /// @brief One logical image of a frame.

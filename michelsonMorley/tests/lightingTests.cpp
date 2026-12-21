@@ -2,6 +2,7 @@
 // apart from contribution switches, the picture before display, the probe over a kept frame, the full-wall
 // check, the first experiment's scenes, and what a comparison run's result is worth.
 #include "studio/compareSession.hpp"
+#include "studio/display.hpp"
 #include "studio/lighting.hpp"
 #include "studio/previewWorker.hpp"
 #include "studio/sceneEdit.hpp"
@@ -46,6 +47,14 @@ PreviewScene burstScene() {
 
 const RenderRequest small{.output = {64, 36}, .fog = aether::FogMode::Ambient, .probe = std::nullopt};
 } // namespace
+
+MM_TEST(displayEncodingKeepsSrgbRounding) {
+    for (int i = 0; i <= 65536; ++i) {
+        const float c = float(i) / 65536;
+        const float s = c <= .0031308f ? 12.92f * c : 1.055f * std::pow(c, 1 / 2.4f) - .055f;
+        require(encodeSrgb(c) == std::lround(s * 255), "display conversion changed sRGB rounding");
+    }
+}
 
 MM_TEST(lightingChannelsStayApartFromSwitches) {
     const auto channels = lightingChannels();
@@ -300,6 +309,9 @@ MM_TEST(abResultOfAnotherHistoryIsRunAgainThenMarked) {
     require(checkResult(failed, job).reason.find("boom") != std::string::npos, "a failed run says why");
 
     // Through the worker, the job's own request gives its own state: a capture, equal to a direct one.
+    CompareJob fromPlayback = job;
+    fromPlayback.render.gpuDisplay = std::make_shared<const DisplaySettings>();
+    require(!jobRequest(fromPlayback).view.gpuDisplay, "comparisons always request HDR readback");
     PreviewWorker worker;
     const std::uint64_t g = worker.submit(jobRequest(job));
     const auto result = worker.waitFor(g, std::chrono::seconds(20));

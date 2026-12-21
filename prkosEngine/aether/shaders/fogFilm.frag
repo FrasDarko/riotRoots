@@ -5,7 +5,8 @@
 //     Cfilm = Afilm (ambient + scatterColour scatterGain L)
 // L is the transfer's light, upsampled from its coarser grid with weights by distance and by how alike the
 // coarse cells' coverage is to the fine coverage here, so light does not leak across a wall the coarse grid
-// resolves. Without the transfer (mode 0) L is 0: ambient fog only.
+// resolves. In uniform fog, a few disc lights and opaque rectangles can be evaluated directly
+// at the output pixel, so the shape of the shadow is independent of the transfer grid.
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 film;
 layout(set = 2, binding = 0) uniform sampler2D density;   // R: the medium (density lattice)
@@ -14,6 +15,14 @@ layout(set = 2, binding = 2) uniform sampler2D light;     // RGB: received light
 layout(set = 2, binding = 3) uniform sampler2D coverage;  // R: coverage as the transfer saw it
 layout(set = 2, binding = 4) uniform sampler2D lightMask; // R: the caller's light mask (borrowed)
 layout(set = 2, binding = 5) uniform sampler2D frontMask; // R: what stands in front of the medium (borrowed)
+struct Disc {
+    vec4 place; // world centre and radius
+    vec4 power; // RGB intensity divided by 2 pi
+};
+struct Box {
+    vec4 bounds; // world centre, local half extents
+    vec4 axis;   // local positive x in world space
+};
 layout(set = 3, binding = 0, std140) uniform Look {
     vec4 visible;      // the output's rectangle of the plane: left, top, width, height
     vec4 densityArea;  // left, top, width, height
@@ -21,15 +30,62 @@ layout(set = 3, binding = 0, std140) uniform Look {
     vec4 lightMaskArea;
     vec4 frontMaskArea;
     vec4 view;         // sigmaView, depth D, scatter gain, sharpness of the edge weights
-    vec4 ambient;      // rgb
-    vec4 scatter;      // rgb: scatter colour
+    vec4 ambient;      // rgb, output pixel width in metres
+    vec4 scatter;      // rgb: scatter colour, extinction per metre
     vec4 atmosphere;   // base, gradient per metre, reference y; 1 when the transfer ran
-    ivec4 grids;       // transfer width, height
+    ivec4 grids;       // transfer width, height, per-pixel disc and box counts
+    Disc discs[4];
+    Box boxes[8];
 };
 
+// A ray segment and an oriented box separate on either box axis or the ray normal.
+// Test the finite segment so a wall behind the receiver cannot shadow the receiver.
+float visibility(vec2 origin, vec2 p, vec2 direction, float distanceM, float radius) {
+    float visibleShare = 1.0;
+    for (int i = 0; i < grids.w; ++i) {
+        const vec4 box = boxes[i].bounds;
+        const vec2 x = boxes[i].axis.xy;
+        const mat2 local = mat2(x.x, -x.y, x.y, x.x);
+        const vec2 a = local * (origin - box.xy);
+        const vec2 b = local * (p - box.xy);
+        if (any(greaterThan(max(min(a, b), -max(a, b)), box.zw))) {
+            continue;
+        }
+        const vec2 ray = local * direction;
+        const vec2 n = vec2(-ray.y, ray.x);
+        const float side = dot(a, n);
+        const float gap = abs(side) - dot(abs(n), box.zw);
+
+        // Project the source radius and the pixel footprint onto the silhouette corner.
+        // The penumbra grows away from the contact and never snaps to a transfer texel.
+        const vec2 corner = sign(side) * sign(n) * box.zw;
+        const float t = clamp(dot(corner - a, ray) / distanceM, 0.0, 1.0);
+        const float width = max(0.65 * ambient.w * t, radius * (1.0 - t));
+        visibleShare *= smoothstep(-max(width, 1e-6), max(width, 1e-6), gap);
+    }
+    return visibleShare;
+}
+
+vec3 directLight(vec2 p) {
+    vec3 sum = vec3(0);
+    for (int k = 0; k < grids.z; ++k) {
+        const vec2 origin = discs[k].place.xy;
+        const float radius = discs[k].place.z;
+        const vec2 delta = p - origin;
+        const float d = max(length(delta), 1e-6);
+        const float v = visibility(origin, p, delta / d, d, radius);
+        const float falloff = exp(-scatter.w * d) / max(d, max(radius, ambient.w * 0.5));
+        sum += discs[k].power.rgb * (v * falloff);
+    }
+    return sum;
+}
+
 float sampleOr0(sampler2D image, vec4 area, vec2 p) {
+    if (area.z <= 0.0) {
+        return 0.0;
+    }
     const vec2 q = (p - area.xy) / area.zw;
-    if (area.z <= 0.0 || any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(1)))) {
+    if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(1)))) {
         return 0.0;
     }
     return textureLod(image, q, 0.0).r;
@@ -67,7 +123,9 @@ void main() {
     rho += max(sampleOr0(density, densityArea, p), 0.0) + max(sampleOr0(instant, transferArea, p), 0.0);
     const float front = clamp(sampleOr0(frontMask, frontMaskArea, p), 0.0, 1.0);
     vec3 l = vec3(0);
-    if (atmosphere.w > 0.5) {
+    if (grids.z > 0) {
+        l = directLight(p);
+    } else if (atmosphere.w > 0.5) {
         l = upsampledLight(p, clamp(sampleOr0(lightMask, lightMaskArea, p), 0.0, 1.0));
     }
     const float tView = exp(-view.x * rho * view.y);

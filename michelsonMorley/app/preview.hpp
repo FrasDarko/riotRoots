@@ -13,12 +13,10 @@
 /// 2. **Clock.** `PreviewClock::advance` with the frame's time and the worker's reached step: one
 ///    accumulator, never far ahead of the picture. A loop wrap folds live revisions in (the pass starts
 ///    with the newest texts).
-/// 3. **Request.** Scenario, target step, what to draw: while playing a small output (480 x 270) planned at
-///    Low, so the CPU reference keeps up (about 180 ms at Low, 700 ms at Medium on the development
-///    machine); paused, the chosen output and profile. Submitted only when it differs from the last one.
-/// 4. **Result.** The worker's newest result becomes the shown one; its picture is made with
-///    `displayFinal` (or `displayChannel`) once per result or display change, and `pictureSerial` grows so
-///    the viewport uploads its texture then, never per frame.
+/// 3. **Request.** During playback use a 480 x 270 Low output. Pausing restores the chosen output
+///    and profile. Submit only when inputs change, including display controls for GPU playback.
+/// 4. **Result.** The viewport copies a GPU picture or uploads the bytes produced by `displayFinal`
+///    or `displayChannel` when `pictureSerial` changes.
 ///
 /// Preview Solo plays one effect alone at the origin of the base scene (`soloScene`: camera, fog,
 /// obstacles and lights kept; the base scene itself untouched). Scene mode plays the base scene as it is
@@ -82,7 +80,9 @@ struct PreviewView {
     /// The picture without overlays (handles, outlines, the grid, labels): the clean view of 06.2.
     bool clean = false;
     /// Who draws the picture: the CPU reference or Aether's GPU passes (the frame says who did).
-    Renderer renderer = Renderer::Cpu;
+    Renderer renderer = Renderer::Gpu;
+    prkos::aether::GridSize playbackLightLimit{128, 84};
+    bool playbackLocalLights = true;
     bool operator==(const PreviewView&) const = default;
 };
 
@@ -94,6 +94,7 @@ enum class PausedEdits {
 
 struct PreviewSetup {
     RunCallbacks callbacks{};
+    bool gpuDisplay = false;
     prkos::aether::GridSize pausedOutput{640, 360};
     prkos::aether::GridSize playingOutput{480, 270};
     /// The picture's quality while playing (the simulation keeps the chosen one).
@@ -160,6 +161,10 @@ public:
         return chosen;
     }
     void setPausedOutput(prkos::aether::GridSize output);
+    /// Return to CPU display conversion if the compositor cannot accept the GPU image.
+    void disableGpuDisplay() {
+        config.gpuDisplay = false;
+    }
     prkos::aether::GridSize pausedOutput() const {
         return config.pausedOutput;
     }
@@ -260,6 +265,7 @@ public:
     }
     /// @return Whether the shown result answers the newest request (else the picture is being updated).
     bool current() const;
+    /// @return Size and mapping. During GPU playback the pixels live in the result's gpuPicture.
     const DisplayImage& picture() const {
         return image;
     }

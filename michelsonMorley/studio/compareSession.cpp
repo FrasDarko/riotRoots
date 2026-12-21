@@ -39,6 +39,7 @@ PreviewRequest jobRequest(const CompareJob& job) {
     r.targetStep = job.step;
     r.render = true;
     r.view = job.render;
+    r.view.gpuDisplay.reset(); // a comparison started during playback still needs linear HDR pixels
     return r;
 }
 

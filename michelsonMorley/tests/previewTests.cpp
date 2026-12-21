@@ -265,6 +265,32 @@ MM_TEST(maskLightFormulaWithTransmission) {
     require(obstacles.shapes.empty() && !obstacles.light.empty() && !obstacles.collision.empty() &&
                 !obstacles.front.empty(),
             "masks only, no shapes, so nothing counts twice");
+
+    MaskCache cache;
+    const auto check = [&](const aether::GridMap& grid, MaskRoles roles = {}) {
+        const auto& partial = cache.get(sources, grid, roles);
+        const auto full = buildMasks(sources, grid, 4, roles);
+        require(partial.light.cells == full.light.cells && partial.collision.cells == full.collision.cells &&
+                    partial.front.cells == full.front.cells && partial.key == full.key,
+                "partial mask update must match rasterising every obstacle");
+    };
+    const aether::GridMap finer{{0, 0, 4, 1}, {80, 20}};
+    check(finer);
+    check(finer);
+    require(!cache.rebuilt(), "unchanged masks were redrawn");
+    sources[0].parts = block(.44, 1.24);
+    check(finer);
+    sources[0].transmission = .7;
+    sources[0].front = true;
+    check(finer);
+    sources[0].parts = block(-1, -.2);
+    check(finer);
+    sources.pop_back();
+    check(finer);
+    check(finer, {.light = false, .collision = true, .front = false});
+    check(map);
+    sources.clear();
+    check(map);
 }
 
 MM_TEST(pointMapsToSameWorldPositionThroughGridsAndViewport) {

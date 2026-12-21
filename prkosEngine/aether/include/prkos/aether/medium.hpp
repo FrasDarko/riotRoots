@@ -118,6 +118,10 @@ public:
     const Grid<float>& density() const {
         return dynamic;
     }
+    /// False guarantees an all-zero field. The analytic atmosphere is independent of it.
+    bool hasSmoke() const {
+        return smoke;
+    }
     const Grid<math::Vec2>& velocity() const {
         return flow;
     }
@@ -143,6 +147,8 @@ private:
     WorldPoint sampleFlow(WorldPoint p) const;
 
     MediumSettings config;
+    std::array<SwirlWave, 4> cachedWaves{};
+    bool smoke = false;
     LatticeGrid densityLattice, velocityLattice;
     Grid<float> dynamic, dynamicNext; ///< Read the one, write the other, swap.
     Grid<math::Vec2> push, pushNext;  ///< Pushes of effects, fading.

@@ -13,15 +13,16 @@
 /// | velocity | mediumStep.comp (mode 0) | push (last), wall mask | push, velocity |
 /// | density | mediumStep.comp (mode 1) | density (last), velocity, wall mask | density |
 /// | splats | splat.vert / splat.frag | splat list | emission, instant density, occlusion |
-/// | inputs | transferInputs.comp | density, instant density, occlusion, light mask | emission, transmittance
-/// | | leaves, up, down, resolve | rhrc*.comp, per orientation | emission, transmittance | records, light |
+/// | inputs | transferInputs.comp | density, instant density, occlusion, light mask | emission, T, coverage |
+/// | leaves, up, down, resolve | rhrc*.comp, per orientation | emission, transmittance | records, light |
+/// | local lights (alternative to R-HRC) | localLight.comp | transmittance, discs | light |
 /// | film | fogFilm.frag | density, instant density, light, coverage, masks | film |
 /// | layers | sprite.vert / sprite.frag, composite.frag | sprite list, atlases, film, front mask | composite,
 /// bloom |
 ///
 /// The layers pass builds the output back to front, as `composeLayers` does: each ordered group of soft
 /// elements is drawn into `soft` and laid on (composite.frag, mode 0), the film's halves go between the
-/// layers (modes 1 and 2), and sharp elements are drawn straight onto the output. GPU particles are not
+/// layers (modes 1 and 2, or mode 3 together), and sharp elements go onto the output. GPU particles are not
 /// drawn yet: their colours and sizes over life would need the curves on the GPU (README.md, "Not yet").
 ///
 /// The transfer's records are one storage buffer for the up levels (16 bytes a record: L and R as half
@@ -91,7 +92,8 @@ inline constexpr int maxGpuEmitters = 1024;
 
 /// @brief The passes and resources of a frame planned by `planTargets`.
 /// @param gpuParticles Capacity of the GPU particle buffer; 0: all particles stay on the CPU.
-GpuPlan planGpu(const TargetPlan& plan, int gpuParticles);
+/// Local lighting traces a small number of disc lights directly, with no hierarchy buffers.
+GpuPlan planGpu(const TargetPlan& plan, int gpuParticles, bool localLights = false);
 
 /// @brief Whether an emitter's particles have only visual consequences and may be simulated on the GPU:
 /// drawn as sprites, no events or lights depend on them, no sticking, world space.

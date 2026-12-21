@@ -1,0 +1,56 @@
+#version 450
+// A group filters a section of a row or column. Three boxes along one axis commute with
+// those on the other axis. Keep the two intermediate rows in workgroup memory.
+layout(local_size_x = 128) in;
+layout(set = 0, binding = 0) uniform sampler2D source;
+layout(set = 1, binding = 0, rgba16f) uniform writeonly image2D result;
+layout(set = 2, binding = 0, std140) uniform Box {
+    ivec4 axis; // x, y, radius, number of output pixels per group
+};
+shared vec3 first[128];
+shared vec3 second[128];
+
+void main() {
+    int radius = axis.z;
+    int lane = int(gl_LocalInvocationID.x);
+    int border = (128 - axis.w) / 2;
+    int start = int(gl_WorkGroupID.x) * axis.w - border;
+    int position = start + lane;
+    ivec2 extent = imageSize(result);
+    int length = axis.x == 1 ? extent.x : extent.y;
+    int clamped = clamp(position, 0, length - 1);
+    ivec2 at = axis.xy * clamped + axis.yx * int(gl_WorkGroupID.y);
+    vec2 uv = (vec2(at) + 0.5) / vec2(extent);
+    vec2 stepUv = vec2(axis.xy) / vec2(extent);
+    float norm = 1.0 / float(2 * radius + 1);
+    // Each bilinear fetch averages a pair of neighbouring samples.
+    vec3 sum = textureLod(source, uv + stepUv * radius, 0).rgb;
+    for (int i = -radius; i < radius; i += 2) {
+        sum += 2.0 * textureLod(source, uv + stepUv * (i + 0.5), 0).rgb;
+    }
+    if (border == 0) { // wide filters run one box at a time
+        if (position < length) {
+            imageStore(result, at, vec4(sum * norm, 1));
+        }
+        return;
+    }
+    first[lane] = sum * norm;
+    barrier();
+    if (lane >= radius && lane < 128 - radius) {
+        // Repeat the edge pixel after each box, including in the tile's halo.
+        int centre = clamped - start;
+        sum = vec3(0);
+        for (int i = -radius; i <= radius; ++i) {
+            sum += first[centre + i];
+        }
+        second[lane] = sum * norm;
+    }
+    barrier();
+    if (lane >= border && lane < 128 - border && position < length) {
+        sum = vec3(0);
+        for (int i = -radius; i <= radius; ++i) {
+            sum += second[lane + i];
+        }
+        imageStore(result, at, vec4(sum * norm, 1));
+    }
+}

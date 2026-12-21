@@ -84,11 +84,13 @@ void main() {
         }
     }
 
-    const vec2 duv = (centre - densityArea.xy) / densityArea.zw;
     float rho = medium.x + medium.y * (centre.y - medium.z);
     rho = max(rho, 0.0);
-    if (all(greaterThanEqual(duv, vec2(0))) && all(lessThanEqual(duv, vec2(1)))) {
-        rho += max(textureLod(density, duv, 0.0).r, 0.0);
+    if (densityArea.z > 0.0) {
+        const vec2 duv = (centre - densityArea.xy) / densityArea.zw;
+        if (all(greaterThanEqual(duv, vec2(0))) && all(lessThanEqual(duv, vec2(1)))) {
+            rho += max(textureLod(density, duv, 0.0).r, 0.0);
+        }
     }
     rho += max(texelFetch(instant, texel, 0).r, 0.0);
     const float t = clamp((1.0 - c) * exp(-medium.w * rho * cell), 0.0, 1.0);

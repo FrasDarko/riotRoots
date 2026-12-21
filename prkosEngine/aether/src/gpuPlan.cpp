@@ -67,8 +67,10 @@ struct Builder {
             }
             for (std::size_t j = 0; j < i; ++j) {
                 const GpuResource& o = plan.resources[j];
-                if (o.history || o.borrowed || o.aliasOf >= 0 || o.firstPass < 0 || o.format != r.format ||
-                    o.bytes < r.bytes || endOf[j] >= r.firstPass) {
+                // Live previews can reuse the previous light field across frames. Later colour
+                // targets must not overwrite it, even when they happen to have its exact size.
+                if (r.name == "light" || o.name == "light" || o.history || o.borrowed || o.aliasOf >= 0 ||
+                    o.firstPass < 0 || o.format != r.format || o.bytes < r.bytes || endOf[j] >= r.firstPass) {
                     continue;
                 }
                 if (o.format != GpuFormat::Buffer && !(o.size == r.size)) {
@@ -111,7 +113,7 @@ int formatBytes(GpuFormat f) {
     return 0;
 }
 
-GpuPlan planGpu(const TargetPlan& plan, int gpuParticles) {
+GpuPlan planGpu(const TargetPlan& plan, int gpuParticles, bool localLights) {
     Builder b;
     const GridSize density = plan.density.map.size, velocity = plan.velocity.map.size;
     const GridSize transfer = plan.light.map.size, out = plan.composite.map.size;
@@ -182,47 +184,57 @@ GpuPlan planGpu(const TargetPlan& plan, int gpuParticles) {
                 .groups = b.over(transfer),
                 .reads = {dens, instant, occlusion, lightMask},
                 .writes = {emission, through, coverage}});
-        // Both orientations share the records: the larger one sets the size.
-        const TransferMemory x = transferMemory(transfer.width, transfer.height);
-        const TransferMemory y = transferMemory(transfer.height, transfer.width);
-        const int up = b.buffer("transfer up levels", std::max(x.upBytes, y.upBytes));
-        const std::uint64_t leaves = std::max(std::uint64_t(x.mainLength) * 3 * std::uint64_t(x.crossLength),
-                                              std::uint64_t(y.mainLength) * 3 * std::uint64_t(y.crossLength));
-        // The down pass alternates between two buffers: levels of length 1, 4, 16 ... in A (the leaves are
-        // the largest level), 2, 8, 32 ... in B (the level of length 2 is the largest of those).
-        const auto second = [](const TransferMemory& t) {
-            return t.mainLength > 2 ? std::uint64_t(t.mainLength / 2) * 5 * std::uint64_t(t.crossLength) : 0;
-        };
-        const int downA = b.buffer("transfer down A", leaves * 28);
-        const int downB = b.buffer("transfer down B", std::max(second(x), second(y)) * 28);
-        for (const auto& [name, t] : {std::pair{"x", x}, std::pair{"y", y}}) {
-            int levels = 0;
-            for (int m = 1; m < t.mainLength; m *= 2) {
-                ++levels;
-            }
-            const int leafRecords = t.mainLength * 3 * t.crossLength;
-            b.pass({.name = std::string("leaves ") + name,
-                    .shader = "rhrcLeaves.comp",
-                    .groups = {groupsFor(leafRecords, groupLength), 1, 1},
-                    .reads = {emission, through},
-                    .writes = {up}});
-            b.pass({.name = std::string("up ") + name,
-                    .shader = "rhrcUp.comp",
-                    .groups = {groupsFor(int(t.largestLevel), groupLength), 1, 1},
-                    .repeat = std::max(levels - 1, 0),
-                    .reads = {up},
-                    .writes = {up}});
-            b.pass({.name = std::string("down ") + name,
-                    .shader = "rhrcDown.comp",
-                    .groups = {groupsFor(leafRecords, groupLength), 1, 1},
-                    .repeat = levels,
-                    .reads = {up, downA, downB},
-                    .writes = {downA, downB}});
-            b.pass({.name = std::string("resolve ") + name,
-                    .shader = "rhrcResolve.comp",
+        if (localLights) {
+            b.pass({.name = "local lights",
+                    .shader = "localLight.comp",
                     .groups = b.over(transfer),
-                    .reads = {downA},
+                    .reads = {through},
                     .writes = {light}});
+        } else {
+            // Both orientations share the records: the larger one sets the size.
+            const TransferMemory x = transferMemory(transfer.width, transfer.height);
+            const TransferMemory y = transferMemory(transfer.height, transfer.width);
+            const int up = b.buffer("transfer up levels", std::max(x.upBytes, y.upBytes));
+            const std::uint64_t leaves =
+                std::max(std::uint64_t(x.mainLength) * 3 * std::uint64_t(x.crossLength),
+                         std::uint64_t(y.mainLength) * 3 * std::uint64_t(y.crossLength));
+            // The down pass alternates between two buffers: levels of length 1, 4, 16 ... in A (the leaves
+            // are the largest level), 2, 8, 32 ... in B (the level of length 2 is the largest of those).
+            const auto second = [](const TransferMemory& t) {
+                return t.mainLength > 2 ? std::uint64_t(t.mainLength / 2) * 5 * std::uint64_t(t.crossLength)
+                                        : 0;
+            };
+            const int downA = b.buffer("transfer down A", leaves * 28);
+            const int downB = b.buffer("transfer down B", std::max(second(x), second(y)) * 28);
+            for (const auto& [name, t] : {std::pair{"x", x}, std::pair{"y", y}}) {
+                int levels = 0;
+                for (int m = 1; m < t.mainLength; m *= 2) {
+                    ++levels;
+                }
+                const int leafRecords = t.mainLength * 3 * t.crossLength;
+                b.pass({.name = std::string("leaves ") + name,
+                        .shader = "rhrcLeaves.comp",
+                        .groups = {groupsFor(leafRecords, groupLength), 1, 1},
+                        .reads = {emission, through},
+                        .writes = {up}});
+                b.pass({.name = std::string("up ") + name,
+                        .shader = "rhrcUp.comp",
+                        .groups = {groupsFor(int(t.largestLevel), groupLength), 1, 1},
+                        .repeat = std::max(levels - 1, 0),
+                        .reads = {up},
+                        .writes = {up}});
+                b.pass({.name = std::string("down ") + name,
+                        .shader = "rhrcDown.comp",
+                        .groups = {groupsFor(leafRecords, groupLength), 1, 1},
+                        .repeat = levels,
+                        .reads = {up, downA, downB},
+                        .writes = {downA, downB}});
+                b.pass({.name = std::string("resolve ") + name,
+                        .shader = "rhrcResolve.comp",
+                        .groups = b.over(transfer),
+                        .reads = {downA},
+                        .writes = {light}});
+            }
         }
     }
 

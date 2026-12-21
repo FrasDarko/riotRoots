@@ -411,6 +411,25 @@ void medium() {
     const double before = mass(smoke);
     smoke.place({0, 0, 16, 9}, {80, 45}, {40, 23}, false);
     require(before > 0 && std::abs(mass(smoke) - before) < .1 * before, "a smaller grid lost the smoke");
+    smoke.clear();
+    smoke.step(.1, .1, {}, {}, {});
+    require(!smoke.hasSmoke() && mass(smoke) == 0, "an empty medium still carries smoke");
+
+    // Cover a strip boundary and the clipped edges. A hollow only removes density added before it.
+    smoke.place({0, 0, 32, 4}, {320, 40}, {160, 20}, true);
+    const auto& map = smoke.densityGrid().map;
+    const WorldPoint centreOfPuff = map.cellCentre(256, 20);
+    const MediumPush add{.kind = MediumKind::Puff, .centre = centreOfPuff, .radius = .8, .amount = 2};
+    const MediumPush remove{.kind = MediumKind::Hollow, .centre = centreOfPuff, .radius = .8, .amount = .5};
+    const MediumPush pushes[]{add, remove};
+    const DensitySplat splats[]{{centreOfPuff, .8, 2}, {map.cellCentre(0, 0), .1, 1}};
+    smoke.step(.25, .25, pushes, splats, {});
+    require(smoke.hasSmoke() && smoke.density().at(256, 20) == 1.5f && smoke.density().at(0, 0) == .25f,
+            "clipped density sources lost their order or centre");
+    require(smoke.density().at(255, 20) == smoke.density().at(257, 20),
+            "a disc got clipped at a strip boundary");
+    smoke.place({0, 0, 32, 4}, {320, 40}, {160, 20}, true);
+    require(!smoke.hasSmoke() && mass(smoke) == 0, "a camera cut must clear the smoke flag");
 }
 
 // ---- Transmittance
@@ -560,6 +579,23 @@ void memory() {
 
 /// Profiles give the work order's sizes; lowering quality keeps every effect's state.
 void quality() {
+    const PlaneRect view{-8.8888888889, -5, 8.8888888889, 5};
+    const GridSize output{640, 360};
+    const auto normal = planTargets({.profile = Profile::Low}, output, view, 2);
+    for (const GridSize limit : {GridSize{128, 84}, GridSize{96, 63}, GridSize{256, 166}}) {
+        const auto capped = planTargets({.profile = Profile::Low, .transferLimit = limit}, output, view, 2);
+        const GridMap& light = capped.light.map;
+        require(capped.transferOn && light.size.width <= limit.width && light.size.height <= limit.height &&
+                    light.area.left <= view.left - 2 && light.area.right >= view.right + 2 &&
+                    light.area.top <= view.top - 2 && light.area.bottom >= view.bottom + 2,
+                "light cap missed the margin or exceeded the requested grid");
+        require(capped.transferBytes < normal.transferBytes &&
+                    capped.sharp.map.size == normal.sharp.map.size &&
+                    capped.simulation.mediumDensity == normal.simulation.mediumDensity &&
+                    capped.simulation.mediumVelocity == normal.simulation.mediumVelocity,
+                "a light cap changed the simulation or did not reduce cascade memory");
+    }
+    require(!planTargets({.transferLimit = {16, 16}}, output, view, 2).transferOn, "invalid light cap");
     const TargetPlan planned = planTargets({.profile = Profile::Medium}, {1920, 1080}, {0, 0, 32, 18}, 0);
     require(planned.sharp.map.size == GridSize{1920, 1080} && planned.soft.map.size == GridSize{960, 540},
             "Medium does not give 100 % sharp and 50 % soft");

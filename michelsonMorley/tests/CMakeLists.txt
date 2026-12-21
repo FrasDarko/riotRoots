@@ -23,7 +23,35 @@ foreach(file IN LISTS michelson_morley_test_files)
     endforeach()
 endforeach()
 
+# Exercise the GPU worker and the SDL compositor together, including the final texture copy.
+add_executable(michelson_morley_display_test ../app/tests/gpuDisplay.cpp)
+target_link_libraries(michelson_morley_display_test PRIVATE michelson_morley_playback)
+prkos_warnings(michelson_morley_display_test)
+prkos_windows_runtime(michelson_morley_display_test)
+add_dependencies(michelson_morley_display_test prkos_shaders)
+add_test(NAME michelsonMorley.gui.gpu-display COMMAND michelson_morley_display_test)
+set_tests_properties(michelsonMorley.gui.gpu-display PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    RUN_SERIAL TRUE ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
 add_test(NAME michelsonMorley.version COMMAND michelson-morley --version)
+add_test(NAME michelsonMorley.gui.aether-player
+    COMMAND aether-player --hidden --scene night-sequence --step 36 --frames 3)
+add_test(NAME michelsonMorley.gui.aether-player-hd
+    COMMAND aether-player --hidden --scene fog-chamber --slits --resolution 1920x1080 --frames 1)
+add_test(NAME michelsonMorley.gui.aether-player-detail
+    COMMAND aether-player --hidden --scene crawler-beam --detail --resolution 960x540 --frames 1)
+set_tests_properties(michelsonMorley.gui.aether-player michelsonMorley.gui.aether-player-hd
+    michelsonMorley.gui.aether-player-detail PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    RUN_SERIAL TRUE TIMEOUT 60 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+set_tests_properties(michelsonMorley.gui.aether-player PROPERTIES
+    PASS_REGULAR_EXPRESSION "Aether Player: (GPU|CPU) 480x270,")
+set_tests_properties(michelsonMorley.gui.aether-player-hd PROPERTIES
+    PASS_REGULAR_EXPRESSION "Aether Player: (GPU 1920x1080, per-pixel shadows|CPU 1920x1080,)")
+set_tests_properties(michelsonMorley.gui.aether-player-detail PROPERTIES
+    PASS_REGULAR_EXPRESSION "Aether Player: (GPU|CPU) 960x540, light grid 512x")
+add_test(NAME michelsonMorley.aether-player-invalid-resolution
+    COMMAND aether-player --hidden --resolution 0x0 --frames 1)
+set_tests_properties(michelsonMorley.aether-player-invalid-resolution PROPERTIES WILL_FAIL TRUE)
 set_tests_properties(michelsonMorley.version PROPERTIES PASS_REGULAR_EXPRESSION "^michelson-morley ")
 add_test(NAME michelsonMorley.unknown-option COMMAND michelson-morley --no-such-option)
 set_tests_properties(michelsonMorley.unknown-option PROPERTIES WILL_FAIL TRUE)
