@@ -1,0 +1,180 @@
+{
+  "schema": "michelson-morley.scene/1",
+  "id": "fog-chamber",
+  "name": "Fog Chamber",
+  "seed": 1,
+  "stepSeconds": 0.016666666666666666,
+  "durationSeconds": 6.0,
+  "marginM": 2.0,
+  "background": [
+    0.01,
+    0.01,
+    0.012
+  ],
+  "scaleNote": "the source is 5 m left of the wall; the walls span the whole extended area",
+  "camera": {
+    "centre": [
+      0.0,
+      0.0
+    ],
+    "zoom": 1.0,
+    "viewport": [
+      1920,
+      1080
+    ]
+  },
+  "instances": [
+    {
+      "id": "burst",
+      "effect": "furnace-burst",
+      "position": [
+        -5.0,
+        0.0
+      ],
+      "rotationDeg": 0.0,
+      "scale": 1.0,
+      "startSeconds": null,
+      "end": {
+        "rule": "natural",
+        "seconds": 0.0
+      },
+      "parameters": {}
+    }
+  ],
+  "obstacles": [
+    {
+      "id": "wall",
+      "name": "Full wall",
+      "shape": {
+        "kind": "block",
+        "widthM": 0.4,
+        "heightM": 20.0,
+        "anchor": [
+          0.5,
+          0.5
+        ]
+      },
+      "position": [
+        0.0,
+        0.0
+      ],
+      "rotationDeg": 0.0,
+      "visible": true,
+      "enabled": true,
+      "locked": false,
+      "roles": {
+        "rhrcOccluder": true,
+        "transmission": 0.0,
+        "collision": true,
+        "frontMask": false,
+        "cast3DShadows": false
+      },
+      "colour": [
+        0.32,
+        0.33,
+        0.35
+      ],
+      "note": "full wall; turn it off and turn on 'slits' for the three-slit variant"
+    },
+    {
+      "id": "slits",
+      "name": "Slit wall",
+      "shape": {
+        "kind": "slitWall",
+        "widthM": 0.4,
+        "heightM": 20.0,
+        "slits": 3,
+        "gapM": 0.3,
+        "orientation": "horizontal",
+        "anchor": [
+          0.5,
+          0.5
+        ]
+      },
+      "position": [
+        0.0,
+        0.0
+      ],
+      "rotationDeg": 0.0,
+      "visible": false,
+      "enabled": false,
+      "locked": false,
+      "roles": {
+        "rhrcOccluder": true,
+        "transmission": 0.0,
+        "collision": true,
+        "frontMask": false,
+        "cast3DShadows": false
+      },
+      "colour": [
+        0.32,
+        0.33,
+        0.35
+      ],
+      "note": "three-slit variant of 'wall'"
+    }
+  ],
+  "lights": [
+    {
+      "id": "source",
+      "name": "Small source",
+      "shape": "disc",
+      "position": [
+        -5.0,
+        0.0
+      ],
+      "rotationDeg": 0.0,
+      "radiusM": 0.1,
+      "colour": [
+        1.0,
+        0.9,
+        0.75
+      ],
+      "intensity": 20.0,
+      "directional": false,
+      "apertureDeg": 180.0,
+      "housingM": 0.12,
+      "opaque": false,
+      "enabled": true
+    }
+  ],
+  "fog": {
+    "visible": true,
+    "simulate": true,
+    "medium": {
+      "wind": [
+        0.0,
+        0.0
+      ],
+      "swirl": 0.0,
+      "swirlSizeM": 3.0,
+      "swirlSeconds": 8.0,
+      "pushFade": 1.5,
+      "decay": 0.05,
+      "maxDensity": 50.0,
+      "atmosphere": 0.3,
+      "atmosphereGradient": 0.0,
+      "atmosphereReferenceY": 0.0,
+      "seed": 1
+    },
+    "look": {
+      "sigmaView": 1.2,
+      "depthM": 1.0,
+      "sigmaPlane": 1.2,
+      "ambient": [
+        0.015,
+        0.018,
+        0.022
+      ],
+      "scatterColour": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "scatterGain": 1.0,
+      "bloomScale": 0.0
+    }
+  },
+  "tracks": [],
+  "events": []
+}

@@ -1,0 +1,234 @@
+{
+  "schema": "michelson-morley.scene/1",
+  "id": "moving-gate",
+  "name": "Moving Gate",
+  "seed": 1,
+  "stepSeconds": 0.016666666666666666,
+  "durationSeconds": 8.0,
+  "marginM": 2.0,
+  "background": [
+    0.015,
+    0.015,
+    0.02
+  ],
+  "scaleNote": "the gate is 3 m tall and crosses 8 m in 2 s",
+  "camera": {
+    "centre": [
+      0.0,
+      0.0
+    ],
+    "zoom": 1.0,
+    "viewport": [
+      1920,
+      1080
+    ]
+  },
+  "instances": [],
+  "obstacles": [
+    {
+      "id": "gate",
+      "name": "Gate",
+      "shape": {
+        "kind": "block",
+        "widthM": 0.4,
+        "heightM": 3.0,
+        "anchor": [
+          0.5,
+          0.5
+        ]
+      },
+      "position": [
+        -4.0,
+        0.0
+      ],
+      "rotationDeg": 0.0,
+      "visible": true,
+      "enabled": true,
+      "locked": false,
+      "roles": {
+        "rhrcOccluder": true,
+        "transmission": 0.0,
+        "collision": true,
+        "frontMask": false,
+        "cast3DShadows": false
+      },
+      "colour": [
+        0.32,
+        0.33,
+        0.35
+      ]
+    },
+    {
+      "id": "floor",
+      "name": "Floor",
+      "shape": {
+        "kind": "block",
+        "widthM": 24.0,
+        "heightM": 0.4,
+        "anchor": [
+          0.5,
+          0.0
+        ]
+      },
+      "position": [
+        0.0,
+        2.5
+      ],
+      "rotationDeg": 0.0,
+      "visible": true,
+      "enabled": true,
+      "locked": true,
+      "roles": {
+        "rhrcOccluder": true,
+        "transmission": 0.0,
+        "collision": true,
+        "frontMask": false,
+        "cast3DShadows": false
+      },
+      "colour": [
+        0.22,
+        0.22,
+        0.23
+      ]
+    }
+  ],
+  "lights": [
+    {
+      "id": "steady",
+      "name": "Steady source",
+      "shape": "disc",
+      "position": [
+        -1.5,
+        -2.0
+      ],
+      "rotationDeg": 0.0,
+      "radiusM": 0.1,
+      "colour": [
+        1.0,
+        0.85,
+        0.6
+      ],
+      "intensity": 10.0,
+      "directional": false,
+      "apertureDeg": 180.0,
+      "housingM": 0.12,
+      "opaque": false,
+      "enabled": true
+    },
+    {
+      "id": "pulse",
+      "name": "Pulsing source",
+      "shape": "disc",
+      "position": [
+        1.5,
+        -2.0
+      ],
+      "rotationDeg": 0.0,
+      "radiusM": 0.1,
+      "colour": [
+        0.6,
+        0.8,
+        1.0
+      ],
+      "intensity": 6.0,
+      "directional": false,
+      "apertureDeg": 180.0,
+      "housingM": 0.12,
+      "opaque": false,
+      "enabled": true
+    }
+  ],
+  "fog": {
+    "visible": true,
+    "simulate": true,
+    "medium": {
+      "wind": [
+        0.0,
+        0.0
+      ],
+      "swirl": 0.0,
+      "swirlSizeM": 3.0,
+      "swirlSeconds": 8.0,
+      "pushFade": 1.5,
+      "decay": 0.05,
+      "maxDensity": 50.0,
+      "atmosphere": 0.25,
+      "atmosphereGradient": 0.0,
+      "atmosphereReferenceY": 0.0,
+      "seed": 1
+    },
+    "look": {
+      "sigmaView": 1.2,
+      "depthM": 1.0,
+      "sigmaPlane": 1.2,
+      "ambient": [
+        0.015,
+        0.018,
+        0.022
+      ],
+      "scatterColour": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "scatterGain": 1.0,
+      "bloomScale": 0.0
+    }
+  },
+  "tracks": [
+    {
+      "id": "gate-move",
+      "target": "obstacle",
+      "object": "gate",
+      "property": "position",
+      "loopSeconds": 4.0,
+      "keys": [
+        {
+          "at": 0.0,
+          "value": [
+            -4.0,
+            0.0
+          ]
+        },
+        {
+          "at": 2.0,
+          "value": [
+            4.0,
+            0.0
+          ]
+        },
+        {
+          "at": 4.0,
+          "value": [
+            -4.0,
+            0.0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pulse-beat",
+      "target": "light",
+      "object": "pulse",
+      "property": "intensity",
+      "loopSeconds": 0.5,
+      "keys": [
+        {
+          "at": 0.0,
+          "value": 2.0,
+          "ease": "smooth"
+        },
+        {
+          "at": 0.25,
+          "value": 14.0,
+          "ease": "smooth"
+        },
+        {
+          "at": 0.5,
+          "value": 2.0
+        }
+      ]
+    }
+  ],
+  "events": []
+}
