@@ -24,7 +24,7 @@ foreach(file IN LISTS michelson_morley_test_files)
 endforeach()
 
 # Exercise the GPU worker and the SDL compositor together, including the final texture copy.
-add_executable(michelson_morley_display_test gpuDisplay.cpp ../app/gpuPreview.cpp
+add_executable(michelson_morley_display_test ../app/tests/gpuDisplay.cpp ../app/gpuPreview.cpp
     ../view/pictures.cpp ../view/screenTexture.cpp)
 target_link_libraries(michelson_morley_display_test PRIVATE michelson_morley_studio prkos::toolkit
     prkos::platform prkos::render)

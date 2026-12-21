@@ -1,4 +1,4 @@
-// A worker produces the playback image, the SDL GPU renderer samples it. No visible window.
+// Application integration test. A worker produces the playback image for a hidden SDL GPU renderer.
 #include "app/gpuPreview.hpp"
 #include "studio/display.hpp"
 #include "view/screenTexture.hpp"
