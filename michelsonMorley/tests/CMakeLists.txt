@@ -24,10 +24,8 @@ foreach(file IN LISTS michelson_morley_test_files)
 endforeach()
 
 # Exercise the GPU worker and the SDL compositor together, including the final texture copy.
-add_executable(michelson_morley_display_test ../app/tests/gpuDisplay.cpp ../app/gpuPreview.cpp
-    ../view/pictures.cpp ../view/screenTexture.cpp)
-target_link_libraries(michelson_morley_display_test PRIVATE michelson_morley_studio prkos::toolkit
-    prkos::platform prkos::render)
+add_executable(michelson_morley_display_test ../app/tests/gpuDisplay.cpp)
+target_link_libraries(michelson_morley_display_test PRIVATE michelson_morley_playback)
 prkos_warnings(michelson_morley_display_test)
 prkos_windows_runtime(michelson_morley_display_test)
 add_dependencies(michelson_morley_display_test prkos_shaders)
@@ -36,6 +34,10 @@ set_tests_properties(michelsonMorley.gui.gpu-display PROPERTIES SKIP_RETURN_CODE
     RUN_SERIAL TRUE ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
 add_test(NAME michelsonMorley.version COMMAND michelson-morley --version)
+add_test(NAME michelsonMorley.gui.aether-player
+    COMMAND aether-player --hidden --scene night-sequence --step 36 --frames 3)
+set_tests_properties(michelsonMorley.gui.aether-player PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    RUN_SERIAL TRUE TIMEOUT 60 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 set_tests_properties(michelsonMorley.version PROPERTIES PASS_REGULAR_EXPRESSION "^michelson-morley ")
 add_test(NAME michelsonMorley.unknown-option COMMAND michelson-morley --no-such-option)
 set_tests_properties(michelsonMorley.unknown-option PROPERTIES WILL_FAIL TRUE)

@@ -6,6 +6,7 @@ Dear ImGui, the frame loop, captures) and the one object that wires the studio's
 | File | Gives you |
 | --- | --- |
 | `main.cpp` | options, `--version`, the shell; usage and exit 2 on an unknown option |
+| [`player/main.cpp`](player/README.md) | standalone read-only playback of Aether scenes with a movable light, playback controls and optical switches |
 | `options.hpp` | accepts `--content`, `--open`, `--workspace`, `--step`, `--channel`, `--frames`, `--hidden`, `--capture`, `--clean-capture`, `--demo`, `--no-session`, `--gpu-report`, `--quick`, `--gpu-compare`, `--gpu-display`, `--scene`, `--version` |
 | `shell.hpp` | the window (1600 x 940, at least 1100 x 680), the frame loop, quitting through the unsaved-documents dialog, captures of the window or of the preview alone; exit 77 without a desktop |
 | `workbench.hpp` | the composition: jobs, watcher, catalog, documents, recovery, session, pictures, the GPU path, the preview; the workspaces, their selections, the active document of each kind, messages and dialog requests. Its file comment says how a workspace's panels and viewport tools are added |

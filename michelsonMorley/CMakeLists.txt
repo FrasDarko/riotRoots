@@ -28,10 +28,20 @@ target_link_libraries(michelson_morley_studio PUBLIC prkos::aether prkos::geomet
     nlohmann_json::nlohmann_json Threads::Threads)
 prkos_warnings(michelson_morley_studio)
 
+# The small player, the workbench and the compositor test use the same presentation code.
+set(playback_sources
+    "${CMAKE_CURRENT_SOURCE_DIR}/app/gpuPreview.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/view/pictures.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/view/screenTexture.cpp")
+add_library(michelson_morley_playback STATIC ${playback_sources})
+target_link_libraries(michelson_morley_playback PUBLIC michelson_morley_studio prkos::toolkit
+    prkos::platform prkos::render)
+prkos_warnings(michelson_morley_playback)
+
 file(GLOB michelson_morley_sources CONFIGURE_DEPENDS app/*.cpp view/*.cpp panels/*.cpp)
+list(REMOVE_ITEM michelson_morley_sources ${playback_sources})
 add_executable(michelson-morley ${michelson_morley_sources})
-target_link_libraries(michelson-morley PRIVATE michelson_morley_studio prkos::toolkit prkos::platform
-    prkos::render)
+target_link_libraries(michelson-morley PRIVATE michelson_morley_playback)
 # The content the tool edits by default: this checkout's assets/ (a development tool works on the sources,
 # never on the staged copy beside the executable). `--content <folder>` and the session override it.
 target_compile_definitions(michelson-morley PRIVATE
@@ -41,6 +51,17 @@ prkos_windows_runtime(michelson-morley)
 # The interface font and Dear ImGui's licence come with prkos_toolkit_assets; Aether's compiled shaders
 # (assets/shaders/aether beside the executable, for the GPU path) with prkos_shaders.
 add_dependencies(michelson-morley prkos_toolkit_assets prkos_shaders)
+
+# A read-only player loads its scenes and effects relative to the executable.
+set(PRKOS_STAGE_STAMPS)
+prkos_stage_directory(aether_player_effects effects)
+prkos_stage_directory(aether_player_scenes michelsonMorley/scenes)
+add_custom_target(aether_player_assets DEPENDS ${PRKOS_STAGE_STAMPS})
+add_executable(aether-player WIN32 app/player/main.cpp)
+target_link_libraries(aether-player PRIVATE michelson_morley_playback)
+prkos_warnings(aether-player)
+prkos_windows_runtime(aether-player)
+add_dependencies(aether-player aether_player_assets prkos_shaders)
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

@@ -1,5 +1,9 @@
 # MichelsonMorley
 
+For immediate playback without the editor, build the `aether-player` target and run
+[`build/release/bin/aether-player`](app/player/README.md). It starts a tour of the six bundled
+scenes. Hold the left mouse button in the image to move an extra light.
+
 The desktop workbench of Aether effects: write an effect, put it in a preview scene with walls, slits and
 lights, look at how Aether's light travels through the medium, compare two settings side by side, and
 measure what a profile costs. It edits the same JSON the runtime loads (`prkos.aether.effect/1`) and runs
