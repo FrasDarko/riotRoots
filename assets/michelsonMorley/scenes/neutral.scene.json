@@ -1,0 +1,119 @@
+{
+  "schema": "michelson-morley.scene/1",
+  "id": "neutral",
+  "name": "Neutral",
+  "seed": 1,
+  "stepSeconds": 0.016666666666666666,
+  "durationSeconds": 3.0,
+  "marginM": 2.0,
+  "background": [
+    0.18,
+    0.18,
+    0.18
+  ],
+  "scaleNote": "the floor is 2.5 m below the effect; the view is about 17.8 x 10 m",
+  "camera": {
+    "centre": [
+      0.0,
+      0.0
+    ],
+    "zoom": 1.0,
+    "viewport": [
+      1920,
+      1080
+    ]
+  },
+  "instances": [
+    {
+      "id": "burst",
+      "effect": "furnace-burst",
+      "position": [
+        0.0,
+        0.0
+      ],
+      "rotationDeg": 0.0,
+      "scale": 1.0,
+      "startSeconds": 0.0,
+      "end": {
+        "rule": "natural",
+        "seconds": 0.0
+      },
+      "parameters": {}
+    }
+  ],
+  "obstacles": [
+    {
+      "id": "floor",
+      "name": "Floor",
+      "shape": {
+        "kind": "block",
+        "widthM": 24.0,
+        "heightM": 0.4,
+        "anchor": [
+          0.5,
+          0.0
+        ]
+      },
+      "position": [
+        0.0,
+        2.5
+      ],
+      "rotationDeg": 0.0,
+      "visible": true,
+      "enabled": true,
+      "locked": true,
+      "roles": {
+        "rhrcOccluder": true,
+        "transmission": 0.0,
+        "collision": true,
+        "frontMask": false,
+        "cast3DShadows": false
+      },
+      "colour": [
+        0.22,
+        0.22,
+        0.23
+      ]
+    }
+  ],
+  "lights": [],
+  "fog": {
+    "visible": true,
+    "simulate": true,
+    "medium": {
+      "wind": [
+        0.0,
+        0.0
+      ],
+      "swirl": 0.0,
+      "swirlSizeM": 3.0,
+      "swirlSeconds": 8.0,
+      "pushFade": 1.5,
+      "decay": 0.05,
+      "maxDensity": 50.0,
+      "atmosphere": 0.0,
+      "atmosphereGradient": 0.0,
+      "atmosphereReferenceY": 0.0,
+      "seed": 1
+    },
+    "look": {
+      "sigmaView": 1.2,
+      "depthM": 1.0,
+      "sigmaPlane": 1.2,
+      "ambient": [
+        0.015,
+        0.018,
+        0.022
+      ],
+      "scatterColour": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "scatterGain": 1.0,
+      "bloomScale": 0.0
+    }
+  },
+  "tracks": [],
+  "events": []
+}
