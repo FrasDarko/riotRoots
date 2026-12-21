@@ -6,6 +6,7 @@
 #include "studio/performanceLab.hpp"
 #include "studio/previewRun.hpp"
 #include "view/pictures.hpp"
+#include "view/screenTexture.hpp"
 
 #include <SDL3/SDL.h>
 #include <nlohmann/json.hpp>
@@ -208,18 +209,20 @@ std::string lastGpuNote(const PreviewFrame& frame) {
 // A deliberately short comparison for shared machines. Keep identical inputs for the first six
 // cases, then advance one step per frame at playback resolution. Sleep outside each measured interval.
 int comparePlayback(Bench& bench, const std::vector<std::pair<std::string, PreviewScene>>& scenes,
-                    const std::string& selected) {
+                    const std::string& selected, const GpuRenderer& otherGpu) {
+    const bool displayOnly = bool(otherGpu);
     using Clock = std::chrono::steady_clock;
     struct Variant {
         const char* name;
         aether::GridSize limit;
         bool direct, reuse, advance;
+        bool resident = false;
     };
     const Variant variants[] = {
         {"low", {}, false, false, false},          {"grid195", {195, 126}, false, false, false},
         {"grid", {128, 84}, false, false, false},  {"grid96", {96, 63}, false, false, false},
         {"direct", {128, 84}, true, false, false}, {"reuse", {128, 84}, true, true, false},
-        {"play", {128, 84}, true, true, true}};
+        {"play", {128, 84}, true, true, true},     {"display", {128, 84}, true, true, true, true}};
     constexpr int samples = 3, pauseMs = 250;
     Json rows = Json::array();
     for (const auto& [file, scene] : scenes) {
@@ -228,49 +231,130 @@ int comparePlayback(Bench& bench, const std::vector<std::pair<std::string, Previ
                 : selected != scene.id) {
             continue;
         }
+        const auto scenario = std::make_shared<const RunScenario>(
+            makeScenario(scene, bench.effects, {.profile = aether::Profile::Low}));
         PreviewRun run(bench.callbacks);
-        run.setScenario(std::make_shared<const RunScenario>(
-            makeScenario(scene, bench.effects, {.profile = aether::Profile::Low})));
+        run.setScenario(scenario);
         const double seconds = scene.id == "night-sequence" ? 6. : scene.durationSeconds * .5;
-        run.seek(stepOfSeconds(seconds, scene.stepSeconds));
+        const auto startStep = stepOfSeconds(seconds, scene.stepSeconds);
+        run.seek(startStep);
         std::shared_ptr<const PreviewFrame> baseline;
+        struct Measurements {
+            std::vector<double> gpu, readback, total, display, step, masks, uploads;
+            std::shared_ptr<const PreviewFrame> frame;
+            DisplayImage image;
+            int hits = 0;
+        };
+        // Use independent simulations, masks and lighting caches. Otherwise the second path
+        // could reuse a moving object's masks or light grid from the first render at this step.
+        std::unique_ptr<PreviewRun> other;
+        if (displayOnly) {
+            SDL_Delay(pauseMs);
+            RunCallbacks callbacks = bench.callbacks;
+            callbacks.gpu = otherGpu;
+            other = std::make_unique<PreviewRun>(callbacks);
+            other->setScenario(scenario);
+            other->seek(startStep);
+        }
+        const auto settings = std::make_shared<const DisplaySettings>();
+        const auto measureOne = [&](PreviewRun& world, const RenderRequest& request, bool advance, int i,
+                                    Measurements& m) {
+            SDL_Delay(pauseMs);
+            const auto begin = Clock::now();
+            if (advance && i > 0) {
+                world.seek(world.step() + 1);
+            }
+            m.frame = world.render(request);
+            const auto& frame = *m.frame;
+            if (!frame.gpu) {
+                std::cerr << file << " " << lastGpuNote(frame) << '\n';
+                return false;
+            }
+            const auto drawn = Clock::now();
+            if (!request.gpuDisplay) {
+                m.image = displayFinal(frame, {});
+            }
+            const auto end = Clock::now();
+            if (request.gpuDisplay && (!frame.gpuPicture || !frame.reference.output.cells.empty())) {
+                std::cerr << file << " GPU display unavailable: " << lastGpuNote(frame) << '\n';
+                return false;
+            }
+            if (i > 0) {
+                m.hits += int(frame.gpu->lightingReused);
+                m.gpu.push_back(frame.gpu->frameMs);
+                m.readback.push_back(frame.gpu->readBackMs);
+                m.step.push_back(frame.cpu.stepsMs);
+                m.masks.push_back(frame.cpu.masksMs);
+                m.uploads.push_back(frame.gpu->uploadMs);
+                m.display.push_back(std::chrono::duration<double, std::milli>(end - drawn).count());
+                m.total.push_back(std::chrono::duration<double, std::milli>(end - begin).count());
+            }
+            return true;
+        };
+        Measurements playback, resident;
+        std::uint64_t errorSum = 0, channels = 0;
+        int maxError = 0;
         for (const Variant& v : variants) {
+            if (displayOnly ? !v.advance : v.resident) {
+                continue;
+            }
             RenderRequest request;
             request.renderer = Renderer::Gpu;
             request.output = v.advance ? aether::GridSize{480, 270} : aether::GridSize{640, 360};
             request.transferLimit = v.limit;
             request.localLights = v.direct;
             request.reuseLighting = v.reuse;
-            std::vector<double> gpu, readback, total, display, step, masks, uploads;
-            std::shared_ptr<const PreviewFrame> frame;
-            DisplayImage image;
-            int hits = 0;
-            for (int i = 0; i <= samples; ++i) {
-                SDL_Delay(pauseMs);
-                const auto begin = Clock::now();
-                if (v.advance && i > 0) {
-                    run.seek(run.step() + 1);
+            if (!v.resident) {
+                playback = {};
+                RenderRequest onDevice = request;
+                onDevice.gpuDisplay = settings;
+                for (int i = 0; i <= samples; ++i) {
+                    // Reverse the order each step so a change in load does not bias a whole series.
+                    if (other && i % 2 && !measureOne(*other, onDevice, true, i, resident)) {
+                        return 1;
+                    }
+                    if (!measureOne(run, request, v.advance, i, playback)) {
+                        return 1;
+                    }
+                    if (!other) {
+                        continue;
+                    }
+                    if (i % 2 == 0 && !measureOne(*other, onDevice, true, i, resident)) {
+                        return 1;
+                    }
+                    if (i == 0) {
+                        continue;
+                    }
+                    if (playback.frame->step != resident.frame->step ||
+                        playback.frame->gpu->device != resident.frame->gpu->device) {
+                        std::cerr << "The two display paths require matching steps and devices\n";
+                        return 1;
+                    }
+                    // Verify pixels only after both intervals have ended.
+                    auto& image = resident.image;
+                    image.width = request.output.width;
+                    image.height = request.output.height;
+                    image.rgba = resident.frame->gpuPicture->download();
+                    const auto& reference = playback.image.rgba;
+                    if (image.rgba.empty() || image.rgba.size() != reference.size()) {
+                        std::cerr << "Cannot validate the GPU display: " << SDL_GetError() << '\n';
+                        return 1;
+                    }
+                    for (std::size_t k = 0; k < reference.size(); ++k) {
+                        const int delta = std::abs(int(image.rgba[k]) - int(reference[k]));
+                        if (k % 4 != 3) {
+                            errorSum += std::uint64_t(delta);
+                            maxError = std::max(maxError, delta);
+                            ++channels;
+                        } else if (image.rgba[k] != 255) {
+                            std::cerr << "Expected an opaque GPU display\n";
+                            return 1;
+                        }
+                    }
                 }
-                frame = run.render(request);
-                if (!frame->gpu) {
-                    std::cerr << file << " " << lastGpuNote(*frame) << '\n';
-                    return 1;
-                }
-                const auto drawn = Clock::now();
-                image = displayFinal(*frame, {});
-                const auto end = Clock::now();
-                if (i == 0) {
-                    continue; // warm-up
-                }
-                hits += int(frame->gpu->lightingReused);
-                gpu.push_back(frame->gpu->frameMs);
-                readback.push_back(frame->gpu->readBackMs);
-                step.push_back(frame->cpu.stepsMs);
-                masks.push_back(frame->cpu.masksMs);
-                uploads.push_back(frame->gpu->uploadMs);
-                display.push_back(std::chrono::duration<double, std::milli>(end - drawn).count());
-                total.push_back(std::chrono::duration<double, std::milli>(end - begin).count());
             }
+            auto& [gpu, readback, total, display, step, masks, uploads, frame, image, hits] =
+                v.resident ? resident : playback;
             if (!baseline) {
                 baseline = frame;
             }
@@ -302,6 +386,27 @@ int comparePlayback(Bench& bench, const std::vector<std::pair<std::string, Previ
                      {"totalMs", statOf(total).median},
                      {"gpuSamples", gpu},
                      {"totalSamples", total}};
+            if (v.resident) {
+                row["meanAbsoluteRgb8"] = double(errorSum) / double(channels);
+                row["maxAbsoluteRgb8"] = maxError;
+                // Isolate the halo at the same step only when it contributes. Keep re-lighting
+                // identical for both submissions even if the scene normally reuses a light grid.
+                if (std::ranges::any_of(baseline->reference.output.cells,
+                                        [](const auto& pixel) { return pixel.bloom != aether::Rgb{}; })) {
+                    request.reuseLighting = false;
+                    for (bool enabled : {false, true}) {
+                        SDL_Delay(pauseMs);
+                        request.gpuDisplay =
+                            std::make_shared<const DisplaySettings>(DisplaySettings{.bloom = enabled});
+                        const auto check = other->render(request);
+                        if (!check->gpu || !check->gpuPicture) {
+                            std::cerr << file << " cannot isolate bloom\n";
+                            return 1;
+                        }
+                        row[enabled ? "gpuWithBloomMs" : "gpuWithoutBloomMs"] = check->gpu->frameMs;
+                    }
+                }
+            }
             if (!v.advance) {
                 double relative = 0;
                 differencePicture(frame->reference.output, baseline->reference.output, relative);
@@ -1061,7 +1166,12 @@ int runGpuReport(const Options& options) {
         }
 
         if (options.comparePlayback) {
-            return comparePlayback(bench, scenes, options.compareScene);
+            GpuRenderer otherGpu;
+            if (options.compareDisplay) {
+                otherGpu = GpuPreview(pictures, fs::path(SDL_GetBasePath()) / "assets" / "shaders" / "aether")
+                               .renderer();
+            }
+            return comparePlayback(bench, scenes, options.compareScene, otherGpu);
         }
         Page out;
         out.settings = &bench.settings;

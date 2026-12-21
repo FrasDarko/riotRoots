@@ -7,6 +7,8 @@
 ///                      [--step <k>] [--channel <name>] [--frames N] [--hidden] [--capture <file.png>]
 ///                      [--clean-capture <file.png>] [--demo <name>] [--no-session]
 ///     michelson-morley --gpu-report <folder> [--quick] [--content <folder>]
+///     michelson-morley --gpu-compare <folder> [--scene <id>] [--content <folder>]
+///     michelson-morley --gpu-display <folder> [--scene <id>] [--content <folder>]
 ///     michelson-morley --version
 ///
 /// - `--content`: the content root (the folder holding `effects/`); else the session's, else this
@@ -57,6 +59,7 @@ struct Options {
     std::string gpuReport{};      ///< The performance report's folder; empty: the workbench runs.
     bool quick = false;           ///< A smaller report.
     bool comparePlayback = false; ///< Short windowless playback comparison with pauses.
+    bool compareDisplay = false;  ///< Compare read-back with GPU display at identical playback steps.
     std::string compareScene{};   ///< Optional scene id for the short comparison.
     bool noSession = false;
     bool version = false;

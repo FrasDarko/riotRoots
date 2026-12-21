@@ -6,11 +6,11 @@ Dear ImGui, the frame loop, captures) and the one object that wires the studio's
 | File | Gives you |
 | --- | --- |
 | `main.cpp` | options, `--version`, the shell; usage and exit 2 on an unknown option |
-| `options.hpp` | the command line: `--content`, `--open`, `--workspace`, `--step`, `--channel`, `--frames`, `--hidden`, `--capture`, `--clean-capture`, `--demo`, `--no-session`, `--gpu-report`, `--quick`, `--gpu-compare`, `--scene`, `--version` |
+| `options.hpp` | accepts `--content`, `--open`, `--workspace`, `--step`, `--channel`, `--frames`, `--hidden`, `--capture`, `--clean-capture`, `--demo`, `--no-session`, `--gpu-report`, `--quick`, `--gpu-compare`, `--gpu-display`, `--scene`, `--version` |
 | `shell.hpp` | the window (1600 x 940, at least 1100 x 680), the frame loop, quitting through the unsaved-documents dialog, captures of the window or of the preview alone; exit 77 without a desktop |
 | `workbench.hpp` | the composition: jobs, watcher, catalog, documents, recovery, session, pictures, the GPU path, the preview; the workspaces, their selections, the active document of each kind, messages and dialog requests. Its file comment says how a workspace's panels and viewport tools are added |
-| `gpuPreview.hpp` | the preview's GPU path: Aether's passes on a device of its own, made on the first frame asked for on the GPU, serialised between the preview worker and the lab; atlases from the picture cache |
-| `gpuReport.hpp` | Windowless GPU reports. `--gpu-report` writes the full CPU and GPU comparison as a page with charts. `--gpu-compare` samples playback with pauses and writes `compare.json` and stills. |
+| `gpuPreview.hpp` | runs Aether on the compositor's GPU device or a standalone device, shares the pipelines between the preview worker and the lab, and caches the playback backdrop |
+| `gpuReport.hpp` | `--gpu-report` writes the full comparison with charts. `--gpu-compare` samples playback and `--gpu-display` compares display paths. Both short comparisons pause between frames and write `compare.json` and stills. |
 | `preview.hpp` | the preview as the window runs it: Preview Solo or the scene, the scenario from the documents, the clock and seed, the worker's requests (small and Low while playing), the newest picture; runs aside for comparisons that never become the shown result |
 | `compare.hpp` | the A/B bench: slots A and B, comparison runs one after another on the preview's worker with retry and incomplete marks, restoring selection and playback, the apply lock, export to `captures/` |
 | `workspace.hpp` | what a workspace is: its left, right and bottom regions, toolbar, viewport bar, dialogs, shortcuts, the work it does every frame whether shown or not (`background`), the document kind it saves and its viewport tools |
