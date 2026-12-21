@@ -150,3 +150,10 @@ Where the workspace connects it:
 
 The tests are named `michelsonMorley.studio.<case>`, one per `MM_TEST` in `tests/*Tests.cpp`; the window's
 smoke tests carry the label `gui`, skip without a desktop (exit 77) and run one at a time.
+
+The work order's acceptance scenarios that need only Aether run head-less on the content's own scenes
+and effects (`tests/acceptanceTests.cpp`): P04 the paused wall and slits, P05 each obstacle role alone,
+P06 the furnace's flipbooks without R-HRC, P07 the Crawler's beam and a source in the margin, P08 ten
+explosions and a replay, P09 a camera cut, P10 transfer grids and profiles. P01 to P03 (documents) are
+`documentsTests.cpp` and `watchTests.cpp`, P11 (an interrupted series) `labTests.cpp` and
+`performanceTests.cpp`. P12, the same effect in the game, waits for the game to create Aether's effects.

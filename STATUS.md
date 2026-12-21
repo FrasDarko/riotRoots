@@ -156,9 +156,20 @@ One page: what works, what is in progress, what is missing. Update it when that 
   in one movement, and the character takes commands when it can be seen well; only the triangles of buildings near
   the view are drawn; play is the same however it is drawn; the shadows, and the rock if the player allows it, get
   coarser when frames are late. Not tried: a weaker GPU than the Radeon 780M, and any of it on Windows.
+- Aether, the engine's particles, fog and light transfer (`prkosEngine/aether`): effects as JSON
+  (`assets/effects`), a fixed-step simulation of particles and a shared medium, R-HRC light transfer
+  through the plane with obstacle masks, a CPU reference renderer and the same passes on the GPU
+  (`prkos::render::AetherGpu`, under 0.4 % from the reference). MichelsonMorley, the effect workbench,
+  writes, previews (on the CPU reference or the GPU), lights, compares and measures effects in preview
+  scenes of its own; `michelson-morley --gpu-report <folder>` writes a performance page of both renderers.
+  Its acceptance scenarios run head-less on its own scenes (`michelsonMorley/tests/acceptanceTests.cpp`).
 
 ## Missing
 
+- Aether is not in the game yet: no level, character or renderer of the game creates its effects, so
+  MichelsonMorley cannot be compared with the game, SOKRAT gives it no budget, and its 3D shadows have
+  no 3D renderer. On the GPU it draws frames of the CPU simulation (no GPU particles). Its times so far
+  are from lavapipe (a software Vulkan driver); no hardware GPU has run it.
 - Gameplay beyond batting: no enemies, pickups, progression, sound or scores. Levels have no spawn
   points yet.
 - Puppetworks does not save tunings (edits live until it closes) and the game reads no tuning file.
