@@ -34,6 +34,8 @@ std::filesystem::path dataFolder();
 std::filesystem::path aetherFixtures();
 /// @return The whole file as text; throws when it cannot be read.
 std::string readText(const std::filesystem::path& file);
+/// @return Repository text with checkout CRLF converted to the writers' canonical LF.
+std::string readCanonicalText(const std::filesystem::path& file);
 } // namespace michelsonMorley::testing
 
 #define MM_TEST(name)                                                                                        \

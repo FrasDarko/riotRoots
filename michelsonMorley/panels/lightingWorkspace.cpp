@@ -404,7 +404,7 @@ Document* LightingWorkspace::experimentDocument(Workbench& bench) {
     query.kind = DocumentKind::Scene;
     for (const CatalogEntry* e : bench.catalog().search(query)) {
         if (e->id == experimentSceneId) {
-            state.experimentDoc = bench.open(e->relativePath);
+            state.experimentDoc = bench.load(e->relativePath);
             return bench.store().find(state.experimentDoc);
         }
     }

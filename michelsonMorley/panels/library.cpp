@@ -1,5 +1,5 @@
 // The library (02.1): effects, scenes and profiles of the content folder as the catalog indexed them, with
-// search, filters, derived tags and status; double click opens, a row drags onto the viewport (the
+// search, filters, derived tags and status; click opens, a row drags onto the viewport (the
 // payload `effectPayload`), New / Open / Duplicate above the list.
 #include "app/workbench.hpp"
 #include "panels/panels.hpp"
@@ -87,20 +87,19 @@ std::string joined(const std::vector<std::string>& items) {
 void drawLibrary(Workbench& bench) {
     static LibraryFilter filter;
     Catalog& catalog = bench.catalog();
-    style::heading("Library");
-    ImGui::SameLine();
-    if (catalog.scanning()) {
-        style::faintText("(scanning...)");
-        ImGui::SameLine();
-    }
     const float right = ImGui::GetContentRegionAvail().x;
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), right - 150.f));
+    style::heading("Library");
+    if (catalog.scanning()) {
+        ImGui::SameLine();
+        style::faintText("(scanning...)");
+    }
+    if (right >= 220 && !catalog.scanning()) {
+        ImGui::SameLine(std::max(ImGui::GetCursorPosX(), right - 150.f));
+    }
     if (ImGui::SmallButton("New")) {
         bench.newEffect();
-        bench.showWorkspace("Effect");
     }
-    style::tip("A new effect from the template (assets/michelsonMorley/templates); Save asks nothing, it "
-               "proposes effects/<id>.json");
+    style::tip("A new effect with one emitter. Save it to make it available in Scene > Add Effect.");
     ImGui::SameLine();
     if (ImGui::SmallButton("Open")) {
         SDL_Window* window = bench.renderer() ? SDL_GetRenderWindow(bench.renderer()) : nullptr;
@@ -116,15 +115,20 @@ void drawLibrary(Workbench& bench) {
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##search", "search name, id or tag", filter.text.data(), filter.text.size());
     const char* kinds[] = {"All", "Effects", "Scenes", "Profiles"};
-    ImGui::SetNextItemWidth(90);
+    ImGui::SetNextItemWidth(right < 210 ? 78 : 90);
     ImGui::Combo("##kind", &filter.kind, kinds, 4);
     ImGui::SameLine();
-    ImGui::Checkbox("Broken", &filter.broken);
-    style::tip("Only entries with missing pictures, missing effects or duplicate ids");
-    ImGui::SameLine();
-    ImGui::Checkbox("Recent", &filter.recent);
-    ImGui::SameLine();
-    ImGui::Checkbox("Templates", &filter.templates);
+    const bool filtered = filter.broken || filter.recent || filter.templates;
+    if (ImGui::Button(filtered ? "Filters *" : "Filters")) {
+        ImGui::OpenPopup("library-filters");
+    }
+    if (ImGui::BeginPopup("library-filters")) {
+        ImGui::Checkbox("Broken", &filter.broken);
+        style::tip("Only entries with missing pictures, missing effects or duplicate ids");
+        ImGui::Checkbox("Recent", &filter.recent);
+        ImGui::Checkbox("Templates", &filter.templates);
+        ImGui::EndPopup();
+    }
 
     CatalogQuery query;
     query.text = filter.text.data();
@@ -163,18 +167,10 @@ void drawLibrary(Workbench& bench) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         const Document* open = bench.store().findByPath(e->path);
-        const bool active = open && bench.activeDocument(e->kind) == open->id();
+        const bool active = open && bench.saveTarget() == open->id();
         const std::string label = (e->name.empty() ? e->id : e->name) + (open ? "  (open)" : "");
-        if (ImGui::Selectable(label.c_str(), active,
-                              ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick)) {
-            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                bench.open(e->relativePath);
-                if (e->kind == DocumentKind::Effect) {
-                    bench.showWorkspace("Effect");
-                }
-            } else if (open) {
-                bench.activate(open->id());
-            }
+        if (ImGui::Selectable(label.c_str(), active, ImGuiSelectableFlags_SpanAllColumns)) {
+            bench.open(e->relativePath);
         }
         if (e->kind == DocumentKind::Effect && !e->isTemplate &&
             ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
@@ -196,7 +192,7 @@ void drawLibrary(Workbench& bench) {
             }
             ImGui::Separator();
             ImGui::TextUnformatted(statusTip(*e).c_str());
-            ImGui::TextDisabled("double click opens; drag onto the viewport in the Scene workspace");
+            ImGui::TextDisabled("Click to open, or drag an effect onto the Scene viewport");
             ImGui::EndTooltip();
         }
         ImGui::TableNextColumn();

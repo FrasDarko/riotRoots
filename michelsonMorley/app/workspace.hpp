@@ -5,8 +5,8 @@
 /// left column, the viewport in the centre, the Inspector column on the right, the bottom strip (the
 /// transport bar, always, then the workspace's own content) and the status bar. A workspace fills only its
 /// slots; the viewport, the transport, the top bar and the status bar are shared, as are the session, the
-/// scene, the clock, the seed, the camera and the instances (all in the `Workbench`). Switching never resets
-/// anything and never makes a second Aether.
+/// scene, the seed, the camera and the instances (all in the `Workbench`). Switching documents restores
+/// their individual clocks and temporary values on the same preview worker.
 ///
 /// Each slot is called inside an ImGui child window that the shell sized; draw with plain ImGui and send
 /// studio commands through the workbench. A workspace's own state is how its panels look (open nodes, a

@@ -58,6 +58,7 @@ void drawTransport(Workbench& bench) {
     Preview& preview = bench.preview();
     PreviewClock& clock = preview.clock();
     const bool connected = preview.connected();
+    const float available = ImGui::GetContentRegionAvail().x;
     const char* offline = "The preview is unavailable (Documents only)";
 
     if (style::buttonOr(clock.playing() ? "Pause" : "Play", connected, offline, {64, 0})) {
@@ -100,7 +101,7 @@ void drawTransport(Workbench& bench) {
     if (style::buttonOr("Reset Scene", connected, offline)) {
         preview.resetScene();
     }
-    style::tip("Every instance, the medium, events and history from the start; no document changes");
+    style::tip("Start over and clear temporary events and parameter overrides. Documents stay unchanged.");
     if (preview.hasLiveRevisions()) {
         ImGui::SameLine();
         if (ImGui::Button("Replay to Current Time")) {
@@ -112,48 +113,57 @@ void drawTransport(Workbench& bench) {
     }
 
     ImGui::SameLine(0, 14);
-    bool loop = clock.looping();
-    if (ImGui::Checkbox("Loop", &loop)) {
-        if (loop) {
-            const std::int64_t out = std::max<std::int64_t>(
-                1, PreviewClock::nearestStep(preview.scene().durationSeconds, clock.stepSeconds()));
-            clock.setLoop(0, out);
-        } else {
-            clock.clearLoop();
-        }
+    const bool menu = available < (clock.looping() ? 1050 : 895);
+    if (menu && ImGui::Button("More...")) {
+        ImGui::OpenPopup("playback-options");
     }
-    style::tip(
-        "Half-open [In, Out): at Out the state at In is reconstructed; an event at In fires once per pass");
-    if (clock.looping()) {
-        ImGui::SameLine();
-        std::int64_t in = clock.loopIn(), out = clock.loopOut();
-        ImGui::SetNextItemWidth(56);
-        if (toolkit::inputNumber("In##loop", in) && in >= 0 && in < out) {
-            clock.setLoop(in, out);
-        }
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(56);
-        if (toolkit::inputNumber("Out##loop", out) && out > in) {
-            clock.setLoop(in, out);
-        }
-    }
-    ImGui::SameLine(0, 14);
-    ImGui::SetNextItemWidth(70);
-    if (ImGui::BeginCombo("##speed", speedText(clock.speed()))) {
-        for (const double s : PreviewClock::speeds()) {
-            if (ImGui::Selectable(speedText(s), clock.speed() == s)) {
-                clock.setSpeed(s);
+    if (!menu || ImGui::BeginPopup("playback-options")) {
+        bool loop = clock.looping();
+        if (ImGui::Checkbox("Loop", &loop)) {
+            if (loop) {
+                const std::int64_t out = std::max<std::int64_t>(
+                    1, PreviewClock::nearestStep(preview.scene().durationSeconds, clock.stepSeconds()));
+                clock.setLoop(0, out);
+            } else {
+                clock.clearLoop();
             }
         }
-        ImGui::EndCombo();
+        style::tip("Half-open [In, Out): at Out the state at In is reconstructed; an event at In fires once "
+                   "per pass");
+        if (clock.looping()) {
+            ImGui::SameLine();
+            std::int64_t in = clock.loopIn(), out = clock.loopOut();
+            ImGui::SetNextItemWidth(56);
+            if (toolkit::inputNumber("In##loop", in) && in >= 0 && in < out) {
+                clock.setLoop(in, out);
+            }
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(56);
+            if (toolkit::inputNumber("Out##loop", out) && out > in) {
+                clock.setLoop(in, out);
+            }
+        }
+        ImGui::SameLine(0, 14);
+        ImGui::SetNextItemWidth(70);
+        if (ImGui::BeginCombo("##speed", speedText(clock.speed()))) {
+            for (const double s : PreviewClock::speeds()) {
+                if (ImGui::Selectable(speedText(s), clock.speed() == s)) {
+                    clock.setSpeed(s);
+                }
+            }
+            ImGui::EndCombo();
+        }
+        style::tip("Speed: how fast steps are spent; one step is always dt");
+        ImGui::SameLine();
+        style::buttonOr(
+            "Freeze Particles", false,
+            "Freeze Particles is a pause here (paused frames: no births, no medium step). Running the "
+            "medium while particles stand still needs a flag Aether does not have "
+            "(e.g. FrameContext::freezeParticles)");
+        if (menu) {
+            ImGui::EndPopup();
+        }
     }
-    style::tip("Speed: how fast steps are spent; one step is always dt");
-    ImGui::SameLine();
-    style::buttonOr(
-        "Freeze Particles", false,
-        "Freeze Particles is a pause here (paused frames: no births, no medium step). Running the "
-        "medium while particles stand still needs a flag Aether does not have "
-        "(e.g. FrameContext::freezeParticles)");
 
     // Second row: where the clock is and what the picture shows.
     const std::int64_t k = clock.step();
@@ -163,7 +173,11 @@ void drawTransport(Workbench& bench) {
     ImGui::Text("Step %lld", static_cast<long long>(k));
     ImGui::PopStyleColor();
     ImGui::SameLine();
-    ImGui::Text("t = %.3f s  (dt = 1/%.0f s)", t, 1 / clock.stepSeconds());
+    if (available < 810) {
+        ImGui::Text("%.3f s", t);
+    } else {
+        ImGui::Text("t = %.3f s  (dt = 1/%.0f s)", t, 1 / clock.stepSeconds());
+    }
     style::tip("t = k dt; the time shown is rounded, comparisons use the step index");
     ImGui::SameLine(0, 14);
     const std::int64_t duration = std::max<std::int64_t>(
@@ -203,6 +217,9 @@ void drawTransport(Workbench& bench) {
         next.randomize(std::uint64_t(std::chrono::steady_clock::now().time_since_epoch().count()));
         preview.setSeed(next.seed);
         bench.note("New seed " + std::to_string(next.seed) + ": the history replays with it");
+    }
+    if (available < 710) {
+        return;
     }
     ImGui::SameLine(0, 14);
     const WorkerProgress p = preview.progress();

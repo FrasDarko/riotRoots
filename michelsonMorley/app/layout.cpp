@@ -46,7 +46,6 @@ void drawWindow(Workbench& bench, toolkit::UiContext& ui) {
     }
     const ImGuiIO& io = ImGui::GetIO();
     Layout& layout = bench.layout();
-    Workspace& space = bench.workspace();
 
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize(io.DisplaySize);
@@ -67,6 +66,7 @@ void drawWindow(Workbench& bench, toolkit::UiContext& ui) {
         ImGui::EndMenuBar();
     }
 
+    Workspace& space = bench.workspace();
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float frame = ImGui::GetFrameHeight();
@@ -211,8 +211,10 @@ void drawWindow(Workbench& bench, toolkit::UiContext& ui) {
 
     drawDialogs(bench);
     space.dialogs(bench);
-    if (!io.WantTextInput) {
+    if (!io.WantTextInput || (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false))) {
         handleShortcuts(bench);
+    }
+    if (!io.WantTextInput) {
         bench.workspace().shortcuts(bench);
     }
 }

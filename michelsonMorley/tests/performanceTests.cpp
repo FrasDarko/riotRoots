@@ -352,7 +352,7 @@ MM_TEST(startingProfilesAreAethersFour) {
     const std::filesystem::path folder =
         aetherFixtures() / ".." / ".." / ".." / ".." / "assets" / "michelsonMorley" / "profiles";
     for (const ProfileRow& row : profileTable()) {
-        const std::string text = readText(folder / (row.name + ".profile.json"));
+        const std::string text = readCanonicalText(folder / (row.name + ".profile.json"));
         const ProfileReadResult read = readProfile(text);
         require(read.ok() && checkProfile(read.profile).empty(), row.name + ".profile.json reads");
         require(read.profile.base == row.profile && read.profile.id == row.name, "one per Aether profile");

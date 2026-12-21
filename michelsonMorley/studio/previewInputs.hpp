@@ -69,7 +69,7 @@ public:
 
     /// @brief The texts for `wanted` and for everything their events start (see the file comment).
     CollectedEffects collect(std::span<const std::string> wanted, const DocumentStore& store,
-                             const Catalog& catalog);
+                             const Catalog& catalog, DocumentId preferred = 0);
     /// @return Grows each time a file's text arrives: collect again then.
     std::uint64_t serial() const;
 

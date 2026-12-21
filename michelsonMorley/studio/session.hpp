@@ -37,7 +37,9 @@ struct EditorSession {
     std::string contentRoot;                ///< As the user chose it (may be absolute: the session is local).
     std::vector<std::string> openDocuments; ///< Relative paths, in tab order.
     std::string activeDocument;             ///< Relative path of the front tab.
-    std::string workspace = "Effect";       ///< "Effect", "Scene", "Lighting" or "Performance".
+    std::vector<std::string> activeDocuments; ///< One relative path per open kind.
+    std::string previewMode, soloEffect;
+    std::string workspace = "Effect"; ///< "Effect", "Scene", "Lighting" or "Performance".
     std::vector<PanelState> panels;
     std::map<std::string, std::string> selection; ///< Tree name -> stable path of the selected item.
     std::int64_t timelineStep = 0;                ///< The step the time marker was on.

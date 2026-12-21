@@ -215,7 +215,7 @@ void unsavedDialog(Workbench& bench) {
     bool allDecided = true, saving = false;
     for (const DocumentId id : bench.store().documents()) {
         Document* d = bench.store().find(id);
-        if (!d || !d->modified()) {
+        if (!d || (r.closing && id != r.closing) || (!d->modified() && !d->flags().saving)) {
             continue;
         }
         ImGui::PushID(int(id));
@@ -250,7 +250,7 @@ void unsavedDialog(Workbench& bench) {
             if (ImGui::Button("Discard")) {
                 r.discarded.insert(id);
             }
-            style::tip("Quit without saving it (its last recovery draft stays in the local folder)");
+            style::tip("Close without saving it (its last recovery draft stays in the local folder)");
         }
         ImGui::PopID();
     }
@@ -259,18 +259,19 @@ void unsavedDialog(Workbench& bench) {
         ImGui::CloseCurrentPopup();
         bench.finishQuit(true);
     } else {
-        if (style::buttonOr("Quit", !saving, "A save is still being written")) {
+        if (style::buttonOr(r.closing ? "Close" : "Quit", !saving, "A save is still being written")) {
             bool open = false;
             for (const DocumentId id : bench.store().documents()) {
                 const Document* d = bench.store().find(id);
-                open = open || (d && d->modified() && !r.discarded.contains(id));
+                open = open ||
+                       ((!r.closing || r.closing == id) && d && d->modified() && !r.discarded.contains(id));
             }
             if (!open) {
                 ImGui::CloseCurrentPopup();
                 bench.finishQuit(true);
             }
         }
-        style::tip("Quits when every document is saved or discarded");
+        style::tip("Close after saving or discarding the listed changes");
         ImGui::SameLine();
         if (ImGui::Button("Cancel")) {
             ImGui::CloseCurrentPopup();
@@ -381,7 +382,7 @@ void recoveryDialog(Workbench& bench) {
             ImGui::TableNextColumn();
             if (ImGui::SmallButton("Open")) {
                 const DocumentId id = bench.store().openDraft(draft);
-                bench.activate(id);
+                bench.focus(id);
                 bench.note("Opened the draft of " + draft.relativePath + " as its own working copy");
                 remove = i;
             }

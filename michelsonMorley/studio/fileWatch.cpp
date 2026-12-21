@@ -219,13 +219,14 @@ void FileWatcher::pollNow() {
                 entry.changedAt = now;
                 entry.pending = true;
             }
-            if (entry.pending && now - entry.changedAt >= settings.quiet) {
+            if (entry.pending ? now - entry.changedAt >= settings.quiet : entry.recheck) {
                 due.push_back({file, stat, entry.keepContent, entry.baseline && !entry.keepContent});
             }
         }
     }
     for (Due& item : due) {
         ReadResult read;
+        const auto started = std::filesystem::file_time_type::clock::now();
         if (item.hashOnlyBaseline || !item.stat.exists) {
             read.exists =
                 item.stat.exists; // pictures are not read for their baseline; missing files cannot be
@@ -243,6 +244,16 @@ void FileWatcher::pollNow() {
         Entry& entry = found->second;
         if (read.exists && !read.ok && !item.hashOnlyBaseline) {
             continue; // unreadable for now (locked by a writer): stays pending
+        }
+        // Some filesystems and standard libraries expose only whole seconds. While this second
+        // is still open, check the bytes again next poll, including the first poll past its end.
+        using std::chrono::seconds;
+        entry.recheck = read.ok && std::chrono::floor<seconds>(item.stat.time) == item.stat.time &&
+                        started >= item.stat.time && started - item.stat.time < seconds(1);
+        if (!entry.pending && entry.hashKnown && read.ok && entry.reportedHash != read.hash) {
+            entry.changedAt = now;
+            entry.pending = true;
+            continue;
         }
         entry.pending = false;
         if (entry.baseline) {

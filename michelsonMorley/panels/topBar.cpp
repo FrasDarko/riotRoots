@@ -43,7 +43,6 @@ void fileMenu(Workbench& bench) {
     Document* doc = store.find(target);
     if (ImGui::MenuItem("New Effect")) {
         bench.newEffect();
-        bench.showWorkspace("Effect");
     }
     if (ImGui::MenuItem("Open...")) {
         view::askOpenFile(windowOf(bench), bench.contentRoot() / "effects", "open");
@@ -84,10 +83,11 @@ void fileMenu(Workbench& bench) {
     }
     style::tip("Read the file again; one history entry, so Undo brings your text back");
     if (ImGui::MenuItem(("Close " + kind).c_str(), nullptr, false, doc != nullptr)) {
-        if (doc->modified()) {
-            bench.dialogs().error = doc->relativePath() +
-                                    " has unsaved changes: save it or Revert first (or quit, which asks "
-                                    "about every unsaved document)";
+        if (doc->modified() || doc->flags().saving) {
+            auto& dialog = bench.dialogs();
+            dialog.closing = target;
+            dialog.discarded.clear();
+            dialog.unsaved = true;
         } else {
             bench.close(target);
         }
@@ -182,6 +182,17 @@ void viewMenu(Workbench& bench) {
     ImGui::EndMenu();
 }
 
+void documentList(Workbench& bench) {
+    for (const DocumentId id : bench.store().documents()) {
+        if (const Document* d = bench.store().find(id)) {
+            if (ImGui::MenuItem((documentLabel(*d) + "##" + std::to_string(id)).c_str(), kindTitle(d->kind()),
+                                bench.saveTarget() == id)) {
+                bench.focus(id);
+            }
+        }
+    }
+}
+
 void windowMenu(Workbench& bench) {
     if (!ImGui::BeginMenu("Window")) {
         return;
@@ -189,20 +200,12 @@ void windowMenu(Workbench& bench) {
     for (std::size_t i = 0; i < bench.workspaces().size(); ++i) {
         const char* name = bench.workspaces()[i]->name();
         if (ImGui::MenuItem(name, nullptr, bench.workspaceIndex() == i)) {
-            bench.showWorkspace(name);
+            bench.switchWorkspace(name);
         }
     }
     ImGui::Separator();
     if (ImGui::BeginMenu("Documents")) {
-        for (const DocumentId id : bench.store().documents()) {
-            if (const Document* d = bench.store().find(id)) {
-                const bool active = bench.activeDocument(d->kind()) == id;
-                if (ImGui::MenuItem((documentLabel(*d) + "##" + std::to_string(id)).c_str(),
-                                    kindTitle(d->kind()), active)) {
-                    bench.activate(id);
-                }
-            }
-        }
+        documentList(bench);
         ImGui::EndMenu();
     }
     ImGui::EndMenu();
@@ -293,13 +296,19 @@ void drawTopBar(Workbench& bench) {
     const std::string kind = kindTitle(space.saves());
     const DocumentId target = bench.saveTarget();
     const Document* doc = bench.store().find(target);
-    const std::string saveLabel = "Save " + kind + (doc ? " (" + doc->title() + ")" : "");
+    const bool compact = ImGui::GetWindowWidth() < 1370;
+    const std::string saveLabel =
+        "Save " + kind +
+        (doc && doc->title().size() <= (compact ? 22u : 42u) ? " (" + doc->title() + ")" : "");
     const bool connected = bench.preview().connected();
     const auto& shownResult = bench.preview().result();
     const bool onGpu = shownResult && shownResult->frame && shownResult->frame->renderer == Renderer::Gpu;
-    const std::string status = !connected ? "Documents only"
-                               : onGpu    ? "Aether connected (GPU)"
-                                          : "Aether connected (CPU reference)";
+    const std::string status = compact      ? (!connected ? "Offline"
+                                               : onGpu    ? "GPU"
+                                                          : "CPU")
+                               : !connected ? "Documents only"
+                               : onGpu      ? "Aether connected (GPU)"
+                                            : "Aether connected (CPU reference)";
     const ImGuiStyle& st = ImGui::GetStyle();
     float switchWidth = 0;
     for (const auto& w : bench.workspaces()) {
@@ -309,7 +318,7 @@ void drawTopBar(Workbench& bench) {
                              ImGui::CalcTextSize(status.c_str()).x + switchWidth + 60;
     const float tabsEnd = ImGui::GetWindowContentRegionMax().x - rightWidth;
 
-    // Open documents: the active one of each kind is marked; a click makes it active.
+    // Exactly one tab describes the destination of Save and Undo.
     for (const DocumentId id : bench.store().documents()) {
         const Document* d = bench.store().find(id);
         if (!d) {
@@ -317,16 +326,18 @@ void drawTopBar(Workbench& bench) {
         }
         const std::string label = documentLabel(*d) + "##tab" + std::to_string(id);
         const float w = ImGui::CalcTextSize(label.c_str(), nullptr, true).x + st.FramePadding.x * 2;
-        if (ImGui::GetCursorPosX() + w > tabsEnd) {
-            ImGui::TextDisabled("...");
-            style::tip("More documents: Window > Documents");
+        if (ImGui::GetCursorPosX() + w + 40 > tabsEnd) {
+            if (ImGui::BeginMenu("...")) {
+                documentList(bench);
+                ImGui::EndMenu();
+            }
             break;
         }
-        const bool active = bench.activeDocument(d->kind()) == id;
+        const bool active = target == id;
         ImGui::PushStyleColor(ImGuiCol_Button, active ? style::toVec(IM_COL32(30, 72, 70, 255))
                                                       : ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
         if (ImGui::Button(label.c_str())) {
-            bench.activate(id);
+            bench.focus(id);
         }
         ImGui::PopStyleColor();
         style::tip(std::string(kindTitle(d->kind())) + ": " + d->relativePath() +
@@ -367,7 +378,7 @@ void drawTopBar(Workbench& bench) {
         ImGui::PushStyleColor(ImGuiCol_Button, shown ? style::toVec(IM_COL32(30, 90, 86, 255))
                                                      : ImGui::GetStyleColorVec4(ImGuiCol_Button));
         if (ImGui::Button(name)) {
-            bench.showWorkspace(name);
+            bench.switchWorkspace(name);
         }
         ImGui::PopStyleColor();
         ImGui::SameLine(0, 3);

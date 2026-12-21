@@ -121,6 +121,10 @@ public:
     EditReach lastEditReach() const {
         return lastReach;
     }
+    /// @brief Switch the preview's clock and temporary edits with its owning document.
+    void useDocument(DocumentId id, double initialSeconds = 0);
+    void forgetDocument(DocumentId id);
+    void clearPlayback();
     /// @brief Preview Solo of an effect.
     void solo(std::string effectId);
     /// @brief Play the base scene as it is.
@@ -189,7 +193,7 @@ public:
     const std::vector<PreviewEvent>& events() const {
         return previewEvents;
     }
-    /// @brief Reset Scene: no preview events, live revisions folded, back to the loop's start or step 0.
+    /// @brief Clear temporary events and overrides, fold live revisions and rewind.
     void resetScene();
     /// @brief Replay to Current Time: live revisions folded into the history.
     void replayToCurrentTime();
@@ -311,6 +315,14 @@ private:
     PreviewSetup config;
     PreviewWorker worker;
     PreviewClock time{};
+    struct Playback {
+        PreviewClock clock{};
+        std::vector<PreviewOverride> values;
+        std::vector<PreviewEvent> events;
+        std::map<std::string, std::set<std::string>> muted, soloed;
+    };
+    DocumentId owner = 0;
+    std::map<DocumentId, Playback> parked;
     SeedControl seedControl{};
     QualityChoice chosen{};
     PreviewScene base{};

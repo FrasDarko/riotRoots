@@ -11,6 +11,9 @@ Json sessionToJson(const EditorSession& s) {
     j["contentRoot"] = s.contentRoot;
     j["openDocuments"] = s.openDocuments;
     j["activeDocument"] = s.activeDocument;
+    j["activeDocuments"] = s.activeDocuments;
+    j["previewMode"] = s.previewMode;
+    j["soloEffect"] = s.soloEffect;
     j["workspace"] = s.workspace;
     j["panels"] = Json::array();
     for (const PanelState& p : s.panels) {
@@ -60,6 +63,9 @@ EditorSession sessionFromJson(const Json& j, std::vector<std::string>* problems)
     read(j, "contentRoot", s.contentRoot, problems);
     read(j, "openDocuments", s.openDocuments, problems);
     read(j, "activeDocument", s.activeDocument, problems);
+    read(j, "activeDocuments", s.activeDocuments, problems);
+    read(j, "previewMode", s.previewMode, problems);
+    read(j, "soloEffect", s.soloEffect, problems);
     read(j, "workspace", s.workspace, problems);
     if (j.contains("panels") && j["panels"].is_array()) {
         for (const Json& p : j["panels"]) {

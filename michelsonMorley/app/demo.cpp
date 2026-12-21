@@ -126,7 +126,7 @@ public:
         Document* doc = bench.store().find(document);
         switch (stage) {
         case Stage::Open:
-            document = bench.open("michelsonMorley/scenes/fog-chamber.scene.json");
+            document = bench.load("michelsonMorley/scenes/fog-chamber.scene.json");
             bench.showWorkspace("Scene");
             stage = Stage::Loaded;
             break;
@@ -290,7 +290,7 @@ public:
                 shownFrom(Stage::Step1);
                 break;
             }
-            document = bench.open("michelsonMorley/scenes/fog-chamber.scene.json");
+            document = bench.load("michelsonMorley/scenes/fog-chamber.scene.json");
             stage = Stage::Loaded;
             break;
         case Stage::Loaded:

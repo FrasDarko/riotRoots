@@ -77,12 +77,16 @@ void header(Workbench& bench) {
     ImGui::TextUnformatted(what.c_str());
     style::tip("Scene from " + preview.baseSource() +
                (scene.scaleNote.empty() ? "" : "; scale: " + scene.scaleNote));
-    ImGui::SameLine(0, 14);
-    style::faintText("camera " + std::to_string(scene.camera.viewportWidth) + "x" +
-                     std::to_string(scene.camera.viewportHeight) + " x" +
-                     std::to_string(scene.camera.zoom).substr(0, 4));
-    style::tip("The reference camera: the simulation always sees this viewport, whatever the preview's size");
-    if (const auto& r = preview.result(); r && r->frame) {
+    const float room = ImGui::GetWindowWidth() - ImGui::GetItemRectMax().x + ImGui::GetWindowPos().x;
+    if (room >= 205) {
+        ImGui::SameLine(0, 14);
+        style::faintText("camera " + std::to_string(scene.camera.viewportWidth) + "x" +
+                         std::to_string(scene.camera.viewportHeight) + " x" +
+                         std::to_string(scene.camera.zoom).substr(0, 4));
+        style::tip(
+            "The reference camera: the simulation always sees this viewport, whatever the preview's size");
+    }
+    if (const auto& r = preview.result(); room >= 490 && r && r->frame) {
         const aether::TargetPlan& plan = r->frame->plan;
         ImGui::SameLine(0, 14);
         if (plan.transferOn && plan.light.map.size.cells() > 0) {
@@ -130,7 +134,7 @@ std::string waitingText(const Workbench& bench) {
                std::to_string(p.total);
     }
     if (preview.mode() == PreviewMode::Empty) {
-        return "Open an effect from the library (double click) to see it through Aether";
+        return "Click an effect in the library to preview it";
     }
     return preview.view.renderer == Renderer::Gpu ? "Rendering the first picture (Aether's GPU passes)..."
                                                   : "Rendering the first picture (Aether's CPU reference)...";
@@ -202,7 +206,7 @@ void drawViewport(Workbench& bench) {
     ViewportFrame frame;
     frame.fit = fit;
     frame.map = picture.map;
-    frame.picture = !bench.previewTexture().empty() && fit.width > 0;
+    frame.picture = preview.mode() != PreviewMode::Empty && !bench.previewTexture().empty() && fit.width > 0;
     frame.panelMin = panelMin;
     frame.panelMax = panelMax;
     frame.draw = draw;

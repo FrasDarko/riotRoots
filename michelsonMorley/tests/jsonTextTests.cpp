@@ -61,7 +61,9 @@ MM_TEST(jsonAddMemberMatchesItsSiblings) {
     const std::string fixture = readText(aetherFixtures() / "valid/explosion.json");
     const std::string map = "effects/textures/fireball-emission-map-with-a-long-name.png";
     const std::string withMap = edited(parsed(fixture).set("/textures/0/emission", map));
-    require(withMap.find("\"padding\": 2,\n     \"emission\": \"" + map + "\"}") != std::string::npos,
+    const std::string lineEnd = fixture.find("\r\n") == std::string::npos ? "\n" : "\r\n";
+    require(withMap.find("\"padding\": 2," + lineEnd + "     \"emission\": \"" + map + "\"}") !=
+                std::string::npos,
             "the new member starts a line with the indentation of the wrapped object's last line");
     require(edited(parsed(fixture).set("/textures/0/maxMip", 3)).find("\"padding\": 2, \"maxMip\": 3}") !=
                 std::string::npos,

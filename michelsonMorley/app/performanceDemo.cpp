@@ -24,9 +24,9 @@ public:
         switch (stage) {
         case Stage::Open:
             bench.showWorkspace("Performance");
-            effectDoc = bench.open("effects/furnace-burst.json");
+            effectDoc = bench.load("effects/furnace-burst.json");
             if (mode == Mode::Profile) {
-                profileDoc = bench.open("michelsonMorley/profiles/medium.profile.json");
+                profileDoc = bench.load("michelsonMorley/profiles/medium.profile.json");
             }
             bench.layout().bottom = .46f; // room for the table or the graphs
             showPerformanceTab(bench.workspace(), mode == Mode::Profile ? 0 : 1);
