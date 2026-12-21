@@ -203,6 +203,7 @@ struct SwingState {
     std::optional<SwingQuantities> Q{}; ///< The quantities now; unset until the first wind-up.
     SwingQuantities Q0{};               ///< The quantities the wind-up started from.
     double frame = -15;                 ///< The aim the quantities are in (deg).
+    double contactB = 0;                ///< Barrel angle at contact in that plane (deg).
     StrikePlan strike{};
     bool planPending = false;      ///< A strike has started and `swingPose` has not planned its ground yet.
     std::optional<double> spin0{}; ///< The thing's angle at the strike's start (deg) for the air spin.
@@ -236,6 +237,7 @@ struct SwingPoseInput {
     /// tap would make (`swingStrikePlan`, `swingPlanBat`).
     bool wantFrame = false;
     double dtSeconds = 0;
+    double styleLevel = 0; ///< 0..1, exaggeration of the load and finish outside the hitting arc.
 };
 
 /// @brief The base pose with the swing on top: the weight, the pelvis's and the trunk's turn, the head's

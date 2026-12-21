@@ -35,6 +35,7 @@
 #include "prkos/motion/biped/pose.hpp"
 #include "prkos/motion/biped/tuning.hpp"
 
+#include <algorithm>
 #include <array>
 #include <optional>
 
@@ -61,6 +62,12 @@ struct StyleTuning {
     /// props [D].
     std::array<std::array<double, 2>, 3> zeta{{{0, 0.9}, {0.5, 0.55}, {1, 0.35}}};
     double exaggerate = 0.3; ///< The deviation's scale at level 1.
+    /// Full-scale accent of the authored stride, climb and swing. The same style
+    /// slider drives this and the upper body's springs, including at the endpoints.
+    double actionGain = 1;
+    double actionLevel(double slider) const {
+        return std::clamp(slider * actionGain, 0.0, 1.0);
+    }
     struct Hair {
         double freq = 3; ///< Hz.
         double zeta = 0.3;

@@ -98,6 +98,8 @@ struct GaitInput {
     std::optional<double> gripK{};
     /// The picture's projection for aiming the bat (`Tuning::gait.batLow.aim`); unset: `batAim`'s default.
     std::optional<math::ObliqueProjection> projection{};
+    double styleLevel = 0;     ///< 0..1, extra knee drive and arm swing, fading to zero at contact.
+    bool changingPace = false; ///< A walk/run transition, with the cycle still driven by distance.
 };
 
 /// @brief Which point of a planted foot it turns about: the heel (the heel rocker), the ball, the toe tip.

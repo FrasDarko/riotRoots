@@ -470,8 +470,7 @@ void SlopeFrame::footsteps() {
         }
         const double uP =
             std::min(1.0, ((f.wrapped ? p + 1 : p) - *f.liftPhase) / std::max(1e-6, 1 - *f.liftPhase));
-        // (a swing taken over from the last generator ends in no less than 0.12 s: its phase may be nearly
-        // over)
+        // A step inherited near the end of its phase still has at least 0.12 s to land.
         f.u = std::min({1.0, f.entry ? f.u + dt / 0.12 : 1.0, std::max(f.u + (1 - mv) * dt / C.swingT, uP)});
         // (the target is predicted anew every frame and moves on as the place the body will be at changes -
         // over a slope's top by 40 cm in a frame: the swing follows it by a critically damped spring, its x
@@ -824,6 +823,24 @@ void SlopeFrame::legsStage() {
     // its toes, its heel turned down about them - its ankle was 15 cm off for a frame)
     if (released) {
         legs();
+    }
+    // Carry the incoming knee through the first climbing step. Keep the shin's
+    // direction and the reach solver's hold when the hip is too low for the next
+    // foothold. Fade the drive before the shoe turns onto its support.
+    if (st.from && st.from->approachMs > 0 && kE < 1) {
+        const double run = smoothstep((st.from->approachMs - 1.6) / 5.4);
+        const double drive = (3 + 9 * run) * (0.6 + 0.8 * in.styleLevel) * math::bell(st.seconds / C.enterT);
+        for (const Side s : sides) {
+            const SlopeFoot& f = st.feetState[index(s)];
+            if (!f.entry || !f.drawnU || *f.drawnU >= C.anchorU) {
+                continue;
+            }
+            const double free = 1 - smoothstep(*f.drawnU / C.anchorU);
+            const Quat lift = math::rotZ(drive * free * d2r);
+            const SlopeLeg& leg = feetOut[index(s)];
+            pose.setRotation(sided(ThighR, s), leg.thigh * lift);
+            pose.setRotation(sided(ShankR, s), math::conjugate(lift) * leg.shank);
+        }
     }
 }
 

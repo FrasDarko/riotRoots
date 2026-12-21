@@ -293,6 +293,29 @@ void layers(Context& c, biped::Pose& pose) {
     fingers(c, pose);
 }
 
+// Push off the slope during the downhill turn. Apply this clearance to the drawn
+// pose after the springs so the correction does not drive the hair's acceleration.
+static void clearSlideTurn(Context& c, biped::Pose& pose) {
+    const State& s = c.S;
+    if (s.mode != Move::Slide || !s.ubBlend || !s.slide.angleRad) {
+        return;
+    }
+    const double angle = *s.slide.angleRad;
+    const double side = s.slideSide != 0 ? s.slideSide : c.p.facing;
+    const math::Vec3 normal{side * std::sin(angle), -std::cos(angle), 0};
+    const auto solved = biped::solve(c.body, pose, c.opts);
+    const double w = s.ubBlend->t / s.ubBlend->T;
+    double clearance = (10 + 5 * c.gin.styleLevel) * c.unit * math::bell(w);
+    for (const auto id : {biped::TipL, biped::TipR, biped::HeelL, biped::HeelR}) {
+        const auto pt = solved.points[id];
+        if (const auto groundY = c.smooth(pt.x, pt.y)) {
+            clearance = std::max(clearance, (pt.y - *groundY) * std::cos(angle));
+        }
+    }
+    // A separate ledge above a shoe must not pull the body off its slide.
+    pose.root = pose.root + normal * std::min(clearance, 25 * c.unit);
+}
+
 // The bat swing, an overlay on the generator's pose after the style layer (its springs would drag a 0.2 s
 // swing behind them): where a generator can swing - standing, walking, in the air - a swing under way
 // goes on; elsewhere it fades out. Then the head on the target, and the striker's track.
@@ -320,7 +343,9 @@ biped::Pose overlays(Context& c, const biped::Pose& styled) {
     pi.projection = ov.projection;
     pi.wantFrame = ov.strikeFrameWanted;
     pi.dtSeconds = c.dt;
-    const biped::Pose swung = biped::swingPose(c.body, c.tu(), c.tn.swing, S.swing, styled, pi);
+    pi.styleLevel = c.gin.styleLevel;
+    biped::Pose swung = biped::swingPose(c.body, c.tu(), c.tn.swing, S.swing, styled, pi);
+    clearSlideTurn(c, swung);
     // Her head on the target, followed in and out over ~0.15 s.
     S.lookK += ((swingOk && ov.lookTarget ? 1 : 0) - S.lookK) * (c.dt > 0 ? 1 - std::exp(-c.dt / 0.15) : 0);
     const biped::Pose shown = biped::lookAt(c.body, c.tn.look, swung, swingOk ? ov.lookTarget : std::nullopt,

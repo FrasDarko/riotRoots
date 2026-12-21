@@ -54,7 +54,14 @@ consumes (`Body::aerialStarted`, `Body::leftSlopeAtSpeed`) and writes the climb'
 | `Cartwheel` | `Body::aerialStarted` (the front aerial, or backward off a wall) | the kick foot's landing (`Gait`, `Idle`) or `Air` |
 | `Climb` | `Body::climb` on the ground, from any ground generator | the slope's top or pressing down it (`Gait` or `Idle`); a jump |
 
-The swing is an overlay: it runs while the move is `Idle`, `Gait` or `Air`; in any other it is cut off
+Pass the walk request alongside the direction in `Input`. `FixedStepLoop` takes both from the intent.
+A walk/run change in the same direction keeps the stride phase and transfers weight over 0.16 s
+into a walk or 0.19 s into a run. At the top of a climb the new gait takes its support from the last
+planted toe. The arms and trunk finish the transition over the first stride.
+
+`Overlay::styleLevel` drives the upper-body springs, knee lift, arm swing, climbing effort and the
+load and finish of a strike. Its default is 0.5. The swing is an overlay that runs while the move
+is `Idle`, `Gait` or `Air`. In any other move it is cut off
 (`SwingEvent::End` with `cut`). The look follows `Overlay::lookTarget` over ~0.15 s in the same moves.
 
 ## The pose stays with the body
@@ -96,3 +103,8 @@ the animation is meant to part from the prototype (`parted` in the test: a doubl
 30 cm and more in one frame, ground too steep to stand on) the pose is not compared; the pelvis must move
 with the box instead. `engine.animator.sanity` runs, jumps and rolls on faces of 72 to 87 degrees, with and
 without chips, and checks in every frame that the pose is a number, near the box and without jumps.
+
+`engine.animator.action` checks the solved joints at three style levels. It covers changes of pace,
+entering and leaving a climb, a strike interrupted by a climb, the free wrist on an overhead swing,
+the second hand on the grip, and the barrel's path and timing at different frame rates. The recorded
+comparisons keep the original spring levels with `StyleTuning::actionGain` at zero.

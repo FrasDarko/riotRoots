@@ -95,6 +95,7 @@ struct SlopeInput {
     std::optional<math::ObliqueProjection> projection{};
     std::optional<double> gripK{}; ///< The bat's grip share the last pose had (`Pose::gripK`); unset: none.
     std::optional<SlopeCycle> cycle{};
+    double styleLevel = 0; ///< 0..1, upper-body drive on the push to the next hold.
 };
 
 /// @brief The last pose a climb starts from. Prototype: `slopeStart`'s `prevPose`, `prevX`, `prevY`.
@@ -217,6 +218,7 @@ struct SlopeFrom {
     std::array<rig::JointParams, 14> joints{}; ///< ... and the joint parameters.
     math::Vec3 offset{};                       ///< The pelvis from the box.
     math::Vec3 velocity{};                     ///< The pelvis's speed (units/s).
+    double approachMs = 0;                     ///< Incoming gait speed before the climb took over (m/s).
 };
 
 /// @brief A foot as the last pose had it. Prototype: `st.feet0`.

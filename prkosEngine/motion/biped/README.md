@@ -73,6 +73,11 @@ position and speed (`GaitInput`, `AirInput`), the ground as a `GroundQuery`, and
 (`GaitState`, `AirState`) and the last pose's `gripK`. On leaving the ground it calls `airStart`; on
 landing `landing` once, then `gaitStart` (or the idle) with `landAt`'s absorption as the brake.
 
+Use `StyleTuning::actionLevel(slider)` for the `styleLevel` of `GaitInput`, `SlopeInput` and
+`SwingPoseInput`. The gait folds the recovering knee and the climb carries it into the first step.
+The swing shifts weight and opens the stance when standing. Its extra coil and follow-through fade
+to zero at the edges of the active arc, measured relative to the contact angle for the current aim.
+
 What several generators share lives in `src/` (namespace `prkos::biped::detail`):
 
 | Private header | Gives the generators |

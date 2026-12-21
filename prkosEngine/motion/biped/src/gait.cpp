@@ -738,7 +738,8 @@ private:
         const auto mixL = [&](double a, double b) { return a + (b - a) * lowK; };
         const auto swingArm = [&](Side s, double k, double mean, double el, double elK) {
             const double c = std::cos(2 * pi * (pR + (s == Side::Right ? 0.5 : 0)));
-            j[sided(UpperarmR, s)].x += mean + k * P.armA * c;
+            const double pump = 1 + in.styleLevel * (s == Side::Left ? 0.24 : 0.10);
+            j[sided(UpperarmR, s)].x += mean + k * P.armA * c * pump;
             rig::JointParams& fa = j[sided(ForearmR, s)];
             fa = {el + elK * k * P.elAmp * c, fa.y, fa.z};
         };
@@ -891,6 +892,12 @@ private:
             }
             hipH = hipW + (hR - hipW) * runK;
         }
+        // At double support a change of pace alters both contact angles at once.
+        // Limit that transient before solving reach and planting the stance feet.
+        if (in.changingPace && st.lastHip && dt > 0) {
+            const double step = 105 * S * dt;
+            hipH = std::clamp(hipH, *st.lastHip - step, *st.lastHip + step);
+        }
         st.lastHip = hipH;
         const double lat = (1.5 - runK) * S * (stanceR - stanceL);
         pose.joints = j;
@@ -951,8 +958,10 @@ private:
             }
             const SwingPlan& sw = info[i].plan;
             const Vec3 H = r1.bones[sided(ThighR, s)].start;
-            const double t1 = sw.ang[0];
-            const double t2 = sw.ang[1];
+            // Fold the recovering leg, keeping both the take-off and landing tangents.
+            const double drive = in.styleLevel * (1 - in.crouch) * math::bell(f.swingU) * (3 + 7 * runK);
+            const double t1 = sw.ang[0] + drive;
+            const double t2 = sw.ang[1] - 0.65 * drive;
             Vec3 ank = H + (fwd * ((T * std::sin(t1 * d2r) + Lsh * std::sin(t2 * d2r)) * S) +
                             up * (-(T * std::cos(t1 * d2r) + Lsh * std::cos(t2 * d2r)) * S));
             // Running: a clearance over the swing's second half, gone at the contact [D].

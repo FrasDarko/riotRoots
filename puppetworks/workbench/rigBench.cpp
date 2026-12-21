@@ -133,7 +133,8 @@ void RigBench::update() {
                                  .dtSeconds = lastDt_,
                                  .yawDeg = controls.facingDeg,
                                  .cheat = controls.cheat,
-                                 .base = stand_});
+                                 .base = stand_,
+                                 .styleLevel = styleTuning_.actionLevel(controls.style)});
     } else if (mode == RigMode::Idle) {
         generated = biped::idle(body_, tuning_, idleState_,
                                 {.timeSeconds = idleSeconds_,

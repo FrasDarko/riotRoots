@@ -62,3 +62,6 @@ prkos_engine_test_program(steep_face_tests steepFaceTests.cpp LIBS prkos::animat
 add_test(NAME engine.platformer.faces COMMAND steep_face_tests faces)
 set_tests_properties(engine.platformer.faces PROPERTIES TIMEOUT 120)
 add_test(NAME engine.animator.sanity COMMAND steep_face_tests sanity)
+
+prkos_engine_test_program(action_motion_tests actionMotionTests.cpp LIBS prkos::animator)
+add_test(NAME engine.animator.action COMMAND action_motion_tests)
