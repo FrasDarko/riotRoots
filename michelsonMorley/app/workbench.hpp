@@ -46,6 +46,7 @@
 ///   if (bench.requestQuit()) { ... }                 // false: a dialog asks about unsaved documents first
 /// @endcode
 #pragma once
+#include "app/compare.hpp"
 #include "app/options.hpp"
 #include "app/preview.hpp"
 #include "app/workspace.hpp"
@@ -188,6 +189,10 @@ public:
     view::ScreenTexture& previewTexture() {
         return *previewPicture;
     }
+    /// @return The A/B comparison (11): shared by every workspace, updated after the preview each frame.
+    CompareBench& compare() {
+        return *comparer;
+    }
 
     // ---- Workspaces -------------------------------------------------------------------------------------
     const std::vector<std::unique_ptr<Workspace>>& workspaces() const {
@@ -324,6 +329,7 @@ private:
     EffectSources effectSources;
     Preview previewRun;
     std::unique_ptr<view::ScreenTexture> previewPicture;
+    std::unique_ptr<CompareBench> comparer;
     std::uint64_t textures = 0;
     bool deviceLost = false;
 

@@ -74,8 +74,13 @@ struct PreviewView {
     bool sceneLights = true;
     bool effectLights = true;
     bool directParticles = true;
+    bool prerendered = true; ///< Textured sprites (atlas, flipbook cells) drawn.
     std::optional<WorldPoint> probe{};
     ChannelScale scale{};
+    /// With the Final channel: the linear HDR before exposure and tone mapping (`displayLinearHdr`).
+    bool linearHdr = false;
+    /// The picture without overlays (handles, outlines, the grid, labels): the clean view of 06.2.
+    bool clean = false;
     bool operator==(const PreviewView&) const = default;
 };
 
@@ -214,6 +219,26 @@ public:
         return obstaclesOn;
     }
 
+    // ---- Comparison runs (11.2) --------------------------------------------------------------------------
+    /// @brief Run a request of the comparison (a preset's variant, A again) on the preview's worker. While
+    /// it is out the preview submits none of its own, keeps showing its last picture and never takes a
+    /// comparison result for its own; Inspect Lighting ends (the run replaces the kept state). One at a
+    /// time: a new one replaces the one out. @return Its generation.
+    std::uint64_t runAside(PreviewRequest request);
+    /// @return The published result of the comparison's request, or null while it runs.
+    const std::shared_ptr<const PreviewResult>& asideResult() const {
+        return asideDone;
+    }
+    /// @brief Back to the preview's own requests: the next update submits the current one again.
+    void endAside();
+    bool runningAside() const {
+        return asideOut != 0;
+    }
+    /// @return The request the shown result answers while `current()` (Pin A, B = current).
+    const PreviewRequest& submittedRequest() const {
+        return lastRequest;
+    }
+
     // ---- Each frame -------------------------------------------------------------------------------------
     /// @brief Steps 1 to 4 of the file comment. Never blocks.
     void update(double frameSeconds, const DocumentStore& store, const Catalog& catalog,
@@ -309,6 +334,10 @@ private:
     ClockTick tick{};
 
     std::shared_ptr<const PreviewResult> shown{};
+    PreviewRequest lastRequest{};
+    std::uint64_t asideOut = 0;                 ///< The comparison's request out, or 0.
+    std::set<std::uint64_t> asideGenerations{}; ///< The comparison's requests: never the shown result.
+    std::shared_ptr<const PreviewResult> asideDone{};
     std::uint64_t pictureKey = 0;
     DisplayImage image{};
     std::uint64_t imageSerial = 0;

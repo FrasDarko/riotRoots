@@ -148,6 +148,9 @@ struct RenderRequest {
     bool sceneLights = true;
     bool effectLights = true;    ///< Lights of effects and the light particles put into the plane.
     bool directParticles = true; ///< Sprites, trails and beams drawn.
+    /// Textured sprites (atlas and flipbook cells) drawn; off leaves only them out (soft dots stay), so
+    /// hiding a flame's texture is not switching off its emission (06.2).
+    bool prerendered = true;
     /// The picture's own quality: the output and transfer images are planned with it instead of the
     /// scenario's (a cheaper picture while playing). The simulation keeps the scenario's quality, so this
     /// never changes the history; the frame's notes say so. Empty: the scenario's quality.

@@ -246,13 +246,6 @@ std::string documentLabel(const Document& d) {
     return label;
 }
 
-void drawNotBuilt(const char* what, const char* why) {
-    ImGui::PushStyleColor(ImGuiCol_Text, style::warning);
-    ImGui::TextWrapped("~ %s: not in this build yet", what);
-    ImGui::PopStyleColor();
-    style::note(why);
-}
-
 void drawTopBar(Workbench& bench) {
     takeFileAnswers(bench);
     ImGui::PushStyleColor(ImGuiCol_Text, style::teal);

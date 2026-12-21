@@ -27,6 +27,10 @@
 /// are made again and the same picture returns without a replay |
 /// | `device-lost` | the same flash with `power` changed; pushes `SDL_EVENT_RENDER_DEVICE_LOST`: drawing
 /// stops, the modified document is written as a recovery draft, a scripted run quits |
+/// | `lighting` | the Fog Chamber's three-slit wall at the flash in the Lighting workspace: channel Light
+/// (raw R-HRC), the probe behind the wall at (3, 0) | | `compare` | the same flash: A ambient fog against B
+/// R-HRC (and no medium) at the same step, split in the viewport | | `experiment` | the first experiment of
+/// 06.3, steps 1 and 2 (the full wall and its measured check) |
 ///
 /// @code
 ///   std::unique_ptr<Demo> demo = makeDemo("effect", options);   // null for an unknown name

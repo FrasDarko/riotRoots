@@ -3,6 +3,7 @@
 #include "app/demo.hpp"
 #include "app/layout.hpp"
 #include "app/workbench.hpp"
+#include "studio/lighting.hpp"
 
 #include "prkos/aether/reference.hpp"
 #include "prkos/platform/graphicsDevice.hpp"
@@ -27,7 +28,6 @@
 namespace michelsonMorley {
 namespace {
 namespace platform = prkos::platform;
-namespace aether = prkos::aether;
 
 /// The user's folder for drafts, thumbnails, diagnostics and the session; a temporary one with
 /// --no-session, removed at exit.
@@ -80,14 +80,12 @@ void applyOptions(Workbench& bench, const Options& options) {
         bench.preview().clock().seekStep(*options.step);
     }
     if (!options.channel.empty()) {
-        bool known = false;
-        for (int v = 0; v <= int(aether::View::Bloom); ++v) {
-            if (options.channel == aether::viewName(aether::View(v))) {
-                bench.preview().view.channel = aether::View(v);
-                known = true;
-            }
-        }
-        if (!known) {
+        if (const std::optional<LightingChannel> channel = channelNamed(options.channel)) {
+            const ChannelInfo& info = channelInfo(*channel);
+            bench.preview().view.channel = info.view;
+            bench.preview().view.linearHdr = *channel == LightingChannel::LinearHdr;
+            bench.preview().view.clean = *channel == LightingChannel::Clean;
+        } else {
             bench.note("Unknown channel '" + options.channel + "' (--channel): showing Final",
                        Message::Level::Warning);
         }
