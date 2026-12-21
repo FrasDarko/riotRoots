@@ -1,0 +1,141 @@
+# MichelsonMorley
+
+The desktop workbench of Aether effects: write an effect, put it in a preview scene with walls, slits and
+lights, look at how Aether's light travels through the medium, compare two settings side by side, and
+measure what a profile costs. It edits the same JSON the runtime loads (`prkos.aether.effect/1`) and runs
+the effects on Aether itself (`prkos::aether`): the library, the simulation, the planner and the CPU
+reference of the light transport. It holds no second copy of Aether's rules.
+
+**Not registered yet.** No preset of the workspace builds MichelsonMorley or Aether: see "Building and
+connecting it" below for the exact place. Once registered, it runs from the release build like the other
+tools:
+
+```sh
+build/release/bin/michelson-morley                               # the session's documents and workspace
+build/release/bin/michelson-morley --open effects/furnace-burst.json --step 9
+build/release/bin/michelson-morley --workspace lighting --open michelsonMorley/scenes/fog-chamber.scene.json
+build/release/bin/michelson-morley --no-session --demo slit-wall --frames 240 --capture slit.png
+```
+
+Options: `--content <folder>` (the content root), `--open <file>` (relative to the content root,
+repeatable), `--workspace effect|scene|lighting|performance`, `--step <k>` (pause at step k),
+`--channel <name>`, `--frames <n>` (that many frames, then quit), `--hidden`, `--capture <png>` (the window
+after the last frame), `--clean-capture <png>` (the preview alone, without handles), `--demo <name>` (a
+scripted flow for pictures, listed in [app/README.md](app/README.md)), `--no-session`, `--version`.
+
+The content root is `--content` when given, else the one the session remembers, else this checkout's
+`assets/` (compiled in). It edits the sources, never the copy staged beside the executable.
+
+```
+michelsonMorley/
+  studio/   head-less, unit-tested, no SDL or ImGui: documents, history, saving and reloading, the
+            catalog, preview scenes, obstacles and their masks, the clock, the preview run on Aether,
+            display, profiles, comparisons, measurements, recovery, the session
+  view/     the SDL side: pictures decoded for Aether, preview images on the window's compositor, dialogs
+  panels/   one file per panel or bar, drawn with Dear ImGui; one file per workspace
+  app/      main(), the command line, the window and its frame loop, the workbench that wires the studio
+            together, the preview as the window runs it, scripted demos
+  tests/    the studio's unit tests (`MM_TEST`) and the window's smoke tests (label `gui`)
+```
+
+The generic widgets (the ImGui lifetime, the graph editor, the parameter panel) are the
+[toolkit](../toolkit/README.md)'s, shared with Foundry and Puppetworks.
+
+## The workspaces
+
+**Effect.** The effect's tree (parameters, textures, emitters, lights, medium events), the Inspector in
+three modes (Artist with the effect's parameters, Advanced with every field of Aether's schema, Text), the
+texture panel with its flipbook frames, the effect's timeline with a curve editor. A field that does not
+validate keeps the last valid preview and shows Aether's message on the field.
+
+**Scene.** The preview scene (`michelson-morley.scene/1`): instances of effects with their values,
+obstacles (block, disc, segment, polygon, grating, slit wall) with their roles for light, collision and the
+front mask, lights, fog, the camera, tracks and events. Viewport tools select, move, rotate, scale and add
+obstacles. An edit on a paused frame offers Inspect Lighting (the same simulation step with the new
+obstacles) or a replay from step 0.
+
+**Lighting.** The channels of Aether's reference (Final, HDR, Emission, Coverage, Density, Velocity,
+Transmittance, raw R-HRC light, lit fog, the sharp and soft layers, bloom), each with its display scale;
+the contribution switches with their owner; the display settings, applied once; the pixel probe on a
+paused frame; a guided first experiment from a uniform medium to a slit wall; A/B comparison with the
+differing inputs listed before the pictures, and a clean PNG with a JSON of its inputs.
+
+**Performance.** The quality profile: every target Aether plans, requested against accepted with the
+reason of each difference, the memory budget and the quality step, applied with Apply and kept on a
+refusal; profiles are documents (`michelson-morley.profile/1`). Performance Lab runs series of 1 to 100
+instances on its own thread and reports P50, P95, P99 and the maximum, as CSV and JSON.
+
+## Files
+
+| Where | What |
+| --- | --- |
+| `assets/effects/` | the effects and their textures (`textures/README.md` says which pictures are placeholders) |
+| `assets/michelsonMorley/scenes/` | the starting preview scenes |
+| `assets/michelsonMorley/profiles/` | quality profiles |
+| the user's folder (`SDL_GetPrefPath("SeedAndSprocket", "MichelsonMorley")`) | the session, recovery drafts, thumbnails, diagnostics, captures, measurement reports |
+
+Saving writes a temporary file and renames it, after checking that the file on disk is still the revision
+the document started from. A file changed outside is adopted when there are no local edits and opens the
+conflict dialog when there are.
+
+## Versions it reads
+
+| Document | Schema | A newer one |
+| --- | --- | --- |
+| effect | `prkos.aether.effect/1`, Aether's own (`prkosEngine/aether/schema/effect.schema.json`, compiled in) | opens read only, with the reason |
+| preview scene | `michelson-morley.scene/1` | opens read only |
+| quality profile | `michelson-morley.profile/1` | opens read only |
+| session, drafts, diagnostics | `michelson-morley.session/1`, `.draft/1`, `.diagnostics/1` | what can be read is used |
+
+It builds with the workspace's SDL 3 and Dear ImGui 1.91.9 (the toolkit's).
+
+## Working with an AI tool in VS Code
+
+The tool writes the effect's JSON; MichelsonMorley notices the file change, validates it with Aether and
+shows it. A file that does not validate keeps the last valid preview, and every problem stays on its field
+(JSON pointer, line and column). A change outside while there are local edits opens the conflict dialog,
+which never overwrites either text silently. For the tool, Edit > Diagnostics... copies a report to the
+clipboard or exports it to the user's folder: the schema, revisions, every problem by field, the checks
+Aether could not run, what the app can and cannot do, and the preview's seed and step, with no absolute
+paths. `aether-validate <effect.json>` runs the same validator from the command line.
+
+## What it does not show
+
+The preview is Aether's CPU reference, not the game's renderer. Where a feature needs something Aether
+does not have yet, the window shows it disabled with the reason instead of imitating it:
+
+- GPU times: the GPU passes have no runner, and SDL3 GPU has no timer queries. GPU columns read N/A.
+- 3D shadows, 3D surfaces, `alsoIn3D` and the 3D shadow resolution of a profile: no link to the 3D
+  renderer.
+- Temporal filtering, the upscaling switch and overdraw: not in Aether's CPU reference (the 1:1 light
+  source channel is offered instead of the upscaling switch).
+- Separate obstacles for particles and for the flow: Aether takes one collision mask.
+- Restoring a frame: Aether has no snapshot, so a jump replays from step 0.
+- Textured particles in the CPU reference: splats are drawn without their atlas.
+- The probe's sample id: Aether's reference frame has no id per cell.
+- Aether's measured memory: its telemetry repeats the plan, so memory is shown as planned (an estimate)
+  beside the whole process's measured memory.
+- A budget from SOKRAT: none is connected; profiles are local and say so.
+- Bloom, exposure and tone mapping are owned by the preview, because no game renderer is connected.
+
+Times measured here are times of the CPU reference on this computer. They are no evidence of the game's
+frame time.
+
+## Building and connecting it
+
+MichelsonMorley and Aether are not registered in the workspace build yet. Until they are, build them with a
+wrapper that adds `prkosEngine`, `prkosEngine/aether`, the toolkit and this folder. To register them:
+
+- `prkosEngine/CMakeLists.txt`: Aether's registration, as [aether/README.md](../prkosEngine/aether/README.md)
+  says (`add_subdirectory(aether)`, `prkos::aether` in `prkos_engine`).
+- `CMakeLists.txt`: `option(PRKOS_BUILD_MICHELSON_MORLEY "Build the MichelsonMorley effect workbench" ON)`,
+  the toolkit added when it is on, and `add_subdirectory(michelsonMorley)` after the toolkit.
+- `tools/checkLayers.py`: `"aether": {"core", "math", "geometry"}` in `ENGINE_MODULES`; a
+  `MICHELSON_MORLEY_FOLDERS` table checked with `check_application`: `studio` none, `view` studio,
+  `panels` and `app` studio, view and each other (the panels draw the workbench of `app/`, and the demos
+  and the layout use the panels), `tests` studio; `studio` kept head-less (no SDL, no ImGui, only the
+  toolkit's head-less headers).
+- `docs/ARCHITECTURE.md` and `STATUS.md`: the new product.
+
+The tests are named `michelsonMorley.studio.<case>`, one per `MM_TEST` in `tests/*Tests.cpp`; the window's
+smoke tests carry the label `gui`, skip without a desktop (exit 77) and run one at a time.

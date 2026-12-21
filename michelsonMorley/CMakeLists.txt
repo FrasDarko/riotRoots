@@ -9,7 +9,7 @@
 #   tests/    the studio's unit tests and the window's smoke test
 #
 # Sources include each other relative to this folder, e.g. #include "studio/effectDocument.hpp".
-# Not registered in the workspace yet: see README.md, "Connecting it".
+# Not registered in the workspace yet: see README.md, "Building and connecting it".
 set(MICHELSON_MORLEY_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 
 find_package(Threads REQUIRED)
