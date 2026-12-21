@@ -31,7 +31,7 @@ void Cast::dress(const play::Session& session, prkos::WorldPoint originM, const 
     }
     if (show.crawlers) {
         for (int i = 0; i < session.crawlerCount(); ++i) {
-            machines_.dress(session.crawler(i).pose(), next());
+            machines_.dress(session.crawler(i).drawnPose(), next());
         }
     }
     // The palettes of the seeds, one joint each: the pod turned by its spin about the axis away from the

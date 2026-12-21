@@ -427,30 +427,38 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
         b->intent = b->intentFor(b->buttons);
     }
 
-    // The fixed steps: the programs asked, then every batter's body, then the seeds. (The Crawlers move once
-    // a frame, below, by what their programs asked last.)
+    // Each program's command belongs to one fixed step, including on frames with several steps.
+    const auto stepCrawler = [&](std::size_t c, double seconds) {
+        crawlers_[c].fixedStep(seconds, crawlerButtons_[c], *arena_, T.crawler, T.batter.model,
+                               T.batter.projection);
+    };
     accumulator_ += dt;
-    while (accumulator_ >= STEP) {
+    // At 144 Hz six frames add up to five ticks within rounding error.
+    while (accumulator_ + 1e-12 >= STEP) {
         askPrograms();
         for (auto& b : batters_) {
             b->fixedStep(b->intent, level_, *arena_, STEP);
         }
+        for (std::size_t c = 0; c < crawlers_.size(); ++c) {
+            stepCrawler(c, STEP);
+        }
         seeds_.step(STEP, *arena_, events_);
-        accumulator_ -= STEP;
+        accumulator_ = std::max(0.0, accumulator_ - STEP);
         ++stepCount_;
     }
     simSeconds_ += dt;
     const double alpha = accumulator_ / STEP;
     seeds_.interpolate(alpha);
 
-    // The batters animated, the Crawlers stepped.
+    // The same fraction of the last tick for all the actors.
     for (int i = 0; i < batterCount(); ++i) {
         animateBatter(i, dt, alpha);
     }
-    const auto& params = T.batter.model.params;
     for (std::size_t c = 0; c < crawlers_.size(); ++c) {
-        crawlers_[c].animate(dt, crawlerButtons_[c], *arena_, T.crawler, params.gravity, params.maxFallSpeed,
-                             T.batter.projection, STEP);
+        if (!crawlers_[c].state.hasPose) {
+            stepCrawler(c, 0);
+        }
+        crawlers_[c].interpolate(alpha);
     }
 
     // The hits: the plan's barrel since the last frame against the seeds' and the things' ways.

@@ -4,6 +4,7 @@
 #include "toolkit/paramPanel.hpp"
 #include "view/characterView.hpp"
 #include "view/playOverlay.hpp"
+#include "workbench/playInfo.hpp"
 
 #include <imgui.h>
 
@@ -267,12 +268,10 @@ std::string CoursePage::hudLine() const {
     char line[256];
     const size_t polygons = editor_.polygons().size();
     if (who && who->kind == sp::CharacterKind::Crawler && who->index < session.crawlerCount()) {
-        const prkos::crawler::Pose& pose = session.crawler(who->index).pose();
+        const prkos::crawler::Pose& pose = session.crawler(who->index).drawnPose();
         const double ca = std::cos(pose.pitchRad);
         const char* on = ca > 0.7 ? "" : ca < -0.7 ? " on the ceiling" : " on a wall";
-        const char* kind = pose.gait.kind == prkos::crawler::GaitKind::Crawl  ? "crawl"
-                           : pose.gait.kind == prkos::crawler::GaitKind::Walk ? "walk"
-                                                                              : "trot";
+        const char* kind = crawlerGaitName(pose.gait.kind);
         if (pose.air) {
             std::snprintf(line, sizeof line, "Crawler %.1f m/s  in the air   %zu obstacles",
                           pose.speed / sp::unitsPerMetre, polygons);
@@ -327,7 +326,7 @@ void CoursePage::drawView(const PageFrame& frame, ImVec2 size) {
         Vec2 target{};
         bool have = false;
         if (who->kind == sp::CharacterKind::Crawler && who->index < session.crawlerCount()) {
-            const auto& p = session.crawler(who->index).pose().position;
+            const auto& p = session.crawler(who->index).drawnPose().position;
             target = {p.x, p.y};
             have = true;
         } else if (who->kind == sp::CharacterKind::Batter && who->index < session.batterCount()) {
@@ -416,7 +415,7 @@ void CoursePage::drawView(const PageFrame& frame, ImVec2 size) {
         }
     }
     for (int i = 0; i < session.crawlerCount(); ++i) {
-        overlay.crawler(session.crawler(i).pose(), session.crawler(i).rig(), boxes_, crawlerWay_);
+        overlay.crawler(session.crawler(i).drawnPose(), session.crawler(i).rig(), boxes_, crawlerWay_);
     }
     overlay.marks(marks_, simulated);
     bool closed = true;
