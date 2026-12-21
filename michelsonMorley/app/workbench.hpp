@@ -272,6 +272,28 @@ public:
     bool requestQuit(bool automated = false);
     /// @brief The unsaved-documents dialog finished: quit (true) or stay.
     void finishQuit(bool quit);
+
+    /// @brief Read a picture again as if the watcher had seen it change (Reload of a missing picture: the
+    /// catalog, the documents that use it and the picture cache follow). Documents are not read this way:
+    /// the store adopts their content only from the watcher.
+    void reloadPicture(const std::string& relativePath);
+
+    /// @brief The renderer's device was reset (`SDL_EVENT_RENDER_DEVICE_RESET`): every texture is made again
+    /// from what it showed. The preview's last picture is kept on the CPU side, so the last step returns
+    /// without a replay.
+    void graphicsReset();
+    /// @brief The device is lost and this host cannot make it again (`SDL_EVENT_RENDER_DEVICE_LOST`, and the
+    /// renderer belongs to the platform layer): nothing is drawn any more, and every modified document is
+    /// written as a recovery draft at once. @return How many drafts were queued.
+    std::size_t graphicsLost();
+    /// @return Whether the window can still be drawn.
+    bool graphicsAvailable() const {
+        return !deviceLost;
+    }
+    /// @return Changes with every device reset: a panel that made a texture makes it again.
+    std::uint64_t textureGeneration() const {
+        return textures;
+    }
     /// @return Whether the window should close at the end of this frame.
     bool quitting() const {
         return quitNow;
@@ -282,6 +304,7 @@ public:
 private:
     void applySession();
     void watcherEvents();
+    void fileEvents(const std::vector<FileEvent>& events);
     void collectReports();
     void followSceneDocument();
     void raiseConflicts();
@@ -301,6 +324,8 @@ private:
     EffectSources effectSources;
     Preview previewRun;
     std::unique_ptr<view::ScreenTexture> previewPicture;
+    std::uint64_t textures = 0;
+    bool deviceLost = false;
 
     std::vector<std::unique_ptr<Workspace>> spaces;
     std::size_t shownSpace = 0;

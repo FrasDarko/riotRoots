@@ -57,7 +57,7 @@ double rangeHigh(const Json& effect, const Json* value, double fallback) {
     }
     if (value->is_object() && value->contains("param")) {
         for (const ArtistParameter& p : artistParameters(effect)) {
-            if (value->value("param", std::string()) == p.name) {
+            if (valueOr(*value, "param", std::string()) == p.name) {
                 return memberNumber(*value, "offset", 0) + memberNumber(*value, "scale", 1) * p.defaultValue;
             }
         }
@@ -166,7 +166,7 @@ CurveKeys readCurve(const Json* value, const Json& empty) {
     CurveKeys c;
     const Json* keys = value;
     if (value && value->is_object()) {
-        c.interpolation = value->value("interpolation", std::string("linear"));
+        c.interpolation = valueOr(*value, "interpolation", std::string("linear"));
         const auto at = value->find("keys");
         keys = at != value->end() ? &*at : nullptr;
     }
@@ -302,7 +302,10 @@ private:
         double from = 0;
     } barDrag;
     // Pictures of the texture panel.
+    void missingPicture(Workbench& bench, const Document& doc, const std::string& pointer,
+                        const std::string& path, const std::string& error);
     std::unique_ptr<view::ScreenTexture> atlas;
+    std::uint64_t atlasTextures = 0; ///< The workbench's texture generation the atlas was made in.
     std::string atlasPath;
     std::uint64_t atlasStamp = 0;
     // Popups.
@@ -1132,6 +1135,42 @@ void EffectWorkspace::textView(Workbench& bench, Document& doc) {
     style::inputLines("##text", text, {-1, -1}, ImGuiInputTextFlags_AllowTabInput);
 }
 
+void EffectWorkspace::missingPicture(Workbench& bench, const Document& doc, const std::string& pointer,
+                                     const std::string& path, const std::string& error) {
+    // 13.1: only this texture is affected; Aether refuses the effect while it is missing, so the preview
+    // keeps its last valid revision and the other documents stay usable.
+    style::badge("!", path + ": " + error + ". The preview keeps the effect's last valid revision",
+                 style::error);
+    if (ImGui::SmallButton("Reload Picture")) {
+        bench.reloadPicture(path);
+    }
+    style::tip("Read the file again (after it was added or fixed outside)");
+    ImGui::SameLine();
+    const std::filesystem::path folder = bench.contentRoot() / std::filesystem::path(path).parent_path();
+    if (ImGui::BeginCombo("##relink", "Link to another picture...")) {
+        std::error_code failed;
+        std::vector<std::string> pictures;
+        for (const auto& item : std::filesystem::directory_iterator(folder, failed)) {
+            if (item.path().extension() == ".png") {
+                pictures.push_back(contentRelative(item.path(), bench.contentRoot()));
+            }
+        }
+        std::sort(pictures.begin(), pictures.end());
+        if (pictures.empty()) {
+            ImGui::TextDisabled("no PNG in %s", contentRelative(folder, bench.contentRoot()).c_str());
+        }
+        for (const std::string& picture : pictures) {
+            if (ImGui::Selectable(picture.c_str(), false)) {
+                if (Document* editable = bench.store().find(doc.id())) {
+                    editable->setValue(pointer + "/path", picture, "Link texture to " + picture);
+                }
+            }
+        }
+        ImGui::EndCombo();
+    }
+    style::tip("Pictures in the same folder; the texture's path changes (one history entry)");
+}
+
 void EffectWorkspace::texturePanel(Workbench& bench, const Document& doc, const JsonText& json,
                                    const OutlineNode& n) {
     ImGui::Separator();
@@ -1140,7 +1179,7 @@ void EffectWorkspace::texturePanel(Workbench& bench, const Document& doc, const 
     if (!t || !t->is_object()) {
         return;
     }
-    const std::string path = t->value("path", std::string());
+    const std::string path = valueOr(*t, "path", std::string());
     const int columns = std::max(1, int(memberNumber(*t, "columns", 1)));
     const int rows = std::max(1, int(memberNumber(*t, "rows", 1)));
     const int first = int(memberNumber(*t, "first", 0));
@@ -1153,6 +1192,10 @@ void EffectWorkspace::texturePanel(Workbench& bench, const Document& doc, const 
     }
     std::shared_ptr<const view::StoredPicture> picture = bench.pictures().stored(path);
     if (!picture) {
+        if (const std::string error = bench.pictures().error(path); !error.empty()) {
+            missingPicture(bench, doc, n.pointer, path, error);
+            return;
+        }
         bench.pictures().prefetch(path, bench.jobs());
         style::faintText("decoding...");
         return;
@@ -1160,8 +1203,9 @@ void EffectWorkspace::texturePanel(Workbench& bench, const Document& doc, const 
     if (!atlas) {
         atlas = std::make_unique<view::ScreenTexture>(bench.renderer());
     }
-    if (atlasPath != path || atlasStamp != picture->stamp) {
-        atlas->upload(picture->width, picture->height, picture->rgba, t->value("sharp", false));
+    if (atlasPath != path || atlasStamp != picture->stamp || atlasTextures != bench.textureGeneration()) {
+        atlasTextures = bench.textureGeneration();
+        atlas->upload(picture->width, picture->height, picture->rgba, valueOr(*t, "sharp", false));
         atlasPath = path;
         atlasStamp = picture->stamp;
     }
@@ -1170,8 +1214,8 @@ void EffectWorkspace::texturePanel(Workbench& bench, const Document& doc, const 
         format = format.substr(16);
     }
     ImGui::TextWrapped("%d x %d px, %s, %s, %s alpha", picture->width, picture->height, format.c_str(),
-                       t->value("colourSpace", std::string("srgb")).c_str(),
-                       t->value("alpha", std::string("straight")).c_str());
+                       valueOr(*t, "colourSpace", std::string("srgb")).c_str(),
+                       valueOr(*t, "alpha", std::string("straight")).c_str());
     if (atlas->empty()) {
         ImGui::TextColored(style::toVec(style::error), "x %s", atlas->error().c_str());
         return;

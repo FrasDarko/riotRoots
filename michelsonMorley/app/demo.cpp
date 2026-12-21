@@ -289,6 +289,9 @@ std::unique_ptr<Demo> makeDemo(std::string_view name, const Options& options) {
     if (name == "slit-wall-place") {
         return std::make_unique<SceneDemo>(options, SceneDemo::Mode::SlitPlace);
     }
+    if (std::unique_ptr<Demo> device = makeDeviceDemo(name, options)) {
+        return device;
+    }
     return makePerformanceDemo(name, options);
 }
 
@@ -296,6 +299,9 @@ std::vector<std::string> demoNames() {
     std::vector<std::string> names = {"effect", "effect-fields", "effect-texture", "effect-play",
                                       "scene",  "slit-wall",     "slit-wall-place"};
     for (std::string& n : performanceDemoNames()) {
+        names.push_back(std::move(n));
+    }
+    for (std::string& n : deviceDemoNames()) {
         names.push_back(std::move(n));
     }
     return names;

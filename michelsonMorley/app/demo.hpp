@@ -23,6 +23,10 @@
 /// passes table, then a 24 MiB memory budget Aether answers with a smaller transfer (both sizes, the reason)
 /// | | `lab` | the same flash; a short Performance Lab series (control, 1, 5, 10 instances, a few frames at
 /// Low) on the lab's thread, then its graphs and percentile table |
+/// | `device-reset` | furnace-burst paused at the flash; pushes `SDL_EVENT_RENDER_DEVICE_RESET`: the textures
+/// are made again and the same picture returns without a replay |
+/// | `device-lost` | the same flash with `power` changed; pushes `SDL_EVENT_RENDER_DEVICE_LOST`: drawing
+/// stops, the modified document is written as a recovery draft, a scripted run quits |
 ///
 /// @code
 ///   std::unique_ptr<Demo> demo = makeDemo("effect", options);   // null for an unknown name
@@ -57,4 +61,7 @@ std::vector<std::string> demoNames();
 /// @brief The Performance workspace's demos, `profile` and `lab` (app/performanceDemo.cpp).
 std::unique_ptr<Demo> makePerformanceDemo(std::string_view name, const Options& options);
 std::vector<std::string> performanceDemoNames();
+/// @brief `device-reset` and `device-lost` (app/deviceDemo.cpp); nullptr for other names.
+std::unique_ptr<Demo> makeDeviceDemo(std::string_view name, const Options& options);
+std::vector<std::string> deviceDemoNames();
 } // namespace michelsonMorley

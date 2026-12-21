@@ -194,6 +194,12 @@ std::shared_ptr<const StoredPicture> PictureCache::stored(const std::string& rel
     return found != state->entries.end() ? found->second.stored : nullptr;
 }
 
+std::string PictureCache::error(const std::string& relativePath) const {
+    std::lock_guard<std::mutex> l(state->lock);
+    const auto found = state->entries.find(relativePath);
+    return found != state->entries.end() && !found->second.stored ? found->second.error : std::string();
+}
+
 void PictureCache::prefetch(const std::string& relativePath, JobQueue& jobs) const {
     {
         std::lock_guard<std::mutex> l(state->lock);

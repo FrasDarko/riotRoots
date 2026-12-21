@@ -429,11 +429,25 @@ std::filesystem::path Workbench::exportDiagnostics(DocumentId id, std::string* e
     return folder / (stem + ".json");
 }
 
-void Workbench::watcherEvents() {
-    const std::vector<FileEvent> events = fileWatcher.drain();
-    if (events.empty()) {
+void Workbench::reloadPicture(const std::string& relativePath) {
+    if (std::filesystem::path(relativePath).extension() != ".png") {
         return;
     }
+    FileEvent event;
+    event.path = normalPath(config.contentRoot / relativePath);
+    event.exists = std::filesystem::exists(event.path);
+    event.change = event.exists ? FileEvent::Change::Changed : FileEvent::Change::Removed;
+    fileEvents({event});
+}
+
+void Workbench::watcherEvents() {
+    const std::vector<FileEvent> events = fileWatcher.drain();
+    if (!events.empty()) {
+        fileEvents(events);
+    }
+}
+
+void Workbench::fileEvents(const std::vector<FileEvent>& events) {
     library.fileEvents(events);
     documents.fileEvents(events);
     for (const FileEvent& e : events) {
@@ -557,5 +571,22 @@ bool Workbench::requestQuit(bool automated) {
 void Workbench::finishQuit(bool quit) {
     requests.unsaved = false;
     quitNow = quit;
+}
+
+void Workbench::graphicsReset() {
+    ++textures;
+    previewPicture->clear();
+    previewPicture->source = ~std::uint64_t(0); // uploaded again from the kept picture
+    note("The graphics device was reset; the pictures were made again", Message::Level::Warning);
+}
+
+std::size_t Workbench::graphicsLost() {
+    if (deviceLost) {
+        return 0;
+    }
+    deviceLost = true;
+    previewPicture->clear();
+    note("The graphics device was lost: the preview is unavailable", Message::Level::Error);
+    return documents.draftModified();
 }
 } // namespace michelsonMorley

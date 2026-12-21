@@ -58,5 +58,17 @@ foreach(demo profile lab)
     set_tests_properties(michelsonMorley.gui.${demo}-demo PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
         RUN_SERIAL TRUE ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 endforeach()
+# The graphics device events (pushed by the demos, as a driver would send them): a reset makes the textures
+# again; a loss stops drawing and writes the modified document as a recovery draft before quitting.
+add_test(NAME michelsonMorley.gui.device-reset-demo
+    COMMAND michelson-morley --no-session --hidden --frames 90 --demo device-reset)
+add_test(NAME michelsonMorley.gui.device-lost-demo
+    COMMAND michelson-morley --no-session --hidden --frames 90 --demo device-lost)
+set_tests_properties(michelsonMorley.gui.device-reset-demo PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    RUN_SERIAL TRUE ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0"
+    PASS_REGULAR_EXPRESSION "graphics device reset: textures made again")
+set_tests_properties(michelsonMorley.gui.device-lost-demo PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    RUN_SERIAL TRUE ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0"
+    PASS_REGULAR_EXPRESSION "recovery drafts on disk: 1")
 add_test(NAME michelsonMorley.unknown-demo COMMAND michelson-morley --no-session --demo no-such-demo)
 set_tests_properties(michelsonMorley.unknown-demo PROPERTIES WILL_FAIL TRUE)

@@ -977,6 +977,29 @@ bool beginFields(const char* id) {
 
 // ---- The workspace ----------------------------------------------------------------------------------------
 
+/// @return Why an instance's effect cannot play, or empty. The scene runs without such an instance (13.1):
+/// the other instances, the obstacles and the documents stay usable.
+std::string missingEffect(Workbench& bench, const std::string& id) {
+    for (const DocumentId open : bench.store().documents()) {
+        const Document* d = bench.store().find(open);
+        if (d && d->kind() == DocumentKind::Effect && d->stableId() == id && d->active()) {
+            return {}; // an open document plays its active revision, saved or not
+        }
+    }
+    if (bench.catalog().scanning()) {
+        return {};
+    }
+    const CatalogEntry* entry = bench.catalog().findEffect(id);
+    if (!entry) {
+        return "no effect file has the id " + id;
+    }
+    if (!entry->valid()) {
+        return entry->relativePath + " has problems (" + std::to_string(entry->problemCount) +
+               "): Aether refuses it";
+    }
+    return {};
+}
+
 class SceneWorkspace final : public Workspace {
 public:
     SceneWorkspace() {
@@ -1365,6 +1388,7 @@ void SceneWorkspace::tree(Workbench& bench, Document& doc, const PreviewScene& s
     ImGui::Indent(10);
 
     style::heading(("Instances (" + std::to_string(scene.instances.size()) + ")").c_str());
+    bool anyMissing = false;
     for (const SceneInstance& in : scene.instances) {
         std::string text = in.id + "  " + in.effect;
         if (!in.startSeconds) {
@@ -1372,7 +1396,20 @@ void SceneWorkspace::tree(Workbench& bench, Document& doc, const PreviewScene& s
         } else if (*in.startSeconds > 0) {
             text += "  @" + formatNumber(*in.startSeconds) + " s";
         }
+        const std::string missing = missingEffect(bench, in.effect);
+        if (!missing.empty()) {
+            text += "  ! not playing";
+            anyMissing = true;
+        }
         treeRow(bench, doc, scene, {SceneItemKind::Instance, in.id}, text);
+        if (!missing.empty()) {
+            style::tip((missing + "; the scene runs without " + in.id +
+                        ". Its Inspector links it to another effect; Reload Library reads the files again")
+                           .c_str());
+        }
+    }
+    if (anyMissing && ImGui::SmallButton("Reload Library")) {
+        bench.catalog().rescan();
     }
     style::heading(("Obstacles (" + std::to_string(scene.obstacles.size()) + ")").c_str());
     ImGui::SameLine();
@@ -2128,6 +2165,14 @@ void SceneWorkspace::instanceInspector(Workbench& bench, Document& doc, const Pr
                 }
             }
             ImGui::EndCombo();
+        }
+        if (const std::string missing = missingEffect(bench, in.effect); !missing.empty()) {
+            style::badge("!", missing + ": the scene runs without this instance. Pick another effect above",
+                         style::warning);
+            if (ImGui::SmallButton("Reload Library##instance")) {
+                bench.catalog().rescan();
+            }
+            style::tip("Read the effect files again (after the file was added or fixed outside)");
         }
         f.number("Position x", in.pose.position.x, .01f, -1e4, 1e4, "%.3f m", "Move " + in.id,
                  [i](PreviewScene& s, double v) {

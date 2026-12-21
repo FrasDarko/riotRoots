@@ -79,6 +79,9 @@ public:
     std::shared_ptr<const StoredPicture> load(const std::string& relativePath) const;
     /// @return The picture as stored when it is already decoded, else null (never blocks).
     std::shared_ptr<const StoredPicture> stored(const std::string& relativePath) const;
+    /// @return Why the picture could not be decoded ("missing", not a PNG, ...), or empty: decoded, or not
+    /// tried yet.
+    std::string error(const std::string& relativePath) const;
     /// @brief Decode a picture on the job queue (nothing when it is decoded or being decoded).
     void prefetch(const std::string& relativePath, JobQueue& jobs) const;
     /// @return The picture as Aether reads it with this colour space and alpha (blocks).

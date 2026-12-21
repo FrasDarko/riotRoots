@@ -9,6 +9,7 @@
 #include "prkos/platform/window.hpp"
 #include "toolkit/uiContext.hpp"
 
+#include <backends/imgui_impl_sdlrenderer3.h>
 #include <imgui.h>
 
 #include <algorithm>
@@ -162,8 +163,35 @@ int runShell(const Options& options) {
         for (SDL_Event event; SDL_PollEvent(&event);) {
             ui.process(event);
             if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
-                bench->requestQuit(options.automated());
+                // Without a device the unsaved-documents dialog cannot be shown: the drafts are written.
+                bench->requestQuit(options.automated() || !bench->graphicsAvailable());
+            } else if (event.type == SDL_EVENT_RENDER_DEVICE_RESET && bench->graphicsAvailable()) {
+                // Every texture must be made again, Dear ImGui's font atlas included.
+                ImGui_ImplSDLRenderer3_DestroyDeviceObjects();
+                ImGui_ImplSDLRenderer3_CreateDeviceObjects();
+                bench->graphicsReset();
+                std::printf("graphics device reset: textures made again\n");
+            } else if (event.type == SDL_EVENT_RENDER_DEVICE_LOST) {
+                const std::size_t drafts = bench->graphicsLost();
+                std::fprintf(stderr,
+                             "michelson-morley: the graphics device was lost and this window cannot make it "
+                             "again; %zu modified document(s) are written as recovery drafts to %s; start "
+                             "again to recover them\n",
+                             drafts, bench->recovery().folder().string().c_str());
             }
+        }
+        if (!bench->graphicsAvailable()) {
+            // Nothing is drawn or presented any more. Jobs (the drafts), the watcher and the worker go on
+            // until the window is closed; a scripted run ends here, once the drafts are on disk.
+            SDL_Delay(16);
+            bench->update(0);
+            if (options.automated()) {
+                bench->jobs().waitIdle();
+                std::printf("recovery drafts on disk: %zu\n", bench->recovery().list().size());
+                bench->requestQuit(true);
+            }
+            running = !bench->quitting();
+            continue;
         }
         const prkos::Viewport view = window->viewport();
         if (!platform::drawable(view) || window->minimized()) {

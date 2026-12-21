@@ -1025,6 +1025,19 @@ void DocumentStore::tick(Clock::time_point now) {
     }
 }
 
+std::size_t DocumentStore::draftModified() {
+    std::size_t queued = 0;
+    for (DocumentId id : order) {
+        Document& doc = *find(id);
+        if (!doc.loadingNow && doc.modified()) {
+            writeDraft(doc, "periodic");
+            doc.lastDraftHash = doc.workingHash;
+            ++queued;
+        }
+    }
+    return queued;
+}
+
 void DocumentStore::settle() {
     for (int round = 0; round < 1000; ++round) {
         setup.jobs->waitIdle();

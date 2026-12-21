@@ -951,8 +951,8 @@ std::vector<ArtistParameter> artistParameters(const Json& effect) {
             ParameterBinding b;
             b.pointer = pointer;
             b.stablePath = stablePathOf(effect, pointer);
-            b.scale = binding->value("scale", 1.0);
-            b.offset = binding->value("offset", 0.0);
+            b.scale = valueOr(*binding, "scale", 1.0);
+            b.offset = valueOr(*binding, "offset", 0.0);
             a.bindings.push_back(std::move(b));
         }
         out.push_back(std::move(a));

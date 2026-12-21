@@ -167,6 +167,9 @@ public:
     void settle();
     /// @return Finished saves and refusals since the last call, oldest first.
     std::vector<SaveReport> takeReports();
+    /// @brief Write a periodic draft of every modified document now, not at the next autosave (the window
+    /// cannot be drawn any more, so the user cannot save). @return How many were queued.
+    std::size_t draftModified();
     /// @return Grows whenever any document's active revision changes (the preview polls it).
     std::uint64_t activeSerial() const {
         return activeChanges;
