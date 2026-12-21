@@ -131,25 +131,38 @@ void Medium::place(const PlaneRect& wanted, GridSize densitySize, GridSize veloc
     placed = true;
 }
 
-WorldPoint Medium::freeVelocity(WorldPoint p, double time) const {
+std::array<Medium::SwirlWave, 4> Medium::swirlWaves() const {
     // Four plane waves of a stream function psi; v = (dpsi/dy, -dpsi/dx) has no divergence, so the swirl
     // neither piles smoke up nor thins it out. Directions, phases and speeds come from the seed.
     static constexpr double scales[4] = {1, 1.73, 2.91, 4.37};
     static constexpr double weights[4] = {.6, .3, .15, .08};
+    std::array<SwirlWave, 4> waves{};
+    if (!(config.swirl > 0 && config.swirlSizeM > 0)) {
+        return waves;
+    }
+    for (std::uint32_t k = 0; k < 4; k++) {
+        const double angle = uniform(config.seed, 0xA1, k, Draw::Direction) * twoPi;
+        SwirlWave& w = waves[k];
+        w.phase = uniform(config.seed, 0xA1, k, Draw::Phase) * twoPi;
+        w.omega =
+            (.5 + uniform(config.seed, 0xA1, k, Draw::Speed)) * twoPi / std::max(config.swirlSeconds, 1e-3);
+        const double wave = twoPi / config.swirlSizeM * scales[k];
+        w.kx = wave * std::cos(angle);
+        w.ky = wave * std::sin(angle);
+        // Amplitude a = swirl * weight / |k| makes the speed of each wave swirl * weight; the velocity of a
+        // wave is a * (ky, -kx) * cos(...).
+        w.amplitude = config.swirl * weights[k] / wave;
+    }
+    return waves;
+}
+
+WorldPoint Medium::freeVelocity(WorldPoint p, double time) const {
     double vx = config.wind.x, vy = config.wind.y;
     if (config.swirl > 0 && config.swirlSizeM > 0) {
-        for (std::uint32_t k = 0; k < 4; k++) {
-            const double angle = uniform(config.seed, 0xA1, k, Draw::Direction) * twoPi;
-            const double phase = uniform(config.seed, 0xA1, k, Draw::Phase) * twoPi;
-            const double omega = (.5 + uniform(config.seed, 0xA1, k, Draw::Speed)) * twoPi /
-                                 std::max(config.swirlSeconds, 1e-3);
-            const double wave = twoPi / config.swirlSizeM * scales[k];
-            const double kx = wave * std::cos(angle), ky = wave * std::sin(angle);
-            // Amplitude a = swirl * weight / |k| makes the speed of each wave swirl * weight.
-            const double a = config.swirl * weights[k] / wave;
-            const double c = std::cos(kx * p.x + ky * p.y + omega * time + phase);
-            vx += a * ky * c;
-            vy -= a * kx * c;
+        for (const SwirlWave& w : swirlWaves()) {
+            const double c = std::cos(w.kx * p.x + w.ky * p.y + w.omega * time + w.phase);
+            vx += w.amplitude * w.ky * c;
+            vy -= w.amplitude * w.kx * c;
         }
     }
     return {vx, vy};

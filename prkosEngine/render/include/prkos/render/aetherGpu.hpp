@@ -5,20 +5,20 @@
 /// premultiplied linear HDR picture with its bloom share, pass by pass with the GLSL of
 /// `prkosEngine/aether/shaders`:
 ///
-/// | Pass | Shader | What it does |
-/// | --- | --- | --- |
-/// | splats | splat.vert + splat.frag | particles' light, instant density and occlusion; non-directional
-/// sources | | inputs | transferInputs.comp | masks reduced to the transfer's cells, housings of directional
-/// sources, T | | leaves, up, down, resolve (x, y) | rhrc*.comp | the light transfer (R-HRC) in both
-/// orientations | | film | aetherFullscreen.vert + fogFilm.frag | the lit fog of every output pixel | |
-/// layers | sprite.vert + sprite.frag, composite.frag | elements by layer and order, the film's halves |
+/// - splats (splat.vert, splat.frag): particles' light, instant density and occlusion, and the
+///   non-directional sources;
+/// - inputs (transferInputs.comp): masks reduced to the transfer's cells, housings of directional sources;
+/// - leaves, up, down, resolve, for x and y (rhrc*.comp): the light transfer (R-HRC) in both orientations;
+/// - film (aetherFullscreen.vert, fogFilm.frag): the lit fog of every output pixel;
+/// - layers (sprite.vert, sprite.frag, composite.frag): elements by layer and order, the film's halves.
 ///
 /// Resources are made as the plan lists them, and the plan's aliasing is kept: a resource that shares the
 /// memory of another one uses the same texture or buffer. What the CPU simulation owns comes in as data:
 /// the medium's density (its persistent smoke) is uploaded into the density history, the masks into their
 /// borrowed textures. So this renders a frame of the CPU simulation, as a game whose effects are simulated
-/// on the CPU would; the medium's own GPU step (mediumStep.comp) and GPU particles (particleStep.comp) are
-/// not run here, and the frame's notes say so.
+/// on the CPU would. The medium's own step (velocity and density, mediumStep.comp) runs on its own in
+/// `stepMedium`, from the state of a CPU `Medium` and the inputs of one fixed step; GPU particles
+/// (particleStep.comp) are not run, and the frame's notes say so.
 ///
 /// Times: SDL3 GPU has no timestamp queries. With `timePasses` every pass is submitted on its own command
 /// buffer and the time from its submission until its fence signals is measured on the CPU's steady clock:
@@ -44,6 +44,7 @@
 /// @endcode
 #pragma once
 #include "prkos/aether/gpuPlan.hpp"
+#include "prkos/aether/medium.hpp"
 #include "prkos/aether/reference.hpp"
 
 #include <SDL3/SDL.h>
@@ -96,6 +97,32 @@ struct AetherGpuFrame {
     std::string error{};
 };
 
+/// @brief What one fixed step gives the medium (`EffectSystem::lastMediumStep` gives the last one).
+struct AetherMediumInputs {
+    double dt = 1. / 60;
+    double time = 0; ///< The system's time at the end of the step.
+    std::span<const aether::MediumPush> pushes{};
+    std::span<const aether::DensitySplat> sources{};
+    const aether::CoverageMask* walls = nullptr;
+    /// Cells of the step per cell of the medium, along each axis, over the medium's own areas. 1 repeats
+    /// the CPU step; 2 is a GPU budget's grid (the planner gives the CPU medium half its cells), which
+    /// starts from the medium's fields as the GPU's bilinear filter reads them.
+    int scale = 1;
+};
+
+/// @brief One medium step on the GPU.
+struct AetherMediumStep {
+    aether::Grid<float> density{};   ///< Dynamic density after the step (with `readBack`).
+    aether::Grid<math::Vec2> flow{}; ///< The step's velocity, walls applied (with `readBack`).
+    aether::GridSize densitySize{}, velocitySize{};
+    double ms = 0;                        ///< Both passes as one submission.
+    std::vector<AetherPassTime> passes{}; ///< With `timePasses`: velocity, density.
+    double uploadMs = 0, readBackMs = 0;
+    std::vector<std::string> notes{};
+    bool ok = false;
+    std::string error{};
+};
+
 class AetherGpu {
 public:
     /// @param shaderFolder The compiled SPIR-V of Aether's shaders (`<assets>/shaders/aether`).
@@ -114,6 +141,12 @@ public:
     AetherGpuFrame render(const aether::TargetPlan& plan, const aether::FrameProducts& products,
                           const aether::Obstacles& obstacles, const aether::Medium* medium,
                           const aether::ReferenceSettings& settings, const AetherGpuOptions& options = {});
+
+    /// @brief One fixed step of the medium on the GPU (mediumStep.comp: velocity, then density), from the
+    /// state of `from` (its pushes and dynamic density) with the inputs of one step, as `Medium::step`
+    /// takes them. Blocks until the GPU has finished it.
+    AetherMediumStep stepMedium(const aether::Medium& from, const AetherMediumInputs& in,
+                                const AetherGpuOptions& options = {});
 
     /// @brief Release every resource of the last plan (the pipelines stay).
     void releaseTargets();

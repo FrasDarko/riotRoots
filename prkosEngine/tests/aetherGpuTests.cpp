@@ -5,6 +5,7 @@
 // Skipped (77) where there is no GPU device. Software Vulkan drivers (lavapipe) are accepted, so a machine
 // without a GPU runs it too: VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json picks lavapipe.
 #include "prkos/aether/library.hpp"
+#include "prkos/aether/medium.hpp"
 #include "prkos/aether/quality.hpp"
 #include "prkos/aether/reference.hpp"
 #include "prkos/aether/system.hpp"
@@ -288,6 +289,71 @@ void without(Bench& bench) {
         require(p.colour.a == 0 && p.colour.r == 0, "an empty frame is not transparent");
     }
 }
+/// One fixed step of the medium, from the same state, with walls, pushes of every kind and smoke sources:
+/// the GPU's density and flow against Medium::step's. A grid of twice the cells keeps the amount of smoke.
+void medium(Bench& bench) {
+    const PlaneRect area{0, 0, 16, 9};
+    const Wall wall(area, true);
+    Medium cpu({.wind = {.4, .1}, .swirl = .5, .swirlSizeM = 2.5, .decay = .1, .seed = 11});
+    cpu.place(area, {160, 90}, {80, 45}, false);
+    const double dt = 1. / 60;
+    std::vector<MediumPush> pushes{
+        {.kind = MediumKind::Source, .centre = {5, 4.5}, .radius = 1.5, .amount = 4},
+        {.kind = MediumKind::Vortex, .centre = {4, 4}, .radius = 2, .amount = 1.5},
+        {.kind = MediumKind::Wind, .centre = {6, 5}, .radius = 3, .amount = 1, .directionRad = .3}};
+    const std::vector<DensitySplat> sources{{.centre = {6, 3}, .radius = .3, .perSecond = 6}};
+    double time = 0;
+    for (int k = 0; k < 40; ++k) {
+        std::vector<MediumPush> now = pushes;
+        if (k == 0) {
+            now.push_back({.kind = MediumKind::Impulse, .centre = {5, 4}, .radius = 2, .amount = 2});
+        }
+        time += dt;
+        cpu.step(dt, time, now, sources, wall.mask);
+    }
+    const Medium before = cpu;
+    std::vector<MediumPush> last = pushes;
+    last.push_back({.kind = MediumKind::Shockwave,
+                    .centre = {5, 4.5},
+                    .radius = 4,
+                    .amount = 3,
+                    .ringRadius = 1.2,
+                    .width = .5,
+                    .speed = 20});
+    last.push_back({.kind = MediumKind::Hollow, .centre = {5.5, 5}, .radius = .6, .amount = .4});
+    last.push_back({.kind = MediumKind::Puff, .centre = {3, 6}, .radius = .8, .amount = 2});
+    time += dt;
+    cpu.step(dt, time, last, sources, wall.mask);
+
+    const render::AetherMediumInputs in{
+        .dt = dt, .time = time, .pushes = last, .sources = sources, .walls = &wall.mask};
+    const render::AetherMediumStep gpu = bench.gpu->stepMedium(before, in, {.timePasses = true});
+    require(gpu.ok, "the medium step failed: " + gpu.error);
+    const auto floatDiff = [](float a, float b) { return double(std::abs(a - b)); };
+    const auto vecDiff = [](math::Vec2 a, math::Vec2 b) { return math::length(a - b); };
+    const double density = relativeL1(gpu.density, cpu.density(), floatDiff);
+    const double flow = relativeL1(gpu.flow, cpu.velocity(), vecDiff);
+    std::cout << "medium: density " << percent(density) << ", flow " << percent(flow) << "; " << gpu.ms
+              << " ms, velocity " << gpu.passes[1].ms << " ms, density " << gpu.passes[2].ms << " ms\n";
+    require(density < .02, "the medium's density differs by " + percent(density));
+    require(flow < .01, "the medium's flow differs by " + percent(flow));
+
+    render::AetherMediumInputs twice = in;
+    twice.scale = 2;
+    const render::AetherMediumStep fine = bench.gpu->stepMedium(before, twice);
+    require(fine.ok && fine.densitySize == GridSize{320, 180}, "the step on twice the cells failed");
+    const auto mean = [](const Grid<float>& g) {
+        double sum = 0;
+        for (const float v : g.cells) {
+            sum += v;
+        }
+        return sum / double(std::max<std::size_t>(g.cells.size(), 1));
+    };
+    const double share = mean(fine.density) / mean(cpu.density());
+    std::cout << "medium on twice the cells: mean density " << percent(share) << " of the CPU's, " << fine.ms
+              << " ms\n";
+    require(std::abs(share - 1) < .05, "twice the cells hold " + percent(share) + " of the smoke");
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -317,6 +383,7 @@ int main(int argc, char** argv) {
             housing(bench);
             frame(bench, argv[2]);
             without(bench);
+            medium(bench);
         } catch (const std::exception& error) {
             std::cerr << error.what() << '\n';
             result = 1;

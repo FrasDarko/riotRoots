@@ -84,8 +84,9 @@ its submission until its fence signals, an upper bound of its GPU time, and says
 
 ## Not yet
 
-- The medium's own GPU step (`mediumStep.comp`) does not run: `AetherGpu` renders frames of the CPU
-  simulation and uploads its density.
+- The medium is owned by the CPU: `AetherGpu` renders frames of the CPU simulation and uploads its
+  density. Its GPU step (`mediumStep.comp`, through `AetherGpu::stepMedium`) repeats one step from the CPU
+  state, held to `Medium::step` by the GPU test, but nothing keeps the medium on the GPU from frame to frame.
 - GPU particles are planned (`gpuEligible`, `GpuBirthBatch`, `particleStep.comp`) but not drawn: their
   curves over life are not on the GPU. All particles run on the CPU.
 - The textures' maps (emission, density, occlusion) are validated but the CPU reference uses a soft disc

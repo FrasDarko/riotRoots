@@ -31,6 +31,7 @@
 #include "prkos/aether/types.hpp"
 #include "prkos/math/vector.hpp"
 
+#include <array>
 #include <cstdint>
 #include <span>
 
@@ -105,11 +106,24 @@ public:
     /// grid).
     WorldPoint freeVelocity(WorldPoint p, double time) const;
 
+    /// @brief One of the swirl's four plane waves: at a point and time it adds
+    /// `amplitude * (ky, -kx) * cos(kx x + ky y + omega t + phase)`, m/s.
+    struct SwirlWave {
+        double kx = 0, ky = 0, amplitude = 0, omega = 0, phase = 0;
+    };
+    /// @return The swirl's waves (all with amplitude 0 when there is no swirl); `freeVelocity` is the wind
+    /// plus their sum, and a GPU step takes them as they are.
+    std::array<SwirlWave, 4> swirlWaves() const;
+
     const Grid<float>& density() const {
         return dynamic;
     }
     const Grid<math::Vec2>& velocity() const {
         return flow;
+    }
+    /// @return The effects' pushes on the velocity grid, as the next step starts from them.
+    const Grid<math::Vec2>& pushes() const {
+        return push;
     }
     const LatticeGrid& densityGrid() const {
         return densityLattice;

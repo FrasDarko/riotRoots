@@ -96,6 +96,18 @@ Vec4 rectOf(const aether::PlaneRect& r) {
     return {float(r.left), float(r.top), float(r.width()), float(r.height())};
 }
 
+struct MediumPushBlock {
+    Vec4 kind, place, speed;
+};
+constexpr int maxMediumPushes = 32;
+struct MediumBlock {
+    IVec4 mode, counts;
+    Vec4 grid, velocityGrid, shift, wallArea, wind, limits;
+    Vec4 waves[4];
+    MediumPushBlock pushes[maxMediumPushes];
+};
+static_assert(sizeof(MediumBlock) == 16 * (12 + 3 * maxMediumPushes));
+
 struct SplatRecord {
     Vec4 place, shape, emission, cover;
 };
@@ -255,7 +267,7 @@ struct AetherGpu::State {
     std::filesystem::path folder;
     std::string error;
 
-    Compute inputs, leaves, up, down, resolve;
+    Compute inputs, leaves, up, down, resolve, medium;
     Graphics splat, film, sprite, composite;
     Sampler linear, nearest;
     Texture zeroR8, zeroRgba;
@@ -282,6 +294,17 @@ struct AetherGpu::State {
     std::uint32_t splatBytes = 0, spriteBytes = 0;
     TransferBuffer upload, download;
     std::uint32_t uploadBytes = 0, downloadBytes = 0;
+
+    // The medium step's own images: the medium's fields as uploaded, and this step's.
+    struct MediumImages {
+        Texture lastPush, lastDensity, push, flow, density, spare;
+        aether::GridSize lastPushSize{}, lastDensitySize{}, velocity{}, densitySize{};
+        Mask walls;
+        Buffer splats;
+        std::uint32_t splatBytes = 0;
+        TransferBuffer upload, download;
+        std::uint32_t uploadBytes = 0, downloadBytes = 0;
+    } mediumImages;
 
     struct Atlas {
         Texture texture;
@@ -418,6 +441,7 @@ struct AetherGpu::State {
         up = compute("rhrcUp.comp", 0, 0, 0, 1, 64, 1);
         down = compute("rhrcDown.comp", 0, 2, 0, 1, 64, 1);
         resolve = compute("rhrcResolve.comp", 0, 1, 1, 0, 8, 8);
+        medium = compute("mediumStep.comp", 3, 1, 3, 0, 8, 8);
 
         const auto blend = [](SDL_GPUTextureFormat format, SDL_GPUBlendFactor src, SDL_GPUBlendFactor dst) {
             SDL_GPUColorTargetDescription d{};
@@ -664,8 +688,9 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
             out.notes.push_back("obstacle shapes are not drawn on the GPU: give them as masks (" +
                                 std::to_string(obstacles.shapes.size()) + " left out)");
         }
-        out.notes.push_back("medium and particles simulated on the CPU: the density history is uploaded, "
-                            "mediumStep.comp and particleStep.comp do not run");
+        out.notes.push_back(
+            "medium and particles simulated on the CPU: the density history is uploaded; "
+            "the medium's GPU step runs on its own (stepMedium), particleStep.comp not at all");
 
         const aether::GridMap& outMap = plan.composite.map;
         const aether::GridSize outSize = outMap.size;
@@ -1519,7 +1544,9 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
         }
         for (const aether::GpuPass& p : out.plan.passes) {
             if (p.name == "velocity" || p.name == "density") {
-                out.notes.push_back("pass '" + p.name + "' not run: the CPU medium's density is uploaded");
+                out.notes.push_back("pass '" + p.name +
+                                    "' not in the frame: the CPU medium's density is uploaded (stepMedium "
+                                    "runs it on its own)");
             }
         }
 
@@ -1604,6 +1631,320 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                 }
             }
             SDL_UnmapGPUTransferBuffer(device, s.download.get());
+            out.readBackMs += msSince(t0);
+        }
+        out.ok = true;
+    } catch (const std::exception& e) {
+        out.error = e.what();
+        out.ok = false;
+    }
+    return out;
+}
+
+AetherMediumStep AetherGpu::stepMedium(const aether::Medium& from, const AetherMediumInputs& in,
+                                       const AetherGpuOptions& options) {
+    AetherMediumStep out;
+    if (!ready()) {
+        out.error = state->error;
+        return out;
+    }
+    const aether::Grid<float>& lastDensity = from.density();
+    const aether::Grid<math::Vec2>& lastPush = from.pushes();
+    if (lastDensity.size.cells() == 0 || lastPush.size.cells() == 0 || !(in.dt > 0)) {
+        out.error = "the medium has no grids yet (place it first) or the step is empty";
+        return out;
+    }
+    State& s = *state;
+    SDL_GPUDevice* device = s.device;
+    for (const SDL_GPUTextureFormat f :
+         {SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, SDL_GPU_TEXTUREFORMAT_R16_FLOAT}) {
+        if (!SDL_GPUTextureSupportsFormat(device, f, SDL_GPU_TEXTURETYPE_2D,
+                                          SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE)) {
+            out.error = "this GPU cannot write half-float images from a compute shader (rg16f, r16f)";
+            return out;
+        }
+    }
+    try {
+        const Clock::time_point recordStart = Clock::now();
+        const int scale = std::clamp(in.scale, 1, 8);
+        const aether::GridMap& dmap = from.densityGrid().map;
+        const aether::GridMap& vmap = from.velocityGrid().map;
+        out.densitySize = {lastDensity.size.width * scale, lastDensity.size.height * scale};
+        out.velocitySize = {lastPush.size.width * scale, lastPush.size.height * scale};
+        const double densityCell = dmap.cellWidth() / scale, velocityCell = vmap.cellWidth() / scale;
+        State::MediumImages& m = s.mediumImages;
+
+        // Images: made again when a size changes.
+        const SDL_GPUTextureFormat rg = SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT,
+                                   r16 = SDL_GPU_TEXTUREFORMAT_R16_FLOAT;
+        if (!m.lastPush || !(m.lastPushSize == lastPush.size)) {
+            m.lastPush = s.makeTexture(rg, lastPush.size, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+            m.lastPushSize = lastPush.size;
+        }
+        if (!m.lastDensity || !(m.lastDensitySize == lastDensity.size)) {
+            m.lastDensity = s.makeTexture(r16, lastDensity.size, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+            m.lastDensitySize = lastDensity.size;
+        }
+        if (!m.push || !(m.velocity == out.velocitySize)) {
+            m.push = s.makeTexture(rg, out.velocitySize, SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE);
+            m.flow = s.makeTexture(rg, out.velocitySize,
+                                   SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+            m.velocity = out.velocitySize;
+        }
+        if (!m.density || !(m.densitySize == out.densitySize)) {
+            m.density = s.makeTexture(r16, out.densitySize, SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE);
+            m.densitySize = out.densitySize;
+        }
+        if (!m.spare) {
+            // The density pass samples the flow, so the flow's storage slot holds this instead.
+            m.spare = s.makeTexture(rg, {1, 1}, SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE);
+        }
+
+        // Uploads: the medium's pushes and density, the walls, the smoke sources.
+        std::vector<std::uint8_t> staging;
+        std::vector<std::pair<SDL_GPUTexture*, std::pair<std::uint32_t, aether::GridSize>>> textureUploads;
+        {
+            const std::uint32_t offset = std::uint32_t(staging.size());
+            staging.resize(staging.size() + lastPush.size.cells() * 4);
+            auto* h = reinterpret_cast<std::uint16_t*>(staging.data() + offset);
+            for (std::size_t k = 0; k < lastPush.cells.size(); ++k) {
+                h[2 * k] = toHalf(float(lastPush.cells[k].x));
+                h[2 * k + 1] = toHalf(float(lastPush.cells[k].y));
+            }
+            textureUploads.push_back({m.lastPush.get(), {offset, lastPush.size}});
+        }
+        {
+            const std::uint32_t offset = std::uint32_t(staging.size());
+            staging.resize(staging.size() + lastDensity.size.cells() * 2);
+            auto* h = reinterpret_cast<std::uint16_t*>(staging.data() + offset);
+            for (std::size_t k = 0; k < lastDensity.cells.size(); ++k) {
+                h[k] = toHalf(std::max(lastDensity.cells[k], 0.f));
+            }
+            textureUploads.push_back({m.lastDensity.get(), {offset, lastDensity.size}});
+        }
+        const bool hasWalls = in.walls && !in.walls->empty();
+        if (hasWalls) {
+            s.uploadMask(*in.walls, m.walls, staging, textureUploads);
+        }
+        staging.resize((staging.size() + 15) & ~std::size_t(15));
+        const std::uint32_t splatsAt = std::uint32_t(staging.size());
+        std::vector<Vec4> sources;
+        for (const aether::DensitySplat& d : in.sources) {
+            sources.push_back({float(d.centre.x), float(d.centre.y), float(d.radius), float(d.perSecond)});
+        }
+        const std::uint32_t splatBytes = std::uint32_t(sources.size() * sizeof(Vec4));
+        staging.resize(staging.size() + splatBytes);
+        if (splatBytes) {
+            std::memcpy(staging.data() + splatsAt, sources.data(), splatBytes);
+        }
+        if (!m.splats || m.splatBytes < splatBytes) {
+            m.splatBytes = std::max<std::uint32_t>(splatBytes * 2, 4096);
+            m.splats = s.makeBuffer(m.splatBytes, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ);
+        }
+        if (!m.upload || m.uploadBytes < staging.size()) {
+            m.uploadBytes = std::uint32_t(std::max<std::size_t>(staging.size() * 2, 1 << 16));
+            SDL_GPUTransferBufferCreateInfo info{};
+            info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+            info.size = m.uploadBytes;
+            m.upload = TransferBuffer(SDL_CreateGPUTransferBuffer(device, &info), {device});
+            if (!m.upload) {
+                throw std::runtime_error(std::string("make the medium's upload buffer: ") + SDL_GetError());
+            }
+        }
+        {
+            void* mapped = SDL_MapGPUTransferBuffer(device, m.upload.get(), true);
+            if (!mapped) {
+                throw std::runtime_error(std::string("map the medium's upload buffer: ") + SDL_GetError());
+            }
+            std::memcpy(mapped, staging.data(), staging.size());
+            SDL_UnmapGPUTransferBuffer(device, m.upload.get());
+        }
+
+        // The uniform block of both passes.
+        MediumBlock u{};
+        const aether::MediumSettings& cfg = from.settings();
+        int pushes = int(in.pushes.size());
+        if (pushes > maxMediumPushes) {
+            out.notes.push_back(std::to_string(pushes - maxMediumPushes) + " pushes beyond the first " +
+                                std::to_string(maxMediumPushes) + " left out");
+            pushes = maxMediumPushes;
+        }
+        for (int k = 0; k < pushes; ++k) {
+            const aether::MediumPush& p = in.pushes[std::size_t(k)];
+            u.pushes[k].kind = {float(int(p.kind)), float(p.amount), float(p.radius), float(p.directionRad)};
+            u.pushes[k].place = {float(p.centre.x), float(p.centre.y), float(p.ringRadius), float(p.width)};
+            u.pushes[k].speed = {float(p.speed), 0, 0, 0};
+        }
+        u.counts = {int(sources.size()), hasWalls ? 1 : 0, 0, 0};
+        u.velocityGrid = {float(vmap.area.left), float(vmap.area.top), float(velocityCell), 0};
+        u.shift = {0, 0, 0, 0}; // the CPU medium has been placed for this frame already
+        u.wallArea = hasWalls ? rectOf(paddedArea(*in.walls)) : Vec4{0, 0, 1, 1};
+        u.wind = {float(cfg.wind.x), float(cfg.wind.y), float(cfg.pushFade), float(cfg.decay)};
+        u.limits = {float(cfg.maxDensity), 0, 0, 0};
+        const std::array<aether::Medium::SwirlWave, 4> waves = from.swirlWaves();
+        for (std::size_t k = 0; k < 4; ++k) {
+            // The phase now, in double and reduced, so that a long time loses nothing in float.
+            const double phase = std::fmod(waves[k].omega * in.time + waves[k].phase, 2 * pi);
+            u.waves[k] = {float(waves[k].kx), float(waves[k].ky), float(waves[k].amplitude), float(phase)};
+        }
+        SDL_GPUSampler* lin = s.linear.get();
+        const auto bind = [&](SDL_GPUTexture* t) {
+            SDL_GPUTextureSamplerBinding b{};
+            b.texture = t;
+            b.sampler = lin;
+            return b;
+        };
+        SDL_GPUTexture* walls = hasWalls ? m.walls.texture.get() : s.zeroR8.get();
+        SDL_GPUBuffer* splatBuffer = m.splats.get();
+
+        const auto recordUploads = [&](SDL_GPUCommandBuffer* cmd) {
+            SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+            for (const auto& [t, at] : textureUploads) {
+                SDL_GPUTextureTransferInfo src{};
+                src.transfer_buffer = m.upload.get();
+                src.offset = at.first;
+                src.pixels_per_row = Uint32(at.second.width);
+                src.rows_per_layer = Uint32(at.second.height);
+                SDL_GPUTextureRegion dst{};
+                dst.texture = t;
+                dst.w = Uint32(at.second.width);
+                dst.h = Uint32(at.second.height);
+                dst.d = 1;
+                SDL_UploadToGPUTexture(copy, &src, &dst, false);
+            }
+            if (splatBytes) {
+                SDL_GPUTransferBufferLocation src{};
+                src.transfer_buffer = m.upload.get();
+                src.offset = splatsAt;
+                SDL_GPUBufferRegion dst{};
+                dst.buffer = splatBuffer;
+                dst.size = splatBytes;
+                SDL_UploadToGPUBuffer(copy, &src, &dst, false);
+            }
+            SDL_EndGPUCopyPass(copy);
+        };
+        const auto dispatch = [&](SDL_GPUCommandBuffer* cmd, int mode) {
+            MediumBlock b = u;
+            const aether::GridSize size = mode == 0 ? out.velocitySize : out.densitySize;
+            const aether::GridMap& map = mode == 0 ? vmap : dmap;
+            const double cell = mode == 0 ? velocityCell : densityCell;
+            b.mode = {mode, size.width, size.height, pushes};
+            b.grid = {float(map.area.left), float(map.area.top), float(cell), float(in.dt)};
+            const std::array<SDL_GPUStorageTextureReadWriteBinding, 3> rw{
+                SDL_GPUStorageTextureReadWriteBinding{m.push.get(), 0, 0, false, 0, 0, 0},
+                SDL_GPUStorageTextureReadWriteBinding{mode == 0 ? m.flow.get() : m.spare.get(), 0, 0, false,
+                                                      0, 0, 0},
+                SDL_GPUStorageTextureReadWriteBinding{m.density.get(), 0, 0, false, 0, 0, 0}};
+            SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, rw.data(), 3, nullptr, 0);
+            SDL_BindGPUComputePipeline(pass, s.medium.get());
+            const std::array samplers{bind(mode == 0 ? m.lastPush.get() : m.lastDensity.get()),
+                                      bind(mode == 0 ? m.lastPush.get() : m.flow.get()), bind(walls)};
+            SDL_BindGPUComputeSamplers(pass, 0, samplers.data(), 3);
+            SDL_BindGPUComputeStorageBuffers(pass, 0, &splatBuffer, 1);
+            SDL_PushGPUComputeUniformData(cmd, 0, &b, sizeof b);
+            SDL_DispatchGPUCompute(pass, Uint32((size.width + 7) / 8), Uint32((size.height + 7) / 8), 1);
+            SDL_EndGPUComputePass(pass);
+        };
+
+        // Read-back: the density, then the flow.
+        const std::uint32_t densityBytes = std::uint32_t(out.densitySize.cells() * 2);
+        const std::uint32_t flowAt = (densityBytes + 15) & ~15u;
+        const std::uint32_t downloadBytes = flowAt + std::uint32_t(out.velocitySize.cells() * 4);
+        if (options.readBack && (!m.download || m.downloadBytes < downloadBytes)) {
+            m.downloadBytes = downloadBytes;
+            SDL_GPUTransferBufferCreateInfo info{};
+            info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+            info.size = downloadBytes;
+            m.download = TransferBuffer(SDL_CreateGPUTransferBuffer(device, &info), {device});
+            if (!m.download) {
+                throw std::runtime_error(std::string("make the medium's download buffer: ") + SDL_GetError());
+            }
+        }
+        const auto recordDownloads = [&](SDL_GPUCommandBuffer* cmd) {
+            SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+            const auto download = [&](SDL_GPUTexture* t, aether::GridSize size, std::uint32_t offset) {
+                SDL_GPUTextureRegion src{};
+                src.texture = t;
+                src.w = Uint32(size.width);
+                src.h = Uint32(size.height);
+                src.d = 1;
+                SDL_GPUTextureTransferInfo dst{};
+                dst.transfer_buffer = m.download.get();
+                dst.offset = offset;
+                dst.pixels_per_row = Uint32(size.width);
+                dst.rows_per_layer = Uint32(size.height);
+                SDL_DownloadFromGPUTexture(copy, &src, &dst);
+            };
+            download(m.density.get(), out.densitySize, 0);
+            download(m.flow.get(), out.velocitySize, flowAt);
+            SDL_EndGPUCopyPass(copy);
+        };
+        out.uploadMs = msSince(recordStart);
+
+        const auto submitAndWait = [&](SDL_GPUCommandBuffer* cmd) {
+            if (!cmd) {
+                throw std::runtime_error(std::string("acquire a command buffer: ") + SDL_GetError());
+            }
+            const Clock::time_point t0 = Clock::now();
+            SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+            if (!fence) {
+                throw std::runtime_error(std::string("submit the medium step: ") + SDL_GetError());
+            }
+            SDL_WaitForGPUFences(device, true, &fence, 1);
+            SDL_ReleaseGPUFence(device, fence);
+            return msSince(t0);
+        };
+        {
+            SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
+            if (cmd) {
+                recordUploads(cmd);
+                dispatch(cmd, 0);
+                dispatch(cmd, 1);
+                if (options.readBack && !options.timePasses) {
+                    recordDownloads(cmd);
+                }
+            }
+            out.ms = submitAndWait(cmd);
+        }
+        if (options.timePasses) {
+            SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
+            if (cmd) {
+                recordUploads(cmd);
+            }
+            out.passes.push_back({"medium uploads", submitAndWait(cmd), 0});
+            for (int mode = 0; mode < 2; ++mode) {
+                cmd = SDL_AcquireGPUCommandBuffer(device);
+                if (cmd) {
+                    dispatch(cmd, mode);
+                }
+                out.passes.push_back({mode == 0 ? "velocity" : "density", submitAndWait(cmd), 1});
+            }
+            if (options.readBack) {
+                cmd = SDL_AcquireGPUCommandBuffer(device);
+                if (cmd) {
+                    recordDownloads(cmd);
+                }
+                out.readBackMs = submitAndWait(cmd);
+            }
+        }
+        if (options.readBack) {
+            const Clock::time_point t0 = Clock::now();
+            const auto* bytes =
+                static_cast<const std::uint8_t*>(SDL_MapGPUTransferBuffer(device, m.download.get(), false));
+            if (!bytes) {
+                throw std::runtime_error(std::string("map the medium's download buffer: ") + SDL_GetError());
+            }
+            const auto* d = reinterpret_cast<const std::uint16_t*>(bytes);
+            out.density.reset(out.densitySize, 0.f);
+            for (std::size_t k = 0; k < out.densitySize.cells(); ++k) {
+                out.density.cells[k] = fromHalf(d[k]);
+            }
+            const auto* f = reinterpret_cast<const std::uint16_t*>(bytes + flowAt);
+            out.flow.reset(out.velocitySize, {});
+            for (std::size_t k = 0; k < out.velocitySize.cells(); ++k) {
+                out.flow.cells[k] = {fromHalf(f[2 * k]), fromHalf(f[2 * k + 1])};
+            }
+            SDL_UnmapGPUTransferBuffer(device, m.download.get());
             out.readBackMs += msSince(t0);
         }
         out.ok = true;

@@ -46,6 +46,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -178,6 +179,16 @@ public:
     }
     Medium& medium() {
         return fluid;
+    }
+    /// @brief What the last fixed step gave the medium, kept until the next step: the system's time at
+    /// its end, the pushes of effects and the smoke particles put into it. A GPU step can repeat it.
+    struct MediumStepInputs {
+        double time = 0;
+        std::span<const MediumPush> pushes{};
+        std::span<const DensitySplat> sources{};
+    };
+    MediumStepInputs lastMediumStep() const {
+        return {systemTime, pushes, splatsThisStep};
     }
     const SimulationTelemetry& telemetry() const {
         return stats;
