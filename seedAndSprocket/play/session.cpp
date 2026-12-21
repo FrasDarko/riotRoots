@@ -166,6 +166,7 @@ void Session::toSpawn(CharacterRef who) {
         b.respawn(*arena_, b.spawn);
     } else {
         CrawlerBot& c = crawler(who.index);
+        crawlerButtons_[static_cast<std::size_t>(who.index)] = {};
         c.place(*arena_, c.spawn);
     }
 }
@@ -354,8 +355,13 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
     for (std::size_t i = 0; i < batters_.size(); ++i) {
         batters_[i]->buttons = held(batterPrograms_[i]);
     }
+    // Keep a player's press until the next tick, even if the key is released before then.
+    const auto steerCrawler = [&](std::size_t i, CharacterButtons buttons) {
+        buttons.jumpPressed |= crawlerButtons_[i].jumpPressed;
+        crawlerButtons_[i] = buttons;
+    };
     for (std::size_t i = 0; i < crawlers_.size(); ++i) {
-        crawlerButtons_[i] = held(crawlerPrograms_[i]);
+        steerCrawler(i, held(crawlerPrograms_[i]));
     }
     if (readers_.size() < sources.size()) {
         readers_.resize(sources.size());
@@ -421,7 +427,7 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
             if (readers_[s].respawnPressed) {
                 toSpawn(*who);
             }
-            crawlerButtons_[static_cast<std::size_t>(who->index)] = k;
+            steerCrawler(static_cast<std::size_t>(who->index), k);
         }
     }
     for (auto& b : batters_) {
@@ -442,6 +448,7 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
         }
         for (std::size_t c = 0; c < crawlers_.size(); ++c) {
             stepCrawler(c, STEP);
+            crawlerButtons_[c].jumpPressed = false;
         }
         seeds_.step(STEP, *arena_, events_);
         accumulator_ = std::max(0.0, accumulator_ - STEP);

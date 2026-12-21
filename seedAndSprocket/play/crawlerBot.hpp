@@ -2,7 +2,8 @@
 /// @brief The Crawler: the game's four-legged walking machine, steered by a control source, that throws
 /// seeds to a batter.
 /// @details The drive follows the batter's speed curves on clear ground. The engine plans
-/// the feet and carries the case across floors, walls and ceilings. Respawning puts the body
+/// the feet and carries the case across floors, walls and ceilings. A running jump keeps
+/// the horizontal speed at take-off. Respawning puts the body
 /// at ride height over the ground. Throws start at the top of the case and lead the batter
 /// by the flight time. Only the displayed pose interpolates between simulation ticks.
 ///
@@ -37,6 +38,7 @@ namespace seedAndSprocket::play {
 struct CrawlerTuning {
     double speed = prkos::platformer::Params{}.runSpeed;      ///< Match the batter's run on open ground.
     double slowSpeed = prkos::platformer::Params{}.walkSpeed; ///< Match her walk.
+    double jumpHeight = 2.5 * unitsPerMetre; ///< Running jump rise in world units. Zero disables it.
     static constexpr double referenceAcceleration = 40 * unitsPerMetre;
     double acceleration = referenceAcceleration; ///< Average run acceleration at 195 kg, u/s².
     double clingDeg = 180;      ///< It holds to surfaces up to this steep from the world's up; 180: any.

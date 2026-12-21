@@ -65,6 +65,9 @@ struct StepInput {
         double maximum;
     };
     std::optional<SpeedProfile> profile = std::nullopt;
+    /// Ask for a running jump on this tick only. Height in world units above take-off.
+    /// Requires positive gravity and floor support. Zero leaves the gait alone.
+    double jumpHeight = 0;
 };
 
 /// @brief Advance the machine by one step and return where it is.

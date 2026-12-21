@@ -894,8 +894,9 @@ void CoursePage::frame(const PageFrame& frame) {
              "crouch; "
              "C: front aerial; J or X: the bat swing (hold to wind up, release to strike; aim with up / "
              "down); "
-             "B: the Crawler pitches a pod; Tab: the keys drive the other character; R: back to the start. A "
-             "gamepad's stick and buttons work too.");
+             "B: the Crawler pitches a pod; Tab: the keys drive the other character; R: back to the start. "
+             "The Crawler jumps from a run. Space releases its grip on a wall or ceiling. "
+             "A gamepad's stick and buttons work too.");
         hint(
             "Mouse: tools 1-5 (Rectangle, Polygon, Freehand, Erase, Place player); Enter closes a polygon, "
             "Backspace takes a corner back, Esc drops a shape, Ctrl+Z undoes, P pauses. Right or middle drag "

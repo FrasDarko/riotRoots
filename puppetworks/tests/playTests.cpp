@@ -559,7 +559,8 @@ void movementAnalysis() {
             "the table tells a value from an ability she lacks");
     const auto machine = crawlerAbilities(
         seedAndSprocket::puppetMaster::capabilitiesOf(tuning.session, sp::CharacterKind::Crawler));
-    require(machine.size() == 1 && machine[0].text.find("no jump") != std::string::npos, "the Crawler's");
+    require(machine.size() == 1 && machine[0].text.find("2.50 m running jump") != std::string::npos,
+            "the Crawler's running jump height");
 }
 
 /// The file a designer gets from the Course page, for Foundry's and the game's tests.

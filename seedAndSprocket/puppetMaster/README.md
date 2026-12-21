@@ -7,7 +7,7 @@ to play.
 | Header | What it is |
 | --- | --- |
 | `measurement.hpp` | `analyse`: the batter's speeds, runs and jumps measured on the real controller, as a `prkos::profile::MovementProfile` with a note and a way for each |
-| `capabilities.hpp` | `capabilitiesOf`: any character's size and abilities read off its tuning, at no cost; the Crawler has no jump, and nothing pretends it has |
+| `capabilities.hpp` | `capabilitiesOf` reads each character's size and abilities from its tuning, including the Crawler's running jump |
 
 ```cpp
 const play::SessionTuning tuning;                                   // or a workbench's, as edited

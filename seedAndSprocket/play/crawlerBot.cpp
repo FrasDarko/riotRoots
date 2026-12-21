@@ -25,9 +25,10 @@ prkos::crawler::Rig machineRig(const Dimensions& dimensions) {
     return prkos::crawler::build(dimensions, motion);
 }
 
-const std::array<Slider<CrawlerTuning>, 6> crawlerSliderTable = {{
+const std::array<Slider<CrawlerTuning>, 7> crawlerSliderTable = {{
     slider(&CrawlerTuning::speed, "speed", "Run speed", 0.2, 12, 0.05, unitsPerMetre, "m/s"),
     slider(&CrawlerTuning::slowSpeed, "slowSpeed", "Slow (walk)", 0.1, 2, 0.05, unitsPerMetre, "m/s"),
+    slider(&CrawlerTuning::jumpHeight, "jumpHeight", "Running jump", 0, 5, 0.1, unitsPerMetre, "m"),
     slider(&CrawlerTuning::acceleration, "acceleration", "Accel. at 195 kg", 0.5, 60, 0.1, unitsPerMetre,
            "m/s²"),
     slider(&CrawlerTuning::clingDeg, "clingDeg", "Clings up to", 10, 180, 5, 1, "°"),
@@ -112,6 +113,10 @@ void CrawlerBot::fixedStep(double dt, const CharacterButtons& k, const Arena& ar
         // profile, which would select overspeed braking on the next tick.
         const double magnitude = prkos::math::length(state.driveVelocity);
         const double current = std::abs(magnitude - P.speed) < 1e-6 ? P.speed : magnitude;
+        // A run-up takes actual travel. This also admits a shortened stride near a ledge.
+        if (k.jumpPressed && !k.walk && std::abs(state.driveVelocity.x) > walk) {
+            in.jumpHeight = P.jumpHeight;
+        }
         const auto nextSpeed = [&](double target) {
             prkos::platformer::SpeedPoint point;
             return movement.speedCurves.step(current, target, dt * response, {P.speed, walk}, k.walk, point);

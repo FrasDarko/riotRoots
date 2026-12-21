@@ -37,6 +37,7 @@ void resetState(const Rig& rig, State& st, const StepInput& input) {
     st.fitVelocity = {};
     st.driveVelocity = {};
     st.fallVelocity = {};
+    st.jump.reset();
     st.height = {};
     st.roll = {a, 0};
     st.rollTarget = a;
@@ -119,6 +120,9 @@ Stepper::Stepper(const Rig& rig, State& state, const StepInput& input, double dt
 
 void Stepper::run() {
     takeSteering();
+    if (inp_.jumpHeight > 0 || st_.jump) {
+        tryJump();
+    }
     const bool wasStriding = st_.striding;
     checkGround();
     if (wasStriding && !st_.striding) {
@@ -144,6 +148,9 @@ void Stepper::run() {
         strideFeet();
     } else {
         moveFeet();
+    }
+    if (st_.jump && !st_.air) {
+        gatherFeet();
     }
     curlClaws();
     solveLegs();

@@ -4,7 +4,7 @@
 //                no other; Tab-like switching between its batter and its Crawler
 //   replay       the same inputs give the same session, bit for bit, twice and through replay()
 //   pace         the same commands on the same steps at 30, 60 and 120 frames a second; a long frame; a pause
-//   crawler      manual pace, ground contacts, turning, interpolation, grades, stairs and walls
+//   crawler      pace, running jumps, contacts, turning, interpolation, grades, stairs and walls
 //   kinds        a second seed kind defined only by data flies, lands and is thrown differently
 //   strikeables  a thing that is not a seed is struck by the bat and reported, once a strike; the seeds are
 //                not touched
@@ -841,6 +841,136 @@ int crawlerRule(const std::filesystem::path& assets) {
                   "a new spawn never interpolates from the old place");
     }
 
+    // At 240 Hz the jump can be pressed and released between successive ticks.
+    // At 30 Hz a single press spans four ticks. Both must produce the same arc.
+    for (const bool left : {false, true}) {
+        std::vector<double> arc;
+        const double direction = left ? -1 : 1;
+        const auto front = left ? cr::RightHind : cr::RightFront;
+        const auto back = left ? cr::RightFront : cr::RightHind;
+        for (const int fps : {120, 240, 30}) {
+            Session s(arena, tuning, kinds.kinds, kinds.behaviours, {.batters = 0});
+            s.moveSpawn({CharacterKind::Crawler, 0}, {1500, 559});
+            Inputs inputs(s.actions(), 1);
+            const auto& bot = s.crawler(0);
+            const auto& a = s.actions();
+            const auto run = [&](int i, int, auto& v) {
+                value(v, left ? a.left : a.right) = 1;
+                // Space sends both actions. A second press in flight stays held through landing.
+                value(v, a.jump) = value(v, a.letGo) = i == fps || i >= fps + fps / 5;
+            };
+            for (int i = 0; i < fps; ++i) {
+                s.step(1.0 / fps, inputs.frame(i, run));
+            }
+            const Vec2 start = bot.state.centre;
+            const double runningY = bot.pose().position.y;
+            double squatY = runningY;
+            double push = 0;
+            std::vector<double> samples;
+            double rise = 0;
+            int launches = 0;
+            for (int i = fps; i < 2 * fps; ++i) {
+                const bool attached = bot.pose().attached;
+                const auto toe = bot.pose().legs[back].foot;
+                s.step(1.0 / fps, inputs.frame(i, run));
+                const auto& legs = bot.pose().legs;
+                const Vec2 p = bot.state.centre;
+                launches += attached && bot.pose().air;
+                if (launches == 0) {
+                    squatY = std::max(squatY, bot.pose().position.y);
+                }
+                // The case rises while the trailing claw stays planted after the forelegs lift.
+                if (bot.pose().air && p.y < start.y && legs[front].mode == cr::FootMode::Air &&
+                    legs[back].mode == cr::FootMode::Stance &&
+                    prkos::math::length(legs[back].foot - toe) < 0.05) {
+                    push = std::max(push, squatY - bot.pose().position.y);
+                }
+                rise = std::max(rise, start.y - p.y);
+                if (bot.pose().air && start.y - p.y > unitsPerMetre) {
+                    r.require(!bot.state.striding && !bot.pose().hasWay &&
+                                  std::all_of(bot.pose().legs.begin(), bot.pose().legs.end(),
+                                              [](const auto& leg) { return leg.mode == cr::FootMode::Air; }),
+                              "all four claws leave the ground during the jump");
+                }
+                if ((i + 1) % (fps / 30) == 0) {
+                    samples.insert(samples.end(), {p.x, p.y});
+                }
+            }
+            r.require(squatY - runningY > 0.13 * unitsPerMetre && push > 0.5 * unitsPerMetre,
+                      "a deep crouch and a planted hind-leg push precede flight");
+            // A 30 Hz frame can miss the apex by half a frame.
+            r.require(launches == 1 && std::abs(rise - tuning.crawler.jumpHeight) < 0.4 &&
+                          bot.pose().attached,
+                      "a running press gives one jump to the selected height and a landing");
+            r.require(direction * (bot.state.centre.x - start.x) > 0.95 * tuning.crawler.speed &&
+                          bot.pose().gait.kind == cr::GaitKind::Gallop,
+                      "the Crawler carries its speed through flight and lands running");
+            if (arc.empty()) {
+                arc = samples;
+            } else {
+                r.require(sameBits(samples, arc), "the jump follows the same arc at every frame rate");
+            }
+        }
+    }
+
+    // A held press cannot turn into a delayed launch on reaching running speed.
+    {
+        Session s(arena, tuning, kinds.kinds, kinds.behaviours, {.batters = 0});
+        Inputs inputs(s.actions(), 1);
+        const auto& a = s.actions();
+        for (int i = 0; i < 180; ++i) {
+            s.step(tick, inputs.frame(i, [&](int, int, auto& v) {
+                value(v, a.jump) = i == 0 || i >= 60;
+                value(v, a.right) = i >= 10;
+                value(v, a.walk) = i < 90;
+            }));
+            r.require(s.crawler(0).pose().attached, "no jump from rest, a walk or a held button");
+        }
+        r.require(s.crawler(0).pose().gait.kind == cr::GaitKind::Gallop, "the walk became a run");
+    }
+
+    // The approach to a gap slows the drive before the lip. The Crawler can
+    // still push off there and catch the opposite edge with its leading claws.
+    {
+        const auto gap = [](double x, double y) { return y >= 560 && (x < 700 || x >= 750); };
+        const Arena pit{gap, 3200, 700, 2, {}};
+        CrawlerBot runner;
+        runner.place(pit, {400, 559});
+        bool pressed = false;
+        bool crossed = false;
+        for (int i = 0; i < 480; ++i) {
+            const bool jump = !pressed && runner.state.centre.x >= 673;
+            runner.fixedStep(tick, {.right = true, .jumpPressed = jump}, pit, tuning.crawler,
+                             tuning.batter.model, tuning.batter.projection);
+            pressed |= jump;
+            const Vec2 p = runner.state.centre;
+            crossed |= p.x > 700 && p.x < 750 && p.y < 520 && runner.pose().air;
+            r.require(p.y < 560, "the body clears the gap");
+        }
+        r.require(crossed && runner.state.centre.x > 800 && runner.pose().attached,
+                  "the Crawler runs on after clearing a two-metre gap");
+    }
+
+    // The highest points of the folded machine are its knees.
+    {
+        const auto tunnel = [](double, double y) { return y >= 560 || y <= 514; };
+        const Arena low{tunnel, 3200, 700, 2, {}};
+        CrawlerBot runner;
+        runner.place(low, {400, 559});
+        bool rose = false;
+        for (int i = 0; i < 210; ++i) {
+            runner.fixedStep(tick, {.right = true, .jumpPressed = i == 120}, low, tuning.crawler,
+                             tuning.batter.model, tuning.batter.projection);
+            rose |= runner.pose().air && runner.state.centre.y < 540;
+            for (const auto& leg : runner.pose().legs) {
+                const double knee = tuning.batter.projection.project(leg.knee).y;
+                r.require(knee - runner.rig().radii.knee * unitsPerMetre / 100 >= 514,
+                          "the folded knees stay below the ceiling");
+            }
+        }
+        r.require(rose && runner.pose().attached, "a low ceiling cuts the jump short and the run resumes");
+    }
+
     // Even in slow motion, a throw between ticks leaves the actual launcher at
     // its simulated location. Its drawn pose can be nearly a full tick behind.
     {
@@ -977,7 +1107,10 @@ int crawlerRule(const std::filesystem::path& assets) {
             }
             r.require(*std::min_element(cruising.begin(), cruising.end()) >= 30,
                       "full-speed gallop on floor, wall and ceiling with the same held key");
-            bot.fixedStep(tick, {.letGo = true}, sides, settings, tuning.batter.model,
+            bot.fixedStep(tick, {.jumpPressed = true}, sides, settings, tuning.batter.model,
+                          tuning.batter.projection);
+            r.require(bot.pose().attached, "a jump alone does not break the ceiling grip");
+            bot.fixedStep(tick, {.jumpPressed = true, .letGo = true}, sides, settings, tuning.batter.model,
                           tuning.batter.projection);
             r.require(bot.pose().air && !bot.state.striding, "the driver can let go during a ceiling gallop");
         }

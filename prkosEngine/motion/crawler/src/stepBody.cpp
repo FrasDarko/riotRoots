@@ -2,6 +2,7 @@
 #include "hull.hpp"
 #include "stepper.hpp"
 
+#include "prkos/collision/surface.hpp"
 #include "prkos/math/easing.hpp"
 #include "prkos/math/rigidFit.hpp"
 #include "prkos/math/spring.hpp"
@@ -12,6 +13,10 @@
 #include <numbers>
 
 namespace prkos::crawler::detail {
+namespace {
+// The same boundary separates jumping off the floor from releasing a steep face.
+constexpr double floorCosine = 0.8;
+} // namespace
 
 std::size_t Stepper::standing() const {
     std::size_t n = 0;
@@ -21,12 +26,57 @@ std::size_t Stepper::standing() const {
     return n;
 }
 
+// Commit to the last stride at the press, before the drive brakes for the lip.
+// A gallop's running strip can support a push even between two touchdowns.
+void Stepper::tryJump() {
+    if (!st_.jump) {
+        if (dt_ <= 0 || inp_.gravity <= 0 || st_.air || up0_.y > -floorCosine || st_.driveVelocity.x == 0 ||
+            (!st_.striding && static_cast<int>(standing()) < drive_.keep)) {
+            return;
+        }
+        auto& jump = st_.jump.emplace();
+        jump.speed = std::sqrt(2 * inp_.gravity * inp_.jumpHeight);
+        jump.run = st_.driveVelocity.x;
+        const Vec2 end = st_.centre + st_.driveVelocity * State::Jump::gatherSeconds;
+        const double ride = rig_.rideHeightCm * unitsPerCm;
+        for (std::size_t i = 0; i < legCount; ++i) {
+            const auto& leg = rig_.legs[i];
+            // The trailing pair gather nearer the hips to drive the case up and forward.
+            const double span = leg.forward * jump.run < 0 ? 0.62 : 1.05;
+            const double x = math::lerp(leg.hip.x, leg.neutral.x, span);
+            const Vec2 target = end + forward0_ * (x * unitsPerCm) - up0_ * ride;
+            jump.footholds[i] = collision::surfaceOnLine(solid_, target, up0_, 0.6 * ride, 0.6 * ride);
+        }
+    }
+    auto& jump = *st_.jump;
+    jump.seconds += dt_;
+    if (st_.air || jump.seconds <= 1e-9) {
+        return;
+    }
+    if (up0_.y > -floorCosine || inp_.gravity <= 0) {
+        st_.jump.reset();
+        return;
+    }
+    st_.air = true;
+    st_.striding = false;
+    // fall() applies a full tick of gravity before moving. Offset half a tick so
+    // the centre follows the requested parabola at the simulation sample times.
+    st_.fallVelocity = {jump.run, -jump.speed - 0.5 * inp_.gravity * dt_};
+    st_.noGripSeconds = jump.speed / inp_.gravity;
+    for (auto& foot : st_.feet) {
+        foot.stride.reset();
+        foot.pendingPhase.reset();
+        foot.hasSupport = false;
+    }
+}
+
 // Holding on: on `keep` standing feet at least (fewer for 0.05 s: it falls); "let go" lets go of
 // everything, pushed off.
 void Stepper::holdOn() {
     const bool letGo = inp_.letGo && !st_.letGoHeld; // pressed, not held
     st_.letGoHeld = inp_.letGo;
-    if (letGo && !st_.air && std::cos(st_.roll.x) < 0.8) {
+    if (letGo && !st_.air && up0_.y > -floorCosine) {
+        st_.jump.reset();
         st_.air = true;
         st_.noGripSeconds = drive_.noGripSeconds;
         st_.striding = false;
@@ -43,17 +93,26 @@ void Stepper::holdOn() {
     // A verified running strip permits a short suspension during a lead change.
     const double suspension = st_.striding ? 0.10 : 0.05;
     if (!st_.air && st_.offSupportSeconds > suspension) {
+        st_.jump.reset();
         st_.air = true;
         st_.striding = false;
         st_.fallVelocity = st_.driveVelocity;
     }
     impact_ = 0;
     if (st_.air && st_.noGripSeconds <= 0 && held()) {
-        // Held on again: caught by the legs' spring at the speed into the surface; the speed along it is
-        // kept up to `catchSpeed`. (Its feet came down where they met the level, not stepped for the
-        // speed: on at 3 m/s its legs were at their limit in 0.1 s and let go again.)
+        // The leg springs absorb the speed into the surface.
         st_.air = false;
         impact_ = std::max(0.0, -math::dot(st_.fallVelocity, up0_));
+        if (st_.jump) {
+            // A running landing resumes the stride with its remaining horizontal momentum.
+            st_.jump.reset();
+            st_.driveVelocity = {st_.fallVelocity.x, 0};
+            checkGround();
+            updateGait();
+            return;
+        }
+        // In a fall the feet caught wherever they met the level. Limit the
+        // speed along it to catchSpeed or the legs reach their limit and let go again.
         const double k = math::dot(st_.fallVelocity, up0_);
         st_.driveVelocity = {st_.fallVelocity.x - up0_.x * k, st_.fallVelocity.y - up0_.y * k};
         st_.fitVelocity = {0, 0};
@@ -138,6 +197,21 @@ void Stepper::fall() {
     if (steerLength_ != 0) {
         st_.fallVelocity.x = math::clamp(st_.fallVelocity.x + steer_.x * accel_ * 0.3 * dt_, -speed_, speed_);
     }
+    if (st_.jump && st_.fallVelocity.y < 0) {
+        // The knees rise above the case as the claws tuck. Sweep their upper
+        // reach from each hip, including the projection of the far legs.
+        const double reach = (rig_.coxaCm + rig_.femurCm + rig_.radii.knee) * unitsPerCm *
+                             std::hypot(1., inp_.projection.shearY);
+        const double speed = math::length(st_.fallVelocity);
+        const Vec2 direction = st_.fallVelocity * (1 / speed);
+        for (const auto& leg : st_.pose.legs) {
+            const Vec2 top{inp_.projection.project(leg.knee).x, inp_.projection.project(leg.hip).y - reach};
+            if (collision::rayDistance(solid_, top, direction, speed * dt_)) {
+                st_.fallVelocity.y = 0;
+                break;
+            }
+        }
+    }
     // In sub-steps of half a unit at most, so that the case does not pass through the level.
     const int n = std::max(
         1, static_cast<int>(std::ceil(std::hypot(st_.fallVelocity.x, st_.fallVelocity.y) * dt_ / 0.5)));
@@ -147,6 +221,10 @@ void Stepper::fall() {
         st_.centre.x += st_.fallVelocity.x * dt_ / n;
         st_.centre.y += st_.fallVelocity.y * dt_ / n;
         pushCaseOut(rig_, solid_, st_.centre, st_.roll.x, response);
+    }
+    // A low ceiling can cut the ascent short. The feet may catch on the way down.
+    if (st_.jump && st_.fallVelocity.y >= 0) {
+        st_.noGripSeconds = 0;
     }
     st_.rollTarget += math::wrapPi(-st_.rollTarget);
     st_.driveVelocity = {0, 0};
@@ -378,6 +456,19 @@ void Stepper::settleBody() {
     }
     st_.height = math::springStep(st_.height, -sag * unitsPerCm - down, body_.omega * springRate_,
                                   st_.air ? 0.9 : body_.zeta, dt_);
+    if (st_.jump) {
+        // Squat over the last stride. Bring the nose up as the forelegs unload,
+        // leaving the hind pair to finish the stroke before the legs fold.
+        const double t = st_.jump->seconds;
+        const double load = math::smoothstep((t + State::Jump::gatherSeconds) / State::Jump::crouchSeconds);
+        const double stroke = State::Jump::gatherSeconds - State::Jump::crouchSeconds;
+        const double push = math::clamp(1 + t / stroke, 0., 1.);
+        const double squat = std::max(0., rig_.rideHeightCm - rig_.bodyHeightCm) * unitsPerCm;
+        st_.bob = math::lerp(st_.bob, st_.height.x + squat, load * (1 - push * push));
+        const double tilt = math::smoothstep((t + stroke) / (stroke + 0.04));
+        const double pitch = math::lerp(-6., 18., tilt) * degToRad * sign(st_.jump->run);
+        st_.bobRollRad = math::lerp(st_.bobRollRad, pitch, load * (1 - math::smoothstep((t - 0.05) / 0.15)));
+    }
     // The nod and the shift by the steering's acceleration, saturated smoothly (cut, they kinked as the
     // body braked).
     const double nod = st_.air
