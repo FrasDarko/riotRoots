@@ -1,0 +1,76 @@
+{
+  "schema": "prkos.aether.effect/1",
+  "id": "furnace-burst",
+  "name": "Furnace Burst",
+  "origin": "michelson-morley",
+  "parameters": [
+    {"name": "power", "unit": "relative", "default": 1, "min": 0, "max": 4, "interpolation": "linear", "easeSeconds": 0.1},
+    {"name": "size", "unit": "m", "default": 1.6, "min": 0.4, "max": 4},
+    {"name": "smoke", "unit": "relative", "default": 1, "min": 0, "max": 3},
+    {"name": "sparks", "unit": "count", "default": 24, "min": 0, "max": 120},
+    {"name": "turbulence", "unit": "m/s", "default": 1.5, "min": 0, "max": 6}
+  ],
+  "textures": [
+    {"id": "fireball", "path": "effects/textures/fireball.png", "columns": 4, "rows": 2, "frames": 8, "padding": 2,
+     "emission": "effects/textures/fireball-emission.png"},
+    {"id": "smoke", "path": "effects/textures/smoke.png", "columns": 4, "rows": 2, "frames": 8, "padding": 2},
+    {"id": "spark", "path": "effects/textures/spark.png"}
+  ],
+  "emitters": [
+    {
+      "id": "fireball",
+      "bursts": [{"at": 0, "count": 1}],
+      "particle": {"lifetime": 0.7, "size": {"param": "size", "scale": 1}},
+      "render": {"kind": "sprite", "texture": "fireball", "group": "soft", "layer": "inside", "order": 2,
+                 "animation": {"clock": "lifetime", "end": "once", "interpolate": true},
+                 "emission": {"from": "map", "scale": 3}, "bloomScale": 0.4}
+    },
+    {
+      "id": "sparks",
+      "bursts": [{"at": 0, "count": {"param": "sparks", "scale": 1}}],
+      "particle": {"lifetime": [0.4, 0.9], "speed": [5, 11], "spreadDeg": 360, "acceleration": [0, 9.8],
+                   "drag": 0.8, "size": 0.05, "colourOverLife": [[0, [9, 5, 1.5]], [1, [2, 0.3, 0.05]]],
+                   "emissionOverLife": [[0, 0.3], [1, 0]]},
+      "render": {"kind": "sprite", "texture": "spark", "blend": "additive", "emission": "alpha", "order": 3}
+    },
+    {
+      "id": "debris",
+      "bursts": [{"at": 0, "count": [6, 10]}],
+      "particle": {"lifetime": [0.6, 1.3], "speed": [4, 9], "spreadDeg": 360, "acceleration": [0, 9.8],
+                   "collision": "bounce", "restitution": 0.4, "size": 0.07,
+                   "colourOverLife": [[0, [0.12, 0.1, 0.09]], [1, [0.12, 0.1, 0.09]]]},
+      "render": {"kind": "sprite", "occlusion": "alpha", "order": 4},
+      "events": [{"on": "death", "emitter": "embers", "count": [1, 3], "probability": 0.5}]
+    },
+    {
+      "id": "embers",
+      "spawnedOnly": true,
+      "particle": {"lifetime": [0.3, 0.8], "speed": [0.5, 1.5], "spreadDeg": 360, "size": 0.025,
+                   "colourOverLife": [[0, [6, 2, 0.5]], [1, [1, 0.1, 0]]]},
+      "render": {"kind": "sprite", "blend": "additive", "emission": "alpha", "order": 3}
+    },
+    {
+      "id": "smoke",
+      "shape": {"kind": "disc", "radius": 0.4},
+      "start": 0.15,
+      "duration": 0.6,
+      "rate": {"param": "smoke", "scale": 14},
+      "particle": {"lifetime": [1.6, 2.6], "speed": [0.3, 0.9], "spreadDeg": 70, "followMedium": 1.2,
+                   "size": [0.8, 1.4], "sizeOverLife": [[0, 0.6], [1, 1.8]],
+                   "alphaOverLife": [[0, 0], [0.15, 0.8], [1, 0]], "densityOverLife": [[0, 0.6], [1, 0]]},
+      "render": {"kind": "sprite", "texture": "smoke", "group": "soft", "layer": "inside", "order": 1,
+                 "animation": {"clock": "lifetime", "end": "hold"}, "density": "alpha"}
+    }
+  ],
+  "lights": [
+    {"id": "flash", "radius": 0.35, "colour": [1, 0.62, 0.3], "intensity": {"param": "power", "scale": 60},
+     "overTime": [[0, 1], [0.3, 0.6], [1, 0]], "duration": 0.6}
+  ],
+  "medium": [
+    {"kind": "hollow", "radius": 1.5, "amount": 0.6},
+    {"kind": "shockwave", "radius": 5, "amount": 6, "speed": 22, "width": 0.7},
+    {"kind": "puff", "at": 0.2, "radius": 1.4, "amount": {"param": "smoke", "scale": 0.8}},
+    {"kind": "vortex", "at": 0.1, "duration": 1.5, "radius": 2, "amount": {"param": "turbulence", "scale": 1}}
+  ],
+  "cost": {"priority": 1, "maxParticles": 320, "maxDepth": 1, "stopSeconds": 2, "reach": 6}
+}

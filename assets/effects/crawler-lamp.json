@@ -1,0 +1,14 @@
+{
+  "schema": "prkos.aether.effect/1",
+  "id": "crawler-lamp",
+  "name": "Crawler Lamp",
+  "origin": "michelson-morley",
+  "parameters": [
+    {"name": "intensity", "unit": "W-like", "default": 30, "min": 0, "max": 200, "interpolation": "linear", "easeSeconds": 0.15}
+  ],
+  "lights": [
+    {"id": "beam", "radius": 0.05, "colour": [1, 0.85, 0.6], "intensity": {"param": "intensity", "scale": 1},
+     "directional": true, "directionDeg": 0, "apertureDeg": 40}
+  ],
+  "cost": {"priority": 0}
+}
