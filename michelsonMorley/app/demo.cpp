@@ -289,11 +289,15 @@ std::unique_ptr<Demo> makeDemo(std::string_view name, const Options& options) {
     if (name == "slit-wall-place") {
         return std::make_unique<SceneDemo>(options, SceneDemo::Mode::SlitPlace);
     }
-    return nullptr;
+    return makePerformanceDemo(name, options);
 }
 
 std::vector<std::string> demoNames() {
-    return {"effect", "effect-fields", "effect-texture", "effect-play",
-            "scene",  "slit-wall",     "slit-wall-place"};
+    std::vector<std::string> names = {"effect", "effect-fields", "effect-texture", "effect-play",
+                                      "scene",  "slit-wall",     "slit-wall-place"};
+    for (std::string& n : performanceDemoNames()) {
+        names.push_back(std::move(n));
+    }
+    return names;
 }
 } // namespace michelsonMorley

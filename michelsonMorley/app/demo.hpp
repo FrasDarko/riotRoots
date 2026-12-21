@@ -19,6 +19,10 @@
 /// and Obstacle Inspector) | | `slit-wall` | the same flash with no wall; the Add Obstacle tool drags a Slit
 /// Wall between the explosion and the right side (Inspect Lighting), the Select tool drags it in three steps,
 /// each shown before the next | | `slit-wall-place` | `slit-wall` up to placing the wall |
+/// | `profile` | furnace-burst paused at the flash; the Performance workspace with the Medium profile and its
+/// passes table, then a 24 MiB memory budget Aether answers with a smaller transfer (both sizes, the reason)
+/// | | `lab` | the same flash; a short Performance Lab series (control, 1, 5, 10 instances, a few frames at
+/// Low) on the lab's thread, then its graphs and percentile table |
 ///
 /// @code
 ///   std::unique_ptr<Demo> demo = makeDemo("effect", options);   // null for an unknown name
@@ -50,4 +54,7 @@ public:
 std::unique_ptr<Demo> makeDemo(std::string_view name, const Options& options);
 /// @return The names `makeDemo` knows.
 std::vector<std::string> demoNames();
+/// @brief The Performance workspace's demos, `profile` and `lab` (app/performanceDemo.cpp).
+std::unique_ptr<Demo> makePerformanceDemo(std::string_view name, const Options& options);
+std::vector<std::string> performanceDemoNames();
 } // namespace michelsonMorley
