@@ -376,9 +376,55 @@ void castCollision() {
     expect(dug.solid({-.15, -5.9}) && dug.solid({-.2, -6.1}) && !dug.solid({6, -3}),
            "the rock fills the corner the cast rounds off");
 }
+
+// A field kept between calls: only a building whose cut changed is sampled again, and the field is the one
+// cutField() samples, while rooms move, appear and go, and when the spacing steps coarser under them all.
+void keptField() {
+    const Style style;
+    std::vector<Room> rooms{{u"a", {0, 6, -4, 0}}, {u"b", {10, 15, -5, 0}}, {u"c", {20, 26, -3, 0}}};
+    prkos::buildings::CutFieldCache cache;
+    const auto same = [&](const std::vector<Room>& now, const Style& s, size_t maxTexels = size_t{1} << 21) {
+        const auto built = generate(now, s);
+        const auto kept = cache.field(built, s, 16, maxTexels);
+        return !kept.empty() && kept == cutField(built, s, 16, maxTexels);
+    };
+    expect(same(rooms, style) && cache.sampled() == 3, "a kept field samples every building at first");
+    expect(same(rooms, style) && cache.sampled() == 0, "and none again for the same buildings");
+    rooms[1].bounds.right += 1;
+    expect(same(rooms, style) && cache.sampled() == 1, "only a changed one");
+    rooms.push_back({u"d", {30, 34, -4, 0}});
+    expect(same(rooms, style) && cache.sampled() == 1, "and one more past the right of the others");
+    rooms[2].terrainMasking = false;
+    expect(same(rooms, style) && cache.sampled() == 0, "one that keeps the rock leaves the field");
+    rooms[0].bounds.left -= 2;
+    rooms[0].bounds.top -= 3;
+    expect(same(rooms, style) && cache.sampled() == 1, "one past the top and the left of all the others");
+    auto thicker = style;
+    thicker.contactM += .2;
+    expect(same(rooms, thicker) && cache.sampled() == 3, "a wider contact band samples all again");
+
+    // A cap the field does not fit at 16 texels a metre: the spacing steps coarser, all are sampled again.
+    const size_t cap = size_t{1} << 16;
+    expect(same(rooms, thicker, cap) && cache.sampled() == 3, "a coarser spacing samples all again");
+    const auto coarse = cache.field(generate(rooms, thicker), thicker, 16, cap);
+    const double steps = 8 * 16 / coarse.perMetre - 8;
+    expect(coarse.perMetre < 16 && std::abs(steps - std::round(steps)) < 1e-9 &&
+               size_t(coarse.width) * size_t(coarse.height) <= cap,
+           "in steps of 16 * 8 / (8 + k), within the cap");
+    const auto finer =
+        cutField(generate(rooms, thicker), thicker, 16 * 8 / (8 + std::round(steps) - 1), cap * 4);
+    expect(size_t(finer.width) * size_t(finer.height) > cap, "and no finer step fits");
+    expect(std::abs(coarse.origin.x * coarse.perMetre - std::round(coarse.origin.x * coarse.perMetre)) <
+                   1e-6 &&
+               std::abs(coarse.origin.y * coarse.perMetre - std::round(coarse.origin.y * coarse.perMetre)) <
+                   1e-6,
+           "on the level's lattice");
+    expect(cache.field({}, style).empty() && cache.sampled() == 0, "no buildings: no field");
+}
 } // namespace
 
 int main() {
+    keptField();
     roomInRock();
     contact();
     bareEdges();

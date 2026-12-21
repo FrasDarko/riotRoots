@@ -6,6 +6,7 @@
 #include <functional>
 #include <numbers>
 #include <unordered_map>
+#include <utility>
 
 namespace prkos::buildings {
 namespace {
@@ -693,34 +694,39 @@ struct Builder {
 };
 } // namespace
 
-Mesh extrude(std::span<const Building> buildings, const Style& style, const Perspective& view) {
-    Builder builder{view.rise, style, {}, {}, {}, {}, {}};
-    Mesh mesh;
-    mesh.rise = view.rise;
-    // The rear walls close the insides at their depths, behind the passages and hatches too: the deepest
-    // first, so a nearer one hides it. The rooms' windows go through theirs.
-    struct Back {
-        const Interior* inside;
-        const Building* building;
+/// @brief What one building adds to a mesh, before the triangles of all the buildings drawn together are put
+/// in their order (assemble()): no triangle of it depends on another building.
+struct Extruder::Part {
+    struct Rear {
+        double depthM;
+        std::vector<MeshVertex> vertices;
     };
-    std::vector<Back> insides;
-    for (const auto& building : buildings) {
-        for (const auto& inside : building.interior) {
-            insides.push_back({&inside, &building});
-        }
-    }
-    std::ranges::stable_sort(insides, std::greater{}, [](const Back& b) { return b.inside->depthM; });
-    for (const auto& [inside, building] : insides) {
+    std::vector<Rear> rears; ///< One per inside, in Building::interior's order.
+    struct Band {
+        double height; ///< The lower a band, the further away: drawn first.
+        size_t from, count;
+    };
+    std::vector<Band> bands; ///< Of `banded`.
+    std::vector<MeshVertex> banded, front, edge;
+};
+
+namespace {
+Extruder::Part partOf(const Building& building, const Style& style, double rise) {
+    Extruder::Part part;
+    Builder builder{rise, style, {}, {}, {}, {}, {}};
+    // The rear walls close the insides at their depths, behind the passages and hatches too. The rooms'
+    // windows go through theirs.
+    for (const auto& inside : building.interior) {
         std::vector<const Ring*> back;
-        for (const auto& ring : inside->rings) {
+        for (const auto& ring : inside.rings) {
             back.push_back(&ring);
         }
         const auto inThisWall = [&](const CastWindow& window) {
-            return std::abs(window.faceM - inside->depthM) < 1e-9 && !window.frames.empty() &&
-                   insideEvenOdd(inside->rings, window.frames.front().outer.front());
+            return std::abs(window.faceM - inside.depthM) < 1e-9 && !window.frames.empty() &&
+                   insideEvenOdd(inside.rings, window.frames.front().outer.front());
         };
         std::vector<const CastWindow*> windows;
-        for (const auto& window : building->windows) {
+        for (const auto& window : building.windows) {
             if (inThisWall(window)) {
                 windows.push_back(&window);
                 builder.behindWall(window);
@@ -730,56 +736,106 @@ Mesh extrude(std::span<const Building> buildings, const Style& style, const Pers
             }
         }
         if (windows.empty()) {
-            builder.fill(back, inside->depthM, Face::Rear, builder.rear);
-            continue;
-        }
-        builder.fillMerged(back, {0, 0, float(inside->depthM), towardsViewer, Face::Rear}, builder.rear);
-        for (const auto* window : windows) {
-            builder.onWall(*window);
-        }
-    }
-    for (const auto& building : buildings) {
-        // Behind the doorways through side walls, the wall returns at the back; not where a tunnel runs
-        // into the room, whose space goes on behind the entrance.
-        if (style.rounded) {
-            for (const auto& cut : building.openings) {
-                const auto& o = cut.opening;
-                const bool side =
-                    o.kind == OpeningKind::Passage || (o.kind == OpeningKind::Entrance && o.other.empty() &&
-                                                       (o.wall == Wall::Left || o.wall == Wall::Right));
-                if (side && !o.closed) {
-                    builder.jamb(cut.box, style.depthM);
-                }
+            builder.fill(back, inside.depthM, Face::Rear, builder.rear);
+        } else {
+            builder.fillMerged(back, {0, 0, float(inside.depthM), towardsViewer, Face::Rear}, builder.rear);
+            for (const auto* window : windows) {
+                builder.onWall(*window);
             }
         }
-        for (const auto& support : building.supports) {
-            builder.support(support);
-        }
-        const auto refined = withEndPoints(building.section);
-        const Thickness thickness(refined);
-        std::vector<const Ring*> section;
-        for (size_t r = 0; r < building.section.size(); ++r) {
-            section.push_back(&building.section[r].ring);
-            builder.edges(refined, r, thickness, building.interior);
-        }
-        builder.fill(section, 0, Face::Front, builder.front);
+        part.rears.push_back({inside.depthM, std::exchange(builder.rear, {})});
     }
-    // Back to front: rear walls, then the faces running back from the lowest up (of two such faces the
-    // higher one is nearer the eye), then the cross-section and its rounded or bevelled edges.
-    std::ranges::stable_sort(builder.bands, std::greater{}, &Builder::Band::height);
-    mesh.vertices = std::move(builder.rear);
+    // Behind the doorways through side walls, the wall returns at the back; not where a tunnel runs into the
+    // room, whose space goes on behind the entrance.
+    if (style.rounded) {
+        for (const auto& cut : building.openings) {
+            const auto& o = cut.opening;
+            const bool side =
+                o.kind == OpeningKind::Passage || (o.kind == OpeningKind::Entrance && o.other.empty() &&
+                                                   (o.wall == Wall::Left || o.wall == Wall::Right));
+            if (side && !o.closed) {
+                builder.jamb(cut.box, style.depthM);
+            }
+        }
+    }
+    for (const auto& support : building.supports) {
+        builder.support(support);
+    }
+    const auto refined = withEndPoints(building.section);
+    const Thickness thickness(refined);
+    std::vector<const Ring*> section;
+    for (size_t r = 0; r < building.section.size(); ++r) {
+        section.push_back(&building.section[r].ring);
+        builder.edges(refined, r, thickness, building.interior);
+    }
+    builder.fill(section, 0, Face::Front, builder.front);
     for (const auto& band : builder.bands) {
-        mesh.vertices.insert(mesh.vertices.end(), builder.banded.begin() + std::ptrdiff_t(band.from),
-                             builder.banded.begin() + std::ptrdiff_t(band.from + band.count));
+        part.bands.push_back({band.height, band.from, band.count});
     }
-    mesh.vertices.insert(mesh.vertices.end(), builder.front.begin(), builder.front.end());
-    mesh.vertices.insert(mesh.vertices.end(), builder.edge.begin(), builder.edge.end());
+    part.banded = std::move(builder.banded);
+    part.front = std::move(builder.front);
+    part.edge = std::move(builder.edge);
+    return part;
+}
+
+/// The buildings' parts in the order they are drawn: no depth buffer, so the order is the depth.
+Mesh assemble(std::span<const Extruder::Part* const> parts, double rise) {
+    Mesh mesh;
+    mesh.rise = rise;
+    // The rear walls first, the deepest first, so a nearer one hides it; of two as deep, the earlier one.
+    struct Back {
+        const Extruder::Part::Rear* rear;
+    };
+    std::vector<Back> insides;
+    for (const auto* part : parts) {
+        for (const auto& rear : part->rears) {
+            insides.push_back({&rear});
+        }
+    }
+    std::ranges::stable_sort(insides, std::greater{}, [](const Back& b) { return b.rear->depthM; });
+    for (const auto& back : insides) {
+        mesh.vertices.insert(mesh.vertices.end(), back.rear->vertices.begin(), back.rear->vertices.end());
+    }
+    // Then the faces running back from the lowest up (of two such faces the higher one is nearer the eye),
+    // then the cross-section and its rounded or bevelled edges.
+    struct Placed {
+        double height;
+        const MeshVertex* from;
+        size_t count;
+    };
+    std::vector<Placed> bands;
+    for (const auto* part : parts) {
+        for (const auto& band : part->bands) {
+            bands.push_back({band.height, part->banded.data() + band.from, band.count});
+        }
+    }
+    std::ranges::stable_sort(bands, std::greater{}, &Placed::height);
+    for (const auto& band : bands) {
+        mesh.vertices.insert(mesh.vertices.end(), band.from, band.from + band.count);
+    }
+    for (const auto* part : parts) {
+        mesh.vertices.insert(mesh.vertices.end(), part->front.begin(), part->front.end());
+    }
+    for (const auto* part : parts) {
+        mesh.vertices.insert(mesh.vertices.end(), part->edge.begin(), part->edge.end());
+    }
     if (!mesh.vertices.empty()) {
         const auto [left, right] = std::ranges::minmax_element(mesh.vertices, {}, &MeshVertex::x);
         const auto [top, bottom] = std::ranges::minmax_element(mesh.vertices, {}, &MeshVertex::y);
         mesh.bounds = {left->x, right->x, top->y, bottom->y};
     }
     return mesh;
+}
+} // namespace
+
+Mesh extrude(std::span<const Building> buildings, const Style& style, const Perspective& view) {
+    std::vector<Extruder::Part> parts;
+    parts.reserve(buildings.size());
+    std::vector<const Extruder::Part*> order;
+    for (const auto& building : buildings) {
+        order.push_back(&parts.emplace_back(partOf(building, style, view.rise)));
+    }
+    return assemble(order, view.rise);
 }
 
 std::vector<bool> drawnInFront(std::span<const Building> buildings) {
@@ -800,16 +856,61 @@ std::vector<bool> drawnInFront(std::span<const Building> buildings) {
     return front;
 }
 
-MeshLayers extrudeLayers(std::span<const Building> buildings, const Style& style, const Perspective& view) {
+namespace {
+/// The buildings' parts drawn in the two groups of MeshLayers.
+MeshLayers grouped(std::span<const Building> buildings, std::span<const Extruder::Part* const> parts,
+                   double rise) {
     const auto inFront = drawnInFront(buildings);
-    if (std::ranges::all_of(inFront, std::identity{})) {
-        return {{}, extrude(buildings, style, view)};
-    }
-    std::vector<Building> behind, front;
+    std::vector<const Extruder::Part*> behind, front;
     for (size_t b = 0; b < buildings.size(); ++b) {
-        (inFront[b] ? front : behind).push_back(buildings[b]);
+        (inFront[b] ? front : behind).push_back(parts[b]);
     }
-    return {extrude(behind, style, view), extrude(front, style, view)};
+    return {behind.empty() ? Mesh{} : assemble(behind, rise), assemble(front, rise)};
+}
+} // namespace
+
+MeshLayers extrudeLayers(std::span<const Building> buildings, const Style& style, const Perspective& view) {
+    std::vector<Extruder::Part> parts;
+    parts.reserve(buildings.size());
+    std::vector<const Extruder::Part*> order;
+    for (const auto& building : buildings) {
+        order.push_back(&parts.emplace_back(partOf(building, style, view.rise)));
+    }
+    return grouped(buildings, order, view.rise);
+}
+
+Extruder::Extruder() = default;
+Extruder::~Extruder() = default;
+
+MeshLayers Extruder::layers(std::span<const Building> buildings, const Style& style,
+                            const Perspective& view) {
+    if (style != keptStyle || view.rise != keptRise) {
+        kept.clear();
+        keptStyle = style;
+        keptRise = view.rise;
+    }
+    // The part of each building: kept where the same building was drawn last time, usually at the same place.
+    std::vector<Kept> now;
+    now.reserve(buildings.size());
+    made = 0;
+    for (size_t b = 0; b < buildings.size(); ++b) {
+        const auto& building = buildings[b];
+        const auto same = [&](const Kept& k) { return k.part && k.building == building; };
+        const auto found = b < kept.size() && same(kept[b]) ? kept.begin() + std::ptrdiff_t(b)
+                                                            : std::ranges::find_if(kept, same);
+        if (found != kept.end()) {
+            now.push_back(std::move(*found)); // taken: a building drawn twice is extruded twice
+            continue;
+        }
+        now.push_back({building, std::make_shared<const Part>(partOf(building, style, view.rise))});
+        ++made;
+    }
+    kept = std::move(now);
+    std::vector<const Part*> parts;
+    for (const auto& k : kept) {
+        parts.push_back(k.part.get());
+    }
+    return grouped(buildings, parts, view.rise);
 }
 
 namespace {

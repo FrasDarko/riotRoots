@@ -486,7 +486,7 @@ void LevelEditor::drawBuildings(SDL_Renderer* renderer, const prkos::Camera& cam
                       visibleView()};
     if (meshKey != key) {
         const auto& shown = castingDraft() ? draftCast : session.buildings();
-        auto meshes = prkos::buildings::extrudeLayers(shown, doc.buildingStyle, key.view);
+        auto meshes = extruder.layers(shown, doc.buildingStyle, key.view);
         buildingMesh = std::move(meshes.front);
         hiddenMesh = std::move(meshes.behind);
         meshKey = key;
@@ -495,7 +495,7 @@ void LevelEditor::drawBuildings(SDL_Renderer* renderer, const prkos::Camera& cam
                              ? nullptr
                              : std::make_shared<const std::vector<prkos::paint::BuildingVertex>>(
                                    prkos::paint::buildingVertices(hiddenMesh));
-        auto cut = prkos::buildings::cutField(shown, doc.buildingStyle);
+        auto cut = cutCache.field(shown, doc.buildingStyle);
         buildingCut =
             cut.empty() ? nullptr : std::make_shared<const prkos::buildings::CutField>(std::move(cut));
     }

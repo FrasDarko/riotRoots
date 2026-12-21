@@ -28,6 +28,7 @@
 /// @endcode
 #pragma once
 #include "prkos/procgen/buildings/buildings.hpp"
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -38,6 +39,8 @@ inline constexpr double clearM = .04;
 /// @brief The rock buildings take, sampled on a grid in the level's plane.
 struct CutField {
     /// Where the centre of texel (0, 0) lies, level metres; texel (i, j) lies at origin + (i, j) / perMetre.
+    /// The texels lie on the level's lattice at that spacing (origin * perMetre is whole), wherever the
+    /// buildings are.
     WorldPoint origin{};
     double perMetre{}; ///< Texels per metre.
     int width{}, height{};
@@ -61,9 +64,51 @@ struct CutField {
 
 /// @brief Sample what the buildings that cut the terrain take of it.
 /// @param finestPerMetre The most texels per metre; fewer when the cut spans so much that `maxTexels`
-/// would not hold it.
+/// would not hold it: finestPerMetre * 8 / (8 + k) for the least k that fits.
 /// @return A field over every building's cut and a margin round it; empty where none cuts the terrain.
 /// Pure: the same buildings give the same field. Linear in the texels near the cuts' edges.
 CutField cutField(std::span<const Building> buildings, const Style& style, double finestPerMetre = 16,
                   size_t maxTexels = size_t{1} << 21);
+
+/// @brief Samples what buildings take of the rock as cutField() does, sampling again only the buildings whose
+/// cut or free spaces are not those of one it sampled the last time: what an editor keeps between edits and
+/// while a room is dragged. The field is that of cutField(), bit for bit: each building's share is sampled
+/// alone on the level's lattice and the shares are laid together in the same order. A field that grows so
+/// large that its spacing steps coarser (or finer again) samples all of them again.
+/// @details It keeps a copy of what it read of the buildings of the last call. One per thread.
+/// @code
+///   prkos::buildings::CutFieldCache cuts;                     // kept with the editor
+///   auto field = cuts.field(session.buildings(), style);     // after every edit
+/// @endcode
+class CutFieldCache {
+public:
+    CutFieldCache();
+    ~CutFieldCache();
+    CutFieldCache(CutFieldCache&&) noexcept;
+    CutFieldCache& operator=(CutFieldCache&&) noexcept;
+    /// @return cutField(buildings, style, finestPerMetre, maxTexels).
+    CutField field(std::span<const Building> buildings, const Style& style, double finestPerMetre = 16,
+                   size_t maxTexels = size_t{1} << 21);
+    /// @return How many buildings the last call sampled; the others it had kept.
+    size_t sampled() const {
+        return made;
+    }
+    /// What the field reads of a building: its cut, and the spaces it keeps free (its hollows, its tunnels'
+    /// space and its open openings).
+    struct Source {
+        std::vector<CutPart> cut;
+        std::vector<Ring> free;
+        bool operator==(const Source&) const = default;
+    };
+    struct Taken; ///< A building's share of the field.
+
+private:
+    struct Kept {
+        Source source;
+        std::unique_ptr<Taken> taken;
+    };
+    std::vector<Kept> kept; ///< Of the last call, in its order.
+    double keptBand{};
+    size_t made{};
+};
 } // namespace prkos::buildings

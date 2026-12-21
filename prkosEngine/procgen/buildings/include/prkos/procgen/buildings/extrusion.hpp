@@ -61,6 +61,7 @@
 #include "prkos/procgen/buildings/buildings.hpp"
 #include <array>
 #include <cstdint>
+#include <memory>
 
 namespace prkos::buildings {
 /// @brief The kind of surface a triangle lies on.
@@ -117,6 +118,41 @@ struct MeshLayers {
 };
 /// @brief Draw each of the two groups with one extrude(). Pure; costs what they do.
 MeshLayers extrudeLayers(std::span<const Building> buildings, const Style& style, const Perspective& view);
+/// @brief Draws buildings in depth as extrudeLayers() does, extruding only the buildings that are not the
+/// same as one it drew the last time: what an editor keeps between edits, where most buildings stay as they
+/// were. The meshes are those of extrudeLayers(), bit for bit: a building's triangles depend on it alone, and
+/// they are put in their order with those of the others again every time.
+/// @details It keeps a copy of the buildings of the last call. One per thread.
+/// @code
+///   prkos::buildings::Extruder extruder;             // kept with the editor
+///   auto layers = extruder.layers(session.buildings(), style, view);   // after every edit
+///   // ... an edit that moves one room: only its building is extruded again
+///   layers = extruder.layers(session.buildings(), style, view);
+/// @endcode
+class Extruder {
+public:
+    Extruder();
+    ~Extruder();
+    Extruder(Extruder&&) noexcept = default;
+    Extruder& operator=(Extruder&&) noexcept = default;
+    /// @return extrudeLayers(buildings, style, view).
+    MeshLayers layers(std::span<const Building> buildings, const Style& style, const Perspective& view);
+    /// @return How many buildings the last call extruded; the others it had kept.
+    size_t extruded() const {
+        return made;
+    }
+    struct Part; ///< What one building adds to a mesh.
+
+private:
+    struct Kept {
+        Building building;
+        std::shared_ptr<const Part> part;
+    };
+    std::vector<Kept> kept; ///< Of the last call, in its order.
+    Style keptStyle{};
+    double keptRise{};
+    size_t made{};
+};
 /// The light on a building, of full light: the ambient part, and what the sun adds to a surface facing it.
 inline constexpr float ambientLight = .42f, directLight = .58f;
 /// @return How much of the level's light gets to where a vertex lies: 1 outside and at the front, less the

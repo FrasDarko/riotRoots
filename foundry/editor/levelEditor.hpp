@@ -302,6 +302,8 @@ private:
     /// in front of the rock (prkos::buildings::drawnInFront(): they cut the terrain, or stand on one that
     /// does), and the others, behind it.
     prkos::buildings::Mesh buildingMesh, hiddenMesh;
+    /// Makes them, drawing again only the buildings an edit or a gesture changed.
+    prkos::buildings::Extruder extruder;
     struct MeshKey {
         std::uint64_t revision{};
         std::optional<prkos::Bounds> draft;
@@ -328,6 +330,7 @@ private:
     PaintedBuildings paintedBuildings;
     const ContactWorker::Done* verticesOf{}; ///< The `traces` buildingVertices were made with.
     std::shared_ptr<const prkos::buildings::CutField> buildingCut;
+    prkos::buildings::CutFieldCache cutCache; ///< Samples again only the buildings whose cut changed.
     /// This frame's picture has them, those in front of the rock and those behind it: drawBuildings()
     /// leaves them out.
     bool buildingsPainted{}, hiddenPainted{};

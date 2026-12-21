@@ -1024,6 +1024,39 @@ int main() {
         }
         expect(threw && !bad.valid() && tunnel.valid(), "a tunnel needs two points");
     }
+    // The extruder keeps what it drew: only a building that changed is extruded again, and the meshes are
+    // those of extrudeLayers() whatever it kept. Three buildings, one standing on a platform's support.
+    {
+        std::vector<Room> rooms{
+            {u"left", {0, 6, -4, 0}}, {u"middle", {10, 15, -3, 0}}, {u"right", {20, 24, -5, 0}}};
+        prkos::buildings::Platform deck{u"deck", {{26, -2}, {32, -2}}};
+        const prkos::Perspective view;
+        prkos::buildings::Extruder extruder;
+        const auto same = [&](std::span<const prkos::buildings::Building> built,
+                              const prkos::buildings::Style& s) {
+            const auto kept = extruder.layers(built, s, view);
+            const auto whole = prkos::buildings::extrudeLayers(built, s, view);
+            return kept.front == whole.front && kept.behind == whole.behind && !whole.front.vertices.empty();
+        };
+        auto built = generate(rooms, style, {}, {}, {}, {&deck, 1});
+        expect(same(built, style) && extruder.extruded() == built.size(), "an extruder draws all at first");
+        expect(same(built, style) && extruder.extruded() == 0, "and nothing again for the same buildings");
+        rooms[1].bounds.top -= 1;
+        built = generate(rooms, style, {}, {}, {}, {&deck, 1});
+        expect(same(built, style) && extruder.extruded() == 1, "only the building of a changed room again");
+        std::ranges::reverse(built);
+        expect(same(built, style) && extruder.extruded() == 0, "in any order");
+        rooms.pop_back();
+        built = generate(rooms, style, {}, {}, {}, {&deck, 1});
+        expect(same(built, style) && extruder.extruded() == 0, "a building less is drawn without it");
+        auto wider = style;
+        wider.depthM += 1;
+        expect(same(built, wider) && extruder.extruded() == built.size(), "another style draws all again");
+        expect(same(built, style) && extruder.extruded() == built.size(), "and back");
+        const auto none = extruder.layers({}, style, view);
+        expect(none.front.vertices.empty() && none.behind.vertices.empty() && extruder.extruded() == 0,
+               "no buildings draw nothing");
+    }
     if (failures == 0) {
         std::puts("buildings: all checks passed");
     }

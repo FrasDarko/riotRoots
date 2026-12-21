@@ -6,5 +6,5 @@ building-supports count=1 hash=58c84032787a6f43
 building-windows count=8 hash=4ef3f8cbea97dfe0
 built-ground count=16 hash=b485449d56346809
 building-mesh count=1831215 hash=0f9bc180b1f49600
-building-cut count=1066452 hash=6e6e46b127d23140
+building-cut count=1068624 hash=c73ac6310bdfb854
 building-contact count=39 hash=ad28fb587a52c551
