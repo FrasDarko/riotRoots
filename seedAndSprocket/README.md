@@ -37,7 +37,7 @@ corner with the frame rate what is lowered. `--without quality` fixes it.
 | Keys | |
 | --- | --- |
 | A D or left right | run |
-| W, up, Z, K or Space | jump (Space also lets the Crawler go of a wall); up and down also aim the swing |
+| W, up, Z, K or Space | jump (the Crawler needs a run-up). Space also releases a wall or ceiling grip. Up and down also aim the swing |
 | J or X | swing the bat (hold to charge) |
 | B | the Crawler throws a seed to the batter |
 | C | the batter's aerial; Shift walks |
@@ -49,6 +49,9 @@ corner with the frame rate what is lowered. `--without quality` fixes it.
 | mouse wheel, Q / E | zoom |
 | F3 | hide or show the frame rate (top left: frames a second, the time a frame takes, rock tiles in view that are late) |
 | Esc | quit |
+
+To jump with the Crawler, run along the ground until you are moving faster than a walk, then press
+jump. It carries its speed into the air. Holding jump through the landing does not start another jump.
 
 A gamepad plays too: the d-pad or left stick runs, South jumps, East lets go, West or the right trigger
 swings, North is the aerial, the left shoulder walks, the right shoulder throws, Back respawns, Start

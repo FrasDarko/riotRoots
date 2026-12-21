@@ -74,13 +74,17 @@ std::string shownValue(const pm::Result& result) {
 }
 
 std::vector<InfoLine> crawlerAbilities(const pm::Capabilities& machine) {
+    char jump[48] = "no jump";
+    if (machine.jumpHeightM) {
+        std::snprintf(jump, sizeof jump, "%.2f m running jump", *machine.jumpHeightM);
+    }
     char text[160];
-    std::snprintf(text, sizeof text, "%.2f m high, %.2f m wide, %.1f m/s (%.1f m/s slow), %s; %s.",
+    std::snprintf(text, sizeof text, "%.2f m high, %.2f m wide, %.1f m/s (%.1f m/s slow), %s, %s.",
                   machine.heightM, machine.widthM, machine.speed, machine.slowSpeed,
                   machine.clingDeg >= 180  ? "holds to walls and ceilings"
                   : machine.clingDeg >= 90 ? "holds to walls"
                                            : "walks slopes",
-                  machine.jumpHeightM ? "jumps" : "no jump");
+                  jump);
     return {{"Crawler: ", text}};
 }
 

@@ -33,7 +33,8 @@ input.steerX = stick.x;                             // -1..1 each, y downwards a
 input.steerY = stick.y;
 input.letGo = dropHeld;
 input.speed = 75;                                   // units per second
-input.gravity = 2200;                               // the game's, used while it falls
+input.gravity = 2200;                               // the game's, used in flight
+input.jumpHeight = running && jumpPressed ? 60 : 0; // world units, one step per press
 input.maxFallSpeed = 1100;
 const Pose& pose = step(rig, state, input);
 
@@ -60,6 +61,12 @@ rider's `seat`, whether it is `attached` or in the `air`, its `speed`, the gait,
 the foot, how far the claws are spread (`grip`) and whether the foot stands, swings or hangs.
 
 ## Running and gripping
+
+The game decides when the run-up is fast enough and requests a jump with `StepInput::jumpHeight`.
+A moving crawler on a floor crouches into its last stride, lifts the leading pair of legs and pushes
+off with the trailing pair. It keeps its horizontal speed and rises by the requested height under
+gravity. Its legs fold on the way up and reach for a landing as it comes down. A request in mid-air,
+on a wall or under a ceiling is ignored. Use `letGo` to drop from a wall or ceiling.
 
 Set `Tuning::drive.adaptiveGait` to enable running. The drive samples the connected surface
 from the trailing feet through the braking distance. The sampling grid follows the previous

@@ -124,7 +124,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   JavaScript prototype and checked against recordings of it (most values to 1e-9): body physics from
   editable speed, jump and climb curves (`motion/platformer`); a biped's generators — idle, gait,
   flight, landing, wall slide, slide, roll, aerial, climbing, the bat swing, look and style — joined
-  by `motion/animator`; the four-legged Crawler (`motion/crawler`); thrown things
+  by `motion/animator`; the four-legged Crawler and its running jump (`motion/crawler`); thrown things
   (`motion/ballistics`). It parts from the prototype where the prototype is wrong for a level's rock: ground
   steeper than 70 degrees is a wall she slides down, never ground to stand on or run up; a double jump does
   not throw the pelvis back; and a pose that leaves the body, or jumps against it, is brought back to it.

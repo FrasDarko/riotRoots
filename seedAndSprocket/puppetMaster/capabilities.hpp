@@ -1,8 +1,7 @@
 /// @file
 /// @brief What a character can do as its controller says, without an experiment: for the game, at any time.
 /// @details Read off the tuning in force and the questions the controllers answer themselves. What they do
-/// not know is left out, and a plan that needs it is not made. A character that cannot jump still walks: the
-/// Crawler has no jump at all, and holds to walls and ceilings instead.
+/// not know is left out. A Crawler needs a run-up on the ground for its jump.
 ///
 /// @code
 ///   const Capabilities machine = capabilitiesOf(session.tuning(), play::CharacterKind::Crawler);
@@ -21,7 +20,7 @@ struct Capabilities {
     double widthM = 0;
     double speed = 0;                        ///< Its fastest along level ground.
     double slowSpeed = 0;                    ///< With walk held.
-    std::optional<double> jumpHeightM;       ///< With the button held.
+    std::optional<double> jumpHeightM;       ///< Held jump for the batter, running jump for the Crawler.
     std::optional<double> secondJumpHeightM; ///< What a second jump in the air adds at most.
     bool wallJump = false;
     double clingDeg = 0; ///< It stands on surfaces up to this steep; 180: on ceilings too.

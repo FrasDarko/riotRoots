@@ -68,9 +68,9 @@ struct Pose {
     double timeSeconds = 0;
     std::array<LegPose, legCount> legs;
     GaitParams gait;
-    bool air = false;     ///< Falling: fewer than the legs it needs hold.
+    bool air = false;     ///< Jumping or falling without support.
     bool attached = true; ///< Carried by its legs (the opposite of `air`).
-    double speed = 0;     ///< Units per second: along its surface, or of its fall.
+    double speed = 0;     ///< Units per second along the surface or through the air.
     math::Vec3 seat;      ///< The centre of the rider's cradle.
     bool hasWay = false;  ///< A way ahead was predicted in this step.
     std::size_t wayCount = 0;

@@ -404,7 +404,11 @@ void Stepper::drive() {
             st_.keyAcceleration += (change / dt_ - st_.keyAcceleration) * (1 - std::exp(-dt_ / 0.1));
         }
     }
-    // The speed along the body says which end leads; the gait goes by the whole speed.
+    updateGait();
+}
+
+// The speed along the body says which end leads. The gait goes by the whole speed.
+void Stepper::updateGait() {
     const double vAlong = math::dot(st_.driveVelocity, forward0_);
     if (std::abs(vAlong) > 2) {
         st_.direction = sign(vAlong);

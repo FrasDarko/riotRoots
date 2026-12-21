@@ -263,9 +263,14 @@ void Stepper::airFoot(std::size_t i) {
     // Let go standing: dragged if its leg is stretched; folded, it reaches down.
     if (F.mode != FootMode::Air) {
         F.probing = false;
-        F.dragged = F.mode == FootMode::Stance &&
+        F.dragged = !st_.jump && F.mode == FootMode::Stance &&
                     math::length(ankleOver(F.position, F.ankleNormal) - hips_[i]) > 0.9 * holdReach_;
         F.airFromModel = F.drawnModel ? *F.drawnModel : toModel(position_, rotation_, F.position);
+        if (st_.jump && F.mode == FootMode::Stance && st_.jump->footholds[i] &&
+            leg.forward * st_.jump->run < 0 && st_.fallVelocity.y < 0) {
+            // Finish straightening the trailing leg as the toe leaves the floor.
+            F.airFromModel = toModel(position_, rotation_, F.position);
+        }
         F.mode = FootMode::Air;
         F.airSeconds = 0;
     }
@@ -286,9 +291,24 @@ void Stepper::airFoot(std::size_t i) {
         }
         return;
     }
-    const Vec3 am{leg.neutral.x, leg.neutral.y - gait_.airReach * rig_.rideHeightCm, leg.neutral.z};
-    const Vec3 w =
-        toWorld(position_, rotation_, math::lerp(F.airFromModel, am, math::smoothstep(F.airSeconds / 0.25)));
+    Vec3 am{leg.neutral.x, leg.neutral.y - gait_.airReach * rig_.rideHeightCm, leg.neutral.z};
+    double reach = math::smoothstep(F.airSeconds / 0.25);
+    if (st_.jump) {
+        // Fold the legs up on the rise, then reach for the ground as the case descends.
+        const double descent = math::smoothstep(st_.fallVelocity.y / st_.jump->speed);
+        // Lead the body by half the time a foot needs to hold. Compensate for
+        // depth so both sides can touch the same floor on the same tick.
+        const double lead = math::clamp(0.5 * gait_.letGoSeconds * st_.fallVelocity.x / unitsPerCm,
+                                        -0.25 * rig_.reachCm, 0.25 * rig_.reachCm);
+        const double depth = inp_.projection.lift({}, legDepth_[i]).y / unitsPerCm;
+        const double drop =
+            std::min(gait_.airReach * rig_.rideHeightCm, 0.5 * st_.fallVelocity.y * dt_ / unitsPerCm);
+        am.x = leg.neutral.x + math::lerp(0.32 * (leg.hip.x - leg.neutral.x), lead, descent);
+        am.y = leg.neutral.y + math::lerp(0.82 * rig_.rideHeightCm, -depth - drop, descent);
+        const double fold = leg.forward * st_.jump->run > 0 ? 0.10 : 0.14;
+        reach = math::smoothstep(std::max(F.airSeconds / fold, 1 + st_.fallVelocity.y / st_.jump->speed));
+    }
+    const Vec3 w = toWorld(position_, rotation_, math::lerp(F.airFromModel, am, reach));
     const Vec2 d = inp_.projection.project(w);
     if (!solid_(d.x, d.y)) {
         F.position = w;
@@ -315,7 +335,9 @@ void Stepper::airFoot(std::size_t i) {
         return;
     }
     // Folded is fine: falling onto it, the body is lifted off by the legs as they stand.
-    const Vec3 ahead = F.position - bodyVelocity_ * gait_.letGoSeconds;
+    // On landing the legs absorb the vertical speed. Only the run carries on.
+    const Vec3 velocity = st_.jump ? Vec3{st_.fallVelocity.x, 0, 0} : bodyVelocity_;
+    const Vec3 ahead = F.position - velocity * gait_.letGoSeconds;
     if (!atLimit(i, F.position, ex->normal, true) && !atLimit(i, ahead, ex->normal, true)) {
         F.mode = FootMode::Stance;
         F.contact = ex->point;
@@ -556,6 +578,25 @@ void Stepper::swingFoot(std::size_t i) {
     }
 }
 
+void Stepper::gatherFeet() {
+    const auto& jump = *st_.jump;
+    const double place =
+        math::smoothstep((jump.seconds + State::Jump::gatherSeconds) / State::Jump::crouchSeconds);
+    for (std::size_t i = 0; i < legCount; ++i) {
+        if (!jump.footholds[i]) {
+            continue;
+        }
+        auto& foot = st_.feet[i];
+        const Vec3 target = inp_.projection.lift(*jump.footholds[i], legDepth_[i]);
+        foot.position = math::lerp(foot.position, target + outOfFold(i, target, up_), place);
+        if (place >= 1) {
+            foot.contact = *jump.footholds[i];
+            foot.surfaceNormal = up_;
+            foot.mode = FootMode::Stance;
+        }
+    }
+}
+
 void Stepper::moveFeet() {
     foldRadius_ = foldRadius(rig_);
     depthWay_ = math::normalized(Vec3{-inp_.projection.shearX, inp_.projection.shearY, 1});
@@ -567,6 +608,11 @@ void Stepper::moveFeet() {
         // (off a ledge the hind feet on its edge, the body falling away); let go, none.
         for (std::size_t i = 0; i < legCount; ++i) {
             const FootState& F = feet[i];
+            if (st_.jump && F.mode == FootMode::Stance && st_.jump->footholds[i] &&
+                rig_.legs[i].forward * st_.jump->run < 0 && st_.jump->seconds <= 0.06 &&
+                st_.fallVelocity.y < 0 && !atLimit(i, F.position, F.ankleNormal, true)) {
+                continue;
+            }
             if (!(F.mode == FootMode::Stance && !atLimit(i, F.position, F.ankleNormal, false) &&
                   st_.noGripSeconds <= 0)) {
                 airFoot(i);

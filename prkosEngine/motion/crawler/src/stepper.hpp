@@ -70,6 +70,7 @@ private:
     // ---- stepDrive.cpp
     void takeSteering();
     void drive();
+    void updateGait();
     Ghost ghost(Vec2 centre, double roll) const;
     Travel travel(double v0, double vWanted, double time) const;
     double halfStance(double speed) const;
@@ -116,6 +117,7 @@ private:
     Vec2 groundAt(double along) const;
 
     // ---- stepBody.cpp
+    void tryJump();
     void holdOn();
     void moveBody();
     void fall();
@@ -127,6 +129,7 @@ private:
     std::size_t standing() const;
 
     // ---- stepFeet.cpp
+    void gatherFeet();
     void moveFeet();
     void curlClaws();
     Vec3 ankleOver(Vec3 foot, Vec2 normal) const;
