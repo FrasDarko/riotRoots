@@ -4,6 +4,7 @@
 //                no other; Tab-like switching between its batter and its Crawler
 //   replay       the same inputs give the same session, bit for bit, twice and through replay()
 //   pace         the same commands on the same steps at 30, 60 and 120 frames a second; a long frame; a pause
+//   crawler      manual pace, ground contacts, turning, interpolation, grades, stairs and walls
 //   kinds        a second seed kind defined only by data flies, lands and is thrown differently
 //   strikeables  a thing that is not a seed is struck by the bat and reported, once a strike; the seeds are
 //                not touched
@@ -20,6 +21,7 @@
 #include "play/session.hpp"
 #include "prkos/input/controls.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -28,6 +30,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <set>
 #include <span>
 #include <string>
@@ -735,6 +738,407 @@ int slidersRule() {
 } // namespace
 
 // ---------------------------------------------------------------------------------------------- pace
+// Two independent players holding the same horizontal input. The test compares simulated
+// positions, and checks that drawing between ticks neither moves a contact nor pauses the camera.
+int crawlerRule(const std::filesystem::path& assets) {
+    namespace cr = prkos::crawler;
+    Rules r;
+    Course flat = flatCourse();
+    flat.spawns.batters = {{400, 559}};
+    flat.spawns.crawlers = {{400, 559}};
+    const CourseMap map(flat);
+    const Arena arena = map.arena();
+    const SessionTuning tuning;
+    const Kinds kinds;
+    constexpr double tick = 1.0 / 120;
+    const auto checkContacts = [&](const CrawlerBot& bot) {
+        const auto& pose = bot.pose();
+        for (std::size_t j = 0; j < pose.legs.size(); ++j) {
+            const auto& leg = pose.legs[j];
+            if (leg.mode == cr::FootMode::Stance) {
+                const auto& anchor = bot.state.feet[j];
+                const auto contact = tuning.batter.projection.project(leg.foot);
+                r.require(prkos::math::length(leg.foot - anchor.position) < 1e-6 &&
+                              prkos::math::length(contact - anchor.contact) < 1e-6,
+                          "a planted leg reaches its anchor even when turning or climbing");
+            }
+        }
+    };
+    std::vector<double> reference;
+    for (const int fps : {120, 30, 75, 144, 240}) {
+        Session s(arena, tuning, kinds.kinds, kinds.behaviours, {1, 1, 2});
+        s.controls().assign(0, {{CharacterKind::Batter, 0}});
+        s.controls().assign(1, {{CharacterKind::Crawler, 0}});
+        Inputs inputs(s.actions(), 2);
+        const auto& bot = s.crawler(0);
+        const auto& actions = s.actions();
+        for (int i = 0; i < 30; ++i) {
+            s.step(tick, {});
+        }
+        const double start = bot.state.centre.x;
+        const double batter = s.batter(0).body.position.x;
+        const auto ticks = s.fixedSteps();
+        std::vector<double> checkpoints;
+        int suspended = 0;
+        double previousX = bot.drawnPose().position.x;
+        double minPitch = 1;
+        double maxPitch = -1;
+        for (int i = 0; i < 9 * fps; ++i) {
+            s.step(1.0 / fps, inputs.frame(i, [&](int, int, auto& v) {
+                value(v, actions.right) = i < 6 * fps ? 1 : 0;
+                value(v, actions.left) = i >= 6 * fps && i < 8 * fps ? 1 : 0;
+                value(v, actions.walk) = i >= 7 * fps ? 1 : 0;
+            }));
+            const auto& pose = bot.pose();
+            r.require(!pose.air && !bot.state.blocked, "a stride on open ground never falls or stalls");
+            checkContacts(bot);
+            const double x = bot.drawnPose().position.x;
+            if (i > fps && i < 6 * fps) {
+                // The case also rocks on its suspension. Limit the relative variation
+                // of a frame's travel regardless of how many ticks that frame spans.
+                const double travel = tuning.crawler.speed / fps;
+                r.require(std::abs(x - previousX - travel) < 0.025 * travel,
+                          "the drawn body advances between ticks");
+                r.require(pose.gait.kind == cr::GaitKind::Gallop && pose.gait.cycleSeconds >= 0.24,
+                          "the running cycle leaves time for a full swing");
+                minPitch = std::min(minPitch, pose.pitchRad);
+                maxPitch = std::max(maxPitch, pose.pitchRad);
+                bool flying = true;
+                for (const auto& leg : pose.legs) {
+                    flying = flying && leg.mode == cr::FootMode::Swing;
+                }
+                suspended += flying ? 1 : 0;
+            }
+            previousX = x;
+            if ((i + 1) % fps == 0) {
+                const double distance = bot.state.centre.x - start;
+                checkpoints.insert(checkpoints.end(), {distance, bot.state.phase, pose.pitchRad});
+                if (i < 8 * fps) {
+                    r.require(std::abs(distance - (s.batter(0).body.position.x - batter)) < 0.5,
+                              "the players keep pace through the run, turn and walk");
+                }
+            }
+            if (i + 1 == 7 * fps) {
+                r.require(bot.state.driveVelocity.x < -0.99 * tuning.crawler.speed,
+                          "the Crawler runs the other way after reversing");
+            }
+            if (i + 1 == 8 * fps) {
+                r.require(std::abs(pose.speed - tuning.crawler.slowSpeed) < 1e-6 &&
+                              pose.gait.kind != cr::GaitKind::Gallop,
+                          "holding walk shortens the step and leaves the gallop");
+            }
+        }
+        r.require(s.fixedSteps() - ticks == 1080 && bot.pose().speed == 0, "nine seconds of fixed ticks");
+        r.require(maxPitch - minPitch > 0.06 && suspended > 0, "the body rocks through a short suspension");
+        if (reference.empty()) {
+            reference = checkpoints;
+        } else {
+            r.require(sameBits(reference, checkpoints), "the run, turn and stop agree across frame rates");
+        }
+        s.moveSpawn({CharacterKind::Crawler, 0}, {1250, 559});
+        s.step(0, {});
+        r.require(std::abs(bot.drawnPose().position.x - 1250) < 0.01,
+                  "a new spawn never interpolates from the old place");
+    }
+
+    // Even in slow motion, a throw between ticks leaves the actual launcher at
+    // its simulated location. Its drawn pose can be nearly a full tick behind.
+    {
+        Session s(arena, tuning, kinds.kinds, kinds.behaviours, {1, 1, 1});
+        s.controls().assign(0, {{CharacterKind::Crawler, 0}});
+        s.timeScale = 0.25;
+        Inputs inputs(s.actions(), 1);
+        const auto drive = [&](int i, int, auto& v) {
+            value(v, s.actions().right) = 1;
+            value(v, s.actions().throwSeed) = i == 80 ? 1 : 0;
+        };
+        for (int i = 0; i < 80; ++i) {
+            s.step(1.0 / 60, inputs.frame(i, drive));
+        }
+        const auto& bot = s.crawler(0);
+        const auto from = bot.aimThrow(tuning.throwing, s.batter(0).body, kinds.kinds.ball(0).gravity).from;
+        const auto ticks = s.fixedSteps();
+        s.step(1.0 / 60, inputs.frame(80, drive));
+        bool thrown = false;
+        for (const auto& event : s.events()) {
+            if (event.kind == PlayEvent::Kind::Thrown) {
+                thrown = true;
+                r.require(prkos::math::length(event.point - from) < 1e-8, "throws from the simulated pose");
+            }
+        }
+        r.require(thrown && ticks == s.fixedSteps(), "a press between ticks launches a seed");
+    }
+
+    // The height changes by a single cell at a time on a rasterised slope.
+    // These are not individual stairs that the drive should brake for.
+    {
+        Course ramp = flat;
+        ramp.polygons = {{{0, 760}, {3200, 120}, {3200, 700}, {0, 700}}};
+        const CourseMap rampMap(ramp);
+        const Arena slope = rampMap.arena();
+        CrawlerBot runner;
+        runner.place(slope, {1000, 559});
+        for (int i = 0; i < 360; ++i) {
+            runner.fixedStep(tick, {.right = true}, slope, tuning.crawler, tuning.batter.model,
+                             tuning.batter.projection);
+            if (i > 120) {
+                r.require(!runner.pose().air && std::abs(runner.pose().speed - tuning.crawler.speed) < 1,
+                          "a steady gallop up the ramp");
+            }
+        }
+    }
+
+    // Even when starting slowly, reaching the end of the preview on an
+    // empty straight must not put an obstacle in the driver's path.
+    {
+        CrawlerBot runner;
+        runner.place(arena, {400, 559});
+        CrawlerTuning settings = tuning.crawler;
+        settings.acceleration = 6 * unitsPerMetre;
+        for (int i = 0; i < 480; ++i) {
+            runner.fixedStep(tick, {.right = true}, arena, settings, tuning.batter.model,
+                             tuning.batter.projection);
+        }
+        r.require(std::abs(runner.pose().speed - settings.speed) < 1e-4,
+                  "lower acceleration still reaches the requested speed on an open runway");
+    }
+
+    // Start partway up a straight face. Vertical input drives up steep
+    // climbs even without steering from a previous horizontal surface.
+    for (const int degrees : {40, 50, 60, 70, 80, 90}) {
+        const double angle = degrees * std::numbers::pi / 180;
+        const double dx = 250 / std::tan(angle);
+        Course ramp = flat;
+        ramp.polygons = {{{0, 560}, {1000 - dx, 560}, {1000 + dx, 60}, {3200, 60}, {3200, 700}, {0, 700}}};
+        const CourseMap rampMap(ramp);
+        const Arena slope = rampMap.arena();
+        CrawlerBot runner;
+        const double ride = runner.rig().rideHeightCm * unitsPerMetre / 100;
+        cr::place(runner.state, 1000 - ride * std::sin(angle), 310 - ride * std::cos(angle), angle);
+        const CharacterButtons drive{.right = degrees < 60, .up = degrees >= 60};
+        runner.fixedStep(0, {}, slope, tuning.crawler, tuning.batter.model, tuning.batter.projection);
+        for (int i = 0; i < 70; ++i) {
+            runner.fixedStep(tick, drive, slope, tuning.crawler, tuning.batter.model,
+                             tuning.batter.projection);
+            checkContacts(runner);
+            if (i > 40) {
+                r.require(!runner.pose().air && runner.pose().gait.kind == cr::GaitKind::Gallop &&
+                              std::abs(runner.pose().speed - tuning.crawler.speed) < 1e-4,
+                          "the angle of a straight climb does not lower its cruising speed");
+            }
+        }
+    }
+
+    // Hold one direction around two right angles. The same run setting
+    // must apply along each surface, with support throughout the climb.
+    for (const bool left : {false, true}) {
+        Course loop = flat;
+        const double wall = left ? 1780.0 : 1420.0;
+        const double edge = left ? 0.0 : 3200.0;
+        loop.polygons.push_back({{wall, 0}, {edge, 0}, {edge, 700}, {wall, 700}});
+        loop.polygons.push_back({{180, 0}, {3020, 0}, {3020, 60}, {180, 60}});
+        const CourseMap loopMap(loop);
+        const Arena sides = loopMap.arena();
+        const double sign = left ? -1 : 1;
+        const CharacterButtons drive{.left = left, .right = !left};
+        for (const double maximum : {tuning.crawler.speed, 12 * unitsPerMetre}) {
+            CrawlerTuning settings = tuning.crawler;
+            settings.speed = maximum;
+            CrawlerBot bot;
+            bot.place(sides, {wall - sign * 420, 559});
+            bot.fixedStep(0, {}, sides, settings, tuning.batter.model, tuning.batter.projection);
+            std::array<int, 3> cruising{};
+            double previous = 0;
+            for (int i = 0; i < 960 && cruising[2] < 90; ++i) {
+                const auto before = bot.state.centre;
+                bot.fixedStep(tick, drive, sides, settings, tuning.batter.model, tuning.batter.projection);
+                const auto& pose = bot.pose();
+                const Vec2 p = bot.state.centre;
+                const Vec2 velocity = (p - before) * (1.0 / tick);
+                const double speed = prkos::math::length(velocity);
+                r.require(!pose.air && !bot.state.blocked && pose.speed <= maximum + 1e-6,
+                          "the two corners keep contact and respect the selected maximum");
+                if (i > 60) {
+                    r.require(speed > unitsPerMetre && std::abs(speed - previous) < 0.25 * unitsPerMetre,
+                              "travel stays continuous around the wall and ceiling");
+                }
+                previous = speed;
+                checkContacts(bot);
+                if (std::abs(pose.pitchRad) > 1.0) {
+                    r.require(std::any_of(pose.legs.begin(), pose.legs.end(),
+                                          [](const auto& leg) { return leg.mode == cr::FootMode::Stance; }),
+                              "at least one claw always holds on the wall and ceiling");
+                }
+                if (pose.gait.kind == cr::GaitKind::Gallop) {
+                    cruising[0] += sign * velocity.x > maximum - 1e-4;
+                    cruising[1] += -velocity.y > maximum - 1e-4;
+                    cruising[2] += -sign * velocity.x > maximum - 1e-4;
+                }
+            }
+            r.require(*std::min_element(cruising.begin(), cruising.end()) >= 30,
+                      "full-speed gallop on floor, wall and ceiling with the same held key");
+            bot.fixedStep(tick, {.letGo = true}, sides, settings, tuning.batter.model,
+                          tuning.batter.projection);
+            r.require(bot.pose().air && !bot.state.striding, "the driver can let go during a ceiling gallop");
+        }
+    }
+
+    // Starting a gallop from rest can leave one claw supporting the
+    // case for longer than a steady stride. Exercise both leads and the
+    // first exchange at maximum speed, including starts on the ceiling.
+    for (const bool ceiling : {false, true}) {
+        Course room = flat;
+        room.polygons.push_back({{1420, 0}, {3200, 0}, {3200, 700}, {1420, 700}});
+        room.polygons.push_back({{180, 0}, {3020, 0}, {3020, 60}, {180, 60}});
+        const CourseMap roomMap(room);
+        const Arena sides = roomMap.arena();
+        CrawlerBot bot;
+        CrawlerTuning settings = tuning.crawler;
+        settings.speed = 12 * unitsPerMetre;
+        const double ride = bot.rig().rideHeightCm * unitsPerMetre / 100;
+        if (ceiling) {
+            cr::place(bot.state, 1000, 60 + ride, std::numbers::pi);
+        } else {
+            cr::place(bot.state, 1420 - ride, 310, std::numbers::pi / 2);
+        }
+        bot.fixedStep(0, {}, sides, settings, tuning.batter.model, tuning.batter.projection);
+        for (const bool reverse : {false, true}) {
+            const CharacterButtons drive{.left = ceiling && reverse,
+                                         .right = ceiling && !reverse,
+                                         .up = !ceiling && !reverse,
+                                         .down = !ceiling && reverse};
+            for (int i = 0; i < 209; ++i) {
+                bot.fixedStep(tick, i < 59 ? drive : CharacterButtons{}, sides, settings, tuning.batter.model,
+                              tuning.batter.projection);
+                checkContacts(bot);
+                r.require(!bot.pose().air &&
+                              std::any_of(bot.pose().legs.begin(), bot.pose().legs.end(),
+                                          [](const auto& leg) { return leg.mode == cr::FootMode::Stance; }),
+                          "one claw keeps its purchase while the next leg swings in from rest");
+                // On the first ascent the ceiling already enters the braking
+                // distance before the end of the command.
+                if (i == 35) {
+                    const auto v = bot.state.driveVelocity;
+                    const double along = ceiling ? v.x : -v.y;
+                    r.require(std::abs(along - (reverse ? -settings.speed : settings.speed)) < 1e-4,
+                              "a fresh direction after stopping follows the input in screen space");
+                }
+                if (!ceiling && !reverse && i == 55) {
+                    r.require(bot.pose().speed < settings.speed && bot.pose().speed > 0.8 * settings.speed,
+                              "the wall run starts braking before the ceiling");
+                }
+            }
+        }
+    }
+
+    // Each course runs for 96 metres in both directions. The first has
+    // rolling grades up to 45 degrees. The second needs the grip planner
+    // for a 70 degree climb and a sharp crest with two 60 degree faces.
+    for (const bool steep : {false, true}) {
+        Course hills = flat;
+        if (steep) {
+            hills.polygons = {{{0, 560},    {450, 560},  {550, 520},  {640, 430},  {700, 326},
+                               {760, 161},  {860, 161},  {940, 299},  {1020, 379}, {1100, 459},
+                               {1190, 520}, {1250, 520}, {1340, 364}, {1430, 520}, {1570, 520},
+                               {1700, 295}, {1780, 295}, {1910, 520}, {2000, 520}, {2150, 433},
+                               {2300, 520}, {2500, 560}, {3200, 560}, {3200, 700}, {0, 700}}};
+        } else {
+            hills.polygons = {{{0, 560},    {400, 560},  {550, 545},  {700, 492.5}, {850, 395},  {1000, 395},
+                               {1150, 485}, {1250, 510}, {1350, 475}, {1450, 380},  {1575, 480}, {1700, 480},
+                               {1775, 450}, {1850, 480}, {1925, 461}, {2000, 480},  {2100, 480}, {2220, 360},
+                               {2340, 480}, {2475, 560}, {3200, 560}, {3200, 700},  {0, 700}}};
+        }
+        const CourseMap terrain(hills);
+        const Arena grade = terrain.arena();
+        for (const bool left : {false, true}) {
+            const double start = left ? 2650 : 250;
+            CrawlerBot runner;
+            runner.place(grade, {start, 515});
+            const CharacterButtons drive{.left = left, .right = !left};
+            runner.fixedStep(0, {}, grade, tuning.crawler, tuning.batter.model, tuning.batter.projection);
+            double distance = 0;
+            double previousSpeed = 0;
+            bool slowed = false;
+            bool climbed = false;
+            const int ticks = steep ? 7200 : 3600;
+            for (int i = 0; i < ticks && distance < 96 * unitsPerMetre; ++i) {
+                const auto before = runner.state.centre;
+                const auto poseBefore = runner.pose();
+                runner.fixedStep(tick, drive, grade, tuning.crawler, tuning.batter.model,
+                                 tuning.batter.projection);
+                const auto& pose = runner.pose();
+                const auto centre = runner.state.centre;
+                distance = (left ? -1 : 1) * (centre.x - start);
+                checkContacts(runner);
+                r.require(!pose.air && !runner.state.blocked && !grade.solid(centre.x, centre.y),
+                          "a change of grade keeps the case clear and moving");
+                const double speed = prkos::math::length(centre - before) / tick;
+                if (i > 60) {
+                    r.require(speed > (steep ? 1 : 2) * unitsPerMetre &&
+                                  std::abs(speed - previousSpeed) < 0.25 * unitsPerMetre,
+                              "the actual travel changes gradually over a crest or a hollow");
+                    r.require(std::abs(pose.pitchRad - poseBefore.pitchRad) < 0.05,
+                              "pitch follows the grade smoothly");
+                    slowed = slowed || speed < 0.5 * tuning.crawler.speed;
+                    climbed = climbed || std::abs(pose.pitchRad) > 1.1;
+                }
+                previousSpeed = speed;
+                int supports = 0;
+                for (const auto& leg : pose.legs) {
+                    const auto foot = tuning.batter.projection.project(leg.foot);
+                    const bool standing = leg.mode == cr::FootMode::Stance;
+                    supports += standing ? 1 : 0;
+                    // A cell sideways on a 70 degree face can be 3 cells vertically.
+                    const double tolerance = steep && standing ? 1.6 : 0.15;
+                    r.require(!grade.solid(foot.x, foot.y - tolerance) &&
+                                  (!standing || grade.solid(foot.x, foot.y + tolerance)),
+                              "a moving claw clears the slope and a planted one rests on it");
+                    const auto upper = leg.base - leg.knee;
+                    const auto lower = leg.ankle - leg.knee;
+                    const double cosine = prkos::math::dot(upper, lower) /
+                                          (prkos::math::length(upper) * prkos::math::length(lower));
+                    r.require(cosine > (steep ? -0.99 : -0.92) && cosine < 0.97,
+                              "a knee neither locks straight nor folds shut");
+                }
+                r.require(pose.speed > 3.2 * unitsPerMetre || supports >= 2,
+                          "two claws support a slow transfer");
+            }
+            r.require(slowed && (!steep || climbed) && distance >= 96 * unitsPerMetre,
+                      "runs the full profile and slows at hard bends");
+        }
+    }
+
+    // The actual practice course. A run must slow before a step, resume beyond the
+    // stairs, round the corner from floor to ceiling and span its opening.
+    const CourseMap practice(loadCourse(assets / "courses" / "crawler-level.json"));
+    const Arena level = practice.arena();
+    for (const double x : {130.0, 715.0}) {
+        CrawlerBot bot;
+        bot.place(level, {x, 559});
+        double highest = 560;
+        bool climbed = false;
+        for (int i = 0; i < (x < 200 ? 600 : 720); ++i) {
+            bot.fixedStep(tick, {.right = true}, level, tuning.crawler, tuning.batter.model,
+                          tuning.batter.projection);
+            const auto& pose = bot.pose();
+            r.require(!pose.air && !bot.state.blocked && !level.solid(pose.position.x, pose.position.y),
+                      "the case keeps its grip and clears the course without stopping");
+            checkContacts(bot);
+            highest = std::min(highest, pose.position.y);
+            climbed = climbed || (pose.pitchRad > 1.3 && pose.pitchRad < 1.8);
+        }
+        if (x < 200) {
+            r.require(highest < 535 && bot.state.centre.x > 430 &&
+                          bot.pose().gait.kind == cr::GaitKind::Gallop,
+                      "steps up and down, then runs again");
+        } else {
+            r.require(climbed && bot.pose().pitchRad > 2.9 && bot.state.centre.x < 700,
+                      "rounds the wall onto the ceiling and crosses its gap");
+        }
+    }
+    return r.finish("crawler");
+}
+
 // Play against the clock of the pictures: the same commands on the same fixed steps at different frame rates,
 // a frame that took far too long, and a pause.
 int paceRule() {
@@ -1166,6 +1570,9 @@ int main(int argc, char** argv) {
         const std::filesystem::path assets = argv[2];
         if (rule == "players") {
             return playersRule();
+        }
+        if (rule == "crawler") {
+            return crawlerRule(assets);
         }
         if (rule == "pace") {
             return paceRule();

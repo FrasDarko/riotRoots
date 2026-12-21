@@ -105,7 +105,11 @@ Aim Stepper::aim(std::size_t i, double timeLeft, const Vec3* keep) {
     query.hipAtTouchdown = inp_.projection.project(toWorld(gT.position, gT.rotation, leg.hip));
     query.hip = inp_.projection.project(toWorld(gM.position, gM.rotation, leg.hip));
     query.out = {gM.forward.x * leg.forward, gM.forward.y * leg.forward};
-    query.place = inp_.projection.project(toWorld(gM.position, gM.rotation, leg.neutral));
+    // Keep the landing nearer the hips on a steep approach, with room for
+    // the case to turn over the lip before this foot has to lift again.
+    Vec3 neutral = leg.neutral;
+    neutral.x = math::lerp(neutral.x, leg.hip.x, 0.3 * bend_);
+    query.place = inp_.projection.project(toWorld(gM.position, gM.rotation, neutral));
     query.bodyUp = gM.up;
     query.depth = legDepth(leg);
     std::optional<Foothold> fh = findFoothold(rig_, solid_, inp_.clingDeg, query);
@@ -143,6 +147,7 @@ void Stepper::startSwing(std::size_t i, double swingSeconds, const Aim& target) 
     F.normalFrom = F.ankleNormal;
     F.swingTo = inp_.projection.lift(target.point, target.depth);
     F.normalTo = target.normal;
+    F.stride.reset();
     F.lift.reset();
     F.lastLiftSeconds = st_.timeSeconds;
     F.pendingPhase.reset();
@@ -322,6 +327,16 @@ void Stepper::airFoot(std::size_t i) {
     }
 }
 
+// Distance the hip can travel in a unit direction before the leg reaches
+// the edge of its working range. Keep a little flexion for the knee.
+double Stepper::reachMargin(std::size_t i, Vec2 direction) const {
+    const auto& foot = st_.feet[i];
+    const Vec3 e = hips_[i] - ankleOver(foot.position, foot.ankleNormal);
+    const double ed = e.x * direction.x + e.y * direction.y;
+    const double reach = 0.92 * legLength(rig_);
+    return -ed + std::sqrt(std::max(0.0, ed * ed - (math::dot(e, e) - reach * reach)));
+}
+
 // The standing feet, taken by their kinematic margin - how far the body can still go the way it goes
 // before the leg lets go -, the least first: the free gait's rule (McGhee & Iswandhi 1979). (Taken in
 // their order, one front foot stepped again and again up a wall, the crawl's one swing always its, while
@@ -332,7 +347,6 @@ void Stepper::liftStandingFeet() {
     const double vS = groundSpeed_;
     const bool going = vS > 1;
     const Vec2 uV = going ? Vec2{st_.driveVelocity.x / vS, st_.driveVelocity.y / vS} : Vec2{};
-    const double Rm = 0.92 * legLength(rig_);
     const double inf = std::numeric_limits<double>::infinity();
     std::array<double, legCount> margin{};
     std::array<std::size_t, legCount> order{0, 1, 2, 3};
@@ -341,9 +355,7 @@ void Stepper::liftStandingFeet() {
             margin[i] = inf;
             continue;
         }
-        const Vec3 e = hips_[i] - ankleOver(feet[i].position, feet[i].ankleNormal);
-        const double ed = e.x * uV.x + e.y * uV.y;
-        margin[i] = -ed + std::sqrt(std::max(0.0, ed * ed - (math::dot(e, e) - Rm * Rm)));
+        margin[i] = reachMargin(i, uV);
     }
     // A stable sort of four: equal margins keep the legs' order.
     for (std::size_t a = 1; a < legCount; ++a) {
@@ -375,7 +387,11 @@ void Stepper::liftStandingFeet() {
         const bool behind =
             !going || !moving_ ||
             math::dot({F.contact.x - neutralDrawn_[i].x, F.contact.y - neutralDrawn_[i].y}, uV) < 0;
-        const bool forced = over || near || (errors_[i] > 0.55 * rig_.reachCm * unitsPerCm && behind);
+        // A trailing leg needs a full swing's notice when a change of
+        // slope is about to exhaust its reach.
+        const bool shortOfRoom = drive_.adaptiveGait && going && behind && margin[i] < vS * gp_.swingSeconds;
+        const bool forced =
+            over || near || shortOfRoom || (errors_[i] > 0.55 * rig_.reachCm * unitsPerCm && behind);
         const bool left = static_cast<int>(standing()) - 1 >= drive_.keep;
         if (!((F.pendingPhase && swinging() < maxSwing && left) ||
               (forced && swinging() < 2 && st_.timeSeconds - F.lastLiftSeconds > 0.1 && (left || over)))) {
@@ -424,11 +440,35 @@ void Stepper::swingFoot(std::size_t i) {
         // Then onto the surface by the touchdown: re-aimed from one stair's step to the next, the eased
         // target was left in the corner between them and the foot stood inside the step.
         if (!F.snap) {
-            const std::optional<collision::SurfacePoint> h =
-                collision::surfaceAlong(solid_, inp_.projection.project(F.swingTo), F.normalTo, 6, 6);
+            const Vec2 aimPoint = inp_.projection.project(F.swingTo);
+            auto h = collision::surfaceAlong(solid_, aimPoint, F.normalTo, 6, 6);
+            if (drive_.adaptiveGait && !h) {
+                // In the bend between two faces the filtered aim can be deep
+                // inside a crest. Recover the face on the hip's side.
+                h = collision::surfaceAlong(solid_, aimPoint, up_, 0.55 * legLength(rig_), 6);
+            }
             F.snap = FootState::Snap{F.swingProgress, F.swingTo, F.normalTo,
                                      h ? inp_.projection.lift(h->point, F.swingTo.z) : F.swingTo,
                                      h ? h->normal : F.normalTo};
+            // On a steep crest the far face can drop out of reach while the
+            // case turns. Slide the destination back along that face before
+            // planting, keeping the correction inside the last arc.
+            if (drive_.adaptiveGait && h) {
+                const Vec2 tangent{-h->normal.y, h->normal.x};
+                const double dir = sign(math::dot(inp_.projection.project(hips_[i]) - h->point, tangent));
+                const double time = (1 - F.swingProgress) * F.swingSeconds;
+                const Vec3 hip = hips_[i] + bodyVelocity_ * time;
+                for (double d = 0.5; d <= 0.4 * legLength(rig_) &&
+                                     math::length(ankleOver(F.snap->to, F.snap->normalTo) - hip) > holdReach_;
+                     d += 0.5) {
+                    const auto p =
+                        collision::surfaceOnLine(solid_, h->point + tangent * (d * dir), h->normal, 1.5, 1.5);
+                    if (!p) {
+                        break;
+                    }
+                    F.snap->to = inp_.projection.lift(*p, F.swingTo.z);
+                }
+            }
         }
         const FootState::Snap& snap = *F.snap;
         const double w =
@@ -473,21 +513,42 @@ void Stepper::swingFoot(std::size_t i) {
         const Vec2 nl = swingNormal(F, carryAt(F.swingProgress));
         F.position = math::madd(at(F.swingProgress), {nl.x, nl.y, 0},
                                 std::max(0.0, *F.lift) * humpAt(F.swingProgress));
+        if (drive_.adaptiveGait && F.swingProgress < 1) {
+            const Vec2 p = inp_.projection.project(F.position);
+            // At a ridge the face normal can change sides mid-swing. Lift
+            // vertically over the ridge to keep the claw's travel continuous.
+            const Vec2 clear = nl.y < -0.2 && up0_.y < -0.25 ? Vec2{0, -1} : nl;
+            if (solid_(p.x + 0.1 * clear.x, p.y + 0.1 * clear.y)) {
+                if (const auto touch = collision::surfaceOnLine(solid_, p, clear, 0.5 * legLength(rig_), 0)) {
+                    F.position = inp_.projection.lift(*touch + clear * 0.12, F.position.z);
+                }
+            }
+        }
     }
-    // Its ankle is kept out of the folded leg's reach about the hip (a lift cut short for the whole
-    // swing where its end came under the hip, up a stair's step, dragged the foot through the step's
-    // edge); not where it lifts off and comes down, footing the leg reaches (the push in at once from
-    // where it stood stepped the foot).
+    // Make room for a folded knee in depth. Carry the correction through touchdown
+    // when the stance uses the same adjustment. Otherwise fade it at both ends.
     {
         const Vec3 o = outOfFold(i, F.position, F.ankleNormal);
-        const double w =
-            math::smoothstep(F.swingProgress / 0.15) * math::smoothstep((1 - F.swingProgress) / 0.15);
+        const double w = drive_.adaptiveGait ? 1
+                                             : math::smoothstep(F.swingProgress / 0.15) *
+                                                   math::smoothstep((1 - F.swingProgress) / 0.15);
         F.position = math::madd(F.position, o, w);
     }
     if (F.swingProgress >= 1) {
-        F.position = F.swingTo;
+        const auto contact = inp_.projection.project(F.swingTo);
+        const auto outside = contact + F.normalTo * 0.5;
+        const auto inside = contact - F.normalTo * 0.5;
+        if (drive_.adaptiveGait && (atLimit(i, F.position, F.ankleNormal, true) ||
+                                    solid_(outside.x, outside.y) || !solid_(inside.x, inside.y))) {
+            airFoot(i);
+            F.probing = true;
+            return;
+        }
+        if (!drive_.adaptiveGait) {
+            F.position = F.swingTo;
+        }
         F.mode = FootMode::Stance;
-        F.contact = inp_.projection.project(F.position);
+        F.contact = contact;
         F.surfaceNormal = F.normalTo;
         F.touchdownSeconds = st_.timeSeconds;
         F.touchdownSpeed = groundSpeed_;
@@ -531,6 +592,17 @@ void Stepper::moveFeet() {
         }
         airFoot(i);
         F.probing = true;
+    }
+    // On a tight bend keep a planted claw on the same pixel while giving a folded
+    // knee room in depth. Always start from the leg's neutral depth to avoid drift.
+    if (drive_.adaptiveGait) {
+        for (std::size_t i = 0; i < legCount; ++i) {
+            FootState& f = feet[i];
+            if (f.mode == FootMode::Stance) {
+                const Vec3 point = inp_.projection.lift(f.contact, legDepth_[i]);
+                f.position = point + outOfFold(i, point, f.ankleNormal);
+            }
+        }
     }
     liftStandingFeet();
     for (std::size_t i = 0; i < legCount; ++i) {

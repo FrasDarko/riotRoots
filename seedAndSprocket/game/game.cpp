@@ -143,8 +143,8 @@ Game::Game(const Options& requested)
     } else {
         const prkos::WorldPoint start = levelArena.toMetres(
             session.batterCount() > 0 ? session.batter(0).drawnPosition
-                                      : prkos::math::Vec2{session.crawler(0).pose().position.x,
-                                                          session.crawler(0).pose().position.y});
+                                      : prkos::math::Vec2{session.crawler(0).drawnPose().position.x,
+                                                          session.crawler(0).drawnPose().position.y});
         camera.focus({start.x, start.y - lookAboveFeetM}, followWidthM);
         followed = session.controls().driven(0);
     }
@@ -159,8 +159,8 @@ Game::Game(const Options& requested)
     if (options.lamps) {
         lanterns.emplace(levelArena, session.batterCount() > 0
                                          ? levelArena.toMetres(session.batter(0).drawnPosition)
-                                         : levelArena.toMetres({session.crawler(0).pose().position.x,
-                                                                session.crawler(0).pose().position.y}));
+                                         : levelArena.toMetres({session.crawler(0).drawnPose().position.x,
+                                                                session.crawler(0).drawnPose().position.y}));
     }
     if (const auto& terrain = world.terrain()) {
         // the layer keeps the terrain alive through an aliasing pointer to its scene
@@ -482,7 +482,7 @@ prkos::WorldPoint Game::lookPoint(play::CharacterRef who) const {
     if (who.kind == play::CharacterKind::Batter) {
         feet = session.batter(who.index).drawnPosition;
     } else {
-        const auto& position = session.crawler(who.index).pose().position;
+        const auto& position = session.crawler(who.index).drawnPose().position;
         feet = {position.x, position.y};
     }
     const prkos::WorldPoint at = levelArena.toMetres(feet);

@@ -4,11 +4,10 @@
 /// @details The steering points a way; each foot finds a foothold on whatever surface its leg reaches;
 /// the body's place and roll are the rigid fit of the neutral stance onto the feet's support, turned
 /// toward the mean of the surfaces it stands on. So it turns onto a wall as its front feet step onto
-/// it, goes round the end of a slab, and spans a chimney with its feet on both walls. It goes no
-/// further than two legs still reach their footholds, and its case stays out of the level. A ghost of
-/// the body is walked ahead over the level by the same rules: the drive follows that way where it rises
-/// and slows where it ends, and the feet aim at the ghost's stance. With fewer than two feet holding it
-/// falls under the game's gravity and holds on again where its feet meet the level.
+/// it, goes round the end of a slab, and spans a chimney with its feet on both walls. Gripping needs
+/// two feet in reach. A ghost of the body follows the way ahead to steer it and aim the feet.
+/// DriveTuning::adaptiveGait enables a gallop on clear surfaces, with staggered contacts
+/// on walls and ceilings. When the strip ends, the legs resume seeking individual holds.
 ///
 /// The level is a 2D profile drawn the same at every depth; a foot at depth z stands where its drawn
 /// point meets the profile, so the projection is part of the input.
@@ -34,6 +33,8 @@
 #include "prkos/motion/crawler/rig.hpp"
 #include "prkos/motion/crawler/state.hpp"
 
+#include <optional>
+
 namespace prkos::crawler {
 
 /// @brief What one step needs from the game.
@@ -56,6 +57,14 @@ struct StepInput {
     math::ObliqueProjection projection{.shearX = 0, .shearY = 0.4}; ///< How the scene is drawn.
     double gravity = 0;      ///< The game's gravity while it falls, u/s^2.
     double maxFallSpeed = 0; ///< Its fastest fall, u/s; zero: no limit.
+    /// Controller speeds after this tick, in u/s along the surface. The drive
+    /// chooses braking on release or reversal using its latched steering.
+    struct SpeedProfile {
+        double moving;
+        double braking;
+        double maximum;
+    };
+    std::optional<SpeedProfile> profile = std::nullopt;
 };
 
 /// @brief Advance the machine by one step and return where it is.

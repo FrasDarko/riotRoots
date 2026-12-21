@@ -33,7 +33,9 @@ struct InfoLine {
 /// @return A number as JavaScript prints it in a string: `0.65`, `1`, `20`.
 std::string plainNumber(double value);
 
-/// @return "Height 175 cm (1.00× hers) ..." for the machine the dimensions build, walking as `steer` asks.
+/// @return The contact pattern shown in the Crawler card and the live course overlay.
+const char* crawlerGaitName(prkos::crawler::GaitKind kind);
+/// @return The machine's size and the gait it reaches on open ground.
 std::vector<InfoLine> crawlerInfo(const prkos::crawler::Dimensions& dimensions,
                                   const seedAndSprocket::play::CrawlerTuning& steer, double batterWidthUnits);
 /// @return How the swing works in the chosen mode.

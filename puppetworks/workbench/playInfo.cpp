@@ -29,22 +29,35 @@ std::string plainNumber(double value) {
     return text;
 }
 
+const char* crawlerGaitName(prkos::crawler::GaitKind kind) {
+    using prkos::crawler::GaitKind;
+    switch (kind) {
+    case GaitKind::Crawl:
+        return "crawl";
+    case GaitKind::Walk:
+        return "walk";
+    case GaitKind::Trot:
+        return "trot";
+    case GaitKind::Gallop:
+        return "gallop";
+    }
+    return "";
+}
+
 std::vector<InfoLine> crawlerInfo(const prkos::crawler::Dimensions& dimensions,
                                   const sp::CrawlerTuning& steer, double batterWidthUnits) {
     const prkos::crawler::Rig rig = prkos::crawler::build(dimensions);
-    const prkos::crawler::GaitParams g =
-        prkos::crawler::gaitParams(rig, steer.speed / sp::unitsPerMetre,
-                                   {.swingSeconds = steer.swingSeconds, .stepShare = steer.stepShare});
-    const char* kind = g.kind == prkos::crawler::GaitKind::Crawl  ? "crawl"
-                       : g.kind == prkos::crawler::GaitKind::Walk ? "walk"
-                                                                  : "trot";
+    const prkos::crawler::GaitOptions options{
+        .swingSeconds = steer.swingSeconds, .stepShare = steer.stepShare, .openGround = true};
+    const auto g = prkos::crawler::gaitParams(rig, steer.speed / sp::unitsPerMetre, options);
+    const char* kind = crawlerGaitName(g.kind);
     std::string a = "Height " + fixed(rig.heightCm, 0) + " cm (" + fixed(rig.heightCm / 175, 2) +
                     "× hers) · width " + fixed(rig.widthCm, 0) + " cm (" +
                     fixed(rig.widthCm / (batterWidthUnits * 4), 1) + "×) · mass " + fixed(rig.massKg, 0) +
                     " kg (" + fixed(rig.massKg / 65, 1) + "×)";
     std::string b = "legs " + fixed(rig.femurCm, 0) + " + " + fixed(rig.tibiaCm, 0) + " cm, hips " +
-                    fixed(rig.hipHeightCm, 0) + " cm up · walking " +
-                    fixed(steer.speed / sp::unitsPerMetre, 2) + " m/s: " + kind + ", duty " +
+                    fixed(rig.hipHeightCm, 0) + " cm up · on open ground " +
+                    fixed(steer.speed / sp::unitsPerMetre, 2) + " m/s, " + kind + ", duty " +
                     fixed(g.dutyFactor, 2) + ", cycle " + fixed(g.cycleSeconds, 2) + " s, swing " +
                     fixed(g.swingSeconds, 2) + " s";
     return {{"", a}, {"", b}};

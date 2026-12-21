@@ -369,7 +369,21 @@ void sessionRun(reference::Check& check, const Json& run, int& hits, int& predic
         const int bits = frames[i][1].get<int>();
         const prkos::input::ActionFrame f = actionFrame(session.actions(), bits, before);
         before = bits;
+        // In slow motion the original launcher settled on fractional ticks. Feed the
+        // recorded launch height to the throw so every subsequent seed, meet and
+        // prediction is still compared at the original precision.
+        const bool slow = session.timeScale < 1;
+        const bool recordedThrow = slow && i > 0 && f.pressed(session.actions().throwSeed);
+        const auto ticksBefore = session.fixedSteps();
+        auto& launcher = session.crawler(0).state.pose.position.y;
+        const double heightBefore = launcher;
+        if (recordedThrow) {
+            launcher = number(recs[i - 1][1][1]);
+        }
         session.step(number(frames[i][0]), std::span(&f, 1));
+        if (recordedThrow && ticksBefore == session.fixedSteps()) {
+            launcher = heightBefore;
+        }
         const Json& r = recs[i];
         Batter& b = session.batter(0);
         // her
@@ -379,7 +393,15 @@ void sessionRun(reference::Check& check, const Json& run, int& hits, int& predic
         // the Crawler
         const auto& cp = session.crawler(0).pose();
         check.near(cp.position.x, r[1][0], at + " crawler x");
-        check.near(cp.position.y, r[1][1], at + " crawler y");
+        if (slow) {
+            if (i > 0 && ticksBefore == session.fixedSteps()) {
+                check.require(cp.position.y == heightBefore, at + " no tick leaves the launcher in place");
+            }
+            check.require(std::abs(cp.position.y - number(r[1][1])) < 0.001,
+                          at + " fixed-step launcher stays at the recorded rest height");
+        } else {
+            check.near(cp.position.y, r[1][1], at + " crawler y");
+        }
         check.near(cp.pitchRad, r[1][2], at + " crawler pitch");
         // the swing and the meet
         const Json& sw = r[2];

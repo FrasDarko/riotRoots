@@ -67,6 +67,16 @@ struct FootState {
     };
     std::optional<Snap> snap;
 
+    /// A running swing in the moving ground frame. Offsets and speeds along the tangent.
+    struct Stride {
+        double from = 0;
+        double liftSpeed = 0;
+        double to = 0;
+        double landSpeed = 0;
+        double rate = 1;
+    };
+    std::optional<Stride> stride;
+
     std::optional<double> pendingPhase;     ///< The clock when its turn to lift came, while it waits.
     std::optional<double> touchdownSeconds; ///< When it last came down from a swing.
     double touchdownSpeed = 0;              ///< The body's speed then, u/s.
@@ -116,8 +126,10 @@ struct State {
 
     // The clock.
     double timeSeconds = 0;
-    double phase = 0;     ///< The gait's clock, cycles.
-    bool running = false; ///< The clock ran in the last step.
+    double phase = 0;        ///< The gait's clock, cycles.
+    double terrainSpeed = 0; ///< Speed permitted by upcoming bends and obstacles.
+    bool striding = false;   ///< The previous step had continuous ground for a running stride.
+    bool running = false;    ///< The clock ran in the last step.
     double gearTurns = 0;
     double gearRate = 0;
     std::optional<math::Vec3> lastPosition; ///< The drawn centre of the last step.

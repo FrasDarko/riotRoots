@@ -350,7 +350,7 @@ void playInfoText() {
             "the pod card's words");
     const auto crawl = crawlerInfo(prkos::crawler::Dimensions{}, sp::CrawlerTuning{}, 18);
     require(crawl.size() == 2 && crawl[0].text.rfind("Height ", 0) == 0 &&
-                crawl[1].text.find("walking 3.00 m/s") != std::string::npos,
+                crawl[1].text.find("on open ground 9.60 m/s, gallop") != std::string::npos,
             "the Crawler's size and gait");
     require(swingInfo(sp::SwingSettings{}, 0.5).find("two hands from ~50 %") != std::string::npos,
             "the swing's words");

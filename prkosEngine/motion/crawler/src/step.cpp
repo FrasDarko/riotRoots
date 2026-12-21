@@ -55,6 +55,8 @@ void resetState(const Rig& rig, State& st, const StepInput& input) {
     st.steer = {};
     st.latch.reset();
     st.noGripSeconds = 0;
+    st.terrainSpeed = 0;
+    st.striding = false;
     st.running = false;
     st.contacts.count = 0;
     st.inertia = {};
@@ -117,12 +119,32 @@ Stepper::Stepper(const Rig& rig, State& state, const StepInput& input, double dt
 
 void Stepper::run() {
     takeSteering();
+    const bool wasStriding = st_.striding;
+    checkGround();
+    if (wasStriding && !st_.striding) {
+        // Rebase a swing in progress on the position it has actually reached before
+        // the grip planner starts fitting it around a corner.
+        for (auto& f : st_.feet) {
+            if (f.mode == FootMode::Swing && f.stride) {
+                f.swingFrom = f.position;
+                f.swingSeconds = std::max(gait_.minSwingSeconds, (1 - f.swingProgress) * f.swingSeconds);
+                f.swingProgress = 0;
+                f.aimFiltered = f.swingTo;
+                f.stride.reset();
+                f.lift.reset();
+            }
+        }
+    }
     drive();
     holdOn();
     moveBody();
     settleBody();
     runClock();
-    moveFeet();
+    if (st_.striding && !st_.air) {
+        strideFeet();
+    } else {
+        moveFeet();
+    }
     curlClaws();
     solveLegs();
 }
@@ -160,7 +182,8 @@ void Stepper::solveLegs() {
         math::TwoBoneLimits limits;
         limits.shortest = Dmin;
         limits.longest = Dmax;
-        limits.softBand = gait_.softCm * rig_.size;
+        // On a running stance the contact is locked. The stride lifts the foot before full extension.
+        limits.softBand = drive_.adaptiveGait && F.mode == FootMode::Stance ? 0 : gait_.softCm * rig_.size;
         limits.poleIfNone = Vec3{ux, 0, uz};
         const math::TwoBoneReach ik =
             math::reachTwoBone(base, fm, rig_.femurCm, rig_.tibiaCm, {-dy * ux, r, -dy * uz}, limits);
@@ -185,7 +208,7 @@ void Stepper::solveLegs() {
     }
 
     // The way ahead as the feet were aimed by it in this step; with the steering held, in every step.
-    if (!st_.air && steerLength_ != 0) {
+    if (!st_.striding && !st_.air && steerLength_ != 0) {
         wayAhead();
     }
     pose.position = position_;
