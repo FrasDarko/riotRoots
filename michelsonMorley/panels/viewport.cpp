@@ -160,7 +160,14 @@ void drawViewport(Workbench& bench) {
         bench.previewTexture().source = preview.pictureSerial();
         const bool nearest = !preview.result() || !preview.result()->frame ||
                              preview.result()->frame->channelView != aether::View::Final;
-        bench.previewTexture().upload(picture.width, picture.height, picture.rgba, nearest);
+        if (!nearest && preview.result()->frame->gpuPicture) {
+            if (!bench.previewTexture().present(*preview.result()->frame->gpuPicture)) {
+                preview.disableGpuDisplay();
+                bench.note("Switching to CPU display conversion. " + bench.previewTexture().error());
+            }
+        } else {
+            bench.previewTexture().upload(picture.width, picture.height, picture.rgba, nearest);
+        }
     }
 
     // Input first (so this frame's pan and zoom place the picture), over the whole panel.

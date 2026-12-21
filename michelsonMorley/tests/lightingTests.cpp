@@ -309,6 +309,9 @@ MM_TEST(abResultOfAnotherHistoryIsRunAgainThenMarked) {
     require(checkResult(failed, job).reason.find("boom") != std::string::npos, "a failed run says why");
 
     // Through the worker, the job's own request gives its own state: a capture, equal to a direct one.
+    CompareJob fromPlayback = job;
+    fromPlayback.render.gpuDisplay = std::make_shared<const DisplaySettings>();
+    require(!jobRequest(fromPlayback).view.gpuDisplay, "comparisons always request HDR readback");
     PreviewWorker worker;
     const std::uint64_t g = worker.submit(jobRequest(job));
     const auto result = worker.waitFor(g, std::chrono::seconds(20));

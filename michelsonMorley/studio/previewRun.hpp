@@ -40,7 +40,7 @@
 ///
 /// Times are measured with `steady_clock`: what the CPU simulation and the CPU reference renderer cost on
 /// this machine. A request for the GPU (`RenderRequest::renderer`) is drawn by the run's `GpuRenderer`
-/// (the app gives one: `prkos::render::AetherGpu` on a device of its own) from the same inputs; its times
+/// (the app uses `prkos::render::AetherGpu`) from the same inputs. Its times
 /// are fence times, from a submission until its fence signalled (SDL GPU has no timer queries), an upper
 /// bound of the GPU's work, and they are labelled so. Without a GPU renderer, or when it fails, the CPU
 /// reference draws the frame and the notes say why; `PreviewFrame::renderer` is always who drew it.
@@ -71,10 +71,17 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 namespace michelsonMorley {
+struct DisplaySettings;
+struct Silhouette;
+namespace view {
+struct GpuPicture;
+}
+
 /// @brief One effect's active valid revision, as text.
 struct EffectText {
     std::string id{};         ///< The effect's id.
@@ -173,6 +180,8 @@ struct RenderRequest {
     bool timeMedium = false;    ///< GPU: also time the medium's step from the last step's inputs.
     bool reuseLighting = false; ///< Allow identical lighting to survive from the previous frame.
     bool localLights = false;   ///< Direct shadows for small sets of disc sources.
+    /// Final playback only. Permit a resident display picture in place of the CPU HDR grid.
+    std::shared_ptr<const DisplaySettings> gpuDisplay{};
 };
 
 /// @brief One fence-timed submission of the GPU path: a pass, or the medium's step.
@@ -210,6 +219,9 @@ struct GpuFrameJob {
     bool timeMedium = false;
     bool reuseLighting = false;
     bool localLights = false;
+    const DisplaySettings* display = nullptr;
+    std::span<const Silhouette> silhouettes{};
+    prkos::aether::Rgb background{};
 };
 /// @brief A GPU renderer's answer: the picture as `renderReference` gives it and the fence times.
 struct GpuFrameResult {
@@ -218,6 +230,7 @@ struct GpuFrameResult {
     prkos::aether::ReferenceFrame reference{};
     GpuTimes times{};
     std::vector<std::string> notes{}; ///< What the GPU path left out.
+    std::shared_ptr<const view::GpuPicture> gpuPicture{};
 };
 /// @brief Draws a frame on the GPU; called on the run's thread (the preview worker or the lab's).
 using GpuRenderer = std::function<GpuFrameResult(const GpuFrameJob&)>;
@@ -287,7 +300,8 @@ struct PreviewFrame {
     CpuReferenceTimes cpu{};           ///< `renderMs` is 0 when the GPU drew the frame.
     Renderer renderer = Renderer::Cpu; ///< Who drew it (a GPU request may fall back: see the notes).
     std::optional<GpuTimes> gpu{};     ///< When the GPU drew it.
-    std::vector<std::string> notes{};  ///< What this frame could not show, and why.
+    std::shared_ptr<const view::GpuPicture> gpuPicture{}; ///< Replaces reference.output during playback.
+    std::vector<std::string> notes{};                     ///< What this frame could not show, and why.
 };
 
 /// @brief Calls into the app (the SDL side), made on the run's thread; both may be empty.

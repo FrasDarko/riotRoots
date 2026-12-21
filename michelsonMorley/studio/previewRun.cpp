@@ -701,17 +701,24 @@ std::shared_ptr<const PreviewFrame> PreviewRun::render(const RenderRequest& requ
                                    aether::viewName(request.channel) +
                                    " channel: this frame is drawn by the CPU reference");
         } else {
-            GpuFrameResult gpu = calls.gpu({.plan = frame->plan,
-                                            .products = *products,
-                                            .obstacles = obstacles,
-                                            .system = *effects,
-                                            .settings = settings,
-                                            .stepSeconds = history.stepSeconds,
-                                            .timePasses = request.timePasses,
-                                            .timeMedium = request.timeMedium,
-                                            .reuseLighting = request.reuseLighting,
-                                            .localLights = request.localLights});
+            GpuFrameResult gpu =
+                calls.gpu({.plan = frame->plan,
+                           .products = *products,
+                           .obstacles = obstacles,
+                           .system = *effects,
+                           .settings = settings,
+                           .stepSeconds = history.stepSeconds,
+                           .timePasses = request.timePasses,
+                           .timeMedium = request.timeMedium,
+                           .reuseLighting = request.reuseLighting,
+                           .localLights = request.localLights,
+                           .display = settings.keepViews || request.timePasses || request.timeMedium
+                                          ? nullptr
+                                          : request.gpuDisplay.get(),
+                           .silhouettes = frame->silhouettes,
+                           .background = frame->background});
             if (gpu.ok) {
+                frame->gpuPicture = std::move(gpu.gpuPicture);
                 frame->reference = std::move(gpu.reference);
                 frame->renderer = Renderer::Gpu;
                 frame->gpu = std::move(gpu.times);

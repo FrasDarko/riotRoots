@@ -46,11 +46,10 @@ void boxPass(aether::Grid<aether::Rgb>& image, int r, aether::Grid<aether::Rgb>&
 
 /// A Gaussian of standard deviation `sigma` pixels, as three box passes each way.
 void blur(aether::Grid<aether::Rgb>& image, double sigma) {
-    if (!(sigma > .3) || image.size.cells() == 0) {
+    const int r = bloomBoxRadius(sigma);
+    if (r == 0 || image.size.cells() == 0) {
         return;
     }
-    // Three boxes of width w have the variance 3 (w^2 - 1) / 12 of one Gaussian: w = sqrt(4 sigma^2 + 1).
-    const int r = std::max(1, int(std::lround((std::sqrt(4 * sigma * sigma + 1) - 1) / 2)));
     aether::Grid<aether::Rgb> temp(image.size);
     std::vector<aether::Rgb> columns(std::size_t(image.size.width));
     for (int pass = 0; pass < 3; ++pass) {
@@ -116,14 +115,17 @@ std::uint8_t encodeSrgb(float linear) {
     return std::uint8_t(bin.code + int(c >= bin.boundary));
 }
 
-aether::Grid<aether::Rgb> composedHdr(const aether::ReferenceFrame& reference,
-                                      std::span<const Silhouette> silhouettes, aether::Rgb background,
-                                      const DisplaySettings& settings) {
-    const aether::GridSize size = reference.output.size;
-    const aether::GridMap& map = reference.map;
-    aether::Grid<aether::Rgb> scene(size, settings.standInScene ? background : aether::Rgb{});
+int bloomBoxRadius(double sigma) {
+    // Three boxes of width w have the variance 3 (w^2 - 1) / 12 of one Gaussian.
+    return sigma > .3 ? std::max(1, int(std::lround((std::sqrt(4 * sigma * sigma + 1) - 1) / 2))) : 0;
+}
+
+aether::Grid<aether::Rgb> standInImage(const aether::GridMap& map, std::span<const Silhouette> silhouettes,
+                                       aether::Rgb background) {
+    const aether::GridSize size = map.size;
+    aether::Grid<aether::Rgb> scene(size, background);
     // 1. The stand-in scene: flat silhouettes, 3 x 3 samples per pixel for their edges.
-    if (settings.standInScene && map.valid()) {
+    if (map.valid()) {
         constexpr int n = 3;
         const double pw = map.cellWidth(), ph = map.cellHeight();
         for (const Silhouette& s : silhouettes) {
@@ -168,6 +170,18 @@ aether::Grid<aether::Rgb> composedHdr(const aether::ReferenceFrame& reference,
             }
         }
     }
+    return scene;
+}
+
+aether::Grid<aether::Rgb> composedHdr(const aether::ReferenceFrame& reference,
+                                      std::span<const Silhouette> silhouettes, aether::Rgb background,
+                                      const DisplaySettings& settings) {
+    const aether::GridSize size = reference.output.size;
+    const aether::GridMap& map = reference.map;
+    aether::GridMap sceneMap = map;
+    sceneMap.size = size;
+    auto scene = settings.standInScene ? standInImage(sceneMap, silhouettes, background)
+                                       : aether::Grid<aether::Rgb>(size);
     // 2. Aether over the scene: out = aether + (1 - a) scene.
     auto& out = scene;
     bool hasBloom = false;

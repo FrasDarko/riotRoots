@@ -313,7 +313,20 @@ void Preview::update(double frameSeconds, const DocumentStore& store, const Cata
         request.inspect = inspectScene;
         request.inspectOnly = true;
     }
+    Hasher displayKey;
+    displayKey.add(double(display.exposureEv))
+        .add(std::uint64_t(display.bloom))
+        .add(double(display.bloomStrength))
+        .add(display.bloomRadiusM)
+        .add(std::uint64_t(display.toneMap))
+        .add(std::uint64_t(display.standInScene));
     Hasher key;
+    const bool present = moving && config.gpuDisplay && view.renderer == Renderer::Gpu &&
+                         view.channel == aether::View::Final && !view.probe && !view.linearHdr;
+    key.add(std::uint64_t(present));
+    if (present) {
+        key.add(displayKey.value());
+    }
     key.add(scenarioSerial).add(std::uint64_t(request.targetStep));
     key.add(std::uint64_t(request.view.output.width)).add(std::uint64_t(request.view.output.height));
     key.add(std::uint64_t(request.view.transferLimit.width))
@@ -329,6 +342,9 @@ void Preview::update(double frameSeconds, const DocumentStore& store, const Cata
             std::uint64_t(moving) << 4 | std::uint64_t(view.prerendered) << 5);
     key.add(request.inspect ? inspectSerial : 0).add(pictureStamp).add(std::uint64_t(view.renderer));
     if (asideOut == 0 && key.value() != submittedKey) {
+        if (present) {
+            request.view.gpuDisplay = std::make_shared<const DisplaySettings>(display);
+        }
         submittedKey = key.value();
         lastRequest = request;
         submittedGeneration = worker.submit(std::move(request));
@@ -348,12 +364,7 @@ void Preview::update(double frameSeconds, const DocumentStore& store, const Cata
     }
     Hasher pictureNow;
     pictureNow.add(shown ? shown->generation : 0);
-    pictureNow.add(double(display.exposureEv))
-        .add(std::uint64_t(display.bloom))
-        .add(double(display.bloomStrength));
-    pictureNow.add(display.bloomRadiusM)
-        .add(std::uint64_t(display.toneMap))
-        .add(std::uint64_t(display.standInScene));
+    pictureNow.add(displayKey.value());
     pictureNow.add(std::uint64_t(view.scale.automatic)).add(double(view.scale.scale));
     pictureNow.add(std::uint64_t(view.linearHdr));
     if (pictureNow.value() != pictureKey) {
@@ -367,7 +378,13 @@ void Preview::makePicture() {
         return; // keep the last picture: a result without a frame (an error) is shown as a note
     }
     const PreviewFrame& frame = *shown->frame;
-    if (frame.channelView != aether::View::Final) {
+    if (frame.gpuPicture) {
+        image = {};
+        image.map = frame.reference.map;
+        image.width = image.map.size.width;
+        image.height = image.map.size.height;
+        image.label = "final: GPU display, sRGB";
+    } else if (frame.channelView != aether::View::Final) {
         image = displayChannel(frame.channel, frame.channelView, view.scale);
     } else {
         image = view.linearHdr ? displayLinearHdr(frame, display, view.scale) : displayFinal(frame, display);
@@ -397,6 +414,7 @@ bool Preview::current() const {
 }
 
 bool Preview::settled() const {
-    return current() && shown->reachedTarget && shown->frame && !image.empty() && found.reading.empty();
+    return current() && shown->reachedTarget && shown->frame &&
+           (!image.empty() || (shown->frame->gpuPicture && time.playing())) && found.reading.empty();
 }
 } // namespace michelsonMorley

@@ -119,9 +119,16 @@ void drawStatusBar(Workbench& bench) {
             const char* lighting = !f.reference.transferRan ? "ambient/off"
                                    : f.gpu->localLights     ? "direct"
                                                             : "R-HRC";
-            ImGui::Text("GPU %.2f ms (fence)  %s%s", f.gpu->frameMs, lighting,
-                        f.gpu->lightingReused ? " cached" : "");
-            style::tip(std::string("The whole Aether frame on ") + f.gpu->device + ". " + GpuTimes::method);
+            if (f.gpuPicture) {
+                ImGui::Text("GPU playback  %s%s", lighting, f.gpu->lightingReused ? " cached" : "");
+                style::tip("Playback overlaps GPU rendering with CPU simulation. Pause to time the selected "
+                           "profile.");
+            } else {
+                ImGui::Text("GPU %.2f ms (fence)  %s%s", f.gpu->frameMs, lighting,
+                            f.gpu->lightingReused ? " cached" : "");
+                style::tip(std::string("The whole Aether frame on ") + f.gpu->device + ". " +
+                           GpuTimes::method);
+            }
         } else {
             ImGui::TextUnformatted("GPU N/A");
             style::tip("Drawn by the CPU reference: no GPU time (View > Draw on the GPU; never shown as 0)");

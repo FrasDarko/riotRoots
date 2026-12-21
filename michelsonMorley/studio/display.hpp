@@ -19,8 +19,8 @@
 /// captures never contain them. Diagnostic channels (`displayChannel`) are shown with a display scale that is
 /// labelled as such: it is for seeing, not a measurement.
 ///
-/// Cost: one pass over the output plus the blur; a few milliseconds at 480 x 270. Call it on the UI thread
-/// when the frame or the display settings change (exposure never re-renders Aether).
+/// These CPU conversions require a frame with HDR pixels. During GPU playback the worker can return
+/// the finished picture as a texture, in which case the UI uses the frame's map and texture directly.
 ///
 /// @code
 ///   using namespace michelsonMorley;
@@ -69,6 +69,13 @@ struct DisplayImage {
         return rgba.empty();
     }
 };
+
+/// @return The linear scene behind the effects, including coverage at obstacle edges.
+prkos::aether::Grid<prkos::aether::Rgb> standInImage(const prkos::aether::GridMap& map,
+                                                     std::span<const Silhouette> silhouettes,
+                                                     prkos::aether::Rgb background);
+/// @return The radius of each of the three box filters approximating the requested Gaussian.
+int bloomBoxRadius(double sigma);
 
 /// @return The finished picture of a frame (steps 1 to 6 of the file comment).
 DisplayImage displayFinal(const PreviewFrame& frame, const DisplaySettings& settings);

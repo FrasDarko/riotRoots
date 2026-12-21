@@ -23,6 +23,18 @@ foreach(file IN LISTS michelson_morley_test_files)
     endforeach()
 endforeach()
 
+# Exercise the GPU worker and the SDL compositor together, including the final texture copy.
+add_executable(michelson_morley_display_test gpuDisplay.cpp ../app/gpuPreview.cpp
+    ../view/pictures.cpp ../view/screenTexture.cpp)
+target_link_libraries(michelson_morley_display_test PRIVATE michelson_morley_studio prkos::toolkit
+    prkos::platform prkos::render)
+prkos_warnings(michelson_morley_display_test)
+prkos_windows_runtime(michelson_morley_display_test)
+add_dependencies(michelson_morley_display_test prkos_shaders)
+add_test(NAME michelsonMorley.gui.gpu-display COMMAND michelson_morley_display_test)
+set_tests_properties(michelsonMorley.gui.gpu-display PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    RUN_SERIAL TRUE ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
 add_test(NAME michelsonMorley.version COMMAND michelson-morley --version)
 set_tests_properties(michelsonMorley.version PROPERTIES PASS_REGULAR_EXPRESSION "^michelson-morley ")
 add_test(NAME michelsonMorley.unknown-option COMMAND michelson-morley --no-such-option)

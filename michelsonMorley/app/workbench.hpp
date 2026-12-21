@@ -157,7 +157,7 @@ public:
     const Recovery& recovery() const {
         return drafts;
     }
-    /// @return The preview's GPU path (its device is made on the first frame asked for on the GPU).
+    /// @return The preview's GPU path. Its pipelines are created on first use.
     const GpuPreview& gpu() const {
         return gpuPath;
     }

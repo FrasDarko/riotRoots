@@ -177,9 +177,8 @@ void viewMenu(Workbench& bench) {
     if (ImGui::MenuItem("Draw on the GPU", nullptr, renderer == Renderer::Gpu)) {
         renderer = Renderer::Gpu;
     }
-    style::tip("Aether's GPU passes on a device of the preview's own: " + bench.gpu().status() +
-               ". The simulation stays on the CPU; a channel the GPU path does not keep is drawn on the CPU "
-               "reference, and the frame says so");
+    style::tip("Aether uses " + bench.gpu().status() +
+               ". The CPU runs the simulation and draws channels unavailable on the GPU.");
     ImGui::EndMenu();
 }
 

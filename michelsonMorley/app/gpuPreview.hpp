@@ -1,9 +1,8 @@
 /// @file
-/// @brief The preview's GPU path: Aether's passes (`prkos::render::AetherGpu`) on a GPU device of its own,
-/// as the `GpuRenderer` the preview's run and the Performance Lab call.
-/// @details The device is made on the first frame asked for on the GPU, on the thread that asks (the
-/// preview worker or the lab's), without a window: the window's device draws the UI and is never shared
-/// with a worker. One lock serialises the frames, so the preview and a lab series may both ask; a frame's
+/// @brief Aether's GPU passes for the preview and the Performance Lab.
+/// @details The worker submits its own command buffers on the window's GPU device. Without a GPU
+/// compositor it makes a separate device on first use. SDL renderer calls stay on the main thread.
+/// One lock serialises the frames, so the preview and a lab series may both ask. A frame's
 /// fence times are taken inside the lock and never include the wait for it. Textures come from the
 /// `PictureCache` as the CPU reference reads them (premultiplied linear), keyed by path, colour space,
 /// alpha and the bytes' hash, so a changed file is uploaded again.
@@ -26,11 +25,16 @@
 #include <memory>
 #include <string>
 
+struct SDL_Renderer;
+
 namespace michelsonMorley {
 class GpuPreview {
 public:
     /// @param shaderFolder Aether's compiled shaders (`<assets>/shaders/aether`).
-    GpuPreview(const view::PictureCache& pictures, std::filesystem::path shaderFolder);
+    /// @param renderer Optional. Its device must outlive the preview, callbacks and pictures.
+    GpuPreview(const view::PictureCache& pictures, std::filesystem::path shaderFolder,
+               SDL_Renderer* renderer = nullptr);
+    bool canPresent() const;
 
     /// @return The renderer for `RunCallbacks::gpu`; it shares this object's device and may outlive it.
     GpuRenderer renderer() const;
