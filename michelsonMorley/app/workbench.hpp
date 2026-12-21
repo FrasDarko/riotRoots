@@ -113,6 +113,7 @@ struct DialogRequests {
     std::optional<DocumentId> diagnostics{}; ///< The diagnostics of this document.
     bool recoveryDrafts = false;             ///< The drafts found at start.
     bool unsaved = false;                    ///< Unsaved documents before quitting.
+    DocumentId closing = 0;                  ///< When set, the unsaved dialog closes only this tab.
     std::optional<std::string> error{};      ///< One error that needs to be read (a failed save, ...).
     std::vector<Draft> drafts{};             ///< What the recovery dialog lists.
     std::set<DocumentId> conflictsShown{};   ///< Conflicts already offered (once per conflict).
@@ -215,6 +216,8 @@ public:
     }
     /// @brief Show a workspace by name (unknown names change nothing). Never resets the preview.
     void showWorkspace(std::string_view name);
+    /// @brief User switch: resume the selected workspace's own document and preview.
+    void switchWorkspace(std::string_view name);
     /// @return The selection of a workspace (made on first use).
     Selection& selection(std::string_view workspaceName);
     Selection& selection() {
@@ -225,6 +228,10 @@ public:
     /// @brief Open a document (relative to the content root or absolute); it becomes the active one of its
     /// kind. Opening a file that is open activates it.
     DocumentId open(const std::filesystem::path& file);
+    /// @brief Load a dependency without navigating away from the calling tool.
+    DocumentId load(const std::filesystem::path& file);
+    /// @brief Navigate to a tab, aligning the workspace, save target and preview.
+    void focus(DocumentId id);
     /// @brief Make an open document the active one of its kind (what Save applies to in workspaces that
     /// save that kind).
     void activate(DocumentId id);
@@ -344,6 +351,7 @@ private:
     std::size_t shownSpace = 0;
     std::map<std::string, Selection, std::less<>> selections;
     std::map<DocumentKind, DocumentId> activeByKind;
+    std::map<DocumentId, Selection> parkedSelections;
     DocumentId sceneDoc = 0;
     ContentHash sceneRead = 0;
     std::deque<Message> log;

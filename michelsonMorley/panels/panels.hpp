@@ -37,7 +37,7 @@ void drawTransport(Workbench& bench);
 void drawStatusBar(Workbench& bench);
 void drawDialogs(Workbench& bench);
 void handleShortcuts(Workbench& bench);
-/// @brief The library (02.1): search, filters, rows with kind, id, path, derived tags, status; double click
+/// @brief The library (02.1): search, filters, rows with kind, id, path, derived tags, status; click
 /// opens; rows of effects are drag sources (`effectPayload`); New / Open / Duplicate in its header.
 void drawLibrary(Workbench& bench);
 /// @return The viewport tool that pans the picture with the left button (workspaces without objects).

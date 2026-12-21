@@ -1,4 +1,5 @@
 #include "app/workbench.hpp"
+#include "panels/panels.hpp"
 
 #include "studio/previewScene.hpp"
 #include "studio/qualityProfile.hpp"
@@ -133,12 +134,14 @@ void Workbench::loadNeutralScene() {
                 note(std::string("Neutral scene not read (") + neutralScenePath + ": " +
                          (read->exists ? read->error : "missing") + "); using a built-in empty scene",
                      Message::Level::Warning);
+            } else if (sceneDoc != 0) {
+                return;
             } else if (!scene->ok()) {
                 note(std::string("Neutral scene has problems (") + scene->problems.front().text() +
                          "); using what could be read",
                      Message::Level::Warning);
                 previewRun.setBaseScene(std::move(scene->scene), neutralScenePath);
-            } else if (sceneDoc == 0) {
+            } else {
                 previewRun.setBaseScene(std::move(scene->scene), neutralScenePath);
             }
         };
@@ -165,10 +168,6 @@ void Workbench::applySession() {
     regions.viewZoom = std::clamp(s.viewZoom, .1, 40.0);
     regions.viewPan = {s.viewCentreX, s.viewCentreY};
     showWorkspace(s.workspace);
-    for (const auto& [tree, path] : s.selection) {
-        selection(tree).only(path);
-    }
-    previewRun.clock().seekStep(std::max<std::int64_t>(0, s.timelineStep));
     for (int v = 0; v <= int(aether::View::Bloom); ++v) {
         if (lower(s.debugChannel) == aether::viewName(aether::View(v))) {
             previewRun.view.channel = aether::View(v);
@@ -178,13 +177,36 @@ void Workbench::applySession() {
     previewRun.seed().locked = s.seedLocked;
     previewRun.setSeed(s.seed);
     for (const std::string& relative : s.openDocuments) {
-        open(relative);
+        load(relative);
+    }
+    for (const std::string& path : s.activeDocuments) {
+        if (Document* d = documents.findByPath(config.contentRoot / path)) {
+            activate(d->id());
+        }
     }
     if (!s.activeDocument.empty()) {
         if (Document* d = documents.findByPath(config.contentRoot / s.activeDocument)) {
             activate(d->id());
         }
     }
+    for (const auto& [tree, path] : s.selection) {
+        selection(tree).only(path);
+    }
+    const DocumentId scene = activeDocument(DocumentKind::Scene);
+    if (scene) {
+        setSceneDocument(scene);
+    }
+    const bool sceneView =
+        s.previewMode == "scene" || (s.previewMode.empty() && workspace().saves() == DocumentKind::Scene);
+    if (sceneView && scene) {
+        previewRun.playScene();
+    } else if (s.previewMode == "solo" || workspace().saves() == DocumentKind::Effect) {
+        previewRun.useDocument(activeDocument(DocumentKind::Effect));
+        if (!s.soloEffect.empty() && workspace().saves() != DocumentKind::Effect) {
+            previewRun.solo(s.soloEffect);
+        }
+    }
+    previewRun.clock().seekStep(std::max<std::int64_t>(0, s.timelineStep));
 }
 
 std::string Workbench::writeSession() {
@@ -194,14 +216,22 @@ std::string Workbench::writeSession() {
     EditorSession& s = editorSession;
     s.contentRoot = config.contentRoot.string();
     s.openDocuments.clear();
+    s.activeDocuments.clear();
+    s.previewMode = previewRun.mode() == PreviewMode::Scene  ? "scene"
+                    : previewRun.mode() == PreviewMode::Solo ? "solo"
+                                                             : "empty";
+    s.soloEffect = s.previewMode == "solo" ? previewRun.soloEffect() : "";
     for (const DocumentId id : documents.documents()) {
         const Document* d = documents.find(id);
         if (d && !d->recovered() && d->base().exists) {
             s.openDocuments.push_back(d->relativePath());
+            if (activeDocument(d->kind()) == id) {
+                s.activeDocuments.push_back(d->relativePath());
+            }
         }
     }
     s.activeDocument.clear();
-    if (const Document* d = documents.find(saveTarget()); d && d->base().exists) {
+    if (const Document* d = documents.find(saveTarget()); d && !d->recovered() && d->base().exists) {
         s.activeDocument = d->relativePath();
     }
     s.workspace = workspace().name();
@@ -243,7 +273,30 @@ Selection& Workbench::selection(std::string_view workspaceName) {
     return found->second;
 }
 
+void Workbench::switchWorkspace(std::string_view name) {
+    showWorkspace(name);
+    if (workspace().saves() == DocumentKind::Effect) {
+        if (const DocumentId id = saveTarget()) {
+            focus(id);
+        } else {
+            previewRun.useDocument(0);
+            previewRun.clearPlayback();
+        }
+    } else if (workspace().saves() == DocumentKind::Scene) {
+        if (const DocumentId id = saveTarget()) {
+            setSceneDocument(id);
+            previewRun.playScene();
+        }
+    }
+}
+
 DocumentId Workbench::open(const std::filesystem::path& file) {
+    const DocumentId id = load(file);
+    focus(id);
+    return id;
+}
+
+DocumentId Workbench::load(const std::filesystem::path& file) {
     const std::filesystem::path path = normalPath(file.is_absolute() ? file : config.contentRoot / file);
     const DocumentId id = documents.open(path);
     if (id != 0) {
@@ -257,7 +310,49 @@ DocumentId Workbench::open(const std::filesystem::path& file) {
 
 void Workbench::activate(DocumentId id) {
     if (const Document* d = documents.find(id)) {
+        const char* tree = d->kind() == DocumentKind::Effect  ? "Effect"
+                           : d->kind() == DocumentKind::Scene ? "Scene"
+                                                              : "Performance";
+        Selection& current = selection(tree);
+        if (current.document != id) {
+            if (Document* previous = documents.find(current.document)) {
+                previous->commitLive();
+                parkedSelections[current.document] = std::move(current);
+            }
+            auto saved = parkedSelections.extract(id);
+            current = saved.empty() ? Selection{} : std::move(saved.mapped());
+            current.document = id;
+        }
         activeByKind[d->kind()] = id;
+    }
+}
+
+void Workbench::focus(DocumentId id) {
+    const Document* d = documents.find(id);
+    if (!d) {
+        return;
+    }
+    activate(id);
+    switch (d->kind()) {
+    case DocumentKind::Effect:
+        showWorkspace("Effect");
+        // Start just past zero so short bursts are visible before the user presses Play.
+        previewRun.useDocument(id, 0.15);
+        if (!d->stableId().empty()) {
+            previewRun.solo(d->stableId());
+        } else {
+            previewRun.clearPlayback();
+        }
+        break;
+    case DocumentKind::Scene:
+        switchWorkspace("Scene");
+        break;
+    case DocumentKind::Profile:
+        showWorkspace("Performance");
+        break;
+    }
+    if (d->conflict() && !d->conflict()->keptLocal) {
+        requests.conflict = id;
     }
 }
 
@@ -276,6 +371,10 @@ DocumentId Workbench::saveTarget() const {
 void Workbench::save(DocumentId id, SaveOptions options) {
     const Document* d = documents.find(id);
     if (!d) {
+        return;
+    }
+    if (d->conflict() && !d->conflict()->keptLocal) {
+        requests.conflict = id;
         return;
     }
     if (d->conflict() && d->conflict()->keptLocal && !options.overwriteExternal) {
@@ -314,14 +413,16 @@ void Workbench::saveAs(DocumentId id, const std::filesystem::path& file, SaveOpt
 
 DocumentId Workbench::newEffect() {
     const DocumentId id = documents.create(DocumentKind::Effect);
-    activate(id);
+    focus(id);
+    selection().only("emitters[main]");
+    showEffectTab(workspace(), 1);
     return id;
 }
 
 DocumentId Workbench::duplicate(DocumentId id) {
     const DocumentId copy = documents.duplicate(id);
     if (copy != 0) {
-        activate(copy);
+        focus(copy);
     } else {
         note("Duplicate needs an open document whose text is JSON", Message::Level::Warning);
     }
@@ -334,6 +435,10 @@ void Workbench::close(DocumentId id) {
         return;
     }
     const DocumentKind kind = d->kind();
+    const bool front = saveTarget() == id;
+    previewRun.forgetDocument(id);
+    parkedSelections.erase(id);
+    requests.conflictsShown.erase(id);
     documents.close(id);
     if (sceneDoc == id) {
         setSceneDocument(0);
@@ -342,13 +447,24 @@ void Workbench::close(DocumentId id) {
         // Another open document of the kind takes the place, if any.
         for (const DocumentId other : documents.documents()) {
             if (const Document* o = documents.find(other); o && o->kind() == kind) {
-                activeByKind[kind] = other;
+                activate(other);
             }
         }
+    }
+    if (!activeDocument(kind)) {
+        std::erase_if(selections, [id](const auto& entry) { return entry.second.document == id; });
+    } else if (front) {
+        focus(activeDocument(kind));
     }
 }
 
 void Workbench::setSceneDocument(DocumentId id) {
+    if (id) {
+        previewRun.useDocument(id);
+    }
+    if (sceneDoc == id) {
+        return;
+    }
     sceneDoc = id;
     sceneRead = 0;
     if (id == 0) {
@@ -531,6 +647,15 @@ void Workbench::followSceneDocument() {
 void Workbench::update(double frameSeconds) {
     watcherEvents();
     documents.tick();
+    // A failed asynchronous open is not an empty, edited document.
+    for (std::size_t n = documents.documents().size(); n > 0; --n) {
+        const DocumentId id = documents.documents()[n - 1];
+        if (const Document* doc = documents.find(id); doc && !doc->loadError().empty()) {
+            requests.error = "Could not open " + doc->relativePath() + ": " + doc->loadError();
+            note(*requests.error, Message::Level::Error);
+            close(id);
+        }
+    }
     collectReports();
     raiseConflicts();
     followSceneDocument();
@@ -565,6 +690,7 @@ bool Workbench::requestQuit(bool automated) {
     }
     for (const DocumentId id : documents.documents()) {
         if (const Document* d = documents.find(id); d && d->modified()) {
+            requests.closing = 0;
             requests.unsaved = true;
             requests.discarded.clear();
             return false;
@@ -576,6 +702,13 @@ bool Workbench::requestQuit(bool automated) {
 
 void Workbench::finishQuit(bool quit) {
     requests.unsaved = false;
+    if (requests.closing) {
+        if (quit) {
+            close(requests.closing);
+        }
+        requests.closing = 0;
+        return;
+    }
     quitNow = quit;
 }
 

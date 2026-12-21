@@ -23,6 +23,14 @@ foreach(file IN LISTS michelson_morley_test_files)
     endforeach()
 endforeach()
 
+# Navigate real workspaces and edit a document in ImGui without requiring a desktop or a GPU.
+add_executable(michelson_morley_workflow_test ../app/tests/workflow.cpp)
+target_link_libraries(michelson_morley_workflow_test PRIVATE michelson_morley_editor)
+prkos_warnings(michelson_morley_workflow_test)
+prkos_windows_runtime(michelson_morley_workflow_test)
+add_dependencies(michelson_morley_workflow_test prkos_toolkit_assets)
+add_test(NAME michelsonMorley.workflow COMMAND michelson_morley_workflow_test)
+
 # Exercise the GPU worker and the SDL compositor together, including the final texture copy.
 add_executable(michelson_morley_display_test ../app/tests/gpuDisplay.cpp)
 target_link_libraries(michelson_morley_display_test PRIVATE michelson_morley_playback)

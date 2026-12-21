@@ -291,6 +291,7 @@ private:
     std::map<ImGuiID, std::string> buffers;
     std::string text;
     ContentHash textOf = 0;
+    DocumentId inspectorDocument = 0;
     // Bottom strip.
     std::string curveFocus;
     std::size_t curveKey = 0;
@@ -328,10 +329,9 @@ public:
 
 Document* EffectWorkspace::effect(Workbench& bench) {
     Document* d = bench.store().find(bench.activeDocument(DocumentKind::Effect));
-    Selection& s = bench.selection(workspaceName);
-    if (d && s.document != d->id()) {
-        s.document = d->id();
-        s.items.clear();
+    if (d && inspectorDocument != d->id()) {
+        inspectorDocument = d->id();
+        temporary = false;
         buffers.clear();
     }
     return d;
@@ -399,8 +399,7 @@ void EffectWorkspace::left(Workbench& bench) {
             tree(bench, *doc);
         } else {
             style::heading("Effect");
-            style::note(
-                "Open an effect from the library (double click) or File > Open. Its parts show here.");
+            style::note("Click an effect in the library or use File > Open. Its parts show here.");
         }
     }
     ImGui::EndChild();
@@ -485,8 +484,8 @@ void EffectWorkspace::tree(Workbench& bench, Document& doc) {
             } else {
                 selection.only(n.identity);
             }
-            if (!tabChosen && n.kind != NodeKind::Parameter && n.kind != NodeKind::Effect) {
-                inspectorTab = 1;
+            if (!tabChosen && n.kind != NodeKind::Effect) {
+                showTab(n.kind == NodeKind::Parameter ? 0 : 1);
             }
         }
         if (!n.present) {
@@ -589,6 +588,16 @@ void EffectWorkspace::problems(Workbench& bench, Document& doc) {
     if (!doc.readOnlyReasons().empty()) {
         for (const ReadOnlyReason& r : doc.readOnlyReasons()) {
             style::badge("o", "read only: " + r.text, style::warning);
+            if (r.cause == ReadOnlyReason::Cause::DuplicateId) {
+                std::string& newId = buffers[ImGui::GetID("duplicate-id")];
+                ImGui::SetNextItemWidth(-100);
+                style::inputString("##new-id", newId);
+                ImGui::SameLine();
+                if (ImGui::Button("Change Id")) {
+                    report(bench, bench.store().changeId(doc.id(), newId));
+                    return;
+                }
+            }
         }
     }
     if (f.previewOutdated) {
@@ -1065,7 +1074,10 @@ void EffectWorkspace::field(Workbench& bench, Document& doc, const JsonText& jso
     case FieldType::Object: {
         const std::string child = stablePathOf(json.value(), pointers[0]);
         if (f.child && node(child)) {
-            if (ImGui::SmallButton(("Open " + f.key).c_str())) {
+            const std::string openLabel = "Open " + f.key;
+            const bool narrow =
+                ImGui::CalcTextSize(openLabel.c_str()).x + 16 > ImGui::GetContentRegionAvail().x;
+            if (ImGui::SmallButton(narrow ? "Open" : openLabel.c_str())) {
                 bench.selection(workspaceName).only(child);
             }
         } else {
@@ -1115,24 +1127,33 @@ void EffectWorkspace::field(Workbench& bench, Document& doc, const JsonText& jso
 }
 
 void EffectWorkspace::textView(Workbench& bench, Document& doc) {
-    if (textOf != doc.textHash() && !ImGui::IsAnyItemActive()) {
+    if (textOf != doc.textHash()) {
         text = doc.text();
         textOf = doc.textHash();
     }
-    const bool edited = text != doc.text();
-    if (style::buttonOr("Apply", edited && !doc.readOnly(), doc.readOnly() ? "read only" : "No change")) {
-        report(bench, doc.edit("Edit text", "", text));
-    }
-    style::tip("The text becomes the working text: one history entry, validated like an external change");
-    ImGui::SameLine();
-    if (style::buttonOr("Discard", edited, "No change")) {
-        text = doc.text();
-    }
+    style::note("Edits apply immediately. Ctrl+S saves the file.");
     if (doc.jsonError()) {
-        ImGui::SameLine();
-        ImGui::TextColored(style::toVec(style::error), "x %s", doc.jsonError()->text().c_str());
+        ImGui::TextWrapped("%s", doc.jsonError()->text().c_str());
     }
-    style::inputLines("##text", text, {-1, -1}, ImGuiInputTextFlags_AllowTabInput);
+    // Keep ImGui's internal edit state separate even when two tabs have identical text.
+    ImGui::PushID(int(doc.id()));
+    ImGuiInputTextFlags flags = ImGuiInputTextFlags_AllowTabInput;
+    if (doc.flags().loading || (doc.readOnly() && !doc.live())) {
+        flags |= ImGuiInputTextFlags_ReadOnly;
+    }
+    if (style::inputLines("##text", text, {-1, -1}, flags)) {
+        if (!doc.live()) {
+            report(bench, doc.beginLive("Edit text", ""));
+        }
+        if (doc.live()) {
+            report(bench, doc.setLive(text));
+        }
+        textOf = contentHash(text);
+    }
+    if (ImGui::IsItemDeactivated() && doc.live()) {
+        doc.commitLive();
+    }
+    ImGui::PopID();
 }
 
 void EffectWorkspace::missingPicture(Workbench& bench, const Document& doc, const std::string& pointer,
@@ -1836,9 +1857,9 @@ void EffectWorkspace::toolbar(Workbench& bench) {
     const bool solo = doc && preview.mode() == PreviewMode::Solo && preview.soloEffect() == doc->stableId();
     if (style::buttonOr("Preview Solo", doc && !solo,
                         doc ? "Already playing alone" : "Open an effect first")) {
-        preview.solo(doc->stableId());
+        bench.focus(doc->id());
     }
-    style::tip("The effect alone at the origin of the neutral scene (the scene itself is kept)");
+    style::tip("Show just this effect in the current environment. Scene restores the scene's instances.");
     ImGui::SameLine();
     if (style::buttonOr("Replay to Current Time", preview.hasLiveRevisions(),
                         "Nothing to replay: no change waits for living particles")) {

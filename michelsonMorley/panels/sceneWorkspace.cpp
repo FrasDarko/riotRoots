@@ -661,7 +661,7 @@ void SceneTool::acceptDrop(Workbench& bench, const ViewportFrame& frame) {
             const std::string id = addInstance(next, effect, at);
             if (editor.apply(bench, *doc, next, "Add instance of " + effect, "instances[" + id + "]")) {
                 editor.select(bench, {"instances[" + id + "]"});
-                bench.preview().playScene();
+                bench.switchWorkspace("Scene");
             }
         }
     }
@@ -1065,6 +1065,7 @@ private:
         double value = 0;
     };
     std::optional<PendingPromote> pending;
+    DocumentId savingEffect = 0, destinationScene = 0;
     double timelineSpan = 0;
     struct TimeDrag {
         std::string key;
@@ -1116,19 +1117,14 @@ const Json* SceneWorkspace::effectJson(Workbench& bench, const std::string& id) 
 }
 
 void SceneWorkspace::openScene(Workbench& bench, const std::string& relative) {
-    if (const DocumentId id = bench.open(relative); id != 0) {
-        bench.setSceneDocument(id);
-        bench.preview().playScene();
-    }
+    bench.open(relative);
 }
 
 void SceneWorkspace::newScene(Workbench& bench) {
     PreviewScene fresh = michelsonMorley::newScene("new-scene", "New scene");
     fresh.fog.medium.atmosphere = 0;
     const DocumentId id = bench.store().create(DocumentKind::Scene, writeScene(fresh));
-    bench.activate(id);
-    bench.setSceneDocument(id);
-    bench.preview().playScene();
+    bench.focus(id);
     bench.note("A new scene: a camera at the origin, the default fog off, no objects. Save Scene proposes "
                "michelsonMorley/scenes/<id>.scene.json");
 }
@@ -1211,9 +1207,9 @@ void SceneWorkspace::left(Workbench& bench) {
     Preview& preview = bench.preview();
     // The Scene workspace edits the scene the preview plays: open its file when it came from one.
     if (!doc && !triedBaseScene) {
-        triedBaseScene = true;
         const std::string& source = preview.baseSource();
         if (source.size() > 11 && source.ends_with(".scene.json")) {
+            triedBaseScene = true;
             bench.open(source);
             doc = editor.document(bench);
         }
@@ -2318,7 +2314,8 @@ void SceneWorkspace::instanceInspector(Workbench& bench, Document& doc, const Pr
     const int users = instancesUsing(scene, in.effect);
     if (ImGui::Button("Edit Definition")) {
         if (const CatalogEntry* e = bench.catalog().findEffect(in.effect)) {
-            bench.open(e->relativePath);
+            bench.switchWorkspace("Scene");
+            bench.load(e->relativePath);
             bench.showWorkspace("Effect");
             bench.note("Editing the definition of " + in.effect + ": used by " + std::to_string(users) +
                        (users == 1 ? " instance" : " instances") + " in " + scene.id +
@@ -2482,7 +2479,7 @@ void SceneWorkspace::promote(Workbench& bench, const std::string& effect, const 
             bench.note("No effect file has the id " + effect, Message::Level::Warning);
             return;
         }
-        bench.open(e->relativePath);
+        bench.load(e->relativePath);
         pending = PendingPromote{effect, instance, parameter, value};
         bench.note("Opening " + e->relativePath + " to promote " + parameter + " into it");
         return;
@@ -2861,6 +2858,16 @@ void SceneWorkspace::timeline(Workbench& bench, Document& doc, const PreviewScen
 
 void SceneWorkspace::toolbar(Workbench& bench) {
     Document* doc = editor.document(bench);
+    if (savingEffect) {
+        const Document* effect = bench.store().find(savingEffect);
+        if (!effect || !effect->flags().saving) {
+            savingEffect = 0;
+            if (doc && doc->id() == destinationScene && effect && !effect->modified() && effect->lastSave() &&
+                effect->lastSave()->status == SaveReport::Status::Saved) {
+                addEffect(bench, effect->stableId());
+            }
+        }
+    }
     const PreviewScene* scene = doc ? editor.scene(*doc) : nullptr;
     // The Inspector's label follows the selection.
     const std::vector<SceneItem> items = scene ? editor.selected(bench) : std::vector<SceneItem>{};
@@ -2913,6 +2920,19 @@ void SceneWorkspace::toolbar(Workbench& bench) {
     style::tip(
         "An instance of an effect at the camera's centre (or drag one from the library onto the viewport)");
     if (ImGui::BeginPopup("add-effect")) {
+        for (const DocumentId id : bench.store().documents()) {
+            const Document* effect = bench.store().find(id);
+            if (effect && effect->kind() == DocumentKind::Effect && !effect->base().exists &&
+                !effect->flags().loading && !effect->stableId().empty() && doc) {
+                const std::string label = "Save and add " + effect->stableId();
+                if (ImGui::Selectable(label.c_str(), false,
+                                      savingEffect || !editable ? ImGuiSelectableFlags_Disabled : 0)) {
+                    bench.save(id);
+                    savingEffect = id;
+                    destinationScene = doc->id();
+                }
+            }
+        }
         for (const std::string& id : bench.catalog().effectIds()) {
             if (ImGui::Selectable(id.c_str())) {
                 addEffect(bench, id);
@@ -2990,7 +3010,12 @@ void SceneWorkspace::viewportBar(Workbench& bench) {
         }
         if (style::buttonOr("Solo", !selectedEffect.empty(),
                             "Select an instance to preview its effect alone")) {
-            preview.solo(selectedEffect);
+            if (const auto* e = bench.catalog().findEffect(selectedEffect)) {
+                bench.open(e->relativePath);
+                bench.showWorkspace("Scene");
+            } else {
+                bench.note("Cannot preview missing effect " + selectedEffect, Message::Level::Warning);
+            }
         }
         style::tip("Preview Solo: the selected instance's effect alone at the origin of this scene");
     } else {
@@ -3000,7 +3025,7 @@ void SceneWorkspace::viewportBar(Workbench& bench) {
                      style::warning);
         ImGui::SameLine();
         if (ImGui::Button("Play Scene")) {
-            preview.playScene();
+            bench.switchWorkspace("Scene");
         }
         style::tip(
             "Play the scene's own instances (Solo keeps the scene's obstacles, lights and fog around one "
@@ -3127,7 +3152,7 @@ void SceneWorkspace::addEffect(Workbench& bench, const std::string& effect) {
     const std::string id = addInstance(next, effect, viewCentre(bench));
     if (editor.apply(bench, *doc, next, "Add instance of " + effect, "instances[" + id + "]")) {
         editor.select(bench, {"instances[" + id + "]"});
-        bench.preview().playScene();
+        bench.switchWorkspace("Scene");
     }
 }
 } // namespace

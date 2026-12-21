@@ -40,11 +40,15 @@ prkos_warnings(michelson_morley_playback)
 
 file(GLOB michelson_morley_sources CONFIGURE_DEPENDS app/*.cpp view/*.cpp panels/*.cpp)
 list(REMOVE_ITEM michelson_morley_sources ${playback_sources})
-add_executable(michelson-morley ${michelson_morley_sources})
-target_link_libraries(michelson-morley PRIVATE michelson_morley_playback)
+list(REMOVE_ITEM michelson_morley_sources "${CMAKE_CURRENT_SOURCE_DIR}/app/main.cpp")
+add_library(michelson_morley_editor STATIC ${michelson_morley_sources})
+target_link_libraries(michelson_morley_editor PUBLIC michelson_morley_playback)
+prkos_warnings(michelson_morley_editor)
+add_executable(michelson-morley app/main.cpp)
+target_link_libraries(michelson-morley PRIVATE michelson_morley_editor)
 # The content the tool edits by default: this checkout's assets/ (a development tool works on the sources,
 # never on the staged copy beside the executable). `--content <folder>` and the session override it.
-target_compile_definitions(michelson-morley PRIVATE
+target_compile_definitions(michelson_morley_editor PRIVATE
     MICHELSON_MORLEY_CONTENT_ROOT="${PRKOS_ASSETS_SOURCE}")
 prkos_warnings(michelson-morley)
 prkos_windows_runtime(michelson-morley)

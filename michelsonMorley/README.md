@@ -85,6 +85,18 @@ The generic widgets (the ImGui lifetime, the graph editor, the parameter panel) 
 
 ## The workspaces
 
+Open a file from the Library with a click, from File > Open or Open Recent, or from the document
+tabs. The highlighted tab is the target of Save, Undo and Close. Opening an effect selects Effect and
+previews it alone, paused at 0.15 s on first use. Switching tabs restores each document's clock,
+selection, preview events and temporary values. Edit Definition in Scene keeps the scene in view.
+Preview Solo switches to the effect, and Scene returns to the scene's own instances.
+
+New selects the main emitter in Advanced. In Scene > Add Effect, choose Save and add to place a new
+effect that has no file yet. Save As on a saved effect assigns the copy a distinct id when the original
+would otherwise share it. Text edits go directly into the working document. Ctrl+S validates and saves
+them, and Save Draft preserves unfinished JSON locally. Reset Scene clears temporary events and
+parameter values in the current preview.
+
 **Effect.** The effect's tree (parameters, textures, emitters, lights, medium events), the Inspector in
 three modes (Artist with the effect's parameters, Advanced with every field of Aether's schema, Text), the
 texture panel with its flipbook frames, the effect's timeline with a curve editor. A field that does not

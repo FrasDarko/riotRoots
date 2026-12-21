@@ -68,6 +68,47 @@ void Preview::setObstacles(bool on) {
     }
 }
 
+void Preview::useDocument(DocumentId id, double initialSeconds) {
+    if (owner == id) {
+        return;
+    }
+    if (owner) {
+        parked[owner] = {time, std::move(overrides), std::move(previewEvents), std::move(mutes),
+                         std::move(solos)};
+    }
+    owner = id;
+    auto state = parked.extract(id);
+    Playback next;
+    if (state.empty()) {
+        next.clock.setStepSeconds(base.stepSeconds);
+        next.clock.seekSeconds(initialSeconds);
+    } else {
+        next = std::move(state.mapped());
+        next.clock.setStepSeconds(base.stepSeconds);
+    }
+    time = next.clock;
+    overrides = std::move(next.values);
+    previewEvents = std::move(next.events);
+    mutes = std::move(next.muted);
+    solos = std::move(next.soloed);
+    effects = {};
+    clearPlayback();
+}
+
+void Preview::forgetDocument(DocumentId id) {
+    if (id == owner) {
+        useDocument(0);
+    }
+    parked.erase(id);
+}
+
+void Preview::clearPlayback() {
+    playing = PreviewMode::Empty;
+    soloId.clear();
+    inspect(nullptr);
+    changed();
+}
+
 void Preview::solo(std::string effectId) {
     if (playing == PreviewMode::Solo && soloId == effectId) {
         return;
@@ -167,6 +208,7 @@ void Preview::addEvent(PreviewAction action, const std::string& instance) {
 
 void Preview::resetScene() {
     previewEvents.clear();
+    overrides.clear();
     foldLiveRevisions(effects);
     inspect(nullptr);
     time.restart();
@@ -225,7 +267,7 @@ void Preview::rebuildScenario(const DocumentStore& store, const Catalog& catalog
             wanted.push_back(in.effect);
         }
     }
-    found = sources.collect(wanted, store, catalog);
+    found = sources.collect(wanted, store, catalog, owner);
     // Temporary mutes make preview variants of the texts; the documents stay as they are.
     std::vector<EffectText> texts = found.effects;
     for (EffectText& e : texts) {

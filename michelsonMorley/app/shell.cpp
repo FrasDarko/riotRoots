@@ -159,6 +159,7 @@ int runShell(const Options& options) {
     using Clock = std::chrono::steady_clock;
     std::optional<Clock::time_point> waitingSince;
     bool running = true;
+    bool timedOut = false;
     int frame = 0;
     Uint64 last = SDL_GetTicksNS();
     while (running) {
@@ -233,6 +234,7 @@ int runShell(const Options& options) {
             if (!ready && Clock::now() - *waitingSince < std::chrono::seconds(60)) {
                 done = false;
             } else if (!ready) {
+                timedOut = true;
                 std::fprintf(stderr, "michelson-morley: the %s within a minute; %s anyway\n",
                              demo && !demo->done() ? "demo did not finish" : "preview did not settle",
                              wantsCapture ? "capturing" : "ending");
@@ -249,12 +251,21 @@ int runShell(const Options& options) {
             std::printf("%s\n", error.empty() ? ("wrote " + options.cleanCapture).c_str() : error.c_str());
         }
         SDL_RenderPresent(renderer);
+        // A hidden swapchain may return immediately. Pace scripted captures while the same
+        // GPU is building a preview, otherwise empty UI submissions can starve the worker.
+        if (options.hidden && (wantsCapture || demo) && !done) {
+            constexpr Uint64 interval = 1'000'000'000 / 60;
+            const Uint64 elapsed = SDL_GetTicksNS() - now;
+            if (elapsed < interval) {
+                SDL_DelayNS(interval - elapsed);
+            }
+        }
         if (done) {
             bench->requestQuit(true);
         }
         running = !bench->quitting();
     }
     bench.reset(); // the session is written, the threads are joined, textures go before the compositor
-    return 0;
+    return timedOut ? 1 : 0;
 }
 } // namespace michelsonMorley
