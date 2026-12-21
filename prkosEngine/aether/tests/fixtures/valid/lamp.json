@@ -1,0 +1,10 @@
+{
+  "schema": "prkos.aether.effect/1",
+  "id": "lamp-beam",
+  "name": "A lamp in its housing, shining to the right",
+  "origin": "aether test fixture",
+  "lights": [
+    {"id": "beam", "radius": 0.05, "colour": [1, 0.85, 0.6], "intensity": 30, "directional": true,
+     "directionDeg": 0, "apertureDeg": 40}
+  ]
+}

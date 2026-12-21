@@ -1,0 +1,99 @@
+#version 450
+// The transfer's inputs per cell (rasteriseTransfer in reference.cpp is the CPU form):
+//     coverage C: the caller's light mask reduced to the cell (mean towards the most covered point by
+//                 thinKeep), combined with what splats occlude (splat.frag), housings applied;
+//     density:    the medium's (persistent, on its own lattice) + the splats' instant density + atmosphere;
+//     T = (1 - C) exp(-sigma rho ds)
+// and the emission of directional sources into the cells of their core (never bilinearly into the housing,
+// whose cells would send light backwards). Splat emission is already in the emission image.
+// One thread per cell. Dispatch: ceil(width / 8) x ceil(height / 8).
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D density;   // R: the medium's density (mediumStep.comp).
+layout(set = 0, binding = 1) uniform sampler2D instant;   // R: the splats' instant density, this grid.
+layout(set = 0, binding = 2) uniform sampler2D occlusion; // R: the splats' coverage, this grid.
+layout(set = 0, binding = 3) uniform sampler2D lightMask; // R: the caller's mask (borrowed).
+layout(set = 1, binding = 0, rgba16f) uniform image2D emission;
+layout(set = 1, binding = 1, r16f) uniform writeonly image2D transmittance;
+layout(set = 1, binding = 2, r8) uniform writeonly image2D coverage;
+struct Housing {
+    vec4 place; // centre x, y (metres); inner, outer radius
+    vec4 shape; // direction (radians), half aperture, core radius, number of core cells
+    vec4 power; // rgb: power of the source
+};
+layout(set = 2, binding = 0, std140) uniform Inputs {
+    vec4 grid;        // left, top (metres), cell metres, thinKeep
+    ivec4 size;       // width, height, housings, 1 when there is a light mask
+    vec4 densityArea; // the density lattice: left, top, width, height (metres)
+    vec4 maskArea;    // the light mask's rectangle: left, top, width, height
+    vec4 medium;      // atmosphere, its gradient per metre, its reference y, sigma along the plane
+    Housing housings[16];
+};
+
+float maskAt(vec2 p) {
+    const vec2 uv = (p - maskArea.xy) / maskArea.zw;
+    // 0 outside the mask (the CPU's CoverageMask::sample); SDL GPU samplers have no border colour.
+    if (any(lessThan(uv, vec2(0))) || any(greaterThan(uv, vec2(1)))) {
+        return 0.0;
+    }
+    return clamp(textureLod(lightMask, uv, 0.0).r, 0.0, 1.0);
+}
+
+void main() {
+    const ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    if (texel.x >= size.x || texel.y >= size.y) {
+        return;
+    }
+    const float cell = grid.z;
+    const vec2 corner = grid.xy + vec2(texel) * cell;
+    const vec2 centre = corner + vec2(0.5 * cell);
+
+    float c = 0.0;
+    if (size.w == 1) {
+        float sum = 0.0, most = 0.0;
+        for (int sy = 0; sy < 4; sy++) {
+            for (int sx = 0; sx < 4; sx++) {
+                const float m = maskAt(corner + (vec2(sx, sy) + 0.5) * cell / 4.0);
+                sum += m;
+                most = max(most, m);
+            }
+        }
+        const float mean = sum / 16.0;
+        c = mean + (most - mean) * clamp(grid.w, 0.0, 1.0);
+    }
+    c = 1.0 - (1.0 - c) * (1.0 - clamp(texelFetch(occlusion, texel, 0).r, 0.0, 1.0));
+
+    vec3 added = vec3(0);
+    for (int k = 0; k < size.z; k++) {
+        const Housing h = housings[k];
+        const vec2 off = centre - h.place.xy;
+        const float d = length(off);
+        if (d > h.place.w) {
+            continue;
+        }
+        c = 0.0; // nothing drawn inside a housing may close its opening
+        if (d > h.place.z) {
+            float a = atan(off.y, off.x) - h.shape.x;
+            a = a - 6.283185307 * floor((a + 3.141592654) / 6.283185307); // to [-pi, pi)
+            if (abs(a) > h.shape.y) {
+                c = 1.0;
+            }
+        } else if (d <= h.shape.z && h.shape.w > 0.0) {
+            added += h.power.rgb / h.shape.w;
+        }
+    }
+
+    const vec2 duv = (centre - densityArea.xy) / densityArea.zw;
+    float rho = medium.x + medium.y * (centre.y - medium.z);
+    rho = max(rho, 0.0);
+    if (all(greaterThanEqual(duv, vec2(0))) && all(lessThanEqual(duv, vec2(1)))) {
+        rho += max(textureLod(density, duv, 0.0).r, 0.0);
+    }
+    rho += max(texelFetch(instant, texel, 0).r, 0.0);
+    const float t = clamp((1.0 - c) * exp(-medium.w * rho * cell), 0.0, 1.0);
+
+    imageStore(transmittance, texel, vec4(t));
+    imageStore(coverage, texel, vec4(c));
+    if (any(greaterThan(added, vec3(0)))) {
+        imageStore(emission, texel, imageLoad(emission, texel) + vec4(added, 0.0));
+    }
+}

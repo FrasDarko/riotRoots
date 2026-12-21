@@ -1,0 +1,5 @@
+{
+  "schema": "prkos.aether.effect/2",
+  "id": "future",
+  "emitters": [{"id": "a", "rate": 1}]
+}

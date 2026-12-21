@@ -1,0 +1,211 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// GPU particles with only visual consequences (gpuEligible in gpuPlan.hpp), one fixed step, two modes:
+//   mode 0, births: one workgroup per GpuBirthBatch. Every planned ordinal is drawn; thinning keeps the
+//           same ones the CPU would (Draw::Keep); a kept birth takes a slot from the free list, or is
+//           counted as refused when there is none. Random values come from aetherRandom.glsl by
+//           (seed, emitter, ordinal, purpose), as EffectSystem::emit draws them.
+//   mode 1, update: one thread per slot of the alive list of the last step: age, acceleration, drag,
+//           following the medium, collision with the mask (die or bounce), spin. The living are appended
+//           to the next alive list, the dead returned to the free list.
+// The CPU never reads the particles back; it only reads the counters, a frame late, for the telemetry.
+layout(local_size_x = 64) in;
+struct Particle {
+    vec2 position;
+    vec2 velocity;
+    float age;
+    float lifetime;
+    float size;
+    float rotation;
+    float spin;
+    uint params;
+    uint ordinal;
+    uint seed;
+};
+struct Batch { // GpuBirthBatch
+    uvec4 ids;   // seed, emitter, first ordinal, count
+    uvec4 rules; // params, keep bits, essential, unused
+    vec4 timing; // spread seconds, rotation, scale, origin x
+    vec4 motion; // origin y, velocity x, velocity y, unused
+};
+struct Params { // GpuEmitterParams
+    uvec4 kind;     // shape, edge only, collision, unused
+    vec4 shapeA;    // offset x, y, to x, y
+    vec4 shapeB;    // half size x, y, radius, direction
+    vec4 motion;    // spread, drag, follow medium, restitution
+    vec4 forces;    // acceleration x, y, friction, probe metres
+    vec4 ranges0;   // lifetime low, high, speed low, high
+    vec4 ranges1;   // size low, high, rotation low, high
+    vec4 ranges2;   // spin low, high
+};
+layout(set = 0, binding = 0) uniform sampler2D flowNow;  // RG: the medium's flow (mediumStep.comp).
+layout(set = 0, binding = 1) uniform sampler2D wallMask; // R: the caller's collision mask (borrowed).
+layout(set = 0, binding = 2, std430) readonly buffer Batches {
+    Batch batches[];
+};
+layout(set = 0, binding = 3, std430) readonly buffer EmitterParams {
+    Params params[];
+};
+layout(set = 0, binding = 4, std430) readonly buffer AliveBefore {
+    uint aliveBefore[];
+};
+layout(set = 1, binding = 0, std430) buffer Particles {
+    Particle particles[];
+};
+layout(set = 1, binding = 1, std430) buffer Lists {
+    // counters: free top, alive count of the next list, refused births, deaths
+    uvec4 counters;
+    uint freeList[];
+};
+layout(set = 1, binding = 2, std430) writeonly buffer AliveAfter {
+    uint aliveAfter[];
+};
+layout(set = 2, binding = 0, std140) uniform Step {
+    ivec4 mode;        // mode, batches, alive before, capacity
+    vec4 time;         // dt
+    vec4 velocityGrid; // the velocity lattice: left, top, width, height (metres)
+    vec4 wallArea;     // the collision mask's rectangle: left, top, width, height; empty: none
+};
+#include "aetherRandom.glsl"
+
+const float twoPi = 6.283185307;
+
+bool solid(vec2 p) {
+    if (wallArea.z <= 0.0) {
+        return false;
+    }
+    const vec2 uv = (p - wallArea.xy) / wallArea.zw;
+    if (any(lessThan(uv, vec2(0))) || any(greaterThan(uv, vec2(1)))) {
+        return false;
+    }
+    return textureLod(wallMask, uv, 0.0).r >= 0.5;
+}
+
+vec2 rotated(vec2 v, float a) {
+    return vec2(v.x * cos(a) - v.y * sin(a), v.x * sin(a) + v.y * cos(a));
+}
+
+void birth(Batch b, uint k) {
+    const uint seed = b.ids.x, emitter = b.ids.y, ordinal = b.ids.z + k;
+    const float keepAt = float(aetherDrawBits(seed, emitter, ordinal, drawKeep) >> 8);
+    if (b.rules.z == 0u && keepAt >= float(b.rules.y)) {
+        return; // thinned: the CPU counts these, the GPU need not
+    }
+    const uint top = atomicAdd(counters.x, 0xffffffffu); // pop one free slot
+    if (top == 0u || top > uint(mode.w)) {
+        atomicAdd(counters.x, 1u);
+        atomicAdd(counters.z, 1u);
+        return;
+    }
+    const uint slot = freeList[top - 1u];
+    const Params p = params[b.rules.x];
+    // Where on the emitter's shape, in the instance's frame (EffectSystem::emit).
+    vec2 local = p.shapeA.xy;
+    const float u = aetherUniform(seed, emitter, ordinal, drawPositionU);
+    const float v = aetherUniform(seed, emitter, ordinal, drawPositionV);
+    if (p.kind.x == 1u) { // segment
+        local = mix(p.shapeA.xy, p.shapeA.zw, u);
+    } else if (p.kind.x == 2u) { // disc
+        const float r = p.kind.y == 1u ? p.shapeB.z : p.shapeB.z * sqrt(v);
+        local = p.shapeA.xy + r * vec2(cos(u * twoPi), sin(u * twoPi));
+    } else if (p.kind.x == 3u) { // box (inside; the perimeter form stays on the CPU)
+        local = p.shapeA.xy + (2.0 * vec2(u, v) - 1.0) * p.shapeB.xy;
+    }
+    const float scale = b.timing.z, turn = b.timing.y;
+    Particle q;
+    q.position = vec2(b.timing.w, b.motion.x) + rotated(local * scale, turn);
+    const float direction =
+        p.shapeB.w + (aetherUniform(seed, emitter, ordinal, drawDirection) - 0.5) * p.motion.x + turn;
+    const float speed =
+        mix(p.ranges0.z, p.ranges0.w, aetherUniform(seed, emitter, ordinal, drawSpeed)) * scale;
+    q.velocity = vec2(cos(direction), sin(direction)) * speed + b.motion.yz;
+    q.lifetime =
+        max(1e-3, mix(p.ranges0.x, p.ranges0.y, aetherUniform(seed, emitter, ordinal, drawLifetime)));
+    q.size =
+        max(1e-4, mix(p.ranges1.x, p.ranges1.y, aetherUniform(seed, emitter, ordinal, drawSize))) * scale;
+    q.rotation = mix(p.ranges1.z, p.ranges1.w, aetherUniform(seed, emitter, ordinal, drawRotation));
+    q.spin = mix(p.ranges2.x, p.ranges2.y, aetherUniform(seed, emitter, ordinal, drawSpin));
+    const uint count = b.ids.w;
+    q.age = count > 1u ? b.timing.x * (1.0 - (float(k) + 0.5) / float(count)) : 0.0;
+    q.params = b.rules.x;
+    q.ordinal = ordinal;
+    q.seed = seed;
+    particles[slot] = q;
+    aliveAfter[atomicAdd(counters.y, 1u)] = slot;
+}
+
+void update(uint slot) {
+    Particle q = particles[slot];
+    const Params p = params[q.params];
+    const float dt = time.x;
+    q.age += dt;
+    bool dead = q.age >= q.lifetime;
+    if (!dead) {
+        q.velocity += p.forces.xy * dt;
+        q.velocity /= 1.0 + p.motion.y * dt;
+        if (p.motion.z > 0.0) {
+            const vec2 m = textureLod(flowNow, (q.position - velocityGrid.xy) / velocityGrid.zw, 0.0).xy;
+            const float k = p.motion.z * dt / (1.0 + p.motion.z * dt);
+            q.velocity += (m - q.velocity) * k;
+        }
+        vec2 next = q.position + q.velocity * dt;
+        if (p.kind.z != 0u) {
+            const vec2 delta = next - q.position;
+            const int steps = max(1, int(ceil(length(delta) / p.forces.w)));
+            vec2 free_ = q.position;
+            bool hit = false;
+            for (int s = 1; s <= steps && !hit; s++) {
+                const vec2 at = q.position + delta * float(s) / float(steps);
+                if (solid(at)) {
+                    hit = true;
+                } else {
+                    free_ = at;
+                }
+            }
+            if (hit) {
+                if (p.kind.z == 1u) { // die
+                    dead = true;
+                } else { // bounce
+                    const float h = max(0.03, p.forces.w);
+                    const vec2 g = vec2(float(solid(free_ + vec2(h, 0))) - float(solid(free_ - vec2(h, 0))),
+                                        float(solid(free_ + vec2(0, h))) - float(solid(free_ - vec2(0, h))));
+                    const vec2 n = length(g) > 1e-6            ? -normalize(g)
+                                   : length(q.velocity) > 1e-6 ? -normalize(q.velocity)
+                                                               : vec2(0, -1);
+                    const float vn = dot(q.velocity, n);
+                    if (vn < 0.0) {
+                        const vec2 tangent = q.velocity - n * vn;
+                        q.velocity = tangent * (1.0 - p.forces.z) - n * vn * p.motion.w;
+                    }
+                    next = free_;
+                }
+            }
+        }
+        q.position = next;
+        q.rotation += q.spin * dt;
+    }
+    if (dead) {
+        freeList[atomicAdd(counters.x, 1u)] = slot;
+        atomicAdd(counters.w, 1u);
+        return;
+    }
+    particles[slot] = q;
+    aliveAfter[atomicAdd(counters.y, 1u)] = slot;
+}
+
+void main() {
+    if (mode.x == 0) {
+        if (gl_WorkGroupID.x >= uint(mode.y)) {
+            return;
+        }
+        const Batch b = batches[gl_WorkGroupID.x];
+        for (uint k = gl_LocalInvocationID.x; k < b.ids.w; k += 64u) {
+            birth(b, k);
+        }
+    } else {
+        const uint i = gl_GlobalInvocationID.x;
+        if (i < uint(mode.z)) {
+            update(aliveBefore[i]);
+        }
+    }
+}

@@ -1,0 +1,181 @@
+#version 450
+// One fixed step of the medium (Medium::step in medium.cpp is the CPU form), in two dispatches:
+//   mode 0, per velocity cell: pushes fade and this step's are added; the flow is wind + swirl + push,
+//           zero inside walls and without the part that moves into a wall.
+//   mode 1, per density cell: density carried backwards along the flow (midpoint, substeps of half a cell
+//           that stop at a wall), decayed by exp(-decay dt), then puffs, sources, hollows and particle
+//           splats, clamped to [0, maxDensity].
+// History images are read from the last step and written to the other of a pair; when the lattice moved
+// between frames, `shift` (cells) says where the last step's cell (0, 0) lies, and what was outside is 0.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D previous; // mode 0: push (RG); mode 1: density (R).
+layout(set = 0, binding = 1) uniform sampler2D flowNow;  // mode 1: the flow of this step (RG).
+layout(set = 0, binding = 2) uniform sampler2D wallMask; // R: the caller's collision mask (borrowed).
+struct Splat {
+    vec4 place; // centre x, y; radius; density per second
+};
+layout(set = 0, binding = 3, std430) readonly buffer Splats {
+    Splat splats[];
+};
+layout(set = 1, binding = 0, rg16f) uniform writeonly image2D pushNext;    // mode 0
+layout(set = 1, binding = 1, rg16f) uniform writeonly image2D flow;        // mode 0
+layout(set = 1, binding = 2, r16f) uniform writeonly image2D densityNext; // mode 1
+struct Push {
+    vec4 kind;  // kind (MediumKind), amount, radius, direction
+    vec4 place; // centre x, y; ring radius; ring width
+    vec4 speed; // ring speed
+};
+layout(set = 2, binding = 0, std140) uniform Step {
+    ivec4 mode;        // mode, grid width, grid height, pushes
+    ivec4 counts;      // splats; 1 when there is a wall mask
+    vec4 grid;         // left, top, cell metres of this dispatch's grid; dt
+    vec4 velocityGrid; // the velocity lattice: left, top, cell metres; unused
+    vec4 shift;        // where the last step's cell (0, 0) lies, in cells of this grid; unused
+    vec4 wallArea;     // the wall mask's rectangle: left, top, width, height
+    vec4 wind;         // wind x, y; push fade per second; decay per second
+    vec4 limits;       // max density
+    vec4 waves[4];     // swirl: kx, ky, amplitude, phase now (omega time + phase)
+    Push pushes[32];
+};
+
+const int kindPuff = 0, kindSource = 1, kindHollow = 2, kindImpulse = 3, kindShockwave = 4, kindWind = 5,
+          kindVortex = 6;
+
+float falloff(float x) {
+    const float s = 1.0 - x * x;
+    return s > 0.0 ? s * s : 0.0;
+}
+
+float wallAt(vec2 p) {
+    if (counts.y == 0) {
+        return 0.0;
+    }
+    const vec2 uv = (p - wallArea.xy) / wallArea.zw;
+    if (any(lessThan(uv, vec2(0))) || any(greaterThan(uv, vec2(1)))) {
+        return 0.0;
+    }
+    return textureLod(wallMask, uv, 0.0).r;
+}
+
+vec2 freeVelocity(vec2 p) {
+    vec2 v = wind.xy;
+    for (int k = 0; k < 4; k++) {
+        const float c = cos(dot(waves[k].xy, p) + waves[k].w);
+        v += waves[k].z * vec2(waves[k].y, -waves[k].x) * c;
+    }
+    return v;
+}
+
+// The last step's value of a history image at a cell of this grid; 0 where the last step had none.
+vec4 history(ivec2 texel, ivec2 size) {
+    const vec2 at = vec2(texel) + 0.5 - shift.xy;
+    if (any(lessThan(at, vec2(0))) || any(greaterThan(at, vec2(size)))) {
+        return vec4(0);
+    }
+    return textureLod(previous, at / vec2(size), 0.0);
+}
+
+void velocityStep(ivec2 texel) {
+    const ivec2 size = mode.yz;
+    const float cell = grid.z, dt = grid.w;
+    const vec2 c = grid.xy + (vec2(texel) + 0.5) * cell;
+    vec2 push = history(texel, size).xy / (1.0 + wind.z * dt);
+    for (int k = 0; k < mode.w; k++) {
+        const Push m = pushes[k];
+        const vec2 off = c - m.place.xy;
+        const float r = length(off);
+        const vec2 out_ = r > 1e-6 ? off / r : vec2(0);
+        const int kind = int(m.kind.x);
+        if (kind == kindImpulse) {
+            push += out_ * m.kind.y * falloff(r / m.kind.z);
+        } else if (kind == kindShockwave && m.place.z <= m.kind.z) {
+            push += out_ * m.kind.y * falloff((r - m.place.z) / m.place.w) *
+                    min(1.0, m.speed.x * dt / m.place.w);
+        } else if (kind == kindWind) {
+            push += vec2(cos(m.kind.w), sin(m.kind.w)) * m.kind.y * wind.z * dt * falloff(r / m.kind.z);
+        } else if (kind == kindVortex) {
+            push += vec2(-out_.y, out_.x) * m.kind.y * wind.z * dt * falloff(r / m.kind.z) *
+                    min(1.0, r / (0.5 * m.kind.z));
+        }
+    }
+    imageStore(pushNext, texel, vec4(push, 0, 0));
+    vec2 v = freeVelocity(c) + push;
+    if (wallAt(c) >= 0.5) {
+        v = vec2(0);
+    } else {
+        const vec2 g = vec2(wallAt(c + vec2(cell, 0)) - wallAt(c - vec2(cell, 0)),
+                            wallAt(c + vec2(0, cell)) - wallAt(c - vec2(0, cell)));
+        const float len = length(g);
+        if (len > 1e-6) {
+            const vec2 n = g / len;
+            const float into = dot(v, n);
+            if (into > 0.0) {
+                v -= n * into;
+            }
+        }
+    }
+    imageStore(flow, texel, vec4(v, 0, 0));
+}
+
+vec2 sampleFlow(vec2 p) {
+    const vec2 uv = (p - velocityGrid.xy) / (velocityGrid.z * vec2(textureSize(flowNow, 0)));
+    return textureLod(flowNow, uv, 0.0).xy;
+}
+
+void densityStep(ivec2 texel) {
+    const ivec2 size = mode.yz;
+    const float cell = grid.z, dt = grid.w;
+    const vec2 p = grid.xy + (vec2(texel) + 0.5) * cell;
+    if (wallAt(p) >= 0.5) {
+        imageStore(densityNext, texel, vec4(0));
+        return;
+    }
+    const vec2 v1 = sampleFlow(p);
+    const vec2 v2 = sampleFlow(p - v1 * dt * 0.5);
+    const vec2 delta = v2 * dt;
+    const int steps = max(1, int(ceil(length(delta) / (0.5 * cell))));
+    vec2 q = p;
+    for (int s = 0; s < steps; s++) {
+        const vec2 next = q - delta / float(steps);
+        if (wallAt(next) >= 0.5) {
+            break;
+        }
+        q = next;
+    }
+    // The last step's density at q, between cell centres; 0 beyond the grid.
+    const vec2 at = (q - grid.xy) / cell - shift.xy;
+    float d = 0.0;
+    if (all(greaterThanEqual(at, vec2(0))) && all(lessThanEqual(at, vec2(size)))) {
+        d = textureLod(previous, at / vec2(size), 0.0).r;
+    }
+    d *= exp(-wind.w * dt);
+    for (int k = 0; k < mode.w; k++) {
+        const Push m = pushes[k];
+        const float g = falloff(length(p - m.place.xy) / m.kind.z);
+        const int kind = int(m.kind.x);
+        if (kind == kindPuff) {
+            d += m.kind.y * g;
+        } else if (kind == kindSource) {
+            d += m.kind.y * g * dt;
+        } else if (kind == kindHollow) {
+            d *= 1.0 - clamp(m.kind.y, 0.0, 1.0) * g;
+        }
+    }
+    for (int k = 0; k < counts.x; k++) {
+        const Splat s = splats[k];
+        d += s.place.w * dt * falloff(length(p - s.place.xy) / max(s.place.z, 0.5 * cell));
+    }
+    imageStore(densityNext, texel, vec4(clamp(d, 0.0, limits.x)));
+}
+
+void main() {
+    const ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    if (texel.x >= mode.y || texel.y >= mode.z) {
+        return;
+    }
+    if (mode.x == 0) {
+        velocityStep(texel);
+    } else {
+        densityStep(texel);
+    }
+}

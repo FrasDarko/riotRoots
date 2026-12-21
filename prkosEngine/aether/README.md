@@ -1,0 +1,94 @@
+# aether
+
+Particles, flipbook pictures, a moving medium (fog, smoke, wind) and the light carried through them, all
+in the one gameplay plane. Effects are data ([EFFECTS.md](EFFECTS.md)); one transfer of light, Reciprocal
+Holographic Radiance Cascades (R-HRC), serves every source at once; the output is one linear HDR image with
+premultiplied alpha and the share of it that should bloom.
+
+Headless like every layer above `render`: no SDL. The simulation, the CPU reference of the light transfer
+and of the composition, and the plan of the GPU passes are C++ here; the GPU passes themselves are GLSL in
+[shaders/](shaders) for the renderer to run.
+
+| Header | Gives you |
+| --- | --- |
+| `prkos/aether/definition.hpp` | `EffectDefinition`: an effect as data |
+| `prkos/aether/library.hpp` | `EffectLibrary`: loading, validation, replacement at a frame boundary; `parseEffect` |
+| `prkos/aether/system.hpp` | `EffectSystem`: instances, particles in fixed steps, events, what a frame shows |
+| `prkos/aether/frame.hpp` | the frame's inputs: time, camera, light sources, obstacles and their masks |
+| `prkos/aether/medium.hpp` | `Medium`: density and flow on a lattice fixed in the plane |
+| `prkos/aether/flipbook.hpp` | atlas frames over time, cell rectangles, the safe mip |
+| `prkos/aether/transfer.hpp` | `transferLight`: R-HRC on the CPU, and its memory |
+| `prkos/aether/composite.hpp` | the fog film, the order of layers, edge-aware upsampling |
+| `prkos/aether/reference.hpp` | `renderReference`: a whole frame on the CPU, and its diagnostic views |
+| `prkos/aether/quality.hpp` | profiles Low to Ultra, the frame's images planned within a memory budget |
+| `prkos/aether/gpuPlan.hpp` | the GPU passes and resources as data; what GPU particles exchange with the CPU |
+| `prkos/aether/plane.hpp` | the plane in 3D, grids on it, lattices that hold still as the view moves |
+| `prkos/aether/handles.hpp`, `random.hpp`, `curves.hpp`, `types.hpp`, `retire.hpp`, `telemetry.hpp` | the parts these share |
+
+Depends on: `core`, `math`, `geometry`; nlohmann_json privately. Target: `prkos::aether`. Tool:
+`aether-validate`. Tests: `aether.*` in [tests/](tests).
+
+## Example
+
+```cpp
+#include "prkos/aether/quality.hpp"
+#include "prkos/aether/reference.hpp"
+#include "prkos/aether/system.hpp"
+
+using namespace prkos::aether;
+EffectLibrary library(assetRoot);
+library.stageFolder(assetRoot / "effects");
+EffectSystem effects(library, {.stepSeconds = 1. / 120});      // the game's own fixed step
+
+Handle boom = effects.create("explosion", {.position = {12, 3}}, seed);
+effects.start(boom);
+effects.release(boom);                                         // ends by itself, then its handle goes stale
+
+// Each drawn frame:
+TargetPlan plan = planTargets({.profile = Profile::Medium}, {1920, 1080}, visibleRect(view), 2.0);
+effects.setQuality(plan.simulation);
+const FrameProducts& shown = effects.beginFrame(frame, inputs);
+// On the CPU, for tests and previews; the game's renderer runs the GPU passes of planGpu(plan, ...).
+ReferenceFrame picture = renderReference(plan, shown, inputs.obstacles, &effects.medium(), {});
+```
+
+## A frame
+
+1. `beginFrame` takes the frame's camera, quality, parameters and commands at one point; activates
+   effects staged in the library; runs the fixed steps the elapsed time holds (none while paused; time past
+   `maxSteps` is dropped and counted, never caught up).
+2. Each step moves particles and the medium in the same world-fixed space, fires events within their
+   limits, and collects light sources, splats of light, density and occlusion.
+3. The transfer's images are made from the sources, the splats, the obstacles' light mask and the density;
+   R-HRC runs once over the whole extended area; the fog film is lit by it; sprites and the film are
+   composed back to front.
+4. The result is linear HDR, premultiplied, not tone-mapped, with its bloom share. Bloom and tone mapping
+   belong to whoever owns the final picture.
+
+Obstacles come in three masks, because they mean three things: what blocks light (`light`), what particles
+and the medium cannot enter (`collision`), and what stands in front of the medium for the camera (`front`).
+Missing inputs are safe: no sources, no extra light; no obstacles, open space; no medium, no fog.
+
+## Connecting it
+
+The module is not registered in the build yet. To register it:
+
+- `prkosEngine/CMakeLists.txt`: `add_subdirectory(aether)` after `sokrat`, and `prkos::aether` in the
+  `prkos_engine` interface library.
+- `tools/checkLayers.py`: `"aether": {"core", "math", "geometry"}` in `ENGINE_MODULES`.
+- `prkosEngine/render/CMakeLists.txt`: the shaders of `aether/shaders` in `prkos_compile_shaders`, with
+  the include directory for `aetherRandom.glsl` and `rhrc.glsl`.
+
+The renderer then needs a runner for `planGpu`'s passes (compute pipelines, which it does not use yet), an
+HDR target to put Aether's output on, one owner of bloom, and the game's masks as textures. SDL3 GPU has no
+timer queries: Aether reports GPU times as not measured, never as zero.
+
+## Not yet
+
+- The GPU passes compile to SPIR-V with `glslangValidator -V` but have never run; only the CPU reference is
+  covered by tests.
+- GPU particles are planned (`gpuEligible`, `GpuBirthBatch`, `particleStep.comp`) but not drawn: their
+  curves over life are not on the GPU. All particles run on the CPU.
+- The textures' maps (emission, density, occlusion) are validated but the CPU reference uses a soft disc
+  for splats; textured splats are for the GPU's splat pass.
+- `alsoIn3D` lights are not handed to the renderer's 3D lights.

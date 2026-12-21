@@ -1,0 +1,339 @@
+#include "prkos/aether/medium.hpp"
+
+#include "prkos/aether/random.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace prkos::aether {
+namespace {
+constexpr double twoPi = 6.283185307179586;
+
+/// Smooth falloff from 1 at x = 0 to 0 at |x| = 1, with no kink at either end: (1 - x^2)^2.
+double falloff(double x) {
+    const double s = 1 - x * x;
+    return s > 0 ? s * s : 0;
+}
+
+/// Bilinear sample between cell centres of a grid laid on `map`; edge cells extend outwards.
+template <class T, class Lerp> T bilinear(const Grid<T>& g, const GridMap& map, WorldPoint p, Lerp lerp) {
+    const WorldPoint c = map.toCells(p);
+    const double fx = c.x - .5, fy = c.y - .5;
+    const int x0 = int(std::floor(fx)), y0 = int(std::floor(fy));
+    const double tx = fx - x0, ty = fy - y0;
+    const T top = lerp(g.clampedAt(x0, y0), g.clampedAt(x0 + 1, y0), tx);
+    const T bottom = lerp(g.clampedAt(x0, y0 + 1), g.clampedAt(x0 + 1, y0 + 1), tx);
+    return lerp(top, bottom, ty);
+}
+float lerpFloat(float a, float b, double t) {
+    return float(a + (b - a) * t);
+}
+math::Vec2 lerpVec(math::Vec2 a, math::Vec2 b, double t) {
+    return a + (b - a) * t;
+}
+} // namespace
+
+Medium::Medium(const MediumSettings& settings) : config(settings) {}
+
+void Medium::configure(const MediumSettings& settings) {
+    config = settings;
+}
+
+void Medium::clear() {
+    dynamic.fill(0);
+    dynamicNext.fill(0);
+    push.fill({});
+    pushNext.fill({});
+    flow.fill({});
+}
+
+std::size_t Medium::bytes() const {
+    return (dynamic.cells.size() + dynamicNext.cells.size() + wallFine.cells.size()) * sizeof(float) +
+           (push.cells.size() + pushNext.cells.size() + flow.cells.size()) * sizeof(math::Vec2) +
+           wall.cells.size() * sizeof(float);
+}
+
+void Medium::shift(Grid<float>& field, Grid<float>& spare, CellShift by) {
+    spare.reset(field.size, 0.f);
+    for (int j = 0; j < field.size.height; j++) {
+        for (int i = 0; i < field.size.width; i++) {
+            const std::int64_t ti = i + by.dx, tj = j + by.dy;
+            if (ti >= 0 && tj >= 0 && ti < field.size.width && tj < field.size.height) {
+                spare.at(int(ti), int(tj)) = field.at(i, j);
+            }
+        }
+    }
+    std::swap(field, spare);
+}
+
+void Medium::shift(Grid<math::Vec2>& field, Grid<math::Vec2>& spare, CellShift by) {
+    spare.reset(field.size, {});
+    for (int j = 0; j < field.size.height; j++) {
+        for (int i = 0; i < field.size.width; i++) {
+            const std::int64_t ti = i + by.dx, tj = j + by.dy;
+            if (ti >= 0 && tj >= 0 && ti < field.size.width && tj < field.size.height) {
+                spare.at(int(ti), int(tj)) = field.at(i, j);
+            }
+        }
+    }
+    std::swap(field, spare);
+}
+
+void Medium::place(const PlaneRect& wanted, GridSize densitySize, GridSize velocitySize, bool cut) {
+    const double cellM = cellLadder(wanted.width() / std::max(densitySize.width, 1));
+    const double velocityCellM = cellM * double(densitySize.width) / double(std::max(velocitySize.width, 1));
+    const LatticeGrid nextDensity = placeOnLattice(wanted, densitySize, cellM);
+    const LatticeGrid nextVelocity = placeOnLattice(wanted, velocitySize, velocityCellM);
+
+    const bool resized = densitySize != densityLattice.map.size || velocitySize != velocityLattice.map.size;
+    const bool rescaled = std::abs(nextDensity.map.cellWidth() - densityLattice.map.cellWidth()) > 1e-12;
+    if (!placed || cut) {
+        dynamic.reset(densitySize, 0.f);
+        dynamicNext.reset(densitySize, 0.f);
+        push.reset(velocitySize, {});
+        pushNext.reset(velocitySize, {});
+    } else if (resized || rescaled) {
+        // Another quality or a new rung of the zoom ladder: resample what there is. A change of quality must
+        // not make the smoke vanish.
+        dynamicNext.reset(densitySize, 0.f);
+        for (int j = 0; j < densitySize.height; j++) {
+            for (int i = 0; i < densitySize.width; i++) {
+                dynamicNext.at(i, j) = sampleDensity(dynamic, nextDensity.map.cellCentre(i, j));
+            }
+        }
+        std::swap(dynamic, dynamicNext);
+        dynamicNext.reset(densitySize, 0.f);
+        pushNext.reset(velocitySize, {});
+        for (int j = 0; j < velocitySize.height; j++) {
+            for (int i = 0; i < velocitySize.width; i++) {
+                const WorldPoint c = nextVelocity.map.cellCentre(i, j);
+                pushNext.at(i, j) = velocityLattice.map.area.contains(c.x, c.y)
+                                        ? bilinear(push, velocityLattice.map, c, lerpVec)
+                                        : math::Vec2{};
+            }
+        }
+        std::swap(push, pushNext);
+        pushNext.reset(velocitySize, {});
+    } else {
+        shift(dynamic, dynamicNext, shiftOf(densityLattice, nextDensity));
+        shift(push, pushNext, shiftOf(velocityLattice, nextVelocity));
+    }
+    if (flow.size != velocitySize) {
+        flow.reset(velocitySize, {});
+        wall.reset(velocitySize, 0.f);
+    }
+    if (wallFine.size != densitySize) {
+        wallFine.reset(densitySize, 0.f);
+    }
+    densityLattice = nextDensity;
+    velocityLattice = nextVelocity;
+    placed = true;
+}
+
+WorldPoint Medium::freeVelocity(WorldPoint p, double time) const {
+    // Four plane waves of a stream function psi; v = (dpsi/dy, -dpsi/dx) has no divergence, so the swirl
+    // neither piles smoke up nor thins it out. Directions, phases and speeds come from the seed.
+    static constexpr double scales[4] = {1, 1.73, 2.91, 4.37};
+    static constexpr double weights[4] = {.6, .3, .15, .08};
+    double vx = config.wind.x, vy = config.wind.y;
+    if (config.swirl > 0 && config.swirlSizeM > 0) {
+        for (std::uint32_t k = 0; k < 4; k++) {
+            const double angle = uniform(config.seed, 0xA1, k, Draw::Direction) * twoPi;
+            const double phase = uniform(config.seed, 0xA1, k, Draw::Phase) * twoPi;
+            const double omega = (.5 + uniform(config.seed, 0xA1, k, Draw::Speed)) * twoPi /
+                                 std::max(config.swirlSeconds, 1e-3);
+            const double wave = twoPi / config.swirlSizeM * scales[k];
+            const double kx = wave * std::cos(angle), ky = wave * std::sin(angle);
+            // Amplitude a = swirl * weight / |k| makes the speed of each wave swirl * weight.
+            const double a = config.swirl * weights[k] / wave;
+            const double c = std::cos(kx * p.x + ky * p.y + omega * time + phase);
+            vx += a * ky * c;
+            vy -= a * kx * c;
+        }
+    }
+    return {vx, vy};
+}
+
+float Medium::atmosphereAt(WorldPoint p) const {
+    const double a = config.atmosphere + config.atmosphereGradient * (p.y - config.atmosphereReferenceY);
+    return float(a > 0 ? a : 0);
+}
+
+float Medium::sampleDensity(const Grid<float>& field, WorldPoint p) const {
+    if (field.size.cells() == 0) {
+        return 0;
+    }
+    // Outside the grid there is no dynamic smoke (not the edge value: that would smear it outwards).
+    const WorldPoint c = densityLattice.map.toCells(p);
+    if (c.x < 0 || c.y < 0 || c.x > field.size.width || c.y > field.size.height) {
+        return 0;
+    }
+    return bilinear(field, densityLattice.map, p, lerpFloat);
+}
+
+WorldPoint Medium::sampleFlow(WorldPoint p) const {
+    if (flow.size.cells() == 0 || !velocityLattice.map.area.contains(p.x, p.y)) {
+        return freeVelocity(p, lastTime);
+    }
+    const math::Vec2 v = bilinear(flow, velocityLattice.map, p, lerpVec);
+    return {v.x, v.y};
+}
+
+WorldPoint Medium::velocityAt(WorldPoint p) const {
+    return sampleFlow(p);
+}
+
+float Medium::densityAt(WorldPoint p) const {
+    return atmosphereAt(p) + sampleDensity(dynamic, p);
+}
+
+void Medium::step(double dt, double time, std::span<const MediumPush> pushes,
+                  std::span<const DensitySplat> sources, const CoverageMask& walls) {
+    if (!placed || dt <= 0) {
+        return;
+    }
+    lastTime = time;
+    const GridMap& vmap = velocityLattice.map;
+    const GridMap& dmap = densityLattice.map;
+
+    // 1. Pushes fade (implicitly, stable for any step), then this step's pushes add to them.
+    const double keep = 1 / (1 + config.pushFade * dt);
+    for (math::Vec2& v : push.cells) {
+        v = v * keep;
+    }
+    for (int j = 0; j < vmap.size.height; j++) {
+        for (int i = 0; i < vmap.size.width; i++) {
+            const WorldPoint c = vmap.cellCentre(i, j);
+            math::Vec2 add{};
+            for (const MediumPush& m : pushes) {
+                const double dx = c.x - m.centre.x, dy = c.y - m.centre.y;
+                const double rho = std::sqrt(dx * dx + dy * dy);
+                // At the centre itself the outward direction is undefined: no push there.
+                const math::Vec2 out = rho > 1e-9 ? math::Vec2{dx / rho, dy / rho} : math::Vec2{};
+                switch (m.kind) {
+                case MediumKind::Impulse:
+                    add = add + out * (m.amount * falloff(rho / m.radius));
+                    break;
+                case MediumKind::Shockwave:
+                    // The front passes a place in about width / speed seconds; scaling each step's share by
+                    // speed * dt / width gives the same total push whatever the step.
+                    if (m.ringRadius <= m.radius) {
+                        add = add + out * (m.amount * falloff((rho - m.ringRadius) / m.width) *
+                                           std::min(1.0, m.speed * dt / m.width));
+                    }
+                    break;
+                case MediumKind::Wind:
+                    // Per second; with the fade, the push settles at `amount`.
+                    add = add + math::Vec2{std::cos(m.directionRad), std::sin(m.directionRad)} *
+                                    (m.amount * config.pushFade * dt * falloff(rho / m.radius));
+                    break;
+                case MediumKind::Vortex:
+                    add = add + math::Vec2{-out.y, out.x} *
+                                    (m.amount * config.pushFade * dt * falloff(rho / m.radius) *
+                                     std::min(1.0, rho / (.5 * m.radius)));
+                    break;
+                case MediumKind::Puff:
+                case MediumKind::Source:
+                case MediumKind::Hollow:
+                    break; // density only
+                }
+            }
+            push.at(i, j) = push.at(i, j) + add;
+        }
+    }
+
+    // 2. The velocity of this step: wind and swirl, pushes, and walls.
+    for (int j = 0; j < vmap.size.height; j++) {
+        for (int i = 0; i < vmap.size.width; i++) {
+            const WorldPoint c = vmap.cellCentre(i, j);
+            wall.at(i, j) = walls.sample(c);
+            const WorldPoint free = freeVelocity(c, time);
+            flow.at(i, j) = math::Vec2{free.x, free.y} + push.at(i, j);
+        }
+    }
+    for (int j = 0; j < vmap.size.height; j++) {
+        for (int i = 0; i < vmap.size.width; i++) {
+            math::Vec2& v = flow.at(i, j);
+            if (wall.at(i, j) >= .5f) {
+                v = {};
+                continue;
+            }
+            // The gradient of the wall's coverage points into the wall: take away what moves along it.
+            const math::Vec2 g{double(wall.clampedAt(i + 1, j) - wall.clampedAt(i - 1, j)),
+                               double(wall.clampedAt(i, j + 1) - wall.clampedAt(i, j - 1))};
+            const double len = math::length(g);
+            if (len > 1e-6) {
+                const math::Vec2 n = g * (1 / len);
+                const double into = math::dot(v, n);
+                if (into > 0) {
+                    v = v - n * into;
+                }
+            }
+        }
+    }
+
+    // 3. Carry the density backwards along the flow (midpoint), never through a wall.
+    for (int j = 0; j < dmap.size.height; j++) {
+        for (int i = 0; i < dmap.size.width; i++) {
+            wallFine.at(i, j) = walls.sample(dmap.cellCentre(i, j));
+        }
+    }
+    const double cell = dmap.cellWidth();
+    const auto blocked = [&](WorldPoint p) {
+        const WorldPoint c = dmap.toCells(p);
+        const int x = int(std::floor(c.x)), y = int(std::floor(c.y));
+        return wallFine.inside(x, y) && wallFine.at(x, y) >= .5f;
+    };
+    const float fade = float(std::exp(-config.decay * dt));
+    for (int j = 0; j < dmap.size.height; j++) {
+        for (int i = 0; i < dmap.size.width; i++) {
+            if (wallFine.at(i, j) >= .5f) {
+                dynamicNext.at(i, j) = 0;
+                continue;
+            }
+            const WorldPoint p = dmap.cellCentre(i, j);
+            const WorldPoint v1 = sampleFlow(p);
+            const WorldPoint mid{p.x - v1.x * dt / 2, p.y - v1.y * dt / 2};
+            const WorldPoint v2 = sampleFlow(mid);
+            const double dx = v2.x * dt, dy = v2.y * dt;
+            // Substeps of at most half a cell, so that a wall one cell thick is always seen.
+            const int steps = std::max(1, int(std::ceil(std::sqrt(dx * dx + dy * dy) / (.5 * cell))));
+            WorldPoint q = p;
+            for (int s = 0; s < steps; s++) {
+                const WorldPoint next{q.x - dx / steps, q.y - dy / steps};
+                if (blocked(next)) {
+                    break;
+                }
+                q = next;
+            }
+            dynamicNext.at(i, j) = sampleDensity(dynamic, q) * fade;
+        }
+    }
+    std::swap(dynamic, dynamicNext);
+
+    // 4. What effects and particles add or take away, then keep the field finite and in range.
+    for (int j = 0; j < dmap.size.height; j++) {
+        for (int i = 0; i < dmap.size.width; i++) {
+            const WorldPoint c = dmap.cellCentre(i, j);
+            double d = dynamic.at(i, j);
+            for (const MediumPush& m : pushes) {
+                const double dx = c.x - m.centre.x, dy = c.y - m.centre.y;
+                const double g = falloff(std::sqrt(dx * dx + dy * dy) / m.radius);
+                if (m.kind == MediumKind::Puff) {
+                    d += m.amount * g;
+                } else if (m.kind == MediumKind::Source) {
+                    d += m.amount * g * dt;
+                } else if (m.kind == MediumKind::Hollow) {
+                    d *= 1 - clampFinite(m.amount, 0.0, 1.0) * g;
+                }
+            }
+            for (const DensitySplat& s : sources) {
+                const double dx = c.x - s.centre.x, dy = c.y - s.centre.y;
+                d += s.perSecond * dt * falloff(std::sqrt(dx * dx + dy * dy) / std::max(s.radius, .5 * cell));
+            }
+            dynamic.at(i, j) = wallFine.at(i, j) >= .5f ? 0.f : float(clampFinite(d, 0.0, config.maxDensity));
+        }
+    }
+}
+} // namespace prkos::aether

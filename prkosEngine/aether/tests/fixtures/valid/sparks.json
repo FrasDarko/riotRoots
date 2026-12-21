@@ -1,0 +1,28 @@
+{
+  "schema": "prkos.aether.effect/1",
+  "id": "sparks",
+  "name": "Sparks from a grinding wheel",
+  "origin": "aether test fixture",
+  "emitters": [
+    {
+      "id": "spray",
+      "shape": {"kind": "point"},
+      "duration": 0.5,
+      "rate": 120,
+      "particle": {
+        "lifetime": [0.3, 0.6],
+        "speed": [3, 6],
+        "directionDeg": -60,
+        "spreadDeg": 40,
+        "acceleration": [0, 9.8],
+        "drag": 0.5,
+        "size": 0.03,
+        "colourOverLife": [[0, [8, 5, 2]], [1, [2, 0.4, 0.1]]],
+        "alphaOverLife": 1,
+        "emissionOverLife": [[0, 0.4], [1, 0]]
+      },
+      "render": {"kind": "sprite", "blend": "additive", "emission": "alpha", "bloomScale": 1}
+    }
+  ],
+  "cost": {"priority": 3, "maxParticles": 200}
+}

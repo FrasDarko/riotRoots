@@ -1,0 +1,5 @@
+{
+  "schema": "prkos.aether.effect/1",
+  "id": "typo",
+  "emitters": [{"id": "a", "rate": 10, "particle": {"lifetme": 1}}]
+}

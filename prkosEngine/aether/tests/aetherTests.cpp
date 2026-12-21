@@ -1,0 +1,751 @@
+// aether.*: the rules of prkos::aether that hold without a window or a GPU.
+//
+//     aether_tests <rule> <fixtures folder>
+//
+// One rule per behaviour AETHER_10 asks to check, plus the parts the work order relies on (plans, the
+// composition's arithmetic, the random streams the GPU shares). The R-HRC rules run the CPU reference; they
+// say nothing about the GPU's shaders, which are not compiled here.
+#include "prkos/aether/composite.hpp"
+#include "prkos/aether/flipbook.hpp"
+#include "prkos/aether/gpuPlan.hpp"
+#include "prkos/aether/library.hpp"
+#include "prkos/aether/plane.hpp"
+#include "prkos/aether/quality.hpp"
+#include "prkos/aether/random.hpp"
+#include "prkos/aether/reference.hpp"
+#include "prkos/aether/retire.hpp"
+#include "prkos/aether/system.hpp"
+#include "prkos/aether/transfer.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+using namespace prkos::aether;
+using prkos::WorldPoint;
+namespace fs = std::filesystem;
+
+fs::path fixtures;
+
+void require(bool condition, const std::string& message) {
+    if (!condition) {
+        throw std::runtime_error(message);
+    }
+}
+
+std::string readFile(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    require(bool(in), "cannot read " + file.string());
+    std::ostringstream s;
+    s << in.rdbuf();
+    return s.str();
+}
+
+bool hasProblemAt(const std::vector<Problem>& problems, const std::string& path) {
+    return std::any_of(problems.begin(), problems.end(), [&](const Problem& p) { return p.path == path; });
+}
+
+std::string listOf(const std::vector<Problem>& problems) {
+    std::string s;
+    for (const Problem& p : problems) {
+        s += "\n  " + p.text();
+    }
+    return s;
+}
+
+/// A frame of `seconds` for a camera at the origin (16 x 9 m on a 1920 x 1080 view).
+FrameContext frameOf(std::uint64_t n, double seconds, bool paused = false) {
+    FrameContext f;
+    f.frame = n;
+    f.elapsedSeconds = seconds;
+    f.paused = paused;
+    f.current.viewport = {1920, 1080, 1920, 1080};
+    f.previous = f.current;
+    return f;
+}
+
+float peakOf(const Grid<Rgb>& g) {
+    float m = 0;
+    for (const Rgb& c : g.cells) {
+        m = std::max(m, c.peak());
+    }
+    return m;
+}
+
+// ---- Loading ----------------------------------------------------------------------------------------------
+
+/// A valid definition, then an invalid edit of the same id: the old one stays active and the error names
+/// the field. Invalid files are refused with the field, what was there and what was expected.
+void loader() {
+    EffectLibrary library;
+    const StageReport first = library.stageFile(fixtures / "valid/sparks.json");
+    require(first.accepted, "sparks.json was refused:" + listOf(first.problems));
+    library.commit();
+    const auto active = library.find("sparks");
+    require(active != nullptr, "sparks is not active after its commit");
+
+    const StageReport broken = library.stageFile(fixtures / "invalid/sparks-broken.json");
+    require(!broken.accepted, "an edit with a negative lifetime was accepted");
+    require(hasProblemAt(broken.problems, "/emitters/0/particle/lifetime"),
+            "the refusal does not name the lifetime:" + listOf(broken.problems));
+    library.commit();
+    require(library.find("sparks") == active, "a refused edit replaced the active version");
+    require(!library.rejection("sparks").empty(), "the refusal is not kept for the report");
+
+    const std::map<std::string, std::string> refused{
+        {"invalid/unknown-field.json", "/emitters/0/particle/lifetme"},
+        {"invalid/cycle.json", "/emitters/1/events"},
+        {"invalid/frames.json", "/textures/0/frames"},
+        {"invalid/schema.json", "/schema"}};
+    for (const auto& [file, path] : refused) {
+        const ParseResult r = parseEffect(readFile(fixtures / file), file);
+        require(!r.ok(), file + " was accepted");
+        require(hasProblemAt(r.problems, path),
+                file + " is not refused at " + path + ":" + listOf(r.problems));
+        for (const Problem& p : r.problems) {
+            require(!p.received.empty() && !p.expected.empty(), file + ": a problem without what or why");
+        }
+    }
+
+    // Without an image probe the atlas's pixel size cannot be checked: said, not hidden.
+    const ParseResult explosion = parseEffect(readFile(fixtures / "valid/explosion.json"), "explosion.json");
+    require(explosion.ok(), "explosion.json was refused:" + listOf(explosion.problems));
+    require(!explosion.unchecked.empty(), "the unchecked pixel size is not reported");
+    // With one, a size that does not divide into the grid is a problem of the path.
+    const ImageProbe wrong = [](const std::string&) { return std::optional<GridSize>(GridSize{510, 256}); };
+    const ParseResult sized =
+        parseEffect(readFile(fixtures / "valid/explosion.json"), "explosion.json", wrong);
+    require(hasProblemAt(sized.problems, "/textures/0/path"), "a 510-pixel atlas of 4 columns was accepted");
+
+    // Effects that start each other: a cycle across files is refused at staging.
+    EffectLibrary chain;
+    const auto effectWith = [](const std::string& id, const std::string& target) {
+        return R"({"schema": "prkos.aether.effect/1", "id": ")" + id +
+               R"(", "emitters": [{"id": "e", "bursts": [{"at": 0, "count": 1}], "events": [{"on": "death", "effect": ")" +
+               target + R"("}]}]})";
+    };
+    const std::string leaf =
+        R"({"schema": "prkos.aether.effect/1", "id": "b", "emitters": [{"id": "e", "rate": 1}]})";
+    require(chain.stage(leaf, "b").accepted, "a plain effect was refused");
+    chain.commit();
+    require(chain.stage(effectWith("a", "b"), "a").accepted, "an effect that starts a known one was refused");
+    chain.commit();
+    require(!chain.stage(effectWith("b", "a"), "b").accepted,
+            "a cycle of effects that start each other was accepted");
+}
+
+// ---- Lifetimes
+// ---------------------------------------------------------------------------------------------
+
+/// A killed and released instance's slot is taken by a new one: the old handle changes nothing. Stopping
+/// twice is stopping once.
+void lifetime() {
+    EffectLibrary library;
+    require(library.stageFile(fixtures / "valid/sparks.json").accepted, "sparks.json was refused");
+    EffectSystem effects(library, {.instanceCapacity = 1, .recordBirths = true});
+    effects.beginFrame(frameOf(0, 0), {});
+    const Handle old = effects.create("sparks", {}, 7);
+    require(bool(old), "no instance was made");
+    effects.start(old);
+    effects.release(old);
+    effects.kill(old);
+    effects.beginFrame(frameOf(1, 1. / 60), {});
+    require(!effects.alive(old), "a killed, released instance is still there");
+
+    const Handle fresh = effects.create("sparks", {}, 8);
+    require(bool(fresh), "the freed slot was not given out again");
+    require(fresh.index == old.index && fresh.generation != old.generation,
+            "the slot was not reused as expected");
+    effects.start(fresh);
+    effects.beginFrame(frameOf(2, 1. / 60), {});
+    const int staleBefore = effects.telemetry().staleHandles;
+    effects.kill(old);
+    effects.stop(old);
+    effects.beginFrame(frameOf(3, 1. / 60), {});
+    require(effects.alive(fresh) && !effects.ended(fresh), "the old handle ended the new instance");
+    require(effects.telemetry().staleHandles == staleBefore + 2, "stale handles are not counted");
+
+    effects.stop(fresh);
+    effects.stop(fresh);
+    effects.beginFrame(frameOf(4, 1. / 60), {});
+    const std::size_t births = effects.records().size();
+    effects.stop(fresh);
+    effects.beginFrame(frameOf(5, 0), {});
+    require(effects.records().size() == births, "a repeated stop started something");
+}
+
+// ---- Time
+// --------------------------------------------------------------------------------------------------
+
+std::vector<EffectSystem::Record> playFor(const std::vector<double>& frames, bool pauses) {
+    EffectLibrary library;
+    require(library.stageFile(fixtures / "valid/sparks.json").accepted, "sparks.json was refused");
+    require(library.stageFile(fixtures / "valid/explosion.json").accepted, "explosion.json was refused");
+    EffectSystem effects(library, {.stepSeconds = 1. / 120, .maxSteps = 8, .recordBirths = true});
+    effects.beginFrame(frameOf(0, 0), {});
+    effects.start(effects.create("sparks", {.position = {0, 0}}, 11));
+    effects.start(effects.create("explosion", {.position = {2, 0}}, 12));
+    std::uint64_t n = 1;
+    for (const double seconds : frames) {
+        effects.beginFrame(frameOf(n++, seconds), {});
+        if (pauses) {
+            effects.beginFrame(frameOf(n++, .1, true), {}); // time passes, the game is paused
+        }
+    }
+    return effects.records();
+}
+
+/// The same time divided into frames differently, with or without pauses between them, gives the same
+/// births and events at the same steps, each once.
+void timing() {
+    std::vector<double> even(120, 1. / 120);
+    std::vector<double> uneven;
+    for (int i = 0; uneven.size() < 200; i++) {
+        uneven.push_back(i % 3 == 0 ? 3. / 120 : (i % 3 == 1 ? .5 / 120 : .5 / 120));
+    }
+    // Trim the uneven list to exactly one second.
+    double sum = 0;
+    std::vector<double> second;
+    for (const double s : uneven) {
+        if (sum + s > 1 + 1e-12) {
+            break;
+        }
+        second.push_back(s);
+        sum += s;
+    }
+    if (sum < 1 - 1e-12) {
+        second.push_back(1 - sum);
+    }
+    const auto a = playFor(even, false);
+    const auto b = playFor(second, false);
+    const auto c = playFor(even, true);
+    require(!a.empty(), "nothing was born");
+    const auto same = [](const std::vector<EffectSystem::Record>& x,
+                         const std::vector<EffectSystem::Record>& y) {
+        if (x.size() != y.size()) {
+            return false;
+        }
+        for (std::size_t i = 0; i < x.size(); i++) {
+            if (x[i].step != y[i].step || x[i].instance != y[i].instance || x[i].emitter != y[i].emitter ||
+                x[i].ordinal != y[i].ordinal || x[i].kept != y[i].kept || x[i].what != y[i].what) {
+                return false;
+            }
+        }
+        return true;
+    };
+    require(same(a, b), "another division of the same second changed the births (" +
+                            std::to_string(a.size()) + " against " + std::to_string(b.size()) + ")");
+    require(same(a, c), "pauses changed the births");
+
+    // The births of one step leave spread over it, not in a clump: a straight stream at 2 m/s.
+    EffectLibrary streams;
+    const StageReport jet = streams.stage(
+        R"({"schema": "prkos.aether.effect/1", "id": "jet", "emitters": [{"id": "e", "rate": 600,
+            "particle": {"lifetime": 1, "speed": 2, "directionDeg": 0, "spreadDeg": 0, "size": 0.01}}]})",
+        "jet");
+    require(jet.accepted, "the stream was refused:" + listOf(jet.problems));
+    streams.commit();
+    const double step = 1. / 120;
+    EffectSystem stream(streams, {.stepSeconds = step});
+    stream.beginFrame(frameOf(0, 0), {});
+    stream.start(stream.create("jet", {}, 1));
+    const FrameProducts& shown = stream.beginFrame(frameOf(1, step), {});
+    std::vector<double> xs;
+    for (const SpriteInstance& sprite : shown.sprites) {
+        xs.push_back(sprite.position.x);
+    }
+    std::sort(xs.begin(), xs.end());
+    require(xs.size() >= 2, "the stream had fewer than two births in its first step");
+    const double gap = 2 * step / double(xs.size());
+    for (std::size_t k = 0; k + 1 < xs.size(); k++) {
+        require(std::abs(xs[k + 1] - xs[k] - gap) < 1e-9, "the births of one step left in a clump");
+    }
+    require(xs.back() < 2 * step, "a particle moved further than the step it lived");
+}
+
+// ---- Sub-emitters and capacity
+// -------------------------------------------------------------------------------
+
+/// A full capacity refuses births in a controlled way and says so; a cycle of emitters is refused at load
+/// (loader rule); events stay within their limits.
+void subemitters() {
+    EffectLibrary library;
+    require(library.stageFile(fixtures / "valid/sparks.json").accepted, "sparks.json was refused");
+    EffectSystem effects(library, {.particleCapacity = 20});
+    effects.beginFrame(frameOf(0, 0), {});
+    effects.start(effects.create("sparks", {}, 3));
+    int refused = 0, most = 0;
+    for (int i = 1; i <= 30; i++) {
+        effects.beginFrame(frameOf(std::uint64_t(i), 1. / 60), {});
+        refused += effects.telemetry().rejected[3] + effects.telemetry().evicted[3];
+        most = std::max(most, effects.telemetry().particles);
+    }
+    require(most <= 20, "more particles than the capacity: " + std::to_string(most));
+    require(refused > 0, "a full capacity refused nothing (or did not say so)");
+}
+
+// ---- Atlas
+// -------------------------------------------------------------------------------------------------
+
+/// A 4 x 2 grid from index 2 with five frames plays 2..6; a loop returns to 2, hold stays on 6, once ends;
+/// index 7 is never read.
+void atlas() {
+    TextureDef t;
+    t.columns = 4;
+    t.rows = 2;
+    t.first = 2;
+    t.frames = 5;
+    Animation a;
+    a.clock = AnimationClock::Fps;
+    a.fps = 1;
+    a.interpolate = true;
+    for (int k = 0; k < 5; k++) {
+        require(flipbookFrame(t, a, k, 100, 0).a == 2 + k,
+                "frame " + std::to_string(k) + " is not " + std::to_string(2 + k));
+    }
+    require(flipbookFrame(t, a, 5, 100, 0).a == 2, "a loop does not return to 2");
+    require(flipbookFrame(t, a, 4.5, 100, 0).b == 2, "a loop does not blend into 2 after 6");
+    a.end = AnimationEnd::Hold;
+    require(flipbookFrame(t, a, 7, 100, 0).a == 6, "hold does not stay on 6");
+    require(flipbookFrame(t, a, 4.5, 100, 0).b == 6, "hold blends past the last frame");
+    a.end = AnimationEnd::Once;
+    require(!flipbookFrame(t, a, 5, 100, 0).visible, "once is still shown after its last frame");
+    for (const AnimationEnd end : {AnimationEnd::Loop, AnimationEnd::Hold, AnimationEnd::Once}) {
+        a.end = end;
+        for (double age = 0; age < 20; age += .125) {
+            const FlipbookFrame f = flipbookFrame(t, a, age, 100, 0);
+            require(f.a >= 2 && f.a <= 6 && f.b >= 2 && f.b <= 6, "a frame outside 2..6 was read");
+        }
+    }
+    // Rows order: index 6 is column 2 of row 1; padding insets the rectangle.
+    t.paddingPx = 2;
+    const FrameRect r = frameRect(t, 6, {256, 128});
+    require(std::abs(r.u0 - (128 + 2) / 256.f) < 1e-6f && std::abs(r.v0 - (64 + 2) / 128.f) < 1e-6f,
+            "the rectangle of frame 6 is not where rows order puts it");
+}
+
+// ---- Mapping
+// -----------------------------------------------------------------------------------------------
+
+/// The same plane point maps to the same place through grids of different sizes, and a lattice-fixed grid
+/// does not move for a view that moves by less than a cell.
+void mapping() {
+    const PlaneRect area{-3.2, 1.1, 12.8, 10.1};
+    const GridMap coarse{area, {64, 36}}, fine{area, {512, 288}};
+    for (const WorldPoint p : {WorldPoint{0, 2}, WorldPoint{-3.2, 1.1}, WorldPoint{7.77, 9.99}}) {
+        const WorldPoint a = coarse.toPlane(coarse.toCells(p));
+        const WorldPoint b = fine.toPlane(fine.toCells(a));
+        require(std::abs(b.x - p.x) < 1e-9 && std::abs(b.y - p.y) < 1e-9, "a point moved between two grids");
+    }
+    const double cell = cellLadder(.06);
+    const LatticeGrid before = placeOnLattice({0, 0, 16, 9}, {300, 170}, cell);
+    const LatticeGrid after =
+        placeOnLattice({.3 * cell, .2 * cell, 16 + .3 * cell, 9 + .2 * cell}, {300, 170}, cell);
+    require(before.map.area == after.map.area, "the grid moved with a view that moved by less than a cell");
+    const LatticeGrid moved = placeOnLattice({3 * cell, 0, 16 + 3 * cell, 9}, {300, 170}, cell);
+    require(shiftOf(before, moved).dx == -3, "a shift of three cells is not three cells");
+    // Every plan's images share their plane: the transfer's grid covers the extended rectangle.
+    const TargetPlan plan = planTargets({}, {1920, 1080}, {0, 0, 16, 9}, 2);
+    require(plan.light.map.area.left <= plan.extended.left &&
+                plan.light.map.area.right >= plan.extended.right &&
+                plan.light.map.area.top <= plan.extended.top &&
+                plan.light.map.area.bottom >= plan.extended.bottom,
+            "the transfer's grid does not cover the extended rectangle");
+}
+
+/// A texture that is opaque white everywhere, so that a sprite shows its own colour unchanged.
+Rgba opaqueTexels(const EffectDefinition&, int, int, WorldPoint) {
+    return {1, 1, 1, 1};
+}
+
+// ---- Medium
+// ------------------------------------------------------------------------------------------------
+
+/// Without sources and with zero density there is no fog layer and nothing behind is dimmed.
+void medium() {
+    const FogLook look;
+    const Rgba none = fogFilm(look, 0, 0, {5, 5, 5});
+    require(none == Rgba{}, "zero density made a film");
+    Medium air;
+    air.configure({.wind = {0, 0}, .swirl = 0, .atmosphere = 0});
+    const TargetPlan plan = planTargets({.profile = Profile::Low}, {64, 36}, {0, 0, 16, 9}, .5);
+    FrameProducts products;
+    const EffectDefinition card;
+    SpriteInstance s;
+    s.position = {8, 4.5};
+    s.size = {4, 4};
+    s.colour = {.2f, .4f, .6f, 1};
+    s.layer = Layer::Behind;
+    s.texture = 0;
+    s.effect = &card;
+    products.sprites.push_back(s);
+    ReferenceSettings opaque;
+    opaque.sampler = opaqueTexels;
+    const ReferenceFrame frame = renderReference(plan, products, {}, &air, opaque);
+    const Paint centre = frame.output.at(32, 18);
+    require(std::abs(centre.colour.r - .2f) < 1e-6f && std::abs(centre.colour.a - 1) < 1e-6f,
+            "an empty medium dimmed what is behind it");
+
+    // Smoke stays where it was put when the quality changes the grid (resampled, not cleared).
+    Medium smoke;
+    smoke.configure({.wind = {0, 0}, .swirl = 0, .decay = 0, .atmosphere = 0});
+    smoke.place({0, 0, 16, 9}, {160, 90}, {80, 45}, false);
+    const MediumPush puff{.kind = MediumKind::Puff, .centre = {8, 4.5}, .radius = 1, .amount = 1};
+    smoke.step(1. / 60, 0, std::span<const MediumPush>(&puff, 1), {}, {});
+    const auto mass = [](const Medium& m) {
+        double sum = 0;
+        for (const float d : m.density().cells) {
+            sum += d;
+        }
+        const double cell = m.densityGrid().map.cellWidth();
+        return sum * cell * cell;
+    };
+    const double before = mass(smoke);
+    smoke.place({0, 0, 16, 9}, {80, 45}, {40, 23}, false);
+    require(before > 0 && std::abs(mass(smoke) - before) < .1 * before, "a smaller grid lost the smoke");
+}
+
+// ---- Transmittance
+// -----------------------------------------------------------------------------------------
+
+/// Two equal cells one after the other let through the product of what each lets through.
+void transmittance() {
+    for (const float rho : {0.f, .3f, 2.f}) {
+        const float one = cellTransmittance(0, rho, 1.2f, .1f);
+        const float two = cellTransmittance(0, rho, 1.2f, .2f);
+        require(std::abs(two - one * one) < 1e-6f, "two cells are not the product of one");
+    }
+    // Through the transfer: one row, a source at the left, receivers beyond one and two half-open cells.
+    TransferImage open({16, 1});
+    open.emission.at(0, 0) = {1, 1, 1};
+    TransferImage once = open, twice = open;
+    once.transmittance.at(5, 0) = .5f;
+    twice.transmittance.at(5, 0) = .5f;
+    twice.transmittance.at(6, 0) = .5f;
+    const float l0 = transferLight(open, 1).at(10, 0).r;
+    const float l1 = transferLight(once, 1).at(10, 0).r;
+    const float l2 = transferLight(twice, 1).at(10, 0).r;
+    require(l0 > 0, "no light reached the receiver");
+    require(std::abs(l1 / l0 - .5f) < 1e-4f && std::abs(l2 / l0 - .25f) < 1e-4f,
+            "two half-open cells did not let through a quarter: " + std::to_string(l1 / l0) + ", " +
+                std::to_string(l2 / l0));
+}
+
+// ---- R-HRC
+// -------------------------------------------------------------------------------------------------
+
+/// One source and an opaque wall from edge to edge: nothing reaches the other side.
+void barrier() {
+    TransferImage scene({64, 36});
+    scene.emission.at(10, 18) = {4, 3, 2};
+    for (int y = 0; y < 36; y++) {
+        scene.transmittance.at(32, y) = 0;
+    }
+    const Grid<Rgb> light = transferLight(scene, .25);
+    const float near = light.at(20, 18).peak();
+    float far = 0;
+    for (int y = 0; y < 36; y++) {
+        for (int x = 33; x < 64; x++) {
+            far = std::max(far, light.at(x, y).peak());
+        }
+    }
+    require(near > 0, "no light on the source's side");
+    require(far <= 1e-6f * near, "light passed the wall: " + std::to_string(far / near));
+}
+
+/// The same medium with source and receiver swapped carries the same light both ways.
+void reciprocity() {
+    TransferImage field({24, 15});
+    std::uint32_t k = 0;
+    for (float& t : field.transmittance.cells) {
+        t = .3f + .7f * float(uniform(99, 0, k++, Draw::Keep));
+    }
+    const std::pair<int, int> p{3, 4}, q{19, 11};
+    TransferImage fromP = field, fromQ = field;
+    fromP.emission.at(p.first, p.second) = {1, 1, 1};
+    fromQ.emission.at(q.first, q.second) = {1, 1, 1};
+    const float pq = transferLight(fromP, 1).at(q.first, q.second).r;
+    const float qp = transferLight(fromQ, 1).at(p.first, p.second).r;
+    require(pq > 0, "no light crossed the medium");
+    require(std::abs(pq - qp) <= 1e-4f * std::max(pq, qp),
+            "not reciprocal: " + std::to_string(pq) + " against " + std::to_string(qp));
+}
+
+/// A source by one edge and a wall across the grid: no light through the opposite edge; in open space the
+/// light is symmetric about the source (no diagonal shadow of the discretisation).
+void edges() {
+    TransferImage scene({64, 36});
+    scene.emission.at(31, 1) = {1, 1, 1};
+    for (int x = 0; x < 64; x++) {
+        scene.transmittance.at(x, 10) = 0;
+    }
+    const Grid<Rgb> light = transferLight(scene, 1);
+    float below = 0;
+    for (int y = 11; y < 36; y++) {
+        for (int x = 0; x < 64; x++) {
+            below = std::max(below, light.at(x, y).peak());
+        }
+    }
+    require(below <= 1e-6f * peakOf(light), "light came round through the opposite edge");
+
+    // Left and right are treated alike. The cascades are not the same under every shift (a source moved by
+    // one cell changes its light by a few percent), so the mirror is taken about x = 32, where the blocks
+    // of every level of a 64-wide grid have an edge.
+    TransferImage open({64, 36});
+    open.emission.at(32, 1) = {1, 1, 1};
+    const Grid<Rgb> around = transferLight(open, 1);
+    const float top = peakOf(around);
+    for (int y = 2; y < 30; y++) {
+        for (int d = 1; d < 25; d++) {
+            const float l = around.at(32 - d, y).r, r = around.at(32 + d, y).r;
+            require(std::abs(l - r) <= 1e-4f * top, "the light is not symmetric about the source at (" +
+                                                        std::to_string(d) + ", " + std::to_string(y) + ")");
+        }
+    }
+}
+
+/// The down pass as the GPU gathers it gives the numbers of the formulas as written.
+void gatherScatter() {
+    for (const GridSize size : {GridSize{16, 9}, GridSize{13, 7}, GridSize{2, 5}, GridSize{33, 4}}) {
+        TransferImage scene(size);
+        std::uint32_t k = 0;
+        for (std::size_t i = 0; i < scene.emission.cells.size(); i++) {
+            const float u = float(uniform(5, 1, k++, Draw::Colour));
+            scene.emission.cells[i] = u > .9f ? Rgb{u, 1 - u, .5f} : Rgb{};
+            scene.transmittance.cells[i] = .2f + .8f * float(uniform(5, 2, k++, Draw::Keep));
+        }
+        const Grid<Rgb> g = transferLight(scene, 1, Order::Gather);
+        const Grid<Rgb> s = transferLight(scene, 1, Order::Scatter);
+        const float top = std::max(peakOf(g), 1e-12f);
+        for (std::size_t i = 0; i < g.cells.size(); i++) {
+            require(std::abs(g.cells[i].r - s.cells[i].r) <= 1e-5f * top &&
+                        std::abs(g.cells[i].g - s.cells[i].g) <= 1e-5f * top,
+                    "gather and scatter differ on " + std::to_string(size.width) + " x " +
+                        std::to_string(size.height));
+        }
+    }
+}
+
+/// The memory of the transfer is known before anything is allocated: 512 x 288 needs about 80 MiB of up
+/// levels in its larger orientation.
+void memory() {
+    const TransferMemory tall = transferMemory(288, 512);
+    const double mib = double(tall.upBytes) / double(1u << 20);
+    require(mib > 79 && mib < 82, "512 x 288 needs " + std::to_string(mib) + " MiB of up levels");
+    require(transferBytes({512, 288}) >= tall.upBytes + tall.downBytes,
+            "the larger orientation is not the one counted");
+    // A budget that cannot hold the transfer makes it coarser first, then turns it off with a reason.
+    const PlaneRect view{0, 0, 32, 18};
+    const TargetPlan roomy = planTargets({}, {1920, 1080}, view, 2);
+    require(roomy.transferOn, "the transfer is off without a budget");
+    const TargetPlan tight =
+        planTargets({.memoryBytes = roomy.imageBytes + roomy.transferBytes / 3}, {1920, 1080}, view, 2);
+    require(tight.transferOn && tight.light.map.size.cells() < roomy.light.map.size.cells() &&
+                !tight.limitedBy.empty(),
+            "a tight budget did not make the transfer coarser");
+    const TargetPlan none = planTargets({.memoryBytes = roomy.imageBytes}, {1920, 1080}, view, 2);
+    require(!none.transferOn && !none.transferOff.empty(), "a budget without room left the transfer on");
+}
+
+// ---- Quality
+// -----------------------------------------------------------------------------------------------
+
+/// Profiles give the work order's sizes; lowering quality keeps every effect's state.
+void quality() {
+    const TargetPlan planned = planTargets({.profile = Profile::Medium}, {1920, 1080}, {0, 0, 32, 18}, 0);
+    require(planned.sharp.map.size == GridSize{1920, 1080} && planned.soft.map.size == GridSize{960, 540},
+            "Medium does not give 100 % sharp and 50 % soft");
+    const TargetPlan last =
+        planTargets({.profile = Profile::Medium}, {1920, 1080}, {0, 0, 32, 18}, 0, qualitySteps - 1);
+    require(!last.transferOn, "the last quality step still runs the transfer");
+
+    EffectLibrary library;
+    require(library.stageFile(fixtures / "valid/sparks.json").accepted, "sparks.json was refused");
+    require(library.stageFile(fixtures / "valid/explosion.json").accepted, "explosion.json was refused");
+    EffectSystem effects(library);
+    effects.beginFrame(frameOf(0, 0), {});
+    const Handle a = effects.create("sparks", {}, 1),
+                 b = effects.create("explosion", {.position = {1, 0}}, 2);
+    effects.start(a);
+    effects.start(b);
+    for (int i = 1; i <= 10; i++) {
+        effects.beginFrame(frameOf(std::uint64_t(i), 1. / 60), {});
+    }
+    const int particles = effects.telemetry().particles;
+    effects.setQuality(planTargets({}, {1920, 1080}, {-8, -4.5, 8, 4.5}, 2, 5).simulation);
+    effects.beginFrame(frameOf(11, 0), {});
+    require(effects.alive(a) && effects.alive(b) && !effects.ended(a), "a quality change ended an effect");
+    require(effects.telemetry().particles == particles, "a quality change removed particles");
+}
+
+// ---- Composition
+// -------------------------------------------------------------------------------------------
+
+/// With the transfer off a texture with alpha stays as it was; only the light carried through the medium
+/// goes. The film's halves are exactly the film.
+void composition() {
+    for (int i = 0; i < 50; i++) {
+        const float a = float(uniform(3, 0, std::uint32_t(i), Draw::Keep));
+        const Rgba film{a * .3f, a * .5f, a * .7f, a};
+        const FilmHalves h = splitFilm(film);
+        const Rgba back = over(h.front, h.back);
+        require(std::abs(back.a - film.a) < 1e-6f && std::abs(back.g - film.g) < 1e-6f,
+                "the halves are not the film");
+    }
+    Medium fog;
+    fog.configure({.wind = {0, 0}, .swirl = 0, .atmosphere = 1});
+    const TargetPlan plan = planTargets({.profile = Profile::Low}, {64, 36}, {0, 0, 16, 9}, .5);
+    require(plan.transferOn, "the plan has no transfer to switch off");
+    FrameProducts products;
+    SpriteInstance front;
+    front.position = {4, 4.5};
+    front.size = {2, 2};
+    front.colour = {.5f, .25f, .125f, 1};
+    front.layer = Layer::Front;
+    const EffectDefinition card;
+    front.texture = 0;
+    front.effect = &card;
+    products.sprites.push_back(front);
+    LightSource lamp;
+    lamp.position = {12, 4.5};
+    lamp.radius = .2;
+    lamp.intensity = 20;
+    products.sources.push_back(lamp);
+    ReferenceSettings full;
+    full.sampler = opaqueTexels;
+    ReferenceSettings ambient = full;
+    ambient.fog = FogMode::Ambient;
+    const ReferenceFrame withLight = renderReference(plan, products, {}, &fog, full);
+    const ReferenceFrame without = renderReference(plan, products, {}, &fog, ambient);
+    require(withLight.transferRan && !without.transferRan, "the transfer did not run, or ran when off");
+    const Paint litSprite = withLight.output.at(16, 18), plainSprite = without.output.at(16, 18);
+    require(std::abs(litSprite.colour.r - plainSprite.colour.r) < 1e-6f && plainSprite.colour.a > .99f,
+            "switching the transfer off changed the sprite in front");
+    const Paint litFog = withLight.output.at(44, 18), plainFog = without.output.at(44, 18);
+    require(litFog.colour.r > plainFog.colour.r && std::abs(litFog.colour.a - plainFog.colour.a) < 1e-6f,
+            "the light in the fog did not go with the transfer, or the fog itself changed");
+    const Rgba ambientFilm = fogFilm(FogLook{}, fog.densityAt({11, 4.5}), 0, {});
+    require(std::abs(plainFog.colour.r - ambientFilm.r) < 1e-4f, "the ambient film is not the formula's");
+}
+
+/// A directional source's housing: what the caller drew inside it is cleared, the ring is opaque, light
+/// leaves through the aperture only.
+void housing() {
+    const GridMap map{{0, 0, 16, 9}, {128, 72}};
+    LightSource lamp;
+    lamp.position = {8, 4.5};
+    lamp.radius = .05;
+    lamp.intensity = 10;
+    lamp.directional = true;
+    lamp.directionRad = 0;
+    lamp.apertureRad = .7;
+    lamp.housingM = .3;
+    const ObstacleShape body{.kind = ObstacleKind::Box, .centre = {8, 4.5}, .halfSize = {.2, .2}};
+    Obstacles obstacles;
+    obstacles.shapes = std::span<const ObstacleShape>(&body, 1);
+    const TransferInputs inputs =
+        rasteriseTransfer(map, std::span<const LightSource>(&lamp, 1), {}, obstacles, nullptr, {}, .5f);
+    const WorldPoint core = map.toCells(lamp.position);
+    require(inputs.coverage.at(int(core.x), int(core.y)) == 0, "the lamp's own body closes its housing");
+    const Grid<Rgb> light = transferLight(inputs.image, map.cellWidth());
+    const float ahead = light.at(int(core.x) + 30, int(core.y)).r;
+    const float behind = light.at(int(core.x) - 30, int(core.y)).r;
+    require(ahead > 0, "no light left through the aperture");
+    require(behind <= 1e-3f * ahead, "light left the housing backwards: " + std::to_string(behind / ahead));
+}
+
+// ---- Shared with the GPU
+// -------------------------------------------------------------------------------------
+
+/// The random streams are pinned: the GPU's aetherRandom.glsl computes the same bits, and a change here
+/// would change every effect's look.
+void streams() {
+    require(mix32(0) == 0 && mix32(0xdeadbeefU) == 0xe628c683U, "mix32 changed");
+    require(drawBits(0, 0, 0, Draw::Lifetime) == 0x48bda4edU &&
+                drawBits(12345, 2, 7, Draw::Direction) == 0x256a781dU &&
+                drawBits(0xffffffffU, 7, 100000, Draw::Keep) == 0xe6ac9e16U,
+            "the streams of drawBits changed");
+}
+
+/// The GPU's plan lists the passes the plan needs, frees nothing it borrowed and shares memory only
+/// between resources whose uses do not overlap.
+void gpuPlan() {
+    const TargetPlan plan = planTargets({}, {1920, 1080}, {0, 0, 32, 18}, 2);
+    const GpuPlan gpu = planGpu(plan, 0);
+    const auto has = [&](const std::string& name) {
+        return std::any_of(gpu.passes.begin(), gpu.passes.end(),
+                           [&](const GpuPass& p) { return p.name == name; });
+    };
+    require(has("leaves x") && has("down y") && has("layers") && !has("particles"),
+            "the passes are not the plan's");
+    require(gpu.bytes <= gpu.bytesWithoutAliasing, "aliasing added memory");
+    for (const GpuResource& r : gpu.resources) {
+        if (r.aliasOf >= 0) {
+            const GpuResource& o = gpu.resources[std::size_t(r.aliasOf)];
+            require(!r.history && !o.history && o.lastPass < r.firstPass,
+                    r.name + " shares memory still in use");
+        }
+        require(!(r.borrowed && r.bytes > 0), "a borrowed resource is counted as Aether's");
+    }
+    const TargetPlan off = planTargets({}, {1920, 1080}, {0, 0, 32, 18}, 2, qualitySteps - 1);
+    const GpuPlan withParticles = planGpu(off, 4096);
+    require(!planGpu(off, 0).passes.empty() && withParticles.passes.size() >= 2 &&
+                withParticles.passes[0].name == "births" && withParticles.passes[1].name == "particles",
+            "the plan without the transfer lost its other passes");
+
+    const ParseResult explosion = parseEffect(readFile(fixtures / "valid/explosion.json"), "explosion.json");
+    require(explosion.ok(), "explosion.json was refused");
+    require(gpuEligible(*explosion.definition, 2) && !gpuEligible(*explosion.definition, 1),
+            "embers may go to the GPU and debris, whose deaths spawn embers, may not");
+
+    RetireQueue<int> retired;
+    retired.retire(1, 5);
+    retired.retire(2, 6);
+    retired.retire(3, 7);
+    std::vector<int> released;
+    const auto keep = [&](int r) { released.push_back(r); };
+    require(retired.collect(5, keep) == 1 && retired.collect(6, keep) == 1 && retired.size() == 1,
+            "a resource was released before its frame was done");
+    retired.collect(~std::uint64_t{0}, keep);
+    require(released == std::vector<int>{1, 2, 3}, "resources were released out of order");
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    const std::map<std::string, void (*)()> rules{{"loader", loader},
+                                                  {"lifetime", lifetime},
+                                                  {"time", timing},
+                                                  {"subemitters", subemitters},
+                                                  {"atlas", atlas},
+                                                  {"mapping", mapping},
+                                                  {"medium", medium},
+                                                  {"transmittance", transmittance},
+                                                  {"barrier", barrier},
+                                                  {"reciprocity", reciprocity},
+                                                  {"edges", edges},
+                                                  {"gatherScatter", gatherScatter},
+                                                  {"memory", memory},
+                                                  {"quality", quality},
+                                                  {"composition", composition},
+                                                  {"housing", housing},
+                                                  {"random", streams},
+                                                  {"gpuPlan", gpuPlan}};
+    try {
+        const auto rule = rules.find(argc > 1 ? argv[1] : "");
+        require(rule != rules.end() && argc > 2, "usage: aether_tests <rule> <fixtures folder>");
+        fixtures = argv[2];
+        rule->second();
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "%s\n", error.what());
+        return 1;
+    }
+    return 0;
+}

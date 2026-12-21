@@ -1,0 +1,5 @@
+{
+  "schema": "prkos.aether.effect/1",
+  "id": "sparks",
+  "emitters": [{"id": "spray", "rate": 120, "particle": {"lifetime": -1}}]
+}
