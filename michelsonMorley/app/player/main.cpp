@@ -36,10 +36,22 @@ constexpr std::array scenes{"crawler-beam", "night-sequence", "moving-gate",
                             "fog-chamber",  "camera-edge",    "neutral"};
 constexpr int sceneCount = int(scenes.size());
 
+// Increase picture detail without restarting the simulation. Keep the extended light grid
+// bounded even when the final picture fills a large monitor.
+struct Resolution {
+    aether::GridSize output, lightLimit;
+};
+constexpr std::array resolutions{Resolution{{384, 216}, {96, 63}},     Resolution{{480, 270}, {128, 84}},
+                                 Resolution{{640, 360}, {160, 105}},   Resolution{{960, 540}, {192, 126}},
+                                 Resolution{{1280, 720}, {224, 147}},  Resolution{{1600, 900}, {256, 168}},
+                                 Resolution{{1920, 1080}, {256, 168}}, Resolution{{2560, 1440}, {256, 168}}};
+constexpr int lastResolution = int(resolutions.size()) - 1;
+
 struct Options {
     int scene = 0, frames = 0, step = 1;
+    int resolution = 1; // Start at 480 x 270 on shared hardware.
     bool hidden = false, tour = true;
-    fs::path capture;
+    fs::path capture, cleanCapture;
 };
 
 Options parse(int count, char** args) {
@@ -61,8 +73,20 @@ Options parse(int count, char** args) {
             }
             out.scene = int(found - scenes.begin());
             out.tour = false;
+        } else if (flag == "--resolution") {
+            const auto found = std::ranges::find_if(resolutions, [&](const Resolution& preset) {
+                const auto size = preset.output;
+                return value == std::to_string(size.width) + "x" + std::to_string(size.height);
+            });
+            if (found == resolutions.end()) {
+                throw std::runtime_error("Unsupported resolution " + std::string(value) +
+                                         ". Use a preset such as 1280x720 or 1920x1080.");
+            }
+            out.resolution = int(found - resolutions.begin());
         } else if (flag == "--capture") {
             out.capture = args[i];
+        } else if (flag == "--clean-capture") {
+            out.cleanCapture = args[i];
         } else if (flag == "--frames" || flag == "--step") {
             int n = 0;
             const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), n);
@@ -75,7 +99,7 @@ Options parse(int count, char** args) {
             throw std::runtime_error("Unknown argument " + std::string(flag));
         }
     }
-    if ((out.hidden || !out.capture.empty()) && !out.frames) {
+    if ((out.hidden || !out.capture.empty() || !out.cleanCapture.empty()) && !out.frames) {
         throw std::runtime_error("Hidden playback and capture require --frames.");
     }
     return out;
@@ -111,7 +135,8 @@ struct Player {
     std::array<std::shared_ptr<const RunScenario>, scenes.size()> playlist;
     int index = 0;
     bool tour = true, controls = true, slits = false, dirty = true;
-    bool loading = true, fast = false;
+    bool loading = true;
+    int resolution = 0;
     int cap = 30;
     std::int64_t lastStep = 0;
     PreviewClock clock;
@@ -127,13 +152,15 @@ struct Player {
         request.view.renderer = Renderer::Gpu;
         request.view.localLights = request.view.reuseLighting = true;
         request.view.gpuDisplay = std::make_shared<const DisplaySettings>(display);
-        resolution();
+        setResolution(options.resolution);
         select(options.scene, options.step);
     }
 
-    void resolution() {
-        request.view.output = fast ? aether::GridSize{384, 216} : aether::GridSize{480, 270};
-        request.view.transferLimit = fast ? aether::GridSize{96, 63} : aether::GridSize{128, 84};
+    void setResolution(int next) {
+        resolution = std::clamp(next, 0, lastResolution);
+        const auto& preset = resolutions[std::size_t(resolution)];
+        request.view.output = preset.output;
+        request.view.transferLimit = preset.lightLimit;
         dirty = true;
     }
 
@@ -211,8 +238,15 @@ struct Player {
             select(index);
             return;
         case SDLK_Q:
-            fast = !fast;
-            resolution();
+        case SDLK_MINUS:
+        case SDLK_KP_MINUS:
+            setResolution(resolution - 1);
+            return;
+        case SDLK_E:
+        case SDLK_PLUS:
+        case SDLK_EQUALS:
+        case SDLK_KP_PLUS:
+            setResolution(resolution + 1);
             return;
         case SDLK_W:
             if (chamber()) {
@@ -287,8 +321,8 @@ void draw(Player& player, const view::ScreenTexture& screen, bool gpu, int fps, 
     const auto label = [&](float left, float centre, float height, ImU32 colour, const char* text) {
         canvas->AddText(ImGui::GetFont(), height * s, {left, centre - height * s / 2}, colour, text);
     };
-    const auto hot = [&](float left, float width) {
-        const bool hover = mouse.x >= left && mouse.x < left + width && std::abs(mouse.y - cy) < 17 * s;
+    const auto hot = [&](float left, float width, float centre) {
+        const bool hover = mouse.x >= left && mouse.x < left + width && std::abs(mouse.y - centre) < 17 * s;
         if (hover) {
             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         }
@@ -298,7 +332,7 @@ void draw(Player& player, const view::ScreenTexture& screen, bool gpu, int fps, 
     // Previous, play/pause, next.
     for (int i = -1; i <= 1; ++i) {
         const float cx = (68 + i * 36) * s;
-        const bool hover = hot(cx - 16 * s, 32 * s);
+        const bool hover = hot(cx - 16 * s, 32 * s, cy);
         if (hover && clicked()) {
             player.key(i < 0 ? SDLK_LEFT : i > 0 ? SDLK_RIGHT : SDLK_SPACE);
         }
@@ -325,7 +359,7 @@ void draw(Player& player, const view::ScreenTexture& screen, bool gpu, int fps, 
     label(135 * s, cy, 18, white, text);
     float bx = 305 * s;
     const auto toggle = [&](const char* title, float width, bool on, SDL_Keycode key) {
-        const bool hover = hot(bx, width * s);
+        const bool hover = hot(bx, width * s, cy);
         canvas->AddRectFilled({bx, cy - 13 * s}, {bx + width * s, cy + 13 * s},
                               hover ? IM_COL32(61, 80, 95, 255)
                               : on  ? IM_COL32(30, 59, 59, 255)
@@ -353,11 +387,28 @@ void draw(Player& player, const view::ScreenTexture& screen, bool gpu, int fps, 
                       player.clock.playing() ? "Live" : "Paused");
     }
     label(size.x - 110 * s, cy, 15, muted, text);
+    const float row = bottom + 61 * s;
     std::snprintf(text, sizeof text,
-                  "1-6   Scenes      Drag   Light      Space   Pause      R   Replay      Q   %d x %d      T "
-                  "  %d fps      Tab   Hide      F11   Fullscreen",
-                  optical.output.width, optical.output.height, player.cap);
-    label(24 * s, bottom + 61 * s, 14, muted, text);
+                  "1-6   Scenes     Drag   Light     Space   Pause     R   Replay     T   %d fps     "
+                  "Tab   Hide     F11   Fullscreen",
+                  player.cap);
+    label(24 * s, row, 14, muted, text);
+
+    const float centre = size.x - 110 * s;
+    for (int direction : {-1, 1}) {
+        const float left = centre + (direction * 75 - 22) * s;
+        const bool enabled = direction < 0 ? player.resolution > 0 : player.resolution < lastResolution;
+        const bool hover = enabled && hot(left, 44 * s, row);
+        canvas->AddRectFilled({left, row - 13 * s}, {left + 44 * s, row + 13 * s},
+                              hover ? IM_COL32(61, 80, 95, 255) : IM_COL32(35, 44, 56, 255), 5 * s);
+        label(left + 10 * s, row, 15, enabled ? mint : muted, direction < 0 ? "Q  -" : "+  E");
+        if (hover && clicked()) {
+            player.setResolution(player.resolution + direction);
+        }
+    }
+    std::snprintf(text, sizeof text, "%d x %d", optical.output.width, optical.output.height);
+    const float width = ImGui::CalcTextSize(text).x * (14 * s / ImGui::GetFontSize());
+    label(centre - width / 2, row, 14, white, text);
 }
 
 int play(const Options& options) {
@@ -478,18 +529,39 @@ int play(const Options& options) {
                 presented = fps = 0;
             }
             const auto& frame = *result->frame;
+            if (player.dirty && frame.plan.output != player.request.view.output) {
+                continue; // Resolution changed while this frame was in flight.
+            }
             onGpu = frame.renderer == Renderer::Gpu;
+            const bool capture = !options.cleanCapture.empty() && frames + 1 == options.frames;
+            std::string captureError;
             if (frame.gpuPicture) {
                 if (!screen.present(*frame.gpuPicture)) {
                     player.request.view.gpuDisplay.reset();
                     player.dirty = true;
                     continue;
                 }
+                if (capture) {
+                    captureError = view::saveImage(screen.width(), screen.height(),
+                                                   frame.gpuPicture->download(), options.cleanCapture);
+                }
             } else {
                 const auto image = displayFinal(frame, player.display);
                 if (!screen.upload(image.width, image.height, image.rgba, false)) {
                     throw std::runtime_error(screen.error());
                 }
+                if (capture) {
+                    captureError =
+                        view::saveImage(image.width, image.height, image.rgba, options.cleanCapture);
+                }
+            }
+            if (!captureError.empty()) {
+                throw std::runtime_error(captureError);
+            }
+            if (options.hidden && frames + 1 == options.frames) {
+                const auto light = frame.plan.light.map.size;
+                std::fprintf(stderr, "Aether Player: %s %dx%d, light grid %dx%d\n", onGpu ? "GPU" : "CPU",
+                             screen.width(), screen.height(), light.width, light.height);
             }
             player.map = frame.reference.map;
             player.lastStep = result->step;

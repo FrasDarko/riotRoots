@@ -123,6 +123,21 @@ void exercise(SDL_Renderer* renderer) {
         request.gpuDisplay = std::make_shared<const DisplaySettings>(settings);
         compare(*run.render(request, &scene), displayFinal(*lit, settings));
     }
+
+    // The player can resize the same paused picture in both directions with lighting reuse on.
+    request.gpuDisplay = std::make_shared<const DisplaySettings>();
+    request.reuseLighting = true;
+    for (const auto size :
+         {aether::GridSize{384, 216}, aether::GridSize{960, 540}, aether::GridSize{384, 216}}) {
+        request.output = size;
+        request.transferLimit = size.width == 384 ? aether::GridSize{96, 63} : aether::GridSize{192, 126};
+        const auto resized = run.render(request, &scene);
+        check(resized->step == lit->step && resized->historyKey == lit->historyKey,
+              "resizing changed the paused simulation");
+        check(resized->gpuPicture && screen.present(*resized->gpuPicture) && screen.width() == size.width &&
+                  screen.height() == size.height,
+              "the compositor kept the old picture size");
+    }
 }
 } // namespace
 
