@@ -65,7 +65,7 @@ private:
 
 /// @return A result as the table shows it: "6.34 m", "not available" or "failed".
 std::string shownValue(const seedAndSprocket::puppetMaster::Result& result);
-/// @return What the Crawler can do, read off its tuning: its size, its speeds, its hold, no jump.
+/// @return The Crawler's size, speeds, grip and running jump from its tuning.
 std::vector<InfoLine> crawlerAbilities(const seedAndSprocket::puppetMaster::Capabilities& machine);
 
 } // namespace puppetworks

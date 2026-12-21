@@ -374,7 +374,7 @@ void PlayOverlay::stand(const sp::Session& session) {
         list_->AddCircleFilled(head, 5 * u_, IM_COL32(240, 200, 140, 255));
     }
     for (int i = 0; i < session.crawlerCount(); ++i) {
-        const auto& p = session.crawler(i).pose().position;
+        const auto& p = session.crawler(i).drawnPose().position;
         const ImVec2 c = at({p.x, p.y});
         list_->AddRectFilled({c.x - 14 * u_, c.y - 6 * u_}, {c.x + 14 * u_, c.y + 6 * u_},
                              IM_COL32(120, 180, 210, 255));

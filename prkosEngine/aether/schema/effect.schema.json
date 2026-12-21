@@ -1,0 +1,347 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "prkos.aether.effect/1",
+  "title": "Aether effect definition",
+  "description": "One effect of prkos::aether. The runtime's loader (src/loader.cpp) is the authority: it checks everything this schema checks and more (references between fields, cycles of events, image sizes). Field catalogue and examples: EFFECTS.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id"],
+  "properties": {
+    "schema": {"const": "prkos.aether.effect/1"},
+    "id": {"$ref": "#/$defs/id"},
+    "name": {"type": "string"},
+    "origin": {"type": "string", "description": "Where the effect came from: a person, a tool, a prompt."},
+    "parameters": {"type": "array", "items": {"$ref": "#/$defs/parameter"}},
+    "textures": {"type": "array", "items": {"$ref": "#/$defs/texture"}},
+    "emitters": {"type": "array", "items": {"$ref": "#/$defs/emitter"}},
+    "lights": {"type": "array", "items": {"$ref": "#/$defs/light"}},
+    "medium": {"type": "array", "items": {"$ref": "#/$defs/mediumEvent"}},
+    "cost": {"$ref": "#/$defs/cost"}
+  },
+  "anyOf": [
+    {"required": ["emitters"], "properties": {"emitters": {"minItems": 1}}},
+    {"required": ["lights"], "properties": {"lights": {"minItems": 1}}},
+    {"required": ["medium"], "properties": {"medium": {"minItems": 1}}}
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "maxLength": 64
+    },
+    "point": {
+      "type": "array",
+      "description": "[x, y] in metres; y grows downwards.",
+      "prefixItems": [{"type": "number"}, {"type": "number"}],
+      "items": false,
+      "minItems": 2
+    },
+    "colour": {
+      "type": "array",
+      "description": "[r, g, b] in linear light; above 1 is HDR.",
+      "items": {"type": "number", "minimum": 0, "maximum": 1000},
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "binding": {
+      "type": "object",
+      "description": "The value of a parameter times scale plus offset.",
+      "additionalProperties": false,
+      "required": ["param"],
+      "properties": {
+        "param": {"$ref": "#/$defs/id"},
+        "scale": {"type": "number"},
+        "offset": {"type": "number"}
+      }
+    },
+    "scalar": {
+      "oneOf": [{"type": "number"}, {"$ref": "#/$defs/binding"}]
+    },
+    "range": {
+      "description": "A number, [low, high] drawn evenly per particle, or a binding.",
+      "oneOf": [
+        {"type": "number"},
+        {"type": "array", "items": {"$ref": "#/$defs/scalar"}, "minItems": 2, "maxItems": 2},
+        {"$ref": "#/$defs/binding"}
+      ]
+    },
+    "floatKeys": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "array",
+        "prefixItems": [{"type": "number", "minimum": 0, "maximum": 1}, {"type": "number"}],
+        "items": false,
+        "minItems": 2
+      }
+    },
+    "floatCurve": {
+      "description": "A constant, [[t, v], ...] with t from 0 to 1 rising, or {keys, interpolation}.",
+      "oneOf": [
+        {"type": "number"},
+        {"$ref": "#/$defs/floatKeys"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["keys"],
+          "properties": {
+            "keys": {"oneOf": [{"type": "number"}, {"$ref": "#/$defs/floatKeys"}]},
+            "interpolation": {"$ref": "#/$defs/interpolation"}
+          }
+        }
+      ]
+    },
+    "colourKeys": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "array",
+        "prefixItems": [{"type": "number", "minimum": 0, "maximum": 1}, {"$ref": "#/$defs/colour"}],
+        "items": false,
+        "minItems": 2
+      }
+    },
+    "colourCurve": {
+      "oneOf": [
+        {"$ref": "#/$defs/colour"},
+        {"$ref": "#/$defs/colourKeys"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["keys"],
+          "properties": {
+            "keys": {"oneOf": [{"$ref": "#/$defs/colour"}, {"$ref": "#/$defs/colourKeys"}]},
+            "interpolation": {"$ref": "#/$defs/interpolation"}
+          }
+        }
+      ]
+    },
+    "interpolation": {"enum": ["step", "linear", "smooth"]},
+    "channel": {
+      "description": "Which part of the picture puts light, density or occlusion into the plane.",
+      "oneOf": [
+        {"$ref": "#/$defs/channelName"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "from": {"$ref": "#/$defs/channelName"},
+            "scale": {"type": "number", "minimum": 0, "maximum": 1000}
+          }
+        }
+      ]
+    },
+    "channelName": {"enum": ["none", "alpha", "luminance", "red", "green", "blue", "map"]},
+    "parameter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "default"],
+      "properties": {
+        "name": {"$ref": "#/$defs/id"},
+        "unit": {"type": "string"},
+        "default": {"type": "number"},
+        "min": {"type": "number"},
+        "max": {"type": "number"},
+        "interpolation": {"$ref": "#/$defs/interpolation"},
+        "easeSeconds": {"type": "number", "minimum": 0, "maximum": 600},
+        "tunable": {"type": "boolean"}
+      }
+    },
+    "texture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "path"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "path": {"type": "string", "description": "PNG below the asset folder: colour and alpha."},
+        "emission": {"type": "string", "description": "Optional map of the same grid: what emits."},
+        "density": {"type": "string"},
+        "occlusion": {"type": "string"},
+        "columns": {"type": "integer", "minimum": 1, "maximum": 256},
+        "rows": {"type": "integer", "minimum": 1, "maximum": 256},
+        "first": {"type": "integer", "minimum": 0, "maximum": 65535},
+        "frames": {"type": "integer", "minimum": 1, "maximum": 65536},
+        "order": {"enum": ["rows", "columns"]},
+        "colourSpace": {"enum": ["srgb", "linear"]},
+        "alpha": {"enum": ["straight", "premultiplied"]},
+        "padding": {"type": "integer", "minimum": 0, "maximum": 256},
+        "maxMip": {"type": "integer", "minimum": -1, "maximum": 16},
+        "sharp": {"type": "boolean"}
+      }
+    },
+    "shape": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["point", "segment", "disc", "box"]},
+        "offset": {"$ref": "#/$defs/point"},
+        "to": {"$ref": "#/$defs/point"},
+        "radius": {"type": "number", "minimum": 0, "maximum": 1000},
+        "halfSize": {"$ref": "#/$defs/point"},
+        "edgeOnly": {"type": "boolean"}
+      }
+    },
+    "particle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lifetime": {"$ref": "#/$defs/range"},
+        "speed": {"$ref": "#/$defs/range"},
+        "directionDeg": {"type": "number", "minimum": -360, "maximum": 360},
+        "spreadDeg": {"type": "number", "minimum": 0, "maximum": 360},
+        "inheritVelocity": {"type": "number", "minimum": -10, "maximum": 10},
+        "acceleration": {"$ref": "#/$defs/point"},
+        "drag": {"type": "number", "minimum": 0, "maximum": 1000},
+        "followMedium": {"type": "number", "minimum": 0, "maximum": 1000},
+        "rotationDeg": {"$ref": "#/$defs/range"},
+        "spinDeg": {"$ref": "#/$defs/range"},
+        "collision": {"enum": ["none", "die", "bounce", "stick"]},
+        "restitution": {"type": "number", "minimum": 0, "maximum": 1},
+        "friction": {"type": "number", "minimum": 0, "maximum": 1},
+        "size": {"$ref": "#/$defs/range"},
+        "sizeOverLife": {"$ref": "#/$defs/floatCurve"},
+        "colourOverLife": {"$ref": "#/$defs/colourCurve"},
+        "alphaOverLife": {"$ref": "#/$defs/floatCurve"},
+        "emissionOverLife": {"$ref": "#/$defs/floatCurve"},
+        "densityOverLife": {"$ref": "#/$defs/floatCurve"},
+        "occlusionOverLife": {"$ref": "#/$defs/floatCurve"}
+      }
+    },
+    "animation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "clock": {"enum": ["fps", "lifetime"]},
+        "fps": {"type": "number", "exclusiveMinimum": 0, "maximum": 1000},
+        "end": {"enum": ["loop", "hold", "once"]},
+        "phase": {"type": "number"},
+        "randomPhase": {"type": "boolean"},
+        "interpolate": {"type": "boolean"}
+      }
+    },
+    "render": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["none", "sprite", "trail", "beam"]},
+        "texture": {"$ref": "#/$defs/id"},
+        "anchor": {"$ref": "#/$defs/point"},
+        "blend": {"enum": ["premultiplied", "additive"]},
+        "order": {"type": "integer", "minimum": -1000, "maximum": 1000},
+        "group": {"enum": ["sharp", "soft"]},
+        "layer": {"enum": ["behind", "inside", "front"]},
+        "animation": {"$ref": "#/$defs/animation"},
+        "emission": {"$ref": "#/$defs/channel"},
+        "density": {"$ref": "#/$defs/channel"},
+        "occlusion": {"$ref": "#/$defs/channel"},
+        "onlyThroughMedium": {"type": "boolean"},
+        "bloomScale": {"type": "number", "minimum": 0, "maximum": 1},
+        "importance": {"type": "number", "minimum": 0, "maximum": 1},
+        "trailPoints": {"type": "integer", "minimum": 2, "maximum": 64},
+        "trailSeconds": {"type": "number", "minimum": 0.001, "maximum": 60},
+        "width": {"type": "number", "minimum": 0.0001, "maximum": 100}
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "on": {"enum": ["birth", "death", "contact", "time"]},
+        "at": {"type": "number", "minimum": 0},
+        "emitter": {"$ref": "#/$defs/id"},
+        "effect": {"$ref": "#/$defs/id"},
+        "delay": {"type": "number", "minimum": 0, "maximum": 600},
+        "probability": {"type": "number", "minimum": 0, "maximum": 1},
+        "count": {"$ref": "#/$defs/range"},
+        "maxPerSecond": {"type": "number", "minimum": 0},
+        "inheritVelocity": {"type": "number", "minimum": -10, "maximum": 10}
+      },
+      "oneOf": [{"required": ["emitter"]}, {"required": ["effect"]}]
+    },
+    "emitter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "shape": {"$ref": "#/$defs/shape"},
+        "space": {"enum": ["world", "local", "screen"]},
+        "start": {"type": "number", "minimum": 0},
+        "duration": {"type": "number", "minimum": 0},
+        "loop": {"type": "boolean"},
+        "rate": {"$ref": "#/$defs/scalar"},
+        "bursts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "at": {"type": "number", "minimum": 0},
+              "count": {"$ref": "#/$defs/range"}
+            }
+          }
+        },
+        "spawnedOnly": {"type": "boolean"},
+        "particle": {"$ref": "#/$defs/particle"},
+        "render": {"$ref": "#/$defs/render"},
+        "events": {"type": "array", "items": {"$ref": "#/$defs/event"}}
+      }
+    },
+    "light": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "shape": {"enum": ["disc", "segment", "box"]},
+        "offset": {"$ref": "#/$defs/point"},
+        "to": {"$ref": "#/$defs/point"},
+        "radius": {"type": "number", "minimum": 0.0001, "maximum": 1000},
+        "halfSize": {"$ref": "#/$defs/point"},
+        "colour": {"$ref": "#/$defs/colour"},
+        "intensity": {"$ref": "#/$defs/scalar"},
+        "overTime": {"$ref": "#/$defs/floatCurve"},
+        "start": {"type": "number", "minimum": 0},
+        "duration": {"type": "number", "minimum": 0},
+        "directional": {"type": "boolean"},
+        "directionDeg": {"type": "number", "minimum": -360, "maximum": 360},
+        "apertureDeg": {"type": "number", "minimum": 1, "maximum": 360},
+        "followEmitter": {"$ref": "#/$defs/id"},
+        "opaque": {"type": "boolean"},
+        "alsoIn3D": {"type": "boolean"}
+      }
+    },
+    "mediumEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["puff", "source", "hollow", "impulse", "shockwave", "wind", "vortex"]},
+        "offset": {"$ref": "#/$defs/point"},
+        "at": {"type": "number", "minimum": 0},
+        "duration": {"type": "number", "minimum": 0},
+        "radius": {"type": "number", "minimum": 0.001, "maximum": 1000},
+        "amount": {"$ref": "#/$defs/scalar"},
+        "speed": {"type": "number", "minimum": 0.001, "maximum": 10000},
+        "width": {"type": "number", "minimum": 0.001, "maximum": 1000},
+        "directionDeg": {"type": "number", "minimum": -360, "maximum": 360},
+        "followEmitter": {"$ref": "#/$defs/id"}
+      }
+    },
+    "cost": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "priority": {"type": "integer", "minimum": 0, "maximum": 3, "description": "0 essential (never thinned) to 3 decorative."},
+        "maxParticles": {"type": "integer", "minimum": 1, "maximum": 1000000},
+        "maxDepth": {"type": "integer", "minimum": 0, "maximum": 8},
+        "maxChildren": {"type": "integer", "minimum": 0, "maximum": 1000000},
+        "maxEventsPerStep": {"type": "integer", "minimum": 1, "maximum": 100000},
+        "reach": {"type": "number", "minimum": 0, "maximum": 1000},
+        "offscreen": {"enum": ["simulate", "pause", "cull"]},
+        "mayThin": {"type": "boolean"},
+        "mayStepFrames": {"type": "boolean"},
+        "stopSeconds": {"type": "number", "minimum": 0, "maximum": 600}
+      }
+    }
+  }
+}

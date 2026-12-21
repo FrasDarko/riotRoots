@@ -3,10 +3,10 @@
 /// frame by frame from the control sources' actions, headless and exactly replayable.
 /// @details `Session::step(frameSeconds, sources)` is the prototype's frame: the sources' presses first
 /// (switching characters, respawns, throws - its key handlers), then the fixed steps of 1/120 s the
-/// frame's time asks for (every batter's body, then every seed), the seeds and the batters drawn between
-/// the last two steps, each batter animated (its swing aimed and timed by the meet), each Crawler stepped,
-/// each batter's hits, and each batter's prediction of what a release now would do. A frame is at most
-/// 0.05 s of real time, times `timeScale` (slow motion), none while `paused`.
+/// frame's time asks for (batters, Crawlers, seeds), all drawn between the last two steps,
+/// each batter animated (its swing aimed and timed by the meet), each batter's hits, and each batter's
+/// prediction of what a release now would do. A frame is at most 0.05 s of real time, times `timeScale` (slow
+/// motion), none while `paused`.
 ///
 /// Who drives whom is `controls()` (controls.hpp): by default source n owns batter n and Crawler n, and
 /// its switch action toggles between the two (the prototype's Tab). The same frames given to a session
@@ -19,8 +19,9 @@
 /// keeps its speed, its contacts and the jump it is in.
 ///
 /// What is drawn is read off the session: each batter's `frame` (its pose, `Batter::frame`), each
-/// Crawler's pose, each seed's drawn place and turn (`Seed::drawnPosition`, `drawnRotationRad`) and its
-/// predicted path, each batter's prediction (`Batter::help.prediction`) and the frame's events.
+/// Crawler's interpolated pose (`CrawlerBot::drawnPose`), each seed's drawn place and turn
+/// (`Seed::drawnPosition`, `drawnRotationRad`) and its predicted path, each batter's prediction
+/// (`Batter::help.prediction`) and the frame's events.
 ///
 /// @code
 ///   using namespace seedAndSprocket::play;

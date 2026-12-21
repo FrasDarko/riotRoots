@@ -4,6 +4,7 @@
 #include "toolkit/paramPanel.hpp"
 #include "view/characterView.hpp"
 #include "view/playOverlay.hpp"
+#include "workbench/playInfo.hpp"
 
 #include <imgui.h>
 
@@ -20,11 +21,12 @@ namespace {
 namespace sp = seedAndSprocket::play;
 using prkos::math::Vec2;
 
-constexpr toolkit::SliderSpec styleSpec{.label = "Style",
-                                        .minimum = 0,
-                                        .maximum = 1,
-                                        .step = 0.05,
-                                        .hint = "0 measured .. 1 cartoon: follow-through and exaggeration"};
+constexpr toolkit::SliderSpec styleSpec{
+    .label = "Style",
+    .minimum = 0,
+    .maximum = 1,
+    .step = 0.05,
+    .hint = "0 measured .. 1 cartoon. Stride, climb, bat swing and follow-through."};
 constexpr std::array<std::string_view, 3> rateLabels{"1×", "¼×", "1/10×"};
 constexpr std::array<double, 3> rates{1, 0.25, 0.1};
 constexpr std::array<std::string_view, 2> modeLabels{"Hold, release", "Like the jump"};
@@ -267,12 +269,10 @@ std::string CoursePage::hudLine() const {
     char line[256];
     const size_t polygons = editor_.polygons().size();
     if (who && who->kind == sp::CharacterKind::Crawler && who->index < session.crawlerCount()) {
-        const prkos::crawler::Pose& pose = session.crawler(who->index).pose();
+        const prkos::crawler::Pose& pose = session.crawler(who->index).drawnPose();
         const double ca = std::cos(pose.pitchRad);
         const char* on = ca > 0.7 ? "" : ca < -0.7 ? " on the ceiling" : " on a wall";
-        const char* kind = pose.gait.kind == prkos::crawler::GaitKind::Crawl  ? "crawl"
-                           : pose.gait.kind == prkos::crawler::GaitKind::Walk ? "walk"
-                                                                              : "trot";
+        const char* kind = crawlerGaitName(pose.gait.kind);
         if (pose.air) {
             std::snprintf(line, sizeof line, "Crawler %.1f m/s  in the air   %zu obstacles",
                           pose.speed / sp::unitsPerMetre, polygons);
@@ -327,7 +327,7 @@ void CoursePage::drawView(const PageFrame& frame, ImVec2 size) {
         Vec2 target{};
         bool have = false;
         if (who->kind == sp::CharacterKind::Crawler && who->index < session.crawlerCount()) {
-            const auto& p = session.crawler(who->index).pose().position;
+            const auto& p = session.crawler(who->index).drawnPose().position;
             target = {p.x, p.y};
             have = true;
         } else if (who->kind == sp::CharacterKind::Batter && who->index < session.batterCount()) {
@@ -416,7 +416,7 @@ void CoursePage::drawView(const PageFrame& frame, ImVec2 size) {
         }
     }
     for (int i = 0; i < session.crawlerCount(); ++i) {
-        overlay.crawler(session.crawler(i).pose(), session.crawler(i).rig(), boxes_, crawlerWay_);
+        overlay.crawler(session.crawler(i).drawnPose(), session.crawler(i).rig(), boxes_, crawlerWay_);
     }
     overlay.marks(marks_, simulated);
     bool closed = true;
@@ -894,8 +894,9 @@ void CoursePage::frame(const PageFrame& frame) {
              "crouch; "
              "C: front aerial; J or X: the bat swing (hold to wind up, release to strike; aim with up / "
              "down); "
-             "B: the Crawler pitches a pod; Tab: the keys drive the other character; R: back to the start. A "
-             "gamepad's stick and buttons work too.");
+             "B: the Crawler pitches a pod; Tab: the keys drive the other character; R: back to the start. "
+             "The Crawler jumps from a run. Space releases its grip on a wall or ceiling. "
+             "A gamepad's stick and buttons work too.");
         hint(
             "Mouse: tools 1-5 (Rectangle, Polygon, Freehand, Erase, Place player); Enter closes a polygon, "
             "Backspace takes a corner back, Esc drops a shape, Ctrl+Z undoes, P pauses. Right or middle drag "

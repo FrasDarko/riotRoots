@@ -296,6 +296,32 @@ void runScenario(reference::Check& check, const Json& run, Drift& drift) {
     input.dtSeconds = 0;
     const Pose* pose = &step(rig, state, input);
     compareFrame(check, frames[nextFrame++], *pose, state, name + "[0]");
+    // With no wall grip, stop before the lip and remain supported. The original
+    // traces walked the case past it and briefly fell. Exercise the entire approach
+    // without restoring those overhanging poses from the checkpoints.
+    if (name == "edgeNoCling" || name == "gap") {
+        const double edge = number(run["level"][0][2]);
+        input.dtSeconds = dt;
+        for (const Json& line : run["script"]) {
+            input.steerX = number(line[1]);
+            input.steerY = number(line[2]);
+            const auto steps = static_cast<int>(std::lround(number(line[0]) / dt));
+            for (int i = 0; i < steps; ++i) {
+                pose = &step(rig, state, input);
+                checkInvariants(check, rig, level, *pose, name);
+                check.require(!pose->air && state.centre.x < edge, name + ": keeps support before the drop");
+            }
+        }
+        check.require(edge - state.centre.x < 0.5 * rig.bodyLengthCm * 0.25 && pose->speed < 1,
+                      name + ": reaches the lip and comes to rest");
+        const double stopped = state.centre.x;
+        input.steerX = -1;
+        for (int i = 0; i < 60; ++i) {
+            pose = &step(rig, state, input);
+        }
+        check.require(!pose->air && state.centre.x < stopped - 5, name + ": can back away");
+        return;
+    }
     double spread = number(checkpoints[nextCheckpoint]["spread"]);
     double turn = number(checkpoints[nextCheckpoint]["turn"]);
     parts = checkpoints[nextCheckpoint++]["parts"].get<int>();

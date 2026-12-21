@@ -2,6 +2,7 @@
 #include "hull.hpp"
 #include "stepper.hpp"
 
+#include "prkos/collision/surface.hpp"
 #include "prkos/math/easing.hpp"
 #include "prkos/math/rigidFit.hpp"
 
@@ -228,7 +229,9 @@ void Stepper::drive() {
     double spW = sp; // the steering's speed; under a ceiling its walk's
     const int latch = st_.latch.value_or(0);
 
-    if (steering) {
+    if (st_.striding) {
+        want = tangent_ * (latch * sp);
+    } else if (steering) {
         want = latch != 0 ? Vec2{forward0_.x * latch * sp, forward0_.y * latch * sp}
                           : Vec2{steer_.x * sp, steer_.y * sp};
         if (latch != 0 && !st_.air) {
@@ -265,6 +268,33 @@ void Stepper::drive() {
                                 std::min(1.0, v0 / unitsPerMetre);
                 posture_ = 1 - math::smoothstep(bend / (std::numbers::pi / 8));
             }
+            // The outside pair travels farther when a transfer also turns
+            // the case. Include this arc in the distance covered per swing.
+            if (drive_.adaptiveGait) {
+                const double arm = std::max(1.0, 0.5 * rig_.widthCm * unitsPerCm);
+                const double turn = std::abs(math::wrapPi(wayAt(arm).roll - st_.roll.x));
+                bend_ = math::smoothstep(turn / (std::numbers::pi / 4));
+                // Crossing an opening costs extra reach along the stance.
+                // Measure it between the pairs rather than slowing down for
+                // the entire overhang.
+                const double spacing = std::max(0.5, wayTuning_.stepLength);
+                double gap = 0;
+                for (double d = -arm; d <= 1.5 * arm; d += spacing) {
+                    const Vec2 p = st_.centre + forward0_ * (d * latch);
+                    if (!solid_(p.x, p.y) && !collision::surfaceOnLine(solid_, p, up0_, 0, legLength(rig_))) {
+                        gap += spacing;
+                    }
+                }
+                const double limit = transferSpeed_ / (1 + std::hypot(turn, gap / arm));
+                const double tau = gaitParams(rig_, 0, gaitOptions_).swingSeconds;
+                if (st_.terrainSpeed <= 0) {
+                    st_.terrainSpeed = limit;
+                }
+                st_.terrainSpeed = math::lerp(st_.terrainSpeed, limit, 1 - std::exp(-dt_ / tau));
+                if (st_.terrainSpeed < sp) {
+                    want = want * (st_.terrainSpeed / sp);
+                }
+            }
             // At `creep` of its speed at least - its legs' reach stops it: the way's end is the ghost's,
             // the body's feet still hold it (round the end of a slab up onto its top it stopped for
             // good).
@@ -276,11 +306,28 @@ void Stepper::drive() {
                 }
                 capped_ = vb < 0.15 * sp;
             }
+            // If a wall is too steep to grip, the trailing pair must not drag the
+            // case out over a drop while the other feet keep searching below it.
+            if (inp_.clingDeg < 90 && up0_.y < -0.8) {
+                const double margin = 0.25 * rig_.bodyLengthCm * unitsPerCm;
+                const double stop = v0 * v0 / (2 * std::max(1.0, brake_));
+                const double reach = legLength(rig_);
+                const Vec2 ahead = forward0_ * latch;
+                for (double d = margin; d <= margin + std::min(stop + 2, reach); d += 1) {
+                    const Vec2 p = st_.centre + ahead * d;
+                    if (!collision::surfaceOnLine(solid_, p, up0_, 0, reach)) {
+                        const double safe = std::sqrt(2 * brake_ * std::max(0.0, d - margin - 1));
+                        const double limit = std::min(safe, math::length(want));
+                        want = ahead * limit;
+                        break;
+                    }
+                }
+            }
         }
         // Hanging - its up turned down, under a ceiling or an overhang: no faster than its walk with
         // one foot up at a time, three always holding. (Trotting under a floor across its trapdoor, two
         // feet held, one let go: it fell.)
-        if (!st_.air) {
+        if (!st_.air && !drive_.adaptiveGait) {
             const double hk =
                 math::smoothstep((up0_.y - drive_.hangFrom) / (drive_.hangTo - drive_.hangFrom));
             const double wl = std::hypot(want.x, want.y);
@@ -319,12 +366,23 @@ void Stepper::drive() {
 
     // Where the feet aim: along the way at the speed it goes; stopped at its end, still ahead to it.
     aimSpeed_ = steering ? (capped_ ? sp : std::hypot(want.x, want.y)) : 0;
-    if (!st_.air) {
+    const double previousSpeed = math::dot(st_.driveVelocity, forward0_);
+    if (st_.striding && inp_.profile) {
+        const double direction = sign(math::dot(st_.driveVelocity, tangent_));
+        const bool braking = !steering || (direction != 0 && latch != direction);
+        double speed = braking ? inp_.profile->braking : inp_.profile->moving;
+        if (groundLimit_) {
+            speed = std::min(speed, *groundLimit_);
+        }
+        st_.driveVelocity = tangent_ * (speed * (braking ? direction : latch));
+    } else if (!st_.air) {
         const double wl = std::hypot(want.x, want.y);
         const double dx = want.x - st_.driveVelocity.x;
         const double dy = want.y - st_.driveVelocity.y;
         const double dl = std::hypot(dx, dy);
-        const double am = (wl < std::hypot(st_.driveVelocity.x, st_.driveVelocity.y) ? brake_ : accel_) * dt_;
+        const bool reversing = st_.striding && math::dot(want, st_.driveVelocity) < 0;
+        const double am =
+            (reversing || wl < std::hypot(st_.driveVelocity.x, st_.driveVelocity.y) ? brake_ : accel_) * dt_;
         if (dl > am) {
             st_.driveVelocity.x += dx / dl * am;
             st_.driveVelocity.y += dy / dl * am;
@@ -341,11 +399,16 @@ void Stepper::drive() {
             math::clamp((steering && !st_.air ? sp : 0) - st_.keySpeed, -brake_ * dt_, accel_ * dt_);
         st_.keySpeed = st_.keySpeed + dv;
         if (dt_ > 0) {
-            st_.keyAcceleration = st_.keyAcceleration + (st_.direction * dv / dt_ - st_.keyAcceleration) *
-                                                            (1 - std::exp(-dt_ / 0.1));
+            const double change =
+                st_.striding ? math::dot(st_.driveVelocity, forward0_) - previousSpeed : st_.direction * dv;
+            st_.keyAcceleration += (change / dt_ - st_.keyAcceleration) * (1 - std::exp(-dt_ / 0.1));
         }
     }
-    // The speed along the body says which end leads; the gait goes by the whole speed.
+    updateGait();
+}
+
+// The speed along the body says which end leads. The gait goes by the whole speed.
+void Stepper::updateGait() {
     const double vAlong = math::dot(st_.driveVelocity, forward0_);
     if (std::abs(vAlong) > 2) {
         st_.direction = sign(vAlong);

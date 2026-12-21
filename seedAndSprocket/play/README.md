@@ -44,15 +44,17 @@ pad.bindings = defaultBindings(session.actions(), 1);
 const std::array sources{keyboard.update(devices), pad.update(devices)};
 session.step(frameSeconds, sources);
 for (const PlayEvent& e : session.events()) { /* sounds, effects, scores */ }
-// draw: session.batter(i).frame (her pose), session.crawler(i).pose(), each seed's drawnPosition and
+// draw: session.batter(i).frame (her pose), session.crawler(i).drawnPose(), each seed's drawnPosition and
 // path, session.batter(i).help.prediction (where a release now would send a seed)
 ```
 
-A frame runs as the prototype's did: the sources' presses (switching characters, respawns, throws),
-the fixed steps the frame's time asks for (every batter's body, then the seeds), the drawing places
-between the last two steps, each batter's animation with its swing aimed and timed by the meet, each
-Crawler, the hits, the predictions. Bodies and seeds move in the fixed steps only, so they go the same way at any
-frame rate (`game.play.pace`). The bat and what it meets are worked out once a frame, so a hit differs a little
+Each frame starts with input events such as switching characters, respawning and throwing.
+Batters, Crawlers and seeds advance on the same fixed clock. The camera and skins interpolate
+between the last two ticks. Throws use the simulated pose. The Crawler follows the batter's
+speed curves on clear surfaces, with its own speed and mass settings. The same run speed
+applies on the floor, up a wall and across a ceiling. Corners and gaps require shorter
+steps and time for the claws to exchange support. The tests `game.play.pace`
+and `game.play.crawler` compare the motion at different frame rates. The bat and what it meets are worked out once a frame, so a hit differs a little
 with it: in that test a batted seed comes to rest 0.4 m elsewhere at 60 frames a second than at 120, and 2.9 m at
 30. A frame plays `Session::longestFrame` at most; what a longer one takes is lost, not made up for. `timeScale` slows it down; `recording` and `replay` repeat it
 exactly.

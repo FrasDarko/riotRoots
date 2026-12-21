@@ -15,11 +15,12 @@ namespace {
 namespace pl = prkos::platformer;
 using prkos::animator::Move;
 
-constexpr toolkit::SliderSpec styleSpec{.label = "Style",
-                                        .minimum = 0,
-                                        .maximum = 1,
-                                        .step = 0.05,
-                                        .hint = "0 measured .. 1 cartoon: follow-through and exaggeration"};
+constexpr toolkit::SliderSpec styleSpec{
+    .label = "Style",
+    .minimum = 0,
+    .maximum = 1,
+    .step = 0.05,
+    .hint = "0 measured .. 1 cartoon. Stride, climb, bat swing and follow-through."};
 constexpr std::array<std::string_view, 3> rateLabels{"1×", "¼×", "1/10×"};
 constexpr std::array<double, 3> rates{1, 0.25, 0.1};
 constexpr double demoSeconds = 8.5; // the demo's run, then it starts again

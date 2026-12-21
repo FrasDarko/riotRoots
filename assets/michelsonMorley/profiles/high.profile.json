@@ -1,0 +1,15 @@
+{
+  "schema": "michelson-morley.profile/1",
+  "id": "high",
+  "name": "High",
+  "base": "high",
+  "step": 0,
+  "transfer": true,
+  "memoryBytes": null,
+  "output": [
+    960,
+    540
+  ],
+  "marginM": 2.0,
+  "budgetOrigin": "local"
+}

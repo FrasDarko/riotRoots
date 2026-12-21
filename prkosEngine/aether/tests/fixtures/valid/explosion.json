@@ -1,0 +1,47 @@
+{
+  "schema": "prkos.aether.effect/1",
+  "id": "explosion",
+  "name": "Small explosion",
+  "origin": "aether test fixture",
+  "parameters": [
+    {"name": "power", "unit": "relative", "default": 1, "min": 0, "max": 4, "interpolation": "linear"}
+  ],
+  "textures": [
+    {"id": "fireball", "path": "effects/textures/fireball.png", "columns": 4, "rows": 2, "first": 2, "frames": 5,
+     "colourSpace": "srgb", "alpha": "straight", "padding": 2}
+  ],
+  "emitters": [
+    {
+      "id": "fire",
+      "bursts": [{"at": 0, "count": 1}],
+      "particle": {"lifetime": 0.6, "size": {"param": "power", "scale": 1.2, "offset": 0.4}},
+      "render": {"kind": "sprite", "texture": "fireball", "group": "soft", "layer": "inside",
+                 "animation": {"clock": "lifetime", "end": "once", "interpolate": true},
+                 "emission": {"from": "luminance", "scale": 2}, "bloomScale": 0.5}
+    },
+    {
+      "id": "debris",
+      "bursts": [{"at": 0, "count": [6, 10]}],
+      "particle": {"lifetime": [0.5, 1.2], "speed": [4, 9], "spreadDeg": 360, "acceleration": [0, 9.8],
+                   "collision": "bounce", "restitution": 0.4, "size": 0.05},
+      "render": {"kind": "sprite", "occlusion": "alpha"},
+      "events": [{"on": "death", "emitter": "embers", "count": [1, 3], "probability": 0.5}]
+    },
+    {
+      "id": "embers",
+      "spawnedOnly": true,
+      "particle": {"lifetime": [0.3, 0.8], "speed": [0.5, 1.5], "spreadDeg": 360, "size": 0.02,
+                   "colourOverLife": [[0, [6, 2, 0.5]], [1, [1, 0.1, 0]]]},
+      "render": {"kind": "sprite", "blend": "additive", "emission": "alpha"}
+    }
+  ],
+  "lights": [
+    {"id": "flash", "radius": 0.3, "colour": [1, 0.6, 0.3], "intensity": {"param": "power", "scale": 40},
+     "overTime": [[0, 1], [1, 0]], "duration": 0.4}
+  ],
+  "medium": [
+    {"kind": "puff", "radius": 1.2, "amount": 0.8},
+    {"kind": "shockwave", "radius": 4, "amount": 6, "speed": 25, "width": 0.6}
+  ],
+  "cost": {"priority": 1, "maxParticles": 64, "maxDepth": 1, "stopSeconds": 1}
+}

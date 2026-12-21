@@ -68,17 +68,21 @@ Pose applyStyle(const Body& body, const Tuning& tuning, const StyleTuning& style
         if (!state.position[i] || !(dtSeconds > 0)) {
             state.position[i] = target;
             state.velocity[i] = {};
-            out.joints[i] = target;
-            continue;
+        } else {
+            Vec3& x = *state.position[i];
+            Vec3& v = state.velocity[i];
+            for (int k = 0; k < 3; ++k) {
+                const math::Spring r = spring(x[k], v[k], target[k], f, zeta, std::min(dtSeconds, 0.1));
+                x[k] = r.x;
+                v[k] = r.v;
+            }
         }
-        Vec3& x = *state.position[i];
-        Vec3& v = state.velocity[i];
-        for (int k = 0; k < 3; ++k) {
-            const math::Spring r = spring(x[k], v[k], target[k], f, zeta, std::min(dtSeconds, 0.1));
-            x[k] = r.x;
-            v[k] = r.v;
-        }
-        out.joints[i] = x;
+        // A spring can carry a sprinting elbow past half a turn. After conversion
+        // to a quaternion this would clamp to the opposite end of the joint's range.
+        // Preserve the spring's momentum and constrain just the displayed angles.
+        const Vec3 p = *state.position[i];
+        const bool wraps = p.x * p.x + p.y * p.y >= 180 * 180 || std::abs(p.z) >= 180;
+        out.joints[i] = wraps ? rig::clampParams(body.bone(static_cast<Bone>(b)), p) : p;
     }
     // Hair: bends back when the body accelerates forward (the root's horizontal acceleration, m/s^2).
     const StyleTuning::Hair& hair = style.hair;

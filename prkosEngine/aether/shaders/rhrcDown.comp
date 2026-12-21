@@ -1,0 +1,92 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// R-HRC, one down level, gathered: each child record (length m) finds the parents (length 2m, offsets
+// 2o - 2 .. 2o + 2) that branch into it and sums what they pass on, so no two threads add to one record.
+// For a branch of weight w and q = w M:
+//     left child A:  I_L += w I_L,             I_R += w T_B I_R + q L_B
+//     right child B: I_L += w T_A I_L + q R_A, I_R += w I_R
+// A right child's parent starts a rows earlier: its row is y - a. At the top (2m = n) nothing comes in from
+// outside and the measure is rhrcTopMeasure. Dispatched once per level, m = n/2 down to 1, the down
+// records alternating between two buffers; matches Order::Gather of transfer.cpp.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0, std430) readonly buffer Up {
+    uvec4 up[];
+};
+layout(set = 0, binding = 1, std430) readonly buffer Parent {
+    float parentDown[]; // 7 floats a record; unused at the top
+};
+layout(set = 1, binding = 0, std430) writeonly buffer Child {
+    float childDown[];
+};
+layout(set = 2, binding = 0, std140) uniform Level {
+    ivec4 shape; // n, rows, m (child length), 1 when the parent is the top
+    ivec4 place; // child level offset in Up (records); unused; unused; unused
+};
+#include "rhrc.glsl"
+
+void readParent(int p, int d, int y, int m, int rows, out vec3 il, out vec3 ir, out float mm) {
+    if (shape.w == 1) {
+        il = vec3(0);
+        ir = vec3(0);
+        mm = rhrcTopMeasure(d, shape.x);
+        return;
+    }
+    const uint i = 7u * rhrcIndex(p, d, y, 2 * m, rows);
+    il = vec3(parentDown[i], parentDown[i + 1u], parentDown[i + 2u]);
+    ir = vec3(parentDown[i + 3u], parentDown[i + 4u], parentDown[i + 5u]);
+    mm = parentDown[i + 6u];
+}
+
+void main() {
+    const int n = shape.x, rows = shape.y, m = shape.z;
+    const int span = 2 * m + 1;
+    const uint id = gl_GlobalInvocationID.x;
+    if (id >= uint((n / m) * span * rows)) {
+        return;
+    }
+    const int y = int(id % uint(rows));
+    const int rest = int(id / uint(rows));
+    const int o = rest % span - m;
+    const int blk = rest / span;
+    const int p = blk / 2;
+    const bool leftChild = blk % 2 == 0;
+    vec3 il = vec3(0), ir = vec3(0);
+    float mm = 0.0;
+    // Invert rhrcBranches directly. For a fixed offset o there is at most one matching
+    // branch of each parent. Its sibling has offset d - o. Reject missing siblings at
+    // the boundary before applying the special weight of the two outer diagonals.
+    const int rightRow = rhrcMod(y + o, rows);
+    for (int j = -2; j <= 2; ++j) {
+        const int other = o + j;
+        if (abs(other) > m) {
+            continue;
+        }
+        const int d = 2 * o + j;
+        const float w = j == 0 ? (abs(o) == m ? 1.0 : 0.75) : (abs(j) == 1 ? 0.5 : 0.125);
+        const int py = leftChild ? y : rhrcMod(y - other, rows);
+        vec3 pl, pr;
+        float pm;
+        readParent(p, d, py, m, rows, pl, pr, pm);
+        vec3 l, r;
+        float t;
+        const int row = leftChild ? rightRow : py;
+        rhrcUnpack(up[uint(place.x) + rhrcIndex(blk ^ 1, other, row, m, rows)], l, r, t);
+        const float q = w * pm;
+        mm += q;
+        if (leftChild) {
+            il += w * pl;
+            ir += w * t * pr + q * l;
+        } else {
+            il += w * t * pl + q * r;
+            ir += w * pr;
+        }
+    }
+    const uint i = 7u * rhrcIndex(blk, o, y, m, rows);
+    childDown[i] = il.r;
+    childDown[i + 1u] = il.g;
+    childDown[i + 2u] = il.b;
+    childDown[i + 3u] = ir.r;
+    childDown[i + 4u] = ir.g;
+    childDown[i + 5u] = ir.b;
+    childDown[i + 6u] = mm;
+}

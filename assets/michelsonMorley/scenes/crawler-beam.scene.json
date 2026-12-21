@@ -1,0 +1,369 @@
+{
+  "schema": "michelson-morley.scene/1",
+  "id": "crawler-beam",
+  "name": "Crawler Beam",
+  "seed": 1,
+  "stepSeconds": 0.016666666666666666,
+  "durationSeconds": 8.0,
+  "marginM": 2.0,
+  "background": [
+    0.01,
+    0.012,
+    0.016
+  ],
+  "scaleNote": "the protagonist stand-in is 1.7 m tall; the leg is 6 cm thick",
+  "camera": {
+    "centre": [
+      0.0,
+      0.0
+    ],
+    "zoom": 1.0,
+    "viewport": [
+      1920,
+      1080
+    ]
+  },
+  "instances": [
+    {
+      "id": "lamp",
+      "effect": "crawler-lamp",
+      "position": [
+        1.25,
+        0.0
+      ],
+      "rotationDeg": 25.0,
+      "scale": 1.0,
+      "startSeconds": 0.0,
+      "end": {
+        "rule": "natural",
+        "seconds": 0.0
+      },
+      "parameters": {},
+      "parent": "crawler",
+      "onParentEnd": "stay"
+    }
+  ],
+  "obstacles": [
+    {
+      "id": "floor",
+      "name": "Floor",
+      "shape": {
+        "kind": "block",
+        "widthM": 24.0,
+        "heightM": 0.4,
+        "anchor": [
+          0.5,
+          0.0
+        ]
+      },
+      "position": [
+        0.0,
+        2.6
+      ],
+      "rotationDeg": 0.0,
+      "visible": true,
+      "enabled": true,
+      "locked": true,
+      "roles": {
+        "rhrcOccluder": true,
+        "transmission": 0.0,
+        "collision": true,
+        "frontMask": false,
+        "cast3DShadows": false
+      },
+      "colour": [
+        0.22,
+        0.22,
+        0.23
+      ]
+    },
+    {
+      "id": "crawler",
+      "name": "Crawler",
+      "shape": {
+        "kind": "polygon",
+        "vertices": [
+          [
+            -1.3,
+            -0.35
+          ],
+          [
+            -0.6,
+            -0.65
+          ],
+          [
+            0.7,
+            -0.6
+          ],
+          [
+            1.25,
+            -0.2
+          ],
+          [
+            1.3,
+            0.25
+          ],
+          [
+            0.6,
+            0.45
+          ],
+          [
+            -1.1,
+            0.4
+          ]
+        ]
+      },
+      "position": [
+        -5.0,
+        -1.0
+      ],
+      "rotationDeg": 0.0,
+      "visible": true,
+      "enabled": true,
+      "locked": false,
+      "roles": {
+        "rhrcOccluder": true,
+        "transmission": 0.0,
+        "collision": true,
+        "frontMask": false,
+        "cast3DShadows": false
+      },
+      "colour": [
+        0.12,
+        0.11,
+        0.1
+      ],
+      "note": "stand-in shape of the Crawler, not its model"
+    },
+    {
+      "id": "leg",
+      "name": "Thin leg",
+      "shape": {
+        "kind": "segment",
+        "from": [
+          0.2,
+          0.4
+        ],
+        "to": [
+          0.7,
+          3.6
+        ],
+        "thicknessM": 0.06
+      },
+      "position": [
+        0.0,
+        0.0
+      ],
+      "rotationDeg": 0.0,
+      "parent": "crawler",
+      "visible": true,
+      "enabled": true,
+      "locked": false,
+      "roles": {
+        "rhrcOccluder": true,
+        "transmission": 0.0,
+        "collision": true,
+        "frontMask": false,
+        "cast3DShadows": false
+      },
+      "colour": [
+        0.12,
+        0.11,
+        0.1
+      ],
+      "note": "stand-in leg of the Crawler"
+    },
+    {
+      "id": "pillar",
+      "name": "Pillar",
+      "shape": {
+        "kind": "block",
+        "widthM": 0.6,
+        "heightM": 4.0,
+        "anchor": [
+          0.5,
+          1.0
+        ]
+      },
+      "position": [
+        1.5,
+        2.6
+      ],
+      "rotationDeg": 0.0,
+      "visible": true,
+      "enabled": true,
+      "locked": false,
+      "roles": {
+        "rhrcOccluder": true,
+        "transmission": 0.0,
+        "collision": true,
+        "frontMask": false,
+        "cast3DShadows": false
+      },
+      "colour": [
+        0.32,
+        0.33,
+        0.35
+      ]
+    },
+    {
+      "id": "protagonist",
+      "name": "Protagonist",
+      "shape": {
+        "kind": "polygon",
+        "vertices": [
+          [
+            -0.1,
+            -1.7
+          ],
+          [
+            0.1,
+            -1.7
+          ],
+          [
+            0.16,
+            -1.5
+          ],
+          [
+            0.1,
+            -1.4
+          ],
+          [
+            0.27,
+            -1.3
+          ],
+          [
+            0.3,
+            -0.85
+          ],
+          [
+            0.17,
+            -0.85
+          ],
+          [
+            0.16,
+            0.0
+          ],
+          [
+            -0.16,
+            0.0
+          ],
+          [
+            -0.17,
+            -0.85
+          ],
+          [
+            -0.3,
+            -0.85
+          ],
+          [
+            -0.27,
+            -1.3
+          ],
+          [
+            -0.1,
+            -1.4
+          ],
+          [
+            -0.16,
+            -1.5
+          ]
+        ]
+      },
+      "position": [
+        4.0,
+        2.6
+      ],
+      "rotationDeg": 0.0,
+      "visible": true,
+      "enabled": true,
+      "locked": false,
+      "roles": {
+        "rhrcOccluder": true,
+        "transmission": 0.0,
+        "collision": true,
+        "frontMask": false,
+        "cast3DShadows": false
+      },
+      "colour": [
+        0.2,
+        0.16,
+        0.14
+      ],
+      "note": "stand-in shape of the protagonist (1.7 m tall), not her model"
+    }
+  ],
+  "lights": [],
+  "fog": {
+    "visible": true,
+    "simulate": true,
+    "medium": {
+      "wind": [
+        0.0,
+        0.0
+      ],
+      "swirl": 0.0,
+      "swirlSizeM": 3.0,
+      "swirlSeconds": 8.0,
+      "pushFade": 1.5,
+      "decay": 0.05,
+      "maxDensity": 50.0,
+      "atmosphere": 0.3,
+      "atmosphereGradient": 0.0,
+      "atmosphereReferenceY": 0.0,
+      "seed": 1
+    },
+    "look": {
+      "sigmaView": 1.2,
+      "depthM": 1.0,
+      "sigmaPlane": 1.2,
+      "ambient": [
+        0.015,
+        0.018,
+        0.022
+      ],
+      "scatterColour": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "scatterGain": 1.0,
+      "bloomScale": 0.0
+    }
+  },
+  "tracks": [
+    {
+      "id": "crawler-walk",
+      "target": "obstacle",
+      "object": "crawler",
+      "property": "position",
+      "loopSeconds": 8.0,
+      "keys": [
+        {
+          "at": 0.0,
+          "value": [
+            -5.0,
+            -1.0
+          ],
+          "ease": "smooth"
+        },
+        {
+          "at": 4.0,
+          "value": [
+            2.5,
+            -1.0
+          ],
+          "ease": "smooth"
+        },
+        {
+          "at": 8.0,
+          "value": [
+            -5.0,
+            -1.0
+          ]
+        }
+      ]
+    }
+  ],
+  "events": []
+}

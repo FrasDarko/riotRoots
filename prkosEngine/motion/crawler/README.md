@@ -33,7 +33,8 @@ input.steerX = stick.x;                             // -1..1 each, y downwards a
 input.steerY = stick.y;
 input.letGo = dropHeld;
 input.speed = 75;                                   // units per second
-input.gravity = 2200;                               // the game's, used while it falls
+input.gravity = 2200;                               // the game's, used in flight
+input.jumpHeight = running && jumpPressed ? 60 : 0; // world units, one step per press
 input.maxFallSpeed = 1100;
 const Pose& pose = step(rig, state, input);
 
@@ -59,6 +60,36 @@ rider's `seat`, whether it is `attached` or in the `air`, its `speed`, the gait,
 (`way`, `wayCount`), and for each leg the hip, coxa end, knee, ankle and foot, the surface normal under
 the foot, how far the claws are spread (`grip`) and whether the foot stands, swings or hangs.
 
+## Running and gripping
+
+The game decides when the run-up is fast enough and requests a jump with `StepInput::jumpHeight`.
+A moving crawler on a floor crouches into its last stride, lifts the leading pair of legs and pushes
+off with the trailing pair. It keeps its horizontal speed and rises by the requested height under
+gravity. Its legs fold on the way up and reach for a landing as it comes down. A request in mid-air,
+on a wall or under a ceiling is ignored. Use `letGo` to drop from a wall or ceiling.
+
+Set `Tuning::drive.adaptiveGait` to enable running. The drive samples the connected surface
+from the trailing feet through the braking distance. The sampling grid follows the previous
+surface tangent so the case can rock independently. A straight incline, wall or ceiling
+allows the same speed as a floor. A change of direction shortens the stance and reduces
+the approach speed according to curvature and the room left to brake.
+
+On a clear surface `StepInput::profile` can supply a controller's running and braking speeds
+for the tick, together with the maximum for the preview. The steering keeps its direction
+around corners while the input is held. Without the profile the drive uses acceleration
+and braking directly.
+
+`gaitParams` with `GaitOptions::openGround` describes the run. The diagonal pairs separate
+into a gallop. The fore pair catches the case after the hind push on a floor. On walls and
+ceilings the four legs stagger their exchanges to keep at least one claw planted. Anchors
+stay on the level during stance. Swinging feet travel relative to the moving body and
+adjust their landings as the drive changes direction.
+
+At a sharp corner, step or gap the legs seek individual holds. Available step length and
+swing duration set the speed of a two-foot transfer. A turn or an opening increases the
+distance the legs must cover. The rise of the body counts towards its travel for the tick.
+A machine that cannot grip vertical surfaces stops before an unsupported drop.
+
 ## Units and frames
 
 World lengths are game units of 4 cm, y downwards, z away from the viewer; there are 25 units in a
@@ -71,18 +102,15 @@ foot at depth z stands where its drawn point meets the profile.
 
 Ported from the animation prototype's `src/crawler/crawler.js` (repository `playerMagic`, commit
 b108712): `build`, `gaitParams`, `create`, `place`, `step` and everything they use. Its drawing
-(palette, look, projection to the screen) is not here. The rig and the gait agree with the prototype
-bit for bit (`engine.crawler.rig`); the motion agrees to 1e-9 on recorded runs
-(`engine.crawler.floor`, `.shapes`, `.walls`, `.slabs`, `.steps`, `.fall`), up to the steps where the
-prototype itself is discontinuous. The tests' header in `prkosEngine/tests/motion/crawlerMotionTests.cpp`
-says where those are and what is checked after them.
+(palette, look, projection to the screen) is not here. The original rig and gripping gait are checked by
+`engine.crawler.rig`. The recorded runs cover floors, shapes, walls, slabs, stairs and falls.
+The two drops with wall grip disabled now check approach, support, stopping and backing away.
+`game.play.crawler` exercises the running controller, including its transitions on the practice course.
 
-Kept from the prototype as it is:
+The following details apply to the gripping gait.
 
 - The drive turns its velocity toward the wanted one at the braking rate only when the wanted speed is
-  lower than the present one. Going at the speed asked, the two are equal but for their rounding, so
-  which rate a turn of direction gets (a corner, a reversal) can differ between two runs that differ
-  in their last digit. Both rates give a walk that looks right.
+  lower than the present one.
 - A step of zero length returns the last pose, also right after `place`; the pose at the new place
   comes with the next step of a positive length.
 - `place` puts the body and its feet somewhere else but does not clear every memory of the last walk

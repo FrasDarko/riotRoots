@@ -136,11 +136,22 @@ GaitParams gaitParams(const Rig& rig, double speedMps, const GaitOptions& option
     const double lamA = gait.strideFactor * std::pow(std::max(Fr, 1e-9), gait.strideExponent) * h * 100;
     double Tst = v > 1e-4 ? std::min(stepMax, std::max(0.0, lamA - 100 * v * Tsw0)) / (100 * v)
                           : std::numeric_limits<double>::infinity();
-    const double Tsw = std::min(Tsw0, Tst);
+    double Tsw = std::min(Tsw0, Tst);
     double T = Tst + Tsw;
     if (T > Tmax) {
         T = Tmax;
         Tst = T - Tsw;
+    }
+
+    // On continuous ground the legs may leave in pairs. Give the swinging leg time to
+    // fold and reach forward as the stance shortens. At full speed one cycle is about
+    // 0.25 s at size one, with 0.075 s of purchase and a short suspension.
+    if (options.openGround && v > 1e-4) {
+        const double purchase = std::min(0.97 * rig.reachCm, 1.62 * stepMax);
+        const double period = std::max(0.25 * std::sqrt(rig.size), 1.6 * Tsw0);
+        Tst = std::min(std::max(Tst, Tsw0), purchase / (100 * v));
+        Tsw = std::max(Tsw0, period - Tst);
+        T = Tst + Tsw;
     }
 
     // The lag is no less than the swing's share: two legs are up at once only when they are diagonal
@@ -149,6 +160,7 @@ GaitParams gaitParams(const Rig& rig, double speedMps, const GaitOptions& option
     GaitParams out;
     out.froude = Fr;
     out.trotBlend = math::smoothstep((gait.dutyWalk - duty) / (gait.dutyWalk - gait.dutyTrot));
+    out.gallopBlend = options.openGround ? math::smoothstep((0.5 - duty) / 0.12) : 0;
     out.dutyFactor = duty;
     out.lag = math::clamp(1 - duty, gait.lagWalk, gait.lagTrot);
     out.strideCm = 100 * v * T;
@@ -159,6 +171,9 @@ GaitParams gaitParams(const Rig& rig, double speedMps, const GaitOptions& option
     // Standing, its feet are put back under it one at a time, each its swing and a pause after it.
     out.restCycleSeconds = Tsw0 / (1 - gait.dutyWalk);
     out.kind = duty >= 0.745 ? GaitKind::Crawl : duty > 0.6 ? GaitKind::Walk : GaitKind::Trot;
+    if (out.gallopBlend > 0) {
+        out.kind = GaitKind::Gallop;
+    }
     return out;
 }
 

@@ -1,6 +1,6 @@
 # Architecture
 
-The workspace holds four products. Each one only knows what is below it.
+The workspace holds five products. Each one only knows what is below it.
 
 ```
 ┌──────────────────┐  ┌───────────────────┐  ┌───────────────────────┐
@@ -27,9 +27,12 @@ The workspace holds four products. Each one only knows what is below it.
 - **Seed & Sprocket** loads the same level documents, runs the same generators and adds gameplay.
 - **Puppetworks** is the workbench for characters. It links the game's play rules and shows them;
   it adds none.
+- **MichelsonMorley** (`michelsonMorley/`, not drawn above: it stands on the engine and the toolkit
+  like Foundry) is the workbench of Aether effects. It edits the effect files the engine's `aether`
+  module loads and runs them on that module; it holds none of its rules.
 
-Foundry and the game never include each other; nothing includes Puppetworks. What all need lives in
-the engine, and what only the two tools need (Dear ImGui and widgets) in `toolkit/`.
+Foundry and the game never include each other; nothing includes Puppetworks or MichelsonMorley. What
+all need lives in the engine, and what only the tools need (Dear ImGui and widgets) in `toolkit/`.
 
 ## One idea carries the whole design
 
@@ -87,7 +90,8 @@ the table below on every test run.
 | playground | `procgen/playground/` | test levels laid out in shares of what a character was measured to do | core, geometry, profile, buildings | no |
 | level | `level/` | the level document (load, save, validate) and what is generated from it | core, geometry, terrain, buildings, profile, playground | no |
 | sokrat | `sokrat/` | decides what of a large scene is prepared when, and what stands in while it is late | core, geometry | no |
-| render | `render/` | GPU renderer: terrain tiles, buildings, 3D models | sokrat, terrain, terrainPaint, buildings, terrainContact, model (and math), geometry, core | yes |
+| aether | `aether/` | particles, fog and light through the medium (R-HRC): effect files, the simulation, the GPU plan and its CPU reference | core, math, geometry | no |
+| render | `render/` | GPU renderer: terrain tiles, buildings, 3D models, Aether's passes | sokrat, aether, terrain, terrainPaint, buildings, terrainContact, model (and math), geometry, core | yes |
 | runtime | `runtime/` | glue: from a generated level to a drawable scene | level, render and what they use | no |
 | platform | `platform/` | window, GPU device, input devices, asset folder (thin SDL wrappers) | core, geometry, input | yes |
 
@@ -149,7 +153,7 @@ tested without opening a window. Everything else is presentation and may be rewo
 touching it. `editor/`, `view/`, `ui/` and `graphics/` build into the `foundry_editor` library, so the
 interface test links the same editor as the program. `foundry/README.md` walks through a frame.
 
-Dear ImGui is linked by the tools only (Foundry and Puppetworks, through `toolkit/`).
+Dear ImGui is linked by the tools only (Foundry, Puppetworks and MichelsonMorley, through `toolkit/`).
 
 ## Seed & Sprocket
 
@@ -192,6 +196,26 @@ without UI code) and views a rig pose by pose. It has no rules of its own: what 
 what the game plays. `toolkit/` is shared with Foundry; its logic (`prkos_toolkit_core`) is
 head-less and tested.
 
+## MichelsonMorley
+
+```
+michelsonMorley/
+  studio/     documents, saving and reloading, the catalog, preview scenes, obstacles and masks, the
+              clock, the preview run on Aether, profiles, comparisons, measurements   ← head-less, unit-tested
+  view/       pictures decoded for Aether, preview images on the window
+  panels/     one file per panel or bar, one per workspace (Effect, Scene, Lighting, Performance)
+  app/        main(): options, the window and its frame loop, the workbench that wires the studio
+  tests/      studio tests and interface smoke tests
+```
+
+It edits `assets/effects/*.json` as text, so a change keeps every other byte of the file, and plays them
+on `prkos::aether` (its library, simulation, planner and CPU reference of the light transport) in
+preview scenes of its own (`assets/michelsonMorley/`). The preview is drawn by the CPU reference or by
+Aether's GPU passes (`prkos::render::AetherGpu`, on a device of its own, with fence times); 3D shadows and
+the game's renderer are not connected, and the window says so where they would be. `michelson-morley
+--gpu-report <folder>` writes a performance page of both renderers over the preview scenes.
+`michelsonMorley/README.md` lists what it reads and what it does not show.
+
 ## Assets
 
 All media lives in `assets/`; code never embeds it.
@@ -204,6 +228,8 @@ assets/
   items/        skins of things characters hold (the bat)
   seeds/        seed kinds (data)
   courses/      Puppetworks' test courses
+  effects/      Aether effects and their pictures
+  michelsonMorley/  MichelsonMorley's preview scenes, quality profiles and templates
   licenses/     licence texts of bundled third-party material
   history/      screenshots and studies of earlier phases          (not shipped)
 ```

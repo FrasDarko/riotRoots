@@ -3,7 +3,8 @@
 /// @details `Stepper` lives for one call of `step`. Its stages run in the order of `run` and each reads
 /// what the earlier ones left in the members below; nothing here outlives the step. The stages are
 /// spread over stepDrive.cpp (steering, the way ahead, the drive), stepBody.cpp (holding on, the body,
-/// its springs, the clock), stepFeet.cpp (the feet) and step.cpp (the legs and the pose).
+/// its springs, the clock), stepFeet.cpp (gripping and claw motion), stepRun.cpp (open ground)
+/// and step.cpp (the legs and the pose).
 #pragma once
 #include "foothold.hpp"
 #include "frames.hpp"
@@ -69,6 +70,7 @@ private:
     // ---- stepDrive.cpp
     void takeSteering();
     void drive();
+    void updateGait();
     Ghost ghost(Vec2 centre, double roll) const;
     Travel travel(double v0, double vWanted, double time) const;
     double halfStance(double speed) const;
@@ -77,7 +79,45 @@ private:
     std::optional<Vec2> wayDirection() const;
     void wayAhead();
 
+    // ---- stepRun.cpp
+    // A height strip on a fixed grid along the nearest world axis. For a wall
+    // we sample vertically, for a ceiling we sample with both axes reversed.
+    // The rear half covers the trailing leg, the front also covers braking.
+    struct Track {
+        static constexpr double spacing = 2;
+        static constexpr int rear = 56;
+        static constexpr int front = 144;
+        std::array<double, rear + front + 1> y;
+        Vec2 axis{1, 0};
+        Vec2 down{0, 1};
+        Vec2 local(Vec2 p) const {
+            return {math::dot(p, axis), math::dot(p, down)};
+        }
+        Vec2 world(Vec2 p) const {
+            return axis * p.x + down * p.y;
+        }
+        double origin = 0;
+        double direction = 1;
+        int first = 0;
+        int last = 0;
+
+        double height(double x) const;
+        double grade(double x, double halfSpan) const;
+        double sample(int index) const {
+            return y[static_cast<std::size_t>(rear + index)];
+        }
+    };
+    void traceGround(double span, double ride, double look);
+    double paceLimit(double span, double clear, double requested, double decel);
+    void fitGround(double span, double ride);
+    void checkGround();
+    void runOnGround();
+    void strideFeet();
+    double strideOffset(std::size_t leg) const;
+    Vec2 groundAt(double along) const;
+
     // ---- stepBody.cpp
+    void tryJump();
     void holdOn();
     void moveBody();
     void fall();
@@ -89,11 +129,13 @@ private:
     std::size_t standing() const;
 
     // ---- stepFeet.cpp
+    void gatherFeet();
     void moveFeet();
     void curlClaws();
     Vec3 ankleOver(Vec3 foot, Vec2 normal) const;
     Vec3 outOfFold(std::size_t leg, Vec3 foot, Vec2 normal) const;
     Aim aim(std::size_t leg, double timeLeft, const Vec3* keep);
+    double reachMargin(std::size_t leg, Vec2 direction) const;
     bool atLimit(std::size_t leg, Vec3 foot, Vec2 normal, bool farOnly) const;
     void startSwing(std::size_t leg, double swingSeconds, const Aim& target);
     bool inLevel(Vec3 point) const;
@@ -133,6 +175,14 @@ private:
     Vec2 steer_; ///< Unit, or zero when nothing is pointed.
 
     // The drive.
+    Track track_;
+    double bend_ = 0; ///< A tighter stance over a crest or a hollow.
+    double rollAhead_ = 0;
+    double transferSpeed_ = 0;          ///< Distance a planted pair can cover in one swing, per second.
+    Vec2 ground_;                       ///< Ground directly below the centre at the start of this tick.
+    Vec2 tangent_;                      ///< Unit tangent in the direction of the front legs.
+    std::optional<double> groundLimit_; ///< Speed allowing a return to grip before an obstacle.
+    double advance_ = 0;                ///< Signed travel along that tangent during the tick.
     bool hasWay_ = false;
     Way way_;
     bool capped_ = false;     ///< Stopped at the way's end.

@@ -85,16 +85,17 @@ struct Rig {
 /// @brief Build the rig of a machine of the given dimensions.
 Rig build(const Dimensions& dimensions, const Tuning& tuning = {});
 
-/// @brief Which of the three gaits a duty factor is.
-enum class GaitKind : std::uint8_t { Crawl, Walk, Trot };
+/// @brief The pattern of contacts in one cycle.
+enum class GaitKind : std::uint8_t { Crawl, Walk, Trot, Gallop };
 
 /// @brief The gait at one speed.
 struct GaitParams {
-    double froude = 0;     ///< v^2 / (g h), h the hip height.
-    double trotBlend = 0;  ///< 0 in the crawl, 1 in the trot.
-    double dutyFactor = 0; ///< The share of a cycle a foot stands.
-    double lag = 0;        ///< A leading leg's lift-off after the trailing one on its side, of a cycle.
-    double strideCm = 0;   ///< The body's travel in one cycle.
+    double froude = 0;      ///< v^2 / (g h), h the hip height.
+    double trotBlend = 0;   ///< 0 in the crawl, 1 in the trot.
+    double gallopBlend = 0; ///< From diagonal pairs to staggered hind and fore pairs on open ground.
+    double dutyFactor = 0;  ///< The share of a cycle a foot stands.
+    double lag = 0;         ///< A leading leg's lift-off after the trailing one on its side, of a cycle.
+    double strideCm = 0;    ///< The body's travel in one cycle.
     double cycleSeconds = 0;
     double longestCycleSeconds = 0; ///< The cycle no speed goes below; slower, the steps shorten.
     double stanceSeconds = 0;
@@ -108,10 +109,12 @@ struct GaitParams {
 struct GaitOptions {
     double swingSeconds = 0; ///< The swing's time at size 1.
     double stepShare = 0;    ///< The stance's longest travel, of the reach.
+    bool openGround = false; ///< Allow a running stride on a verified strip of surface.
 };
 
 /// @brief The gait the rig walks at `speedMps` metres per second: the stride by dynamic similarity, the
-/// swing's time fixed, the stance no longer than the legs' room.
+/// swing time and the stance limited by the legs' room. On open ground the stance can
+/// shorten past half a cycle to allow suspension.
 GaitParams gaitParams(const Rig& rig, double speedMps, const GaitOptions& options = {});
 
 } // namespace prkos::crawler

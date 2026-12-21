@@ -13,7 +13,8 @@
 ///   seedAndSprocket::stage::Machines machines(prkos::platform::assetRoot(), painter);    // painter may be
 ///   null machines.rebuild(session.crawler(0).rig());                                // loads the first skin
 ///   seedAndSprocket::stage::Placement placed;
-///   machines.dress(session.crawler(0).pose(), placed);                         // every frame, per Crawler
+///   machines.dress(session.crawler(0).drawnPose(), placed);                         // every frame, per
+///   Crawler
 ///   // painter->drawModels(placed.instances(), ...)
 /// @endcode
 #pragma once

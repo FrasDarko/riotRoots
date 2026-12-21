@@ -67,6 +67,16 @@ struct FootState {
     };
     std::optional<Snap> snap;
 
+    /// A running swing in the moving ground frame. Offsets and speeds along the tangent.
+    struct Stride {
+        double from = 0;
+        double liftSpeed = 0;
+        double to = 0;
+        double landSpeed = 0;
+        double rate = 1;
+    };
+    std::optional<Stride> stride;
+
     std::optional<double> pendingPhase;     ///< The clock when its turn to lift came, while it waits.
     std::optional<double> touchdownSeconds; ///< When it last came down from a swing.
     double touchdownSpeed = 0;              ///< The body's speed then, u/s.
@@ -93,15 +103,25 @@ struct State {
     math::Vec2 centre;        ///< The case's centre as its feet's fit and the drive put it (no springs).
     math::Vec2 fitVelocity;   ///< The spring that takes the centre onto the fit.
     math::Vec2 driveVelocity; ///< The velocity the steering drives it at.
-    math::Vec2 fallVelocity;  ///< Its velocity while it falls.
-    math::Spring height;      ///< Offset along the body's up: the sag and the crouch.
-    math::Spring roll;        ///< The body's roll in the picture plane, rad.
-    double rollTarget = 0;    ///< The roll its feet's fit asks for.
-    math::Spring swayAlong;   ///< The crawl's shift along the body.
-    math::Spring swayDepth;   ///< And in depth.
-    math::Spring inertia;     ///< The shift against the steering's acceleration.
-    math::Spring facing;      ///< Degrees: 0 toward the +x end, -180 toward the other.
-    double direction = 1;     ///< +1 going toward the +x end, -1 toward the other. Kept across `place`.
+    math::Vec2 fallVelocity;  ///< Its velocity in flight.
+    /// Gather the legs under the moving case, then push against the same footholds.
+    struct Jump {
+        static constexpr double gatherSeconds = 0.10;
+        static constexpr double crouchSeconds = 0.065;
+        double seconds = -gatherSeconds; ///< Relative to the start of ballistic travel.
+        double speed = 0;                ///< Initial upward speed.
+        double run = 0;                  ///< Horizontal speed at the press.
+        std::array<std::optional<math::Vec2>, legCount> footholds;
+    };
+    std::optional<Jump> jump;
+    math::Spring height;    ///< Offset along the body's up: the sag and the crouch.
+    math::Spring roll;      ///< The body's roll in the picture plane, rad.
+    double rollTarget = 0;  ///< The roll its feet's fit asks for.
+    math::Spring swayAlong; ///< The crawl's shift along the body.
+    math::Spring swayDepth; ///< And in depth.
+    math::Spring inertia;   ///< The shift against the steering's acceleration.
+    math::Spring facing;    ///< Degrees: 0 toward the +x end, -180 toward the other.
+    double direction = 1;   ///< +1 going toward the +x end, -1 toward the other. Kept across `place`.
     bool air = false;
     double offSupportSeconds = 0; ///< How long too few feet have held.
     double noGripSeconds = 0;     ///< Time left in which the feet hold nothing, after letting go.
@@ -116,8 +136,10 @@ struct State {
 
     // The clock.
     double timeSeconds = 0;
-    double phase = 0;     ///< The gait's clock, cycles.
-    bool running = false; ///< The clock ran in the last step.
+    double phase = 0;        ///< The gait's clock, cycles.
+    double terrainSpeed = 0; ///< Speed permitted by upcoming bends and obstacles.
+    bool striding = false;   ///< The previous step had continuous ground for a running stride.
+    bool running = false;    ///< The clock ran in the last step.
     double gearTurns = 0;
     double gearRate = 0;
     std::optional<math::Vec3> lastPosition; ///< The drawn centre of the last step.

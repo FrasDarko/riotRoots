@@ -23,6 +23,10 @@ Capabilities capabilitiesOf(const play::SessionTuning& tuning, play::CharacterKi
     out.widthM = rig.widthCm / 100;
     out.speed = tuning.crawler.speed / perMetre;
     out.slowSpeed = tuning.crawler.slowSpeed / perMetre;
+    if (out.speed > out.slowSpeed && tuning.crawler.jumpHeight > 0 &&
+        tuning.batter.model.params.gravity > 0) {
+        out.jumpHeightM = tuning.crawler.jumpHeight / perMetre;
+    }
     out.clingDeg = tuning.crawler.clingDeg;
     return out;
 }

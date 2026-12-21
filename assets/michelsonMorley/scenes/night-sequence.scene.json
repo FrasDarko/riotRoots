@@ -1,0 +1,321 @@
+{
+  "schema": "michelson-morley.scene/1",
+  "id": "night-sequence",
+  "name": "Night Sequence",
+  "seed": 1,
+  "stepSeconds": 0.016666666666666666,
+  "durationSeconds": 9.0,
+  "marginM": 2.0,
+  "background": [
+    0.004,
+    0.005,
+    0.012
+  ],
+  "scaleNote": "ten explosions 1.2 m apart, 0.6 s apart; the Crawler is about 2.6 m long",
+  "camera": {
+    "centre": [
+      0.0,
+      0.0
+    ],
+    "zoom": 1.0,
+    "viewport": [
+      1920,
+      1080
+    ]
+  },
+  "instances": [
+    {
+      "id": "lamp",
+      "effect": "crawler-lamp",
+      "position": [
+        1.25,
+        0.0
+      ],
+      "rotationDeg": 15.0,
+      "scale": 1.0,
+      "startSeconds": 0.0,
+      "end": {
+        "rule": "natural",
+        "seconds": 0.0
+      },
+      "parameters": {},
+      "parent": "crawler",
+      "onParentEnd": "stay"
+    },
+    {
+      "id": "furnace",
+      "effect": "furnace-burst",
+      "position": [
+        -5.4,
+        1.8
+      ],
+      "rotationDeg": 0.0,
+      "scale": 1.0,
+      "startSeconds": 0.5,
+      "end": {
+        "rule": "stopAt",
+        "seconds": 0.4
+      },
+      "parameters": {},
+      "repeat": {
+        "count": 10,
+        "intervalSeconds": 0.6,
+        "offset": [
+          1.2,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": "sparks",
+      "effect": "spark-burst",
+      "position": [
+        -5.4,
+        1.6
+      ],
+      "rotationDeg": 0.0,
+      "scale": 1.0,
+      "startSeconds": 0.55,
+      "end": {
+        "rule": "natural",
+        "seconds": 0.0
+      },
+      "parameters": {},
+      "repeat": {
+        "count": 10,
+        "intervalSeconds": 0.6,
+        "offset": [
+          1.2,
+          0.0
+        ]
+      }
+    }
+  ],
+  "obstacles": [
+    {
+      "id": "floor",
+      "name": "Floor",
+      "shape": {
+        "kind": "block",
+        "widthM": 24.0,
+        "heightM": 0.4,
+        "anchor": [
+          0.5,
+          0.0
+        ]
+      },
+      "position": [
+        0.0,
+        2.6
+      ],
+      "rotationDeg": 0.0,
+      "visible": true,
+      "enabled": true,
+      "locked": true,
+      "roles": {
+        "rhrcOccluder": true,
+        "transmission": 0.0,
+        "collision": true,
+        "frontMask": false,
+        "cast3DShadows": false
+      },
+      "colour": [
+        0.22,
+        0.22,
+        0.23
+      ]
+    },
+    {
+      "id": "crawler",
+      "name": "Crawler",
+      "shape": {
+        "kind": "polygon",
+        "vertices": [
+          [
+            -1.3,
+            -0.35
+          ],
+          [
+            -0.6,
+            -0.65
+          ],
+          [
+            0.7,
+            -0.6
+          ],
+          [
+            1.25,
+            -0.2
+          ],
+          [
+            1.3,
+            0.25
+          ],
+          [
+            0.6,
+            0.45
+          ],
+          [
+            -1.1,
+            0.4
+          ]
+        ]
+      },
+      "position": [
+        -2.0,
+        1.6
+      ],
+      "rotationDeg": 0.0,
+      "visible": true,
+      "enabled": true,
+      "locked": false,
+      "roles": {
+        "rhrcOccluder": true,
+        "transmission": 0.0,
+        "collision": true,
+        "frontMask": false,
+        "cast3DShadows": false
+      },
+      "colour": [
+        0.12,
+        0.11,
+        0.1
+      ],
+      "note": "stand-in shape of the Crawler, not its model"
+    }
+  ],
+  "lights": [
+    {
+      "id": "moon",
+      "name": "Moonlight",
+      "shape": "disc",
+      "position": [
+        -7.0,
+        -4.5
+      ],
+      "rotationDeg": 0.0,
+      "radiusM": 0.4,
+      "colour": [
+        0.55,
+        0.65,
+        1.0
+      ],
+      "intensity": 3.0,
+      "directional": false,
+      "apertureDeg": 180.0,
+      "housingM": 0.12,
+      "opaque": false,
+      "enabled": true
+    },
+    {
+      "id": "lantern",
+      "name": "Lantern",
+      "shape": "disc",
+      "position": [
+        5.0,
+        -0.5
+      ],
+      "rotationDeg": 0.0,
+      "radiusM": 0.1,
+      "colour": [
+        1.0,
+        0.7,
+        0.4
+      ],
+      "intensity": 6.0,
+      "directional": false,
+      "apertureDeg": 180.0,
+      "housingM": 0.12,
+      "opaque": false,
+      "enabled": true
+    },
+    {
+      "id": "strip",
+      "name": "Light strip",
+      "shape": "segment",
+      "position": [
+        -3.0,
+        -3.0
+      ],
+      "rotationDeg": 0.0,
+      "to": [
+        2.0,
+        0.0
+      ],
+      "radiusM": 0.05,
+      "colour": [
+        0.8,
+        0.3,
+        0.9
+      ],
+      "intensity": 2.0,
+      "directional": false,
+      "apertureDeg": 180.0,
+      "housingM": 0.12,
+      "opaque": false,
+      "enabled": true
+    }
+  ],
+  "fog": {
+    "visible": true,
+    "simulate": true,
+    "medium": {
+      "wind": [
+        0.4,
+        0.0
+      ],
+      "swirl": 0.5,
+      "swirlSizeM": 3.0,
+      "swirlSeconds": 8.0,
+      "pushFade": 1.5,
+      "decay": 0.05,
+      "maxDensity": 50.0,
+      "atmosphere": 0.35,
+      "atmosphereGradient": 0.0,
+      "atmosphereReferenceY": 0.0,
+      "seed": 1
+    },
+    "look": {
+      "sigmaView": 1.2,
+      "depthM": 1.0,
+      "sigmaPlane": 1.2,
+      "ambient": [
+        0.01,
+        0.012,
+        0.02
+      ],
+      "scatterColour": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "scatterGain": 1.0,
+      "bloomScale": 0.0
+    }
+  },
+  "tracks": [
+    {
+      "id": "crawler-walk",
+      "target": "obstacle",
+      "object": "crawler",
+      "property": "position",
+      "keys": [
+        {
+          "at": 0.0,
+          "value": [
+            -2.0,
+            1.6
+          ]
+        },
+        {
+          "at": 9.0,
+          "value": [
+            3.0,
+            1.6
+          ]
+        }
+      ]
+    }
+  ],
+  "events": []
+}

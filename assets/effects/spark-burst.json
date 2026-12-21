@@ -1,0 +1,32 @@
+{
+  "schema": "prkos.aether.effect/1",
+  "id": "spark-burst",
+  "name": "Spark Burst",
+  "origin": "michelson-morley",
+  "parameters": [
+    {"name": "rate", "unit": "1/s", "default": 120, "min": 0, "max": 600},
+    {"name": "heat", "unit": "relative", "default": 1, "min": 0, "max": 3, "interpolation": "smooth", "easeSeconds": 0.2}
+  ],
+  "textures": [{"id": "spark", "path": "effects/textures/spark.png"}],
+  "emitters": [
+    {
+      "id": "spray",
+      "shape": {"kind": "point"},
+      "duration": 0.5,
+      "rate": {"param": "rate", "scale": 1},
+      "particle": {
+        "lifetime": [0.3, 0.6],
+        "speed": [3, 6],
+        "directionDeg": -60,
+        "spreadDeg": 40,
+        "acceleration": [0, 9.8],
+        "drag": 0.5,
+        "size": 0.04,
+        "colourOverLife": [[0, [8, 5, 2]], [1, [2, 0.4, 0.1]]],
+        "emissionOverLife": [[0, 0.4], [1, 0]]
+      },
+      "render": {"kind": "sprite", "texture": "spark", "blend": "additive", "emission": "alpha"}
+    }
+  ],
+  "cost": {"priority": 3, "maxParticles": 200}
+}

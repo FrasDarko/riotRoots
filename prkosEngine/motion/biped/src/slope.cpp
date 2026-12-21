@@ -170,7 +170,10 @@ void SlopeFrame::trunk() {
     twSum = 0;
     for (const Segment& sg : segs) {
         const double q = phi - sg.n * Bd.lag;
-        const double sag = -Bd.sag * mv * sg.kS * push(q);
+        // Emphasise the push above the hips. The leg room fed back to the body's
+        // climb rhythm must not change when the visual style changes.
+        const double drive = sg.id == Pelvis ? 1 : 1 + 0.6 * in.styleLevel * kA;
+        const double sag = -Bd.sag * mv * sg.kS * push(q) * drive;
         add(sg.id, 0, sag);
         sagSum += sag;
         if (sg.id == Pelvis) {
@@ -213,7 +216,7 @@ void SlopeFrame::trunk() {
 // The arms swing with the legs, forward toward the slope as it steepens; the walk's swing below them by kA.
 void SlopeFrame::armsSwing() {
     const double am = lerpTable(C.arm, aP);
-    const double aa = lerpTable(C.armA, aP) * mv;
+    const double aa = lerpTable(C.armA, aP) * mv * (1 + 0.3 * in.styleLevel);
     const double el = lerpTable(C.elbow, aP);
     for (const Side s : sides) {
         const double c = std::cos(twoPi * (phi + (s == Side::Right ? 0.5 : 0)));
@@ -406,6 +409,9 @@ void slopeStart(const Body& body, const Tuning& tuning, SlopeState& st, const Sl
     fo.cheat = in.cheat;
     const Solved r = solve(body, pp, fo);
     SlopeFrom from;
+    if (in.gait && in.gait->vx) {
+        from.approachMs = std::abs(*in.gait->vx) / (100 * body.unitsPerCm());
+    }
     from.offset = {pp.root.x - in.previous->x, pp.root.y - in.previous->y, pp.root.z};
     // (the pelvis's speed, world: the trunk's wait starts from it)
     const std::optional<SlopeFrameBefore>& p2 = in.beforeThat;

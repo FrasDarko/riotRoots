@@ -5,7 +5,7 @@
 //   repeats       two runs give the same numbers and ways, bit for bit
 //   changes       one parameter changed changes what depends on it and nothing else
 //   impossible    what a tuning takes away is reported with a reason, and an incomplete profile is not saved
-//   capabilities  what the game reads off the tunings agrees with the measurements; the Crawler has no jump
+//   capabilities  measured batter abilities and the Crawler's own running jump
 // Usage: puppet_master_tests <rule>
 #include "puppetMaster/capabilities.hpp"
 #include "puppetMaster/measurement.hpp"
@@ -156,16 +156,20 @@ void impossible() {
 }
 
 void capabilities() {
-    const play::SessionTuning tuning;
+    play::SessionTuning tuning;
     const auto her = puppetMaster::capabilitiesOf(tuning, play::CharacterKind::Batter);
     const Analysis a = puppetMaster::analyse(tuning);
     require(std::abs(her.speed - a[Measure::RS].value) < .02 &&
                 std::abs(her.jumpHeightM.value_or(0) - a[Measure::JH].value) < .05 && her.wallJump &&
                 her.secondJumpHeightM.has_value(),
             "hers agree with the measurements");
+    tuning.crawler.jumpHeight = 1.5 * play::unitsPerMetre;
     const auto machine = puppetMaster::capabilitiesOf(tuning, play::CharacterKind::Crawler);
-    require(!machine.jumpHeightM && !machine.secondJumpHeightM && !machine.wallJump,
-            "the Crawler takes over no jump of hers");
+    require(machine.jumpHeightM == 1.5 && !machine.secondJumpHeightM && !machine.wallJump,
+            "the Crawler has its own running jump");
+    tuning.crawler.jumpHeight = 0;
+    require(!puppetMaster::capabilitiesOf(tuning, play::CharacterKind::Crawler).jumpHeightM,
+            "a disabled running jump is unavailable");
     require(machine.speed == tuning.crawler.speed / 25 && machine.clingDeg == 180 && machine.heightM > .3 &&
                 machine.widthM > machine.heightM / 2 && machine.heightM < 5,
             "and has its own size, speed and hold");

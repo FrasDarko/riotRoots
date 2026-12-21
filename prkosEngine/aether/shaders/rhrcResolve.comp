@@ -1,0 +1,36 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// R-HRC, the light a cell receives in one orientation: I_L + I_R summed over its three leaves, divided by
+// the cell size (so that a source of power P gives P / (2 pi r) at r metres). The first orientation writes
+// the light image, the second adds to it. One thread per cell of the image.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0, std430) readonly buffer Leaves {
+    float leafDown[]; // 7 floats a record: the down pass's last level
+};
+layout(set = 1, binding = 0, rgba16f) uniform image2D light;
+layout(set = 2, binding = 0, std140) uniform Orientation {
+    ivec4 shape; // n, rows, image width, image height
+    ivec4 place; // 1: main axis is the image's y; 1: add to what is there
+    vec4 scale;  // 1 / cell metres
+};
+#include "rhrc.glsl"
+
+void main() {
+    const ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    if (texel.x >= shape.z || texel.y >= shape.w) {
+        return;
+    }
+    const int along = place.x == 1 ? texel.y : texel.x;
+    const int across = place.x == 1 ? texel.x : texel.y;
+    vec3 sum = vec3(0);
+    for (int d = -1; d <= 1; d++) {
+        const uint i = 7u * rhrcIndex(along, d, across, 1, shape.y);
+        sum += vec3(leafDown[i], leafDown[i + 1u], leafDown[i + 2u]) +
+               vec3(leafDown[i + 3u], leafDown[i + 4u], leafDown[i + 5u]);
+    }
+    sum *= scale.x;
+    if (place.y == 1) {
+        sum += imageLoad(light, texel).rgb;
+    }
+    imageStore(light, texel, vec4(sum, 1.0));
+}
