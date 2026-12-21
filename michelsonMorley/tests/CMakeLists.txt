@@ -2,8 +2,8 @@
 #
 # Head-less (run by ctest): every MM_TEST case of the files below becomes its own test,
 # michelsonMorley.studio.<case>, found by reading the sources at configure time, so adding a case needs no
-# edit here. Interface (run by ctest, skipped without a desktop): the window for some frames, the version,
-# an unknown option refused.
+# edit here. Interface (run by ctest, skipped without a desktop): the window for some frames in each
+# workspace and in the scripted first flow, the version, an unknown option or demo refused.
 set(michelson_morley_test_files)
 file(GLOB michelson_morley_test_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*Tests.cpp")
 add_executable(michelson_morley_tests testing.cpp ${michelson_morley_test_files})
@@ -27,7 +27,19 @@ add_test(NAME michelsonMorley.version COMMAND michelson-morley --version)
 set_tests_properties(michelsonMorley.version PROPERTIES PASS_REGULAR_EXPRESSION "^michelson-morley ")
 add_test(NAME michelsonMorley.unknown-option COMMAND michelson-morley --no-such-option)
 set_tests_properties(michelsonMorley.unknown-option PROPERTIES WILL_FAIL TRUE)
-# The window for some frames, hidden. Skipped (exit code 77) where there is no desktop session.
-add_test(NAME michelsonMorley.gui.window COMMAND michelson-morley --frames 30 --hidden)
-set_tests_properties(michelsonMorley.gui.window PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+# The window for some frames in each workspace, hidden, with no session (nothing of the user's is read or
+# written). Skipped (exit code 77) where there is no desktop session. Run them one at a time on the CPU
+# Vulkan driver: ctest -L gui -j 1.
+foreach(workspace effect scene lighting performance)
+    add_test(NAME michelsonMorley.gui.${workspace}
+        COMMAND michelson-morley --no-session --hidden --frames 30 --workspace ${workspace})
+    set_tests_properties(michelsonMorley.gui.${workspace} PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+        RUN_SERIAL TRUE ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+endforeach()
+# The first flow scripted: open furnace-burst, Preview Solo, the flash, a parameter changed.
+add_test(NAME michelsonMorley.gui.effect-demo
+    COMMAND michelson-morley --no-session --hidden --frames 60 --demo effect)
+set_tests_properties(michelsonMorley.gui.effect-demo PROPERTIES SKIP_RETURN_CODE 77 LABELS gui RUN_SERIAL TRUE
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+add_test(NAME michelsonMorley.unknown-demo COMMAND michelson-morley --no-session --demo no-such-demo)
+set_tests_properties(michelsonMorley.unknown-demo PROPERTIES WILL_FAIL TRUE)

@@ -1,0 +1,54 @@
+/// @file
+/// @brief The window's panels and bars, each a free function that draws with Dear ImGui inside the region
+/// the shell gives it, reads the workbench's state and sends studio commands.
+/// @details Shared by every workspace: the top bar (menus, document tabs, the Save button naming the kind it
+/// saves, Aether's status, the workspace switch), the toolbar, the viewport (picture, its header, the tools),
+/// the transport bar, the status bar, the dialogs and the global shortcuts; the library (also usable by other
+/// workspaces) and the workspaces themselves (`makeEffectWorkspace`, the placeholders of the others in
+/// panels/workspaces.cpp). A panel's own state is only how it looks (scroll, open nodes, a search text).
+///
+/// @code
+///   drawTopBar(bench);                 // inside the main window's menu bar
+///   drawToolbar(bench);
+///   drawViewport(bench);               // inside the centre region
+///   drawTransport(bench);              // first row of the bottom strip
+///   drawStatusBar(bench);
+///   drawDialogs(bench);                // every frame: conflict, unsaved, diagnostics, recovery, errors
+///   handleShortcuts(bench);            // only when no text field has the keyboard
+/// @endcode
+#pragma once
+#include "app/viewportTool.hpp"
+#include "studio/document.hpp"
+
+#include <memory>
+#include <string>
+
+namespace michelsonMorley {
+class Workbench;
+
+void drawTopBar(Workbench& bench);
+void drawToolbar(Workbench& bench);
+void drawViewport(Workbench& bench);
+void drawTransport(Workbench& bench);
+void drawStatusBar(Workbench& bench);
+void drawDialogs(Workbench& bench);
+void handleShortcuts(Workbench& bench);
+/// @brief The library (02.1): search, filters, rows with kind, id, path, derived tags, status; double click
+/// opens; rows of effects are drag sources (`effectPayload`); New / Open / Duplicate in its header.
+void drawLibrary(Workbench& bench);
+/// @return The viewport tool that pans the picture with the left button (workspaces without objects).
+std::unique_ptr<ViewportTool> makePanTool();
+class Workspace;
+/// @brief The Effect workspace (panels/effectWorkspace.cpp): library, tree, Inspector, timeline, curves.
+std::unique_ptr<Workspace> makeEffectWorkspace();
+/// @brief Show an Inspector tab of the Effect workspace (0 Artist, 1 Advanced, 2 Text); others ignore it.
+void showEffectTab(Workspace& workspace, int tab);
+/// @brief Edit this curve (a JSON pointer of the active effect) in the Effect workspace's Curves tab.
+void focusEffectCurve(Workspace& workspace, std::string pointer);
+/// @brief A placeholder region that says what is not built in this version yet, and why.
+void drawNotBuilt(const char* what, const char* why);
+/// @return "Effect", "Scene" or "Profile".
+const char* kindTitle(DocumentKind kind);
+/// @return The document's tab title with its marks: "furnace-burst.json *" (modified), "(conflict)", ...
+std::string documentLabel(const Document& document);
+} // namespace michelsonMorley

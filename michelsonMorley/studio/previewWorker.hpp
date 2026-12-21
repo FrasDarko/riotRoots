@@ -31,6 +31,7 @@
 #pragma once
 #include "studio/previewRun.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -95,6 +96,12 @@ public:
     WorkerProgress progress() const;
     /// @return The step of the newest result (for the clock's lead limit); 0 before any.
     std::int64_t reachedStep() const;
+    /// @return Whether Aether's library and system exist on the worker (from its first scenario on): the
+    /// only condition under which the app may say "Aether connected". False before any scenario, and after
+    /// a request whose scenario failed before a system was made.
+    bool aetherReady() const {
+        return ready.load();
+    }
     /// @brief Wait until a result of `generation` or newer is published (tests, captures, measurements).
     /// @return It, or null after `timeout`.
     std::shared_ptr<const PreviewResult> waitFor(std::uint64_t generation,
@@ -114,6 +121,7 @@ private:
     std::shared_ptr<const PreviewResult> newest{};
     WorkerProgress now{};
     bool stopping = false;
+    std::atomic<bool> ready{false};
     std::thread thread{}; // last: starts after everything above exists
 };
 } // namespace michelsonMorley

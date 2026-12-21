@@ -148,6 +148,10 @@ struct RenderRequest {
     bool sceneLights = true;
     bool effectLights = true;    ///< Lights of effects and the light particles put into the plane.
     bool directParticles = true; ///< Sprites, trails and beams drawn.
+    /// The picture's own quality: the output and transfer images are planned with it instead of the
+    /// scenario's (a cheaper picture while playing). The simulation keeps the scenario's quality, so this
+    /// never changes the history; the frame's notes say so. Empty: the scenario's quality.
+    std::optional<QualityChoice> picture{};
 };
 
 /// @brief One grid's cell under a plane point.

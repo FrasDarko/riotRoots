@@ -670,8 +670,16 @@ std::shared_ptr<const PreviewFrame> PreviewRun::render(const RenderRequest& requ
     frame->cpu.frameMs = millisecondsSince(started);
 
     // The plan for this output, and the CPU reference.
-    frame->plan = aether::planTargets(active->quality.budget(), request.output, aether::visibleRect(view),
-                                      history.marginM, active->quality.step);
+    const QualityChoice& pictureQuality = request.picture ? *request.picture : active->quality;
+    frame->plan = aether::planTargets(pictureQuality.budget(), request.output, aether::visibleRect(view),
+                                      history.marginM, pictureQuality.step);
+    if (request.picture && (request.picture->profile != active->quality.profile ||
+                            request.picture->step != active->quality.step)) {
+        frame->notes.push_back(
+            std::string("picture planned at ") + aether::profileName(pictureQuality.profile) + " step " +
+            std::to_string(pictureQuality.step) + "; the simulation runs at " +
+            aether::profileName(active->quality.profile) + " step " + std::to_string(active->quality.step));
+    }
     aether::ReferenceSettings settings;
     settings.look = look.fog.look;
     settings.fog = look.fog.visible ? request.fog : aether::FogMode::None;

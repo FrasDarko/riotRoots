@@ -1,0 +1,262 @@
+/// @file
+/// @brief The preview as the window runs it: which scene plays (Preview Solo or the scene itself), the
+/// scenario built from the documents, the one clock and seed, the request sent to the worker each time its
+/// inputs change, and the newest result turned into the picture on the screen.
+/// @details One `Preview` per window, owned by the `Workbench`, shared by every workspace: switching
+/// workspaces never touches it. Per frame (`update`, on the UI thread, never blocking):
+///
+/// 1. **Scenario.** When something that decides it changed (the mode, the base scene, a new active
+///    revision of an effect, a file read, mutes, quality, seed, preview events, overrides), the effect texts
+///    are collected (`EffectSources`), brought into the history by the rule of `updatePreviewEffects` (a
+///    live revision while playing, a replay to the current step while paused), and a new `RunScenario` is
+///    made. The worker replays only when its history key changes.
+/// 2. **Clock.** `PreviewClock::advance` with the frame's time and the worker's reached step: one
+///    accumulator, never far ahead of the picture. A loop wrap folds live revisions in (the pass starts
+///    with the newest texts).
+/// 3. **Request.** Scenario, target step, what to draw: while playing a small output (480 x 270) planned at
+///    Low, so the CPU reference keeps up (about 180 ms at Low, 700 ms at Medium on the development
+///    machine); paused, the chosen output and profile. Submitted only when it differs from the last one.
+/// 4. **Result.** The worker's newest result becomes the shown one; its picture is made with
+///    `displayFinal` (or `displayChannel`) once per result or display change, and `pictureSerial` grows so
+///    the viewport uploads its texture then, never per frame.
+///
+/// Preview Solo plays one effect alone at the origin of the base scene (`soloScene`: camera, fog,
+/// obstacles and lights kept; the base scene itself untouched). Scene mode plays the base scene as it is
+/// (the Scene workspace sets it from its document). Before either, the base scene plays with no instance,
+/// so Aether's library and system exist from the start ("Aether connected").
+///
+/// @code
+///   Preview preview({.callbacks = {.images = probe, .sampler = sampler, .contentRoot = root}});
+///   preview.setBaseScene(neutral, "michelsonMorley/scenes/neutral.scene.json");
+///   preview.solo("furnace-burst");
+///   // each frame:
+///   preview.update(frameSeconds, store, catalog, sources);
+///   if (preview.pictureSerial() != uploaded) { texture.upload(preview.picture()...); }
+///   preview.clock().seekStep(25);  preview.clock().play();
+/// @endcode
+#pragma once
+#include "studio/clock.hpp"
+#include "studio/display.hpp"
+#include "studio/previewInputs.hpp"
+#include "studio/previewWorker.hpp"
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace michelsonMorley {
+enum class PreviewMode {
+    Empty, ///< The base scene without instances: nothing previewed yet.
+    Solo,  ///< One effect alone at the origin of the base scene.
+    Scene  ///< The base scene as it is.
+};
+
+/// @brief What the user looks at and which contributions are drawn (06.2): none of it changes the history.
+struct PreviewView {
+    prkos::aether::View channel = prkos::aether::View::Final;
+    prkos::aether::FogMode fog = prkos::aether::FogMode::Transfer;
+    bool rhrcOcclusion = true;
+    bool sceneLights = true;
+    bool effectLights = true;
+    bool directParticles = true;
+    std::optional<WorldPoint> probe{};
+    ChannelScale scale{};
+    bool operator==(const PreviewView&) const = default;
+};
+
+struct PreviewSetup {
+    RunCallbacks callbacks{};
+    prkos::aether::GridSize pausedOutput{640, 360};
+    prkos::aether::GridSize playingOutput{480, 270};
+    /// The picture's quality while playing (the simulation keeps the chosen one).
+    QualityChoice playingPicture{.profile = prkos::aether::Profile::Low};
+};
+
+class Preview {
+public:
+    explicit Preview(PreviewSetup setup);
+
+    // ---- What plays -------------------------------------------------------------------------------------
+    /// @brief The scene Solo builds on and Scene mode plays (a copy is kept).
+    void setBaseScene(PreviewScene scene, std::string source);
+    const PreviewScene& baseScene() const {
+        return base;
+    }
+    /// @return Where the base scene came from ("michelsonMorley/scenes/neutral.scene.json", "built-in").
+    const std::string& baseSource() const {
+        return baseFrom;
+    }
+    /// @brief Preview Solo of an effect.
+    void solo(std::string effectId);
+    /// @brief Play the base scene as it is.
+    void playScene();
+    PreviewMode mode() const {
+        return playing;
+    }
+    const std::string& soloEffect() const {
+        return soloId;
+    }
+    /// @return The scene the run plays now (the solo scene in Solo mode).
+    const PreviewScene& scene() const {
+        return played;
+    }
+    /// @return The instance an Artist edit in Solo mode tunes ("solo"), or empty.
+    std::string soloInstance() const {
+        return playing == PreviewMode::Solo ? "solo" : "";
+    }
+
+    // ---- Clock, seed, quality -------------------------------------------------------------------------
+    PreviewClock& clock() {
+        return time;
+    }
+    const PreviewClock& clock() const {
+        return time;
+    }
+    SeedControl& seed() {
+        return seedControl;
+    }
+    const SeedControl& seed() const {
+        return seedControl;
+    }
+    /// @brief A new seed (Randomize, or typed): the history replays with it.
+    void setSeed(std::uint32_t seed);
+    /// @brief The chosen quality (simulation and the paused picture).
+    void setQuality(QualityChoice quality);
+    const QualityChoice& quality() const {
+        return chosen;
+    }
+    void setPausedOutput(prkos::aether::GridSize output);
+    prkos::aether::GridSize pausedOutput() const {
+        return config.pausedOutput;
+    }
+    const PreviewSetup& setup() const {
+        return config;
+    }
+
+    // ---- Preview-only controls (never in a document) -----------------------------------------------------
+    PreviewView view{};
+    DisplaySettings display{};
+    /// @brief Mute or unmute an emitter of an effect in the preview.
+    void setMuted(const std::string& effect, const std::string& emitter, bool muted);
+    /// @brief Solo emitters of an effect: every other emitter (but those they spawn into) is muted.
+    void setSoloEmitters(const std::string& effect, std::set<std::string> emitters);
+    const std::set<std::string>& muted(const std::string& effect) const;
+    const std::set<std::string>& soloEmitters(const std::string& effect) const;
+    /// @brief A temporary preview value of a parameter on an instance (top of the value chain).
+    void setOverride(const std::string& instance, const std::string& parameter, std::optional<double> value);
+    std::optional<double> overrideOf(const std::string& instance, const std::string& parameter) const;
+    /// @brief Stop Emission / Remove Instance at the current step (they belong to the history).
+    void addEvent(PreviewAction action, const std::string& instance);
+    const std::vector<PreviewEvent>& events() const {
+        return previewEvents;
+    }
+    /// @brief Reset Scene: no preview events, live revisions folded, back to the loop's start or step 0.
+    void resetScene();
+    /// @brief Replay to Current Time: live revisions folded into the history.
+    void replayToCurrentTime();
+    /// @return Whether edits made while playing are waiting as live revisions.
+    bool hasLiveRevisions() const {
+        return !effects.live.empty();
+    }
+    /// @brief Inspect Lighting: render the kept state with the optical inputs of `edited` (null: off).
+    void inspect(std::shared_ptr<const PreviewScene> edited);
+    const std::shared_ptr<const PreviewScene>& inspected() const {
+        return inspectScene;
+    }
+
+    // ---- Each frame -------------------------------------------------------------------------------------
+    /// @brief Steps 1 to 4 of the file comment. Never blocks.
+    void update(double frameSeconds, const DocumentStore& store, const Catalog& catalog,
+                EffectSources& sources);
+    /// @brief The pictures changed on disk: draw again (the history stays).
+    void picturesChanged() {
+        ++pictureStamp;
+    }
+
+    // ---- What is shown ----------------------------------------------------------------------------------
+    /// @return Whether Aether's library and system exist (the worker's), for "Aether connected".
+    bool connected() const {
+        return worker.aetherReady();
+    }
+    const std::shared_ptr<const PreviewResult>& result() const {
+        return shown;
+    }
+    /// @return Whether the shown result answers the newest request (else the picture is being updated).
+    bool current() const;
+    const DisplayImage& picture() const {
+        return image;
+    }
+    /// @return Grows whenever `picture()` changes.
+    std::uint64_t pictureSerial() const {
+        return imageSerial;
+    }
+    WorkerProgress progress() const {
+        return worker.progress();
+    }
+    /// @return The step the newest result reached.
+    std::int64_t reachedStep() const {
+        return worker.reachedStep();
+    }
+    const CollectedEffects& collected() const {
+        return found;
+    }
+    const std::shared_ptr<const RunScenario>& scenario() const {
+        return made;
+    }
+    /// @return Time the clock dropped in all because the preview could not keep up, seconds.
+    double droppedSeconds() const {
+        return time.droppedSeconds();
+    }
+    /// @return Whether a result for the newest request has been shown (captures wait for it).
+    bool settled() const;
+    /// @return The last tick of the clock.
+    const ClockTick& lastTick() const {
+        return tick;
+    }
+
+private:
+    void rebuildScenario(const DocumentStore& store, const Catalog& catalog, EffectSources& sources);
+    std::uint64_t scenarioInputs(const DocumentStore& store, const Catalog& catalog,
+                                 const EffectSources& sources) const;
+    void makePicture();
+    void changed() {
+        ++serial;
+    }
+
+    PreviewSetup config;
+    PreviewWorker worker;
+    PreviewClock time{};
+    SeedControl seedControl{};
+    QualityChoice chosen{};
+    PreviewScene base{};
+    std::string baseFrom = "built-in";
+    PreviewScene played{};
+    PreviewMode playing = PreviewMode::Empty;
+    std::string soloId{};
+    std::map<std::string, std::set<std::string>> mutes{}, solos{};
+    std::vector<PreviewOverride> overrides{};
+    std::vector<PreviewEvent> previewEvents{};
+    std::shared_ptr<const PreviewScene> inspectScene{};
+    std::uint64_t inspectSerial = 0;
+
+    std::uint64_t serial = 1;       ///< Grows with every change of the inputs owned here.
+    std::uint64_t builtFrom = 0;    ///< scenarioInputs() of the scenario made last.
+    std::uint64_t pictureStamp = 0; ///< Grows when pictures changed on disk.
+    PreviewEffects effects{};
+    CollectedEffects found{};
+    std::shared_ptr<const RunScenario> made{};
+    std::uint64_t scenarioSerial = 0; ///< Grows with each scenario made.
+    std::uint64_t submittedKey = 0;
+    std::uint64_t submittedGeneration = 0;
+    ClockTick tick{};
+
+    std::shared_ptr<const PreviewResult> shown{};
+    std::uint64_t pictureKey = 0;
+    DisplayImage image{};
+    std::uint64_t imageSerial = 0;
+};
+} // namespace michelsonMorley

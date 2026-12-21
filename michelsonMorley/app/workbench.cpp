@@ -1,0 +1,534 @@
+#include "app/workbench.hpp"
+
+#include "studio/previewScene.hpp"
+#include "studio/qualityProfile.hpp"
+
+#include <algorithm>
+#include <cctype>
+
+namespace michelsonMorley {
+namespace aether = prkos::aether;
+namespace {
+constexpr const char* neutralScenePath = "michelsonMorley/scenes/neutral.scene.json";
+constexpr std::size_t messageLimit = 200;
+
+std::string lower(std::string_view text) {
+    std::string out(text);
+    std::transform(out.begin(), out.end(), out.begin(),
+                   [](unsigned char c) { return char(std::tolower(c)); });
+    return out;
+}
+
+/// The scene's and the profile's own readers, as the store's extra validation (on the job thread).
+std::vector<Problem> asProblems(const JsonText& document, const std::vector<ReadProblem>& read) {
+    std::vector<Problem> out;
+    for (const ReadProblem& p : read) {
+        Problem problem;
+        problem.pointer = p.path;
+        problem.stablePath = stablePathOf(document.value(), p.path);
+        problem.received = p.received;
+        problem.expected = p.expected;
+        problem.message = p.text();
+        problem.position = document.positionOf(p.path);
+        out.push_back(std::move(problem));
+    }
+    return out;
+}
+
+const PanelState* panelOf(const EditorSession& session, std::string_view name) {
+    for (const PanelState& p : session.panels) {
+        if (p.panel == name) {
+            return &p;
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
+bool Selection::has(const std::string& item) const {
+    return std::find(items.begin(), items.end(), item) != items.end();
+}
+
+void Selection::only(std::string item) {
+    items.assign(1, std::move(item));
+}
+
+void Selection::toggle(const std::string& item) {
+    const auto at = std::find(items.begin(), items.end(), item);
+    if (at != items.end()) {
+        items.erase(at);
+    } else {
+        items.push_back(item);
+    }
+}
+
+Workbench::Workbench(WorkbenchSetup setup, EditorSession session)
+    : config(std::move(setup)), editorSession(std::move(session)), drafts(config.localFolder / "drafts"),
+      pictureCache(config.contentRoot), library(CatalogRoots{config.contentRoot}, jobQueue,
+                                                pictureCache.probe(), config.localFolder / "thumbnails"),
+      documents(StoreSetup{config.contentRoot, &jobQueue, &fileWatcher, &library, &drafts,
+                           pictureCache.probe(), std::chrono::seconds(30)}),
+      effectSources(jobQueue), previewRun(PreviewSetup{.callbacks = {.images = pictureCache.probe(),
+                                                                     .sampler = pictureCache.sampler(),
+                                                                     .contentRoot = config.contentRoot}}),
+      previewPicture(std::make_unique<view::ScreenTexture>(config.renderer)), spaces(makeWorkspaces()) {
+    documents.setValidator(DocumentKind::Scene, [](const JsonText& document) {
+        return asProblems(document, readSceneJson(document.value()).problems);
+    });
+    documents.setValidator(DocumentKind::Profile, [](const JsonText& document) {
+        return asProblems(document, readProfile(document.text()).problems);
+    });
+    library.watchWith(fileWatcher);
+    library.rescan();
+    loadNeutralScene();
+    applySession();
+
+    // Recovery drafts are listed on the job thread; the dialog opens when they arrive.
+    const Recovery folder = drafts;
+    std::shared_ptr<bool> living = alive;
+    jobQueue.submit("list recovery drafts", [folder, living, this]() -> JobQueue::Completion {
+        auto found = std::make_shared<std::vector<Draft>>(folder.list());
+        return [found, living, this] {
+            if (*living && !found->empty()) {
+                requests.drafts = std::move(*found);
+                requests.recoveryDrafts = true;
+            }
+        };
+    });
+}
+
+Workbench::~Workbench() {
+    *alive = false;
+    writeSession();
+    previewPicture.reset(); // textures before the compositor goes
+}
+
+double Workbench::seconds() const {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+}
+
+void Workbench::loadNeutralScene() {
+    const std::filesystem::path file = config.contentRoot / neutralScenePath;
+    std::shared_ptr<bool> living = alive;
+    jobQueue.submit("read the neutral scene", [file, living, this]() -> JobQueue::Completion {
+        auto read = std::make_shared<ReadResult>(readWholeFile(file));
+        auto scene = std::make_shared<SceneReadResult>();
+        if (read->ok) {
+            *scene = readScene(read->bytes);
+        }
+        return [read, scene, living, this] {
+            if (!*living) {
+                return;
+            }
+            if (!read->ok) {
+                note(std::string("Neutral scene not read (") + neutralScenePath + ": " +
+                         (read->exists ? read->error : "missing") + "); using a built-in empty scene",
+                     Message::Level::Warning);
+            } else if (!scene->ok()) {
+                note(std::string("Neutral scene has problems (") + scene->problems.front().text() +
+                         "); using what could be read",
+                     Message::Level::Warning);
+                previewRun.setBaseScene(std::move(scene->scene), neutralScenePath);
+            } else if (sceneDoc == 0) {
+                previewRun.setBaseScene(std::move(scene->scene), neutralScenePath);
+            }
+        };
+    });
+}
+
+void Workbench::applySession() {
+    const EditorSession& s = editorSession;
+    if (const PanelState* p = panelOf(s, "left")) {
+        regions.left = std::clamp(p->size, .08f, .4f);
+        regions.leftCollapsed = p->collapsed;
+    }
+    if (const PanelState* p = panelOf(s, "right")) {
+        regions.right = std::clamp(p->size, .1f, .45f);
+        regions.rightCollapsed = p->collapsed;
+    }
+    if (const PanelState* p = panelOf(s, "bottom")) {
+        regions.bottom = std::clamp(p->size, .1f, .5f);
+        regions.bottomCollapsed = p->collapsed;
+    }
+    if (const PanelState* p = panelOf(s, "library")) {
+        regions.libraryShare = std::clamp(p->size, .15f, .85f);
+    }
+    regions.viewZoom = std::clamp(s.viewZoom, .1, 40.0);
+    regions.viewPan = {s.viewCentreX, s.viewCentreY};
+    showWorkspace(s.workspace);
+    for (const auto& [tree, path] : s.selection) {
+        selection(tree).only(path);
+    }
+    previewRun.clock().seekStep(std::max<std::int64_t>(0, s.timelineStep));
+    for (int v = 0; v <= int(aether::View::Bloom); ++v) {
+        if (lower(s.debugChannel) == aether::viewName(aether::View(v))) {
+            previewRun.view.channel = aether::View(v);
+        }
+    }
+    previewRun.setPausedOutput({s.previewWidth, s.previewHeight});
+    previewRun.seed().locked = s.seedLocked;
+    previewRun.setSeed(s.seed);
+    for (const std::string& relative : s.openDocuments) {
+        open(relative);
+    }
+    if (!s.activeDocument.empty()) {
+        if (Document* d = documents.findByPath(config.contentRoot / s.activeDocument)) {
+            activate(d->id());
+        }
+    }
+}
+
+std::string Workbench::writeSession() {
+    if (config.sessionFile.empty()) {
+        return {};
+    }
+    EditorSession& s = editorSession;
+    s.contentRoot = config.contentRoot.string();
+    s.openDocuments.clear();
+    for (const DocumentId id : documents.documents()) {
+        const Document* d = documents.find(id);
+        if (d && !d->recovered() && d->base().exists) {
+            s.openDocuments.push_back(d->relativePath());
+        }
+    }
+    s.activeDocument.clear();
+    if (const Document* d = documents.find(saveTarget()); d && d->base().exists) {
+        s.activeDocument = d->relativePath();
+    }
+    s.workspace = workspace().name();
+    s.panels = {{"left", regions.left, regions.leftCollapsed},
+                {"right", regions.right, regions.rightCollapsed},
+                {"bottom", regions.bottom, regions.bottomCollapsed},
+                {"library", regions.libraryShare, false}};
+    s.selection.clear();
+    for (const auto& [tree, chosen] : selections) {
+        if (!chosen.items.empty()) {
+            s.selection[tree] = chosen.items.front();
+        }
+    }
+    s.timelineStep = previewRun.clock().step();
+    s.viewZoom = regions.viewZoom;
+    s.viewCentreX = regions.viewPan.x;
+    s.viewCentreY = regions.viewPan.y;
+    s.debugChannel = aether::viewName(previewRun.view.channel);
+    s.previewWidth = previewRun.pausedOutput().width;
+    s.previewHeight = previewRun.pausedOutput().height;
+    s.seed = previewRun.seed().seed;
+    s.seedLocked = previewRun.seed().locked;
+    return saveSession(s, config.sessionFile);
+}
+
+void Workbench::showWorkspace(std::string_view name) {
+    for (std::size_t i = 0; i < spaces.size(); ++i) {
+        if (lower(spaces[i]->name()) == lower(name)) {
+            shownSpace = i;
+        }
+    }
+}
+
+Selection& Workbench::selection(std::string_view workspaceName) {
+    auto found = selections.find(workspaceName);
+    if (found == selections.end()) {
+        found = selections.emplace(std::string(workspaceName), Selection{}).first;
+    }
+    return found->second;
+}
+
+DocumentId Workbench::open(const std::filesystem::path& file) {
+    const std::filesystem::path path = normalPath(file.is_absolute() ? file : config.contentRoot / file);
+    const DocumentId id = documents.open(path);
+    if (id != 0) {
+        activate(id);
+        if (insideContent(path, config.contentRoot)) {
+            noteRecent(editorSession, contentRelative(path, config.contentRoot));
+        }
+    }
+    return id;
+}
+
+void Workbench::activate(DocumentId id) {
+    if (const Document* d = documents.find(id)) {
+        activeByKind[d->kind()] = id;
+    }
+}
+
+DocumentId Workbench::activeDocument(DocumentKind kind) const {
+    const auto found = activeByKind.find(kind);
+    if (found == activeByKind.end() || !documents.find(found->second)) {
+        return 0;
+    }
+    return found->second;
+}
+
+DocumentId Workbench::saveTarget() const {
+    return activeDocument(workspace().saves());
+}
+
+void Workbench::save(DocumentId id, SaveOptions options) {
+    const Document* d = documents.find(id);
+    if (!d) {
+        return;
+    }
+    const SaveReport r = documents.save(id, options);
+    if (r.status == SaveReport::Status::Started) {
+        note("Saving " + d->relativePath());
+    } else if (r.status != SaveReport::Status::Saved) {
+        note(r.message, Message::Level::Error);
+        requests.error = r.message;
+    }
+}
+
+void Workbench::saveAll() {
+    for (const SaveReport& r : documents.saveAll()) {
+        if (r.status == SaveReport::Status::Refused || r.status == SaveReport::Status::Failed) {
+            note(r.message, Message::Level::Error);
+        }
+    }
+}
+
+void Workbench::saveAs(DocumentId id, const std::filesystem::path& file) {
+    const SaveReport r = documents.saveAs(id, file);
+    if (r.status == SaveReport::Status::Refused || r.status == SaveReport::Status::Failed) {
+        note(r.message, Message::Level::Error);
+        requests.error = r.message;
+    }
+}
+
+DocumentId Workbench::newEffect() {
+    const DocumentId id = documents.create(DocumentKind::Effect);
+    activate(id);
+    return id;
+}
+
+DocumentId Workbench::duplicate(DocumentId id) {
+    const DocumentId copy = documents.duplicate(id);
+    if (copy != 0) {
+        activate(copy);
+    } else {
+        note("Duplicate needs an open document whose text is JSON", Message::Level::Warning);
+    }
+    return copy;
+}
+
+void Workbench::close(DocumentId id) {
+    const Document* d = documents.find(id);
+    if (!d) {
+        return;
+    }
+    const DocumentKind kind = d->kind();
+    documents.close(id);
+    if (sceneDoc == id) {
+        setSceneDocument(0);
+    }
+    if (activeDocument(kind) == 0) {
+        // Another open document of the kind takes the place, if any.
+        for (const DocumentId other : documents.documents()) {
+            if (const Document* o = documents.find(other); o && o->kind() == kind) {
+                activeByKind[kind] = other;
+            }
+        }
+    }
+}
+
+void Workbench::setSceneDocument(DocumentId id) {
+    sceneDoc = id;
+    sceneRead = 0;
+    if (id == 0) {
+        loadNeutralScene();
+    }
+}
+
+void Workbench::note(std::string text, Message::Level level) {
+    log.push_back({level, std::move(text), seconds()});
+    while (log.size() > messageLimit) {
+        log.pop_front();
+    }
+}
+
+std::vector<std::string> Workbench::capabilities() const {
+    return {"effect validation by Aether's loader (prkos::aether::parseEffect) with picture sizes",
+            "preview by Aether's CPU reference (renderReference) on the preview worker",
+            "external changes noticed by polling the content folders",
+            "text-preserving edits, undo and redo, recovery drafts"};
+}
+
+std::vector<std::string> Workbench::unavailable() const {
+    std::vector<std::string> out;
+    for (const UnavailableFeature& f : unavailableFeatures()) {
+        out.push_back(f.feature + ": " + f.reason);
+    }
+    return out;
+}
+
+std::string Workbench::documentsOnlyReason() const {
+    if (previewRun.connected()) {
+        return {};
+    }
+    if (const auto& r = previewRun.result(); r && !r->error.empty()) {
+        return "the preview stopped with an error: " + r->error;
+    }
+    return "Aether's library and system are not made yet (the preview worker has no scenario)";
+}
+
+DiagnosticReport Workbench::diagnostics(DocumentId id) const {
+    const Document* d = documents.find(id);
+    DiagnosticInputs in;
+    in.appVersion = config.appVersion;
+    in.runtimeVersion = config.runtimeVersion;
+    in.capabilities = capabilities();
+    in.unavailable = unavailable();
+    in.seed = previewRun.seed().seed;
+    in.step = previewRun.clock().step();
+    in.stepSeconds = previewRun.clock().stepSeconds();
+    in.contentRoot = config.contentRoot;
+    in.privateFolders = {config.localFolder};
+    if (d) {
+        in.reproduce = {"open " + d->relativePath() + " in MichelsonMorley",
+                        std::string("Preview Solo; seed ") + std::to_string(previewRun.seed().seed) +
+                            ", step " + std::to_string(previewRun.clock().step())};
+        return diagnose(*d, in);
+    }
+    return {};
+}
+
+std::filesystem::path Workbench::exportDiagnostics(DocumentId id, std::string* error) {
+    const Document* d = documents.find(id);
+    if (!d) {
+        if (error) {
+            *error = "no such document";
+        }
+        return {};
+    }
+    const DiagnosticReport report = diagnostics(id);
+    const std::string stem = (d->stableId().empty() ? std::string("document") : d->stableId()) + "-" +
+                             hashText(d->textHash()).substr(0, 8);
+    const std::filesystem::path folder = config.localFolder / "diagnostics";
+    std::string failed = writeOwnFile(folder / (stem + ".txt"), report.text);
+    if (failed.empty()) {
+        failed = writeOwnFile(folder / (stem + ".json"), report.json.dump(2) + "\n");
+    }
+    if (!failed.empty()) {
+        if (error) {
+            *error = failed;
+        }
+        return {};
+    }
+    return folder / (stem + ".json");
+}
+
+void Workbench::watcherEvents() {
+    const std::vector<FileEvent> events = fileWatcher.drain();
+    if (events.empty()) {
+        return;
+    }
+    library.fileEvents(events);
+    documents.fileEvents(events);
+    for (const FileEvent& e : events) {
+        if (e.path.extension() == ".png") {
+            pictureCache.changed(e.path);
+            previewRun.picturesChanged();
+            picturesToConfirm = true;
+            note("Picture " + contentRelative(e.path, config.contentRoot) + " " + changeName(e.change));
+        }
+    }
+}
+
+void Workbench::collectReports() {
+    for (const SaveReport& r : documents.takeReports()) {
+        switch (r.status) {
+        case SaveReport::Status::Saved:
+            note(r.message);
+            break;
+        case SaveReport::Status::Conflict:
+            note(r.message, Message::Level::Warning);
+            requests.conflict = r.document;
+            break;
+        case SaveReport::Status::Refused:
+        case SaveReport::Status::Failed:
+            note(r.message, Message::Level::Error);
+            requests.error = r.message;
+            break;
+        case SaveReport::Status::Started:
+            break;
+        }
+    }
+}
+
+void Workbench::raiseConflicts() {
+    for (const DocumentId id : documents.documents()) {
+        const Document* d = documents.find(id);
+        if (!d) {
+            continue;
+        }
+        if (!d->conflict()) {
+            requests.conflictsShown.erase(id);
+        } else if (!d->conflict()->keptLocal && requests.conflictsShown.insert(id).second) {
+            requests.conflict = id;
+            note(d->relativePath() + " changed on disk while it has local edits: conflict",
+                 Message::Level::Warning);
+        }
+    }
+}
+
+void Workbench::followSceneDocument() {
+    const Document* d = documents.find(sceneDoc);
+    if (!d || d->flags().loading || d->textHash() == sceneRead) {
+        return;
+    }
+    sceneRead = d->textHash();
+    SceneReadResult read = readScene(d->text());
+    if (read.ok()) {
+        previewRun.setBaseScene(std::move(read.scene), d->relativePath());
+    }
+}
+
+void Workbench::update(double frameSeconds) {
+    watcherEvents();
+    documents.tick();
+    collectReports();
+    raiseConflicts();
+    followSceneDocument();
+
+    // The Effect workspace previews its active effect alone unless a scene was chosen to play.
+    if (std::string_view(workspace().name()) == "Effect" && previewRun.mode() != PreviewMode::Scene) {
+        if (const Document* d = documents.find(activeDocument(DocumentKind::Effect))) {
+            const std::string id =
+                d->active() && d->active()->definition ? d->active()->definition->id : d->stableId();
+            if (!id.empty()) {
+                previewRun.solo(id);
+            }
+        }
+    }
+    previewRun.update(frameSeconds, documents, library, effectSources);
+
+    if (picturesToConfirm && previewRun.settled()) {
+        picturesToConfirm = false;
+        for (const DocumentId id : documents.documents()) {
+            if (const Document* d = documents.find(id); d && !d->awaitingRefresh().empty()) {
+                documents.resourcesRefreshed(id);
+            }
+        }
+    }
+}
+
+bool Workbench::requestQuit(bool automated) {
+    if (automated) {
+        quitNow = true;
+        return true;
+    }
+    for (const DocumentId id : documents.documents()) {
+        if (const Document* d = documents.find(id); d && d->modified()) {
+            requests.unsaved = true;
+            requests.discarded.clear();
+            return false;
+        }
+    }
+    quitNow = true;
+    return true;
+}
+
+void Workbench::finishQuit(bool quit) {
+    requests.unsaved = false;
+    quitNow = quit;
+}
+} // namespace michelsonMorley

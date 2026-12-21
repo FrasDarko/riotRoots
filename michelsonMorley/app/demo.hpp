@@ -1,0 +1,48 @@
+/// @file
+/// @brief Scripted runs for pictures (`--demo <name>`): a few steps a person would take, played one per
+/// frame through the same commands the panels send, so `--frames` and `--capture` can show a flow.
+/// @details A demo is called at the start of every frame, before the workbench updates. It waits for
+/// what it needs (a document to load, a preview result) by looking at the workbench's state, never by
+/// sleeping, and says when it is done; captures are taken once the demo is done and the preview has the
+/// result of the requested step.
+///
+/// Demos never save: their edits stay in the working copies (an automated run quits without asking).
+///
+/// | Name | What it does |
+/// | --- | --- |
+/// | `effect` | opens `effects/furnace-burst.json` in the Effect workspace, Preview Solo, goes to the flash
+/// (step 9, or `--step`), raises the `power` parameter in the Artist inspector and waits for the new picture
+/// | | `effect-fields` | the same flash; widens the sparks' `speed` in the Advanced inspector and shows their
+/// colour curve in the Curves tab |
+///
+/// @code
+///   std::unique_ptr<Demo> demo = makeDemo("effect", options);   // null for an unknown name
+///   // each frame, before Workbench::update:
+///   demo->frame(bench);
+///   if (demo->done() && bench.preview().settled()) { capture(); }
+/// @endcode
+#pragma once
+#include "app/options.hpp"
+
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace michelsonMorley {
+class Workbench;
+
+class Demo {
+public:
+    virtual ~Demo() = default;
+    /// @brief One frame of the script.
+    virtual void frame(Workbench& bench) = 0;
+    /// @return Whether the script has nothing more to do.
+    virtual bool done() const = 0;
+};
+
+/// @return The demo of that name, or null.
+std::unique_ptr<Demo> makeDemo(std::string_view name, const Options& options);
+/// @return The names `makeDemo` knows.
+std::vector<std::string> demoNames();
+} // namespace michelsonMorley

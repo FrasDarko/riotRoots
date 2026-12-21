@@ -1,0 +1,345 @@
+// The top bar: the app's name, the menus, the open documents with their marks, the Save button naming the
+// kind it saves, Aether's status and the workspace switch.
+#include "app/workbench.hpp"
+#include "panels/panels.hpp"
+#include "panels/style.hpp"
+#include "view/fileDialogs.hpp"
+
+#include <imgui.h>
+
+#include <algorithm>
+
+namespace michelsonMorley {
+namespace aether = prkos::aether;
+namespace {
+SDL_Window* windowOf(const Workbench& bench) {
+    return bench.renderer() ? SDL_GetRenderWindow(bench.renderer()) : nullptr;
+}
+
+void takeFileAnswers(Workbench& bench) {
+    for (const view::FileAnswer& a : view::takeAnswers()) {
+        if (a.tag == "open") {
+            bench.open(a.file);
+        } else if (a.tag.rfind("save-as:", 0) == 0) {
+            const DocumentId id = std::stoull(a.tag.substr(8));
+            if (!insideContent(a.file, bench.contentRoot())) {
+                bench.note("Save As writes below the content root only (" + bench.contentRoot().string() +
+                               ")",
+                           Message::Level::Error);
+            } else {
+                bench.saveAs(id, a.file);
+            }
+        }
+    }
+}
+
+void fileMenu(Workbench& bench) {
+    if (!ImGui::BeginMenu("File")) {
+        return;
+    }
+    DocumentStore& store = bench.store();
+    const DocumentId target = bench.saveTarget();
+    Document* doc = store.find(target);
+    if (ImGui::MenuItem("New Effect")) {
+        bench.newEffect();
+        bench.showWorkspace("Effect");
+    }
+    if (ImGui::MenuItem("Open...")) {
+        view::askOpenFile(windowOf(bench), bench.contentRoot() / "effects", "open");
+    }
+    if (ImGui::BeginMenu("Open Recent", !bench.session().recentFiles.empty())) {
+        for (const std::string& recent : bench.session().recentFiles) {
+            if (ImGui::MenuItem(recent.c_str())) {
+                bench.open(recent);
+            }
+        }
+        ImGui::EndMenu();
+    }
+    ImGui::Separator();
+    const std::string kind = kindTitle(bench.workspace().saves());
+    if (ImGui::MenuItem(("Save " + kind).c_str(), "Ctrl+S", false, doc != nullptr)) {
+        bench.save(target);
+    }
+    if (ImGui::MenuItem(("Save " + kind + " As...").c_str(), "Ctrl+Shift+S", false, doc != nullptr)) {
+        view::askSaveFile(windowOf(bench), doc->path(), "save-as:" + std::to_string(target));
+    }
+    if (ImGui::MenuItem("Save Draft", nullptr, false, doc != nullptr)) {
+        const SaveReport r = store.saveDraft(target);
+        bench.note(r.message,
+                   r.status == SaveReport::Status::Failed ? Message::Level::Error : Message::Level::Info);
+    }
+    style::tip(
+        "The working text to your local drafts folder, never over the file (an effect with errors can be "
+        "kept this way)");
+    if (ImGui::MenuItem("Save All")) {
+        bench.saveAll();
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem(("Duplicate " + kind).c_str(), nullptr, false, doc != nullptr)) {
+        bench.duplicate(target);
+    }
+    if (ImGui::MenuItem(("Revert " + kind).c_str(), nullptr, false, doc && doc->base().exists)) {
+        store.revert(target);
+    }
+    style::tip("Read the file again; one history entry, so Undo brings your text back");
+    if (ImGui::MenuItem(("Close " + kind).c_str(), nullptr, false, doc != nullptr)) {
+        if (doc->modified()) {
+            bench.dialogs().error = doc->relativePath() +
+                                    " has unsaved changes: save it or Revert first (or quit, which asks "
+                                    "about every unsaved document)";
+        } else {
+            bench.close(target);
+        }
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Quit", "Ctrl+Q")) {
+        bench.requestQuit();
+    }
+    ImGui::EndMenu();
+}
+
+void editMenu(Workbench& bench) {
+    if (!ImGui::BeginMenu("Edit")) {
+        return;
+    }
+    Document* doc = bench.store().find(bench.saveTarget());
+    const HistoryEntry* undo = doc ? doc->history().undoEntry() : nullptr;
+    const HistoryEntry* redo = doc ? doc->history().redoEntry() : nullptr;
+    if (ImGui::MenuItem(undo ? ("Undo " + undo->description).c_str() : "Undo", "Ctrl+Z", false,
+                        undo != nullptr)) {
+        doc->undo();
+    }
+    if (ImGui::MenuItem(redo ? ("Redo " + redo->description).c_str() : "Redo", "Ctrl+Y", false,
+                        redo != nullptr)) {
+        doc->redo();
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Diagnostics...", nullptr, false, doc != nullptr)) {
+        bench.dialogs().diagnostics = bench.saveTarget();
+    }
+    style::tip("What an AI tool needs to fix this document: problems by field, revisions, capabilities");
+    if (ImGui::MenuItem("Recovery Drafts...")) {
+        bench.dialogs().drafts = bench.recovery().list();
+        bench.dialogs().recoveryDrafts = true;
+    }
+    ImGui::EndMenu();
+}
+
+void viewMenu(Workbench& bench) {
+    if (!ImGui::BeginMenu("View")) {
+        return;
+    }
+    Layout& layout = bench.layout();
+    if (ImGui::MenuItem("Reset Layout")) {
+        layout.reset();
+    }
+    ImGui::MenuItem("Full Viewport", "Tab", &layout.fullViewport);
+    bool left = !layout.leftCollapsed, right = !layout.rightCollapsed, bottom = !layout.bottomCollapsed;
+    if (ImGui::MenuItem("Left Column", nullptr, &left)) {
+        layout.leftCollapsed = !left;
+    }
+    if (ImGui::MenuItem("Inspector", nullptr, &right)) {
+        layout.rightCollapsed = !right;
+    }
+    if (ImGui::MenuItem("Timeline", nullptr, &bottom)) {
+        layout.bottomCollapsed = !bottom;
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Fit Picture", "F")) {
+        layout.viewZoom = 1;
+        layout.viewPan = {};
+    }
+    ImGui::EndMenu();
+}
+
+void windowMenu(Workbench& bench) {
+    if (!ImGui::BeginMenu("Window")) {
+        return;
+    }
+    for (std::size_t i = 0; i < bench.workspaces().size(); ++i) {
+        const char* name = bench.workspaces()[i]->name();
+        if (ImGui::MenuItem(name, nullptr, bench.workspaceIndex() == i)) {
+            bench.showWorkspace(name);
+        }
+    }
+    ImGui::Separator();
+    if (ImGui::BeginMenu("Documents")) {
+        for (const DocumentId id : bench.store().documents()) {
+            if (const Document* d = bench.store().find(id)) {
+                const bool active = bench.activeDocument(d->kind()) == id;
+                if (ImGui::MenuItem((documentLabel(*d) + "##" + std::to_string(id)).c_str(),
+                                    kindTitle(d->kind()), active)) {
+                    bench.activate(id);
+                }
+            }
+        }
+        ImGui::EndMenu();
+    }
+    ImGui::EndMenu();
+}
+
+void helpMenu(Workbench& bench) {
+    if (!ImGui::BeginMenu("Help")) {
+        return;
+    }
+    if (ImGui::BeginMenu("What works")) {
+        for (const std::string& c : bench.capabilities()) {
+            ImGui::BulletText("%s", c.c_str());
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Unavailable, and why")) {
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 40);
+        for (const UnavailableFeature& f : unavailableFeatures()) {
+            ImGui::BulletText("%s: %s", f.feature.c_str(), f.reason.c_str());
+        }
+        ImGui::PopTextWrapPos();
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Shortcuts")) {
+        ImGui::TextUnformatted(
+            "Ctrl+S save   Ctrl+Shift+S save as   Ctrl+Z undo   Ctrl+Y / Ctrl+Shift+Z redo");
+        ImGui::TextUnformatted("Space play / pause   . step forward   , step back   Home restart");
+        ImGui::TextUnformatted(
+            "F fit the picture   Ctrl+D duplicate   Delete   Esc cancel   Tab full viewport");
+        ImGui::TextUnformatted("Text fields keep the keyboard: shortcuts wait until you leave them.");
+        ImGui::EndMenu();
+    }
+    ImGui::Separator();
+    ImGui::TextDisabled("content: %s", bench.contentRoot().string().c_str());
+    ImGui::TextDisabled("local folder: %s", bench.setup().localFolder.string().c_str());
+    ImGui::EndMenu();
+}
+} // namespace
+
+const char* kindTitle(DocumentKind kind) {
+    switch (kind) {
+    case DocumentKind::Effect:
+        return "Effect";
+    case DocumentKind::Scene:
+        return "Scene";
+    case DocumentKind::Profile:
+        return "Profile";
+    }
+    return "Document";
+}
+
+std::string documentLabel(const Document& d) {
+    std::string label = d.title();
+    const DocumentFlags f = d.flags();
+    if (f.loading) {
+        label += " (loading)";
+    }
+    if (f.modified) {
+        label += " *";
+    }
+    if (f.conflict) {
+        label += " (conflict)";
+    }
+    if (f.readOnly) {
+        label += " (read only)";
+    }
+    if (f.missingOnDisk) {
+        label += " (deleted on disk)";
+    }
+    return label;
+}
+
+void drawNotBuilt(const char* what, const char* why) {
+    ImGui::PushStyleColor(ImGuiCol_Text, style::warning);
+    ImGui::TextWrapped("~ %s: not in this build yet", what);
+    ImGui::PopStyleColor();
+    style::note(why);
+}
+
+void drawTopBar(Workbench& bench) {
+    takeFileAnswers(bench);
+    ImGui::PushStyleColor(ImGuiCol_Text, style::teal);
+    ImGui::TextUnformatted("MichelsonMorley");
+    ImGui::PopStyleColor();
+    ImGui::Dummy({8, 0});
+    fileMenu(bench);
+    editMenu(bench);
+    viewMenu(bench);
+    windowMenu(bench);
+    helpMenu(bench);
+    ImGui::Dummy({10, 0});
+
+    // The right side is measured first so the documents get what is left.
+    const Workspace& space = bench.workspace();
+    const std::string kind = kindTitle(space.saves());
+    const DocumentId target = bench.saveTarget();
+    const Document* doc = bench.store().find(target);
+    const std::string saveLabel = "Save " + kind + (doc ? " (" + doc->title() + ")" : "");
+    const bool connected = bench.preview().connected();
+    const std::string status = connected ? "Aether connected (CPU reference)" : "Documents only";
+    const ImGuiStyle& st = ImGui::GetStyle();
+    float switchWidth = 0;
+    for (const auto& w : bench.workspaces()) {
+        switchWidth += ImGui::CalcTextSize(w->name()).x + st.FramePadding.x * 2 + st.ItemSpacing.x;
+    }
+    const float rightWidth = ImGui::CalcTextSize(saveLabel.c_str()).x + st.FramePadding.x * 2 +
+                             ImGui::CalcTextSize(status.c_str()).x + switchWidth + 60;
+    const float tabsEnd = ImGui::GetWindowContentRegionMax().x - rightWidth;
+
+    // Open documents: the active one of each kind is marked; a click makes it active.
+    for (const DocumentId id : bench.store().documents()) {
+        const Document* d = bench.store().find(id);
+        if (!d) {
+            continue;
+        }
+        const std::string label = documentLabel(*d) + "##tab" + std::to_string(id);
+        const float w = ImGui::CalcTextSize(label.c_str(), nullptr, true).x + st.FramePadding.x * 2;
+        if (ImGui::GetCursorPosX() + w > tabsEnd) {
+            ImGui::TextDisabled("...");
+            style::tip("More documents: Window > Documents");
+            break;
+        }
+        const bool active = bench.activeDocument(d->kind()) == id;
+        ImGui::PushStyleColor(ImGuiCol_Button, active ? style::toVec(IM_COL32(30, 72, 70, 255))
+                                                      : ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
+        if (ImGui::Button(label.c_str())) {
+            bench.activate(id);
+        }
+        ImGui::PopStyleColor();
+        style::tip(std::string(kindTitle(d->kind())) + ": " + d->relativePath() +
+                   (active ? " (active: Save applies to it)" : ""));
+        ImGui::SameLine(0, 2);
+    }
+
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX() + 8, tabsEnd));
+    const bool canSave = doc && !doc->flags().loading && !doc->readOnly();
+    const std::string why = !doc              ? "No " + kind + " is open in this workspace"
+                            : doc->readOnly() ? doc->readOnlyReasons().front().text
+                                              : "The document is loading";
+    if (style::buttonOr(saveLabel.c_str(), canSave, why.c_str())) {
+        bench.save(target);
+    }
+    if (canSave) {
+        style::tip("Writes only this " + kind + " (" + doc->relativePath() + "): Ctrl+S");
+    }
+    ImGui::Dummy({10, 0});
+    ImGui::AlignTextToFramePadding();
+    if (connected) {
+        style::badge("*", status, style::teal);
+        style::tip("Aether's library and system run on the preview worker; the picture is the CPU reference "
+                   "(no GPU runner for Aether's passes exists yet)");
+    } else {
+        style::badge("!", status, style::warning);
+        style::tip("Preview unavailable: " + bench.documentsOnlyReason() +
+                   ". The library, the text, validation and drafts still work.");
+    }
+    ImGui::Dummy({10, 0});
+    for (std::size_t i = 0; i < bench.workspaces().size(); ++i) {
+        const char* name = bench.workspaces()[i]->name();
+        const bool shown = bench.workspaceIndex() == i;
+        ImGui::PushStyleColor(ImGuiCol_Button, shown ? style::toVec(IM_COL32(30, 90, 86, 255))
+                                                     : ImGui::GetStyleColorVec4(ImGuiCol_Button));
+        if (ImGui::Button(name)) {
+            bench.showWorkspace(name);
+        }
+        ImGui::PopStyleColor();
+        ImGui::SameLine(0, 3);
+    }
+}
+} // namespace michelsonMorley

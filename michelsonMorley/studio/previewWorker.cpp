@@ -96,6 +96,7 @@ void PreviewWorker::loop() {
             result->error = error.what();
             publish(std::move(result));
         }
+        ready = run.system() != nullptr;
         std::lock_guard<std::mutex> l(lock);
         now.busy = false;
         now.step = run.step();
