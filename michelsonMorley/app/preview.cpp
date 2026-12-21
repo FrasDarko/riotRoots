@@ -1,5 +1,7 @@
 #include "app/preview.hpp"
 
+#include "studio/lighting.hpp"
+
 #include <algorithm>
 
 namespace michelsonMorley {
@@ -297,6 +299,7 @@ void Preview::update(double frameSeconds, const DocumentStore& store, const Cata
     request.view.sceneLights = view.sceneLights;
     request.view.effectLights = view.effectLights;
     request.view.directParticles = view.directParticles;
+    request.view.prerendered = view.prerendered;
     if (moving) {
         request.view.picture = config.playingPicture;
     }
@@ -314,16 +317,25 @@ void Preview::update(double frameSeconds, const DocumentStore& store, const Cata
     }
     key.add(std::uint64_t(view.rhrcOcclusion) | std::uint64_t(view.sceneLights) << 1 |
             std::uint64_t(view.effectLights) << 2 | std::uint64_t(view.directParticles) << 3 |
-            std::uint64_t(moving) << 4);
+            std::uint64_t(moving) << 4 | std::uint64_t(view.prerendered) << 5);
     key.add(request.inspect ? inspectSerial : 0).add(pictureStamp);
-    if (key.value() != submittedKey) {
+    if (asideOut == 0 && key.value() != submittedKey) {
         submittedKey = key.value();
+        lastRequest = request;
         submittedGeneration = worker.submit(std::move(request));
     }
 
-    // 4. The newest result, and its picture once.
+    // 4. The newest result, and its picture once (a comparison's result is never the preview's own).
     if (std::shared_ptr<const PreviewResult> latest = worker.latest(); latest && latest != shown) {
-        shown = std::move(latest);
+        if (asideGenerations.contains(latest->generation)) {
+            if (latest->generation == asideOut) {
+                asideDone = std::move(latest);
+            }
+        } else {
+            shown = std::move(latest);
+            // Results come in generation order: older comparison results can no longer be the newest.
+            std::erase_if(asideGenerations, [&](std::uint64_t g) { return g < shown->generation; });
+        }
     }
     Hasher pictureNow;
     pictureNow.add(shown ? shown->generation : 0);
@@ -334,6 +346,7 @@ void Preview::update(double frameSeconds, const DocumentStore& store, const Cata
         .add(std::uint64_t(display.toneMap))
         .add(std::uint64_t(display.standInScene));
     pictureNow.add(std::uint64_t(view.scale.automatic)).add(double(view.scale.scale));
+    pictureNow.add(std::uint64_t(view.linearHdr));
     if (pictureNow.value() != pictureKey) {
         pictureKey = pictureNow.value();
         makePicture();
@@ -345,10 +358,29 @@ void Preview::makePicture() {
         return; // keep the last picture: a result without a frame (an error) is shown as a note
     }
     const PreviewFrame& frame = *shown->frame;
-    image = frame.channelView == aether::View::Final
-                ? displayFinal(frame, display)
-                : displayChannel(frame.channel, frame.channelView, view.scale);
+    if (frame.channelView != aether::View::Final) {
+        image = displayChannel(frame.channel, frame.channelView, view.scale);
+    } else {
+        image = view.linearHdr ? displayLinearHdr(frame, display, view.scale) : displayFinal(frame, display);
+    }
     ++imageSerial;
+}
+
+std::uint64_t Preview::runAside(PreviewRequest request) {
+    inspect(nullptr); // the comparison's run replaces the state an inspection keeps
+    asideDone.reset();
+    asideOut = worker.submit(std::move(request));
+    asideGenerations.insert(asideOut);
+    return asideOut;
+}
+
+void Preview::endAside() {
+    if (asideOut == 0) {
+        return;
+    }
+    asideOut = 0;
+    asideDone.reset();
+    submittedKey = 0; // the preview's own request again, whatever it is
 }
 
 bool Preview::current() const {

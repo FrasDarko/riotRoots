@@ -265,6 +265,123 @@ private:
     int moves = 0;
     std::uint64_t frames = 0, waitFrom = 0;
 };
+
+/// `lighting`: the Fog Chamber in the Lighting workspace with the three-slit wall at the flash (step 9, or
+/// `--step`), the Light channel (raw R-HRC) and the probe on a point behind the wall (3, 0), shown in the
+/// Probe tab. `compare`: the same flash in the Final channel; the A/B runs ambient fog (A) against R-HRC (B)
+/// and no medium at that step, shown split in the viewport with the Compare tab. `experiment`: the first
+/// experiment of 06.3 through its guided panel, steps 1 and 2 (the full wall, with its measured check).
+class LightingDemo final : public Demo {
+public:
+    enum class Mode { Probe, Compare, Experiment };
+    LightingDemo(const Options& options, Mode shown) : target(options.step.value_or(9)), mode(shown) {}
+
+    void frame(Workbench& bench) override {
+        ++frames;
+        Preview& preview = bench.preview();
+        Document* doc = bench.store().find(document);
+        switch (stage) {
+        case Stage::Open:
+            bench.showWorkspace("Lighting");
+            if (mode == Mode::Experiment) {
+                target = experimentStepIndex;
+                showLightingTab(bench.workspace(), 1);
+                setUpLightingExperiment(bench, bench.workspace(), 1);
+                shownFrom(Stage::Step1);
+                break;
+            }
+            document = bench.open("michelsonMorley/scenes/fog-chamber.scene.json");
+            stage = Stage::Loaded;
+            break;
+        case Stage::Loaded:
+            if (doc && !doc->flags().loading) {
+                SceneReadResult read = readScene(doc->text());
+                if (!read.ok()) {
+                    stage = Stage::Done;
+                    break;
+                }
+                for (SceneInstance& in : read.scene.instances) {
+                    in.startSeconds = 0.0;
+                }
+                for (SceneObstacle& o : read.scene.obstacles) {
+                    o.enabled = o.visible = o.id == "slits"; // the three-slit wall instead of the full one
+                }
+                doc->edit("Set up the flash with the slit wall", "", writeScene(read.scene));
+                bench.activate(document);
+                bench.setSceneDocument(document);
+                preview.playScene();
+                preview.clock().pause();
+                preview.clock().seekStep(target);
+                setChannel(bench, mode == Mode::Probe ? LightingChannel::Light : LightingChannel::Final);
+                if (mode == Mode::Probe) {
+                    // The flash would take white alone: a display scale that shows the beams too.
+                    preview.view.scale = {.automatic = false, .scale = 4};
+                }
+                shownFrom(Stage::AtFlash);
+            }
+            break;
+        case Stage::AtFlash:
+            if (shown(preview)) {
+                if (mode == Mode::Probe) {
+                    preview.view.probe = WorldPoint{3, 0}; // behind the middle slit
+                    showLightingTab(bench.workspace(), 0);
+                    shownFrom(Stage::Probed);
+                } else {
+                    CompareBench& ab = bench.compare();
+                    ab.mode = CompareBench::Mode::Split;
+                    ab.open = true;
+                    ab.runFogModes(bench);
+                    showLightingTab(bench.workspace(), 2);
+                    shownFrom(Stage::Comparing);
+                }
+            }
+            break;
+        case Stage::Probed:
+            if (shown(preview) && preview.result()->frame->probe) {
+                stage = Stage::Done;
+            }
+            break;
+        case Stage::Comparing:
+            if (!bench.compare().running() && bench.compare().a() && bench.compare().b() && shown(preview)) {
+                stage = Stage::Done;
+            }
+            break;
+        case Stage::Step1:
+            if (shown(preview)) {
+                setUpLightingExperiment(bench, bench.workspace(), 2);
+                shownFrom(Stage::Step2);
+            }
+            break;
+        case Stage::Step2:
+            if (shown(preview)) {
+                stage = Stage::Done;
+            }
+            break;
+        case Stage::Done:
+            break;
+        }
+    }
+    bool done() const override {
+        return stage == Stage::Done;
+    }
+
+private:
+    enum class Stage { Open, Loaded, AtFlash, Probed, Comparing, Step1, Step2, Done };
+    void shownFrom(Stage next) {
+        waitFrom = frames;
+        stage = next;
+    }
+    bool shown(const Preview& preview) const {
+        return frames > waitFrom + 2 && preview.settled() && preview.result() && preview.result()->frame &&
+               preview.result()->frame->step == target;
+    }
+
+    std::int64_t target;
+    Mode mode;
+    Stage stage = Stage::Open;
+    DocumentId document = 0;
+    std::uint64_t frames = 0, waitFrom = 0;
+};
 } // namespace
 
 std::unique_ptr<Demo> makeDemo(std::string_view name, const Options& options) {
@@ -289,11 +406,20 @@ std::unique_ptr<Demo> makeDemo(std::string_view name, const Options& options) {
     if (name == "slit-wall-place") {
         return std::make_unique<SceneDemo>(options, SceneDemo::Mode::SlitPlace);
     }
+    if (name == "lighting") {
+        return std::make_unique<LightingDemo>(options, LightingDemo::Mode::Probe);
+    }
+    if (name == "compare") {
+        return std::make_unique<LightingDemo>(options, LightingDemo::Mode::Compare);
+    }
+    if (name == "experiment") {
+        return std::make_unique<LightingDemo>(options, LightingDemo::Mode::Experiment);
+    }
     return nullptr;
 }
 
 std::vector<std::string> demoNames() {
-    return {"effect", "effect-fields", "effect-texture", "effect-play",
-            "scene",  "slit-wall",     "slit-wall-place"};
+    return {"effect",    "effect-fields",   "effect-texture", "effect-play", "scene",
+            "slit-wall", "slit-wall-place", "lighting",       "compare",     "experiment"};
 }
 } // namespace michelsonMorley

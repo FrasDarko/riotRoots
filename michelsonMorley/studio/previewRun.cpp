@@ -652,7 +652,7 @@ std::shared_ptr<const PreviewFrame> PreviewRun::render(const RenderRequest& requ
     frame->renderFrame = effects->telemetry();
     aether::FrameProducts filtered;
     const aether::FrameProducts* products = &shown;
-    if (!request.effectLights || !request.directParticles) {
+    if (!request.effectLights || !request.directParticles || !request.prerendered) {
         filtered = shown;
         if (!request.effectLights) {
             std::erase_if(filtered.sources,
@@ -664,6 +664,8 @@ std::shared_ptr<const PreviewFrame> PreviewRun::render(const RenderRequest& requ
         if (!request.directParticles) {
             filtered.sprites.clear();
             filtered.ribbons.clear();
+        } else if (!request.prerendered) {
+            std::erase_if(filtered.sprites, [](const aether::SpriteInstance& s) { return s.texture >= 0; });
         }
         products = &filtered;
     }

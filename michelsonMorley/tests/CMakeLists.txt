@@ -49,5 +49,13 @@ foreach(demo slit-wall scene)
     set_tests_properties(michelsonMorley.gui.${demo}-demo PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
         RUN_SERIAL TRUE ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 endforeach()
+# The Lighting workspace scripted: the probe behind the slit wall, A/B of ambient fog and R-HRC, the first
+# experiment's steps 1 and 2.
+foreach(demo lighting compare experiment)
+    add_test(NAME michelsonMorley.gui.${demo}-demo
+        COMMAND michelson-morley --no-session --hidden --frames 120 --demo ${demo})
+    set_tests_properties(michelsonMorley.gui.${demo}-demo PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+        RUN_SERIAL TRUE ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+endforeach()
 add_test(NAME michelsonMorley.unknown-demo COMMAND michelson-morley --no-session --demo no-such-demo)
 set_tests_properties(michelsonMorley.unknown-demo PROPERTIES WILL_FAIL TRUE)

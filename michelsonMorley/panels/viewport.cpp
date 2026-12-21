@@ -14,50 +14,22 @@
 namespace michelsonMorley {
 namespace aether = prkos::aether;
 namespace {
-constexpr aether::View channels[] = {
-    aether::View::Final,    aether::View::Emission,      aether::View::Coverage, aether::View::Density,
-    aether::View::Velocity, aether::View::Transmittance, aether::View::Light,    aether::View::Film,
-    aether::View::Sharp,    aether::View::Soft,          aether::View::Bloom};
-
-const char* channelTitle(aether::View v) {
-    switch (v) {
-    case aether::View::Final:
-        return "Final";
-    case aether::View::Emission:
-        return "Emission";
-    case aether::View::Coverage:
-        return "Coverage";
-    case aether::View::Density:
-        return "Density";
-    case aether::View::Velocity:
-        return "Velocity";
-    case aether::View::Transmittance:
-        return "Transmittance";
-    case aether::View::Light:
-        return "Light (raw R-HRC)";
-    case aether::View::Film:
-        return "Film (lit fog)";
-    case aether::View::Sharp:
-        return "Sharp";
-    case aether::View::Soft:
-        return "Soft";
-    case aether::View::Bloom:
-        return "Bloom";
-    }
-    return "?";
-}
-
 std::string sizeText(aether::GridSize s) {
     return std::to_string(s.width) + " x " + std::to_string(s.height);
 }
 
 void header(Workbench& bench) {
     Preview& preview = bench.preview();
+    const LightingChannel shown =
+        shownChannel(preview.view.channel, preview.view.linearHdr, preview.view.clean);
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
-    if (ImGui::BeginCombo("##channel", channelTitle(preview.view.channel))) {
-        for (const aether::View v : channels) {
-            if (ImGui::Selectable(channelTitle(v), preview.view.channel == v)) {
-                preview.view.channel = v;
+    if (ImGui::BeginCombo("##channel", channelInfo(shown).title)) {
+        for (const ChannelInfo& c : lightingChannels()) {
+            if (ImGui::Selectable(c.title, shown == c.channel)) {
+                setChannel(bench, c.channel);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s\nScale: %s\nGrid: %s", c.shows, c.scale, c.grid);
             }
         }
         ImGui::EndCombo();
@@ -66,9 +38,22 @@ void header(Workbench& bench) {
         "What the picture shows. Diagnostic channels come with a display scale for seeing, not measuring; "
         "they change nothing that is drawn or simulated");
     ImGui::SameLine();
-    style::buttonOr("A/B", false,
-                    "Compare (Pin A, change, B) is part of the Compare workspace, not in this build "
-                    "yet");
+    CompareBench& ab = bench.compare();
+    if (ImGui::Button(ab.open ? "A/B *" : "A/B")) {
+        if (ab.open) {
+            ab.open = false;
+        } else {
+            if (!ab.a()) {
+                if (std::string why = ab.pinA(bench); !why.empty()) {
+                    bench.note("A/B: " + why, Message::Level::Warning);
+                }
+            }
+            ab.open = true;
+        }
+    }
+    style::tip(
+        "A/B comparison: Pin A (the shown paused frame), then change something: B is the current preview. "
+        "The full panel is the Lighting workspace's Compare tab");
     ImGui::SameLine();
     if (ImGui::Button(bench.layout().fullViewport ? "Panels" : "Full")) {
         bench.layout().fullViewport = !bench.layout().fullViewport;
@@ -112,6 +97,9 @@ void header(Workbench& bench) {
         }
     }
     bench.workspace().viewportBar(bench);
+    if (bench.compare().open) {
+        drawCompareBar(bench);
+    }
 }
 
 void drawGrid(const ViewportFrame& frame) {
@@ -212,7 +200,9 @@ void drawViewport(Workbench& bench) {
     frame.draw = draw;
 
     draw->PushClipRect(panelMin, panelMax, true);
-    if (frame.picture) {
+    if (frame.picture && bench.compare().open) {
+        frame.fit = drawComparePicture(bench, draw, panelMin, panelMax, fit);
+    } else if (frame.picture) {
         draw->AddImage(bench.previewTexture().id(), {float(fit.left), float(fit.top)},
                        {float(fit.left + fit.width), float(fit.top + fit.height)});
     } else {
@@ -222,8 +212,9 @@ void drawViewport(Workbench& bench) {
                       style::faint, text.c_str());
     }
 
-    // Overlays: after the picture, never in clean captures.
-    if (frame.picture && layout.grid) {
+    // Overlays: after the picture, never in clean captures nor in the Clean channel.
+    const bool overlays = !preview.view.clean;
+    if (frame.picture && layout.grid && overlays) {
         drawGrid(frame);
     }
     ViewportTool* tool = bench.workspace().tool();
@@ -243,7 +234,7 @@ void drawViewport(Workbench& bench) {
     if (tool && (hovered || active)) {
         tool->pointer(bench, frame, pointer);
     }
-    if (tool) {
+    if (tool && overlays) {
         tool->overlay(bench, frame);
     }
     if ((hovered || ImGui::IsWindowFocused()) && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape) &&
@@ -270,7 +261,9 @@ void drawViewport(Workbench& bench) {
         draw->AddText({corner.x, y}, colour, text.c_str());
         y += ImGui::GetFontSize() + 4;
     };
-    if (const auto& r = preview.result(); r && r->frame) {
+    if (const auto& r = preview.result(); !overlays) {
+        label("Clean: no handles, outlines, grid or labels", style::faint);
+    } else if (r && r->frame) {
         const PreviewFrame& f = *r->frame;
         char line[160];
         std::snprintf(line, sizeof line, "step %lld  |  %d x %d  |  %s%s", static_cast<long long>(f.step),

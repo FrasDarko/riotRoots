@@ -20,6 +20,7 @@
 #pragma once
 #include "app/viewportTool.hpp"
 #include "studio/document.hpp"
+#include "studio/lighting.hpp"
 #include "studio/obstacles.hpp"
 
 #include <memory>
@@ -52,6 +53,25 @@ void focusEffectCurve(Workspace& workspace, std::string pointer);
 std::unique_ptr<Workspace> makeSceneWorkspace();
 /// @brief Choose the Scene workspace's Add Obstacle tool with this shape (the demos); others ignore it.
 void chooseSceneAddTool(Workspace& workspace, ShapeKind kind);
+/// @brief The Lighting workspace (panels/lightingWorkspace.cpp): channels, contribution switches, display
+/// settings, the pixel probe, the first experiment of 06.3 and the A/B panel.
+std::unique_ptr<Workspace> makeLightingWorkspace();
+/// @brief Show an Inspector tab of the Lighting workspace (0 Probe, 1 Experiment, 2 Compare); others ignore
+/// it.
+void showLightingTab(Workspace& workspace, int tab);
+/// @brief Set up a step (1 to 6) of the first experiment in the Lighting workspace (the demos); others ignore
+/// it. @return Whether the step was taken (or waits for its scene document to load).
+bool setUpLightingExperiment(Workbench& bench, Workspace& workspace, int step);
+/// @brief Show a channel (06.2): Aether's view, the HDR before display, or the clean picture.
+void setChannel(Workbench& bench, LightingChannel channel);
+/// @brief The A/B controls above the viewport while the comparison is shown (panels/compare.cpp).
+void drawCompareBar(Workbench& bench);
+/// @brief A and B in the viewport (toggle, split, side by side, difference) where the preview's picture would
+/// be. @param fit Where the preview's picture lies. @return Where B lies (the tools act on it).
+ImageFit drawComparePicture(Workbench& bench, ImDrawList* draw, ImVec2 panelMin, ImVec2 panelMax,
+                            const ImageFit& fit);
+/// @brief The full A/B panel (the Lighting workspace's Compare tab).
+void drawComparePanel(Workbench& bench);
 /// @brief A placeholder region that says what is not built in this version yet, and why.
 void drawNotBuilt(const char* what, const char* why);
 /// @return "Effect", "Scene" or "Profile".

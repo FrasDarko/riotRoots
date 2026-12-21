@@ -36,7 +36,9 @@ Every header opens with what it is for and a usage example.
 | `previewRun.hpp`, `previewWorker.hpp` | the deterministic run on `EffectLibrary` and `EffectSystem`, replay from step 0, Inspect Lighting in a paused frame, rendering with Aether's CPU reference; its thread, where the newest request wins |
 | `display.hpp` | the picture for the screen: the stand-in scene, Aether's HDR over it, bloom, exposure, tone mapping; panel and plane coordinates |
 | `qualityProfile.hpp` | quality presets (`michelson-morley.profile/1`) and what Aether's planner accepted of them |
+| `lighting.hpp` | the Lighting workspace's rules: channels and their scales, linear HDR before display, contribution switches, the pixel probe, the full-wall check, the first experiment's scenes and locks |
 | `comparison.hpp`, `performanceLab.hpp` | A/B captures with locked inputs; measured series, percentiles, CSV and JSON |
+| `compareSession.hpp` | A/B session rules: jobs of the 11.3 presets, when a result is used, retried or marked incomplete, difference images, capture and comparison JSON |
 | `hashing.hpp` | content hashes (revisions) and seeds derived from stable ids |
 
 ## Threads

@@ -71,7 +71,8 @@ Workbench::Workbench(WorkbenchSetup setup, EditorSession session)
       effectSources(jobQueue), previewRun(PreviewSetup{.callbacks = {.images = pictureCache.probe(),
                                                                      .sampler = pictureCache.sampler(),
                                                                      .contentRoot = config.contentRoot}}),
-      previewPicture(std::make_unique<view::ScreenTexture>(config.renderer)), spaces(makeWorkspaces()) {
+      previewPicture(std::make_unique<view::ScreenTexture>(config.renderer)),
+      comparer(std::make_unique<CompareBench>(config.renderer)), spaces(makeWorkspaces()) {
     documents.setValidator(DocumentKind::Scene, [](const JsonText& document) {
         return asProblems(document, readSceneJson(document.value()).problems);
     });
@@ -100,7 +101,8 @@ Workbench::Workbench(WorkbenchSetup setup, EditorSession session)
 Workbench::~Workbench() {
     *alive = false;
     writeSession();
-    previewPicture.reset(); // textures before the compositor goes
+    comparer.reset(); // textures before the compositor goes
+    previewPicture.reset();
 }
 
 double Workbench::seconds() const {
@@ -507,6 +509,7 @@ void Workbench::update(double frameSeconds) {
         }
     }
     previewRun.update(frameSeconds, documents, library, effectSources);
+    comparer->update(*this);
 
     if (picturesToConfirm && previewRun.settled()) {
         picturesToConfirm = false;
