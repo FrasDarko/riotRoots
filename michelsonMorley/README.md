@@ -20,10 +20,10 @@ build/release/bin/michelson-morley --gpu-report ~/aether-report    # performance
 
 Options: `--content <folder>` (the content root), `--open <file>` (relative to the content root,
 repeatable), `--workspace effect|scene|lighting|performance`, `--step <k>` (pause at step k),
-`--channel <name>`, `--frames <n>` (that many frames, then quit), `--hidden`, `--capture <png>` (the
-window after the last frame), `--clean-capture <png>` (the preview alone, without handles), `--demo <name>`
-(a scripted flow for pictures, listed in [app/README.md](app/README.md)), `--no-session`,
-`--gpu-report <folder>` and `--quick` (below), `--version`.
+`--channel <name>`, `--frames <n>` (that many frames, then quit; a demo first runs to its end), `--hidden`,
+`--capture <png>` (the window after the last frame), `--clean-capture <png>` (the preview alone, without
+handles), `--demo <name>` (a scripted flow for pictures, listed in [app/README.md](app/README.md)),
+`--no-session`, `--gpu-report <folder>` and `--quick` (below), `--version`.
 
 `--gpu-report <folder>` opens no window: it plays every scene of `michelsonMorley/scenes` at its busiest
 moment at Low, Medium, High and Ultra, and an instance series, draws each state on the CPU reference and

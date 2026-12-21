@@ -218,20 +218,21 @@ int runShell(const Options& options) {
         ++frame;
 
         bool done = options.frames > 0 && frame >= options.frames;
-        if (done && wantsCapture) {
-            // A capture shows the requested state: wait (at most a minute) for the demo and the preview.
-            // While playing nothing settles: the newest picture is taken as it is.
-            const bool ready =
-                (!demo || demo->done()) && (bench->preview().settled() || bench->preview().clock().playing());
+        if (done && (wantsCapture || demo)) {
+            // A scripted run ends once its script has run, however fast the device draws the frames; a
+            // capture also shows the requested state. Both wait at most a minute. While playing nothing
+            // settles: the newest picture is taken as it is.
+            const bool ready = (!demo || demo->done()) && (!wantsCapture || bench->preview().settled() ||
+                                                           bench->preview().clock().playing());
             if (!waitingSince) {
                 waitingSince = Clock::now();
             }
             if (!ready && Clock::now() - *waitingSince < std::chrono::seconds(60)) {
                 done = false;
             } else if (!ready) {
-                std::fprintf(
-                    stderr,
-                    "michelson-morley: the preview did not settle within a minute; capturing anyway\n");
+                std::fprintf(stderr, "michelson-morley: the %s within a minute; %s anyway\n",
+                             demo && !demo->done() ? "demo did not finish" : "preview did not settle",
+                             wantsCapture ? "capturing" : "ending");
             }
         }
         if (done && !options.capture.empty()) {

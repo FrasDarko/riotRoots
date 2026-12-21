@@ -15,7 +15,8 @@
 /// - `--workspace`: the workspace to show first; `--step`: the step the clock starts on; `--channel`: the
 ///   preview's channel by Aether's view name (final, emission, coverage, density, velocity, transmittance,
 ///   light, film, sharp, soft, bloom).
-/// - `--frames N`: quit after N frames (no questions about unsaved documents: an automated run).
+/// - `--frames N`: quit after N frames (no questions about unsaved documents: an automated run); with a
+///   `--demo`, not before the script has run (at most a minute more).
 /// - `--hidden`: no visible window (tests). The window is made at its final size.
 /// - `--capture`: the window's picture after the last frame; `--clean-capture`: the preview's picture alone,
 ///   no overlays. Either one waits for the preview result of the requested step before capturing (at most
