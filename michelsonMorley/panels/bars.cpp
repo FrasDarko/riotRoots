@@ -116,18 +116,21 @@ void drawStatusBar(Workbench& bench) {
                   "CPU reference renderer for this picture. Not GPU times.");
         separatorGap();
         if (f.gpu) {
-            ImGui::Text("GPU %.2f ms (fence)", f.gpu->frameMs);
+            const char* lighting = !f.reference.transferRan ? "ambient/off"
+                                   : f.gpu->localLights     ? "direct"
+                                                            : "R-HRC";
+            ImGui::Text("GPU %.2f ms (fence)  %s%s", f.gpu->frameMs, lighting,
+                        f.gpu->lightingReused ? " cached" : "");
             style::tip(std::string("The whole Aether frame on ") + f.gpu->device + ". " + GpuTimes::method);
         } else {
             ImGui::TextUnformatted("GPU N/A");
             style::tip("Drawn by the CPU reference: no GPU time (View > Draw on the GPU; never shown as 0)");
         }
         separatorGap();
-        ImGui::Text("memory planned %s (estimate)",
-                    megabytes(f.plan.imageBytes + f.plan.transferBytes).c_str());
+        const auto levels = f.gpu && f.gpu->localLights ? 0 : f.plan.transferBytes;
+        ImGui::Text("memory planned %s (estimate)", megabytes(f.plan.imageBytes + levels).c_str());
         style::tip("Aether's plan for this picture: its images (" + megabytes(f.plan.imageBytes) +
-                   ") and the transfer's levels (" + megabytes(f.plan.transferBytes) +
-                   "). An estimate, not a measurement");
+                   ") and the transfer's levels (" + megabytes(levels) + "). An estimate, not a measurement");
         ImGui::SameLine(0, 8);
         if (f.gpu) {
             ImGui::Text("GPU holds %s", megabytes(f.gpu->residentBytes).c_str());

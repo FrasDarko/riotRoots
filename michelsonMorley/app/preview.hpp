@@ -82,7 +82,9 @@ struct PreviewView {
     /// The picture without overlays (handles, outlines, the grid, labels): the clean view of 06.2.
     bool clean = false;
     /// Who draws the picture: the CPU reference or Aether's GPU passes (the frame says who did).
-    Renderer renderer = Renderer::Cpu;
+    Renderer renderer = Renderer::Gpu;
+    prkos::aether::GridSize playbackLightLimit{128, 84};
+    bool playbackLocalLights = true;
     bool operator==(const PreviewView&) const = default;
 };
 

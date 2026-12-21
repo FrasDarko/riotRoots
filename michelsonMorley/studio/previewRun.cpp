@@ -673,7 +673,9 @@ std::shared_ptr<const PreviewFrame> PreviewRun::render(const RenderRequest& requ
 
     // The plan for this output, and the CPU reference.
     const QualityChoice& pictureQuality = request.picture ? *request.picture : active->quality;
-    frame->plan = aether::planTargets(pictureQuality.budget(), request.output, aether::visibleRect(view),
+    aether::Budget pictureBudget = pictureQuality.budget();
+    pictureBudget.transferLimit = request.transferLimit;
+    frame->plan = aether::planTargets(pictureBudget, request.output, aether::visibleRect(view),
                                       history.marginM, pictureQuality.step);
     if (request.picture && (request.picture->profile != active->quality.profile ||
                             request.picture->step != active->quality.step)) {
@@ -692,7 +694,8 @@ std::shared_ptr<const PreviewFrame> PreviewRun::render(const RenderRequest& requ
     bool drawn = false;
     if (request.renderer == Renderer::Gpu) {
         if (!calls.gpu) {
-            frame->notes.push_back("GPU asked for, but this run has no GPU renderer: drawn by the CPU reference");
+            frame->notes.push_back(
+                "GPU asked for, but this run has no GPU renderer: drawn by the CPU reference");
         } else if (!gpuShowsChannel(request.channel)) {
             frame->notes.push_back(std::string("the GPU path does not keep the ") +
                                    aether::viewName(request.channel) +
@@ -705,7 +708,9 @@ std::shared_ptr<const PreviewFrame> PreviewRun::render(const RenderRequest& requ
                                             .settings = settings,
                                             .stepSeconds = history.stepSeconds,
                                             .timePasses = request.timePasses,
-                                            .timeMedium = request.timeMedium});
+                                            .timeMedium = request.timeMedium,
+                                            .reuseLighting = request.reuseLighting,
+                                            .localLights = request.localLights});
             if (gpu.ok) {
                 frame->reference = std::move(gpu.reference);
                 frame->renderer = Renderer::Gpu;
@@ -760,9 +765,10 @@ std::shared_ptr<const PreviewFrame> PreviewRun::render(const RenderRequest& requ
             "Replay Scene");
     }
     if (!frame->reference.transferRan && settings.fog == aether::FogMode::Transfer) {
-        frame->notes.push_back("light transfer off: " + (frame->plan.transferOff.empty()
-                                                             ? std::string("not planned")
-                                                             : frame->plan.transferOff));
+        frame->notes.push_back("light transfer off: " +
+                               (frame->plan.transferOff.empty()
+                                    ? (frame->plan.transferOn ? "no emitters" : "not planned")
+                                    : frame->plan.transferOff));
     }
     if (settings.fog == aether::FogMode::None && request.fog != aether::FogMode::None) {
         frame->notes.push_back("the scene hides the fog");

@@ -51,11 +51,13 @@ struct Options {
     std::string channel{};              ///< Aether's view name, lower case; empty: the session's.
     int frames = 0;                     ///< Quit after this many frames; 0: when the window is closed.
     bool hidden = false;
-    std::string capture{};      ///< The window's picture after the last frame.
-    std::string cleanCapture{}; ///< The preview's picture alone after the last frame.
-    std::string demo{};         ///< A scripted run.
-    std::string gpuReport{};    ///< The performance report's folder; empty: the workbench runs.
-    bool quick = false;         ///< A smaller report.
+    std::string capture{};        ///< The window's picture after the last frame.
+    std::string cleanCapture{};   ///< The preview's picture alone after the last frame.
+    std::string demo{};           ///< A scripted run.
+    std::string gpuReport{};      ///< The performance report's folder; empty: the workbench runs.
+    bool quick = false;           ///< A smaller report.
+    bool comparePlayback = false; ///< Short windowless playback comparison with pauses.
+    std::string compareScene{};   ///< Optional scene id for the short comparison.
     bool noSession = false;
     bool version = false;
 

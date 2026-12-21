@@ -4,7 +4,7 @@ The desktop workbench of Aether effects: write an effect, put it in a preview sc
 lights, look at how Aether's light travels through the medium, compare two settings side by side, and
 measure what a profile costs. It edits the same JSON the runtime loads (`prkos.aether.effect/1`) and runs
 the effects on Aether itself (`prkos::aether`): the library, the simulation, the planner, the CPU
-reference of the light transport and, on View > Draw on the GPU, Aether's GPU passes
+reference of the light transport and, by default in the preview, Aether's GPU passes
 (`prkos::render::AetherGpu`, on a device of the preview's own). It holds no second copy of Aether's rules.
 
 It is built by every preset of the workspace (option `PRKOS_BUILD_MICHELSON_MORLEY`, on by default) and
@@ -16,6 +16,7 @@ build/release/bin/michelson-morley --open effects/furnace-burst.json --step 9
 build/release/bin/michelson-morley --workspace lighting --open michelsonMorley/scenes/fog-chamber.scene.json
 build/release/bin/michelson-morley --no-session --demo slit-wall --frames 240 --capture slit.png
 build/release/bin/michelson-morley --gpu-report ~/aether-report    # performance page: CPU against GPU
+build/release/bin/michelson-morley --gpu-compare ~/playback --scene fog-chamber
 ```
 
 Options: `--content <folder>` (the content root), `--open <file>` (relative to the content root,
@@ -31,6 +32,20 @@ on the GPU passes, and writes `index.html` (tables, charts, the GPU's picture, t
 difference), `report.json` and `img/` into the folder. GPU times are fence times (see below). `--quick`
 measures Low and Medium only, fewer frames, at 640 x 360: for a software driver such as lavapipe. The page
 names the adapter and the checkout's commit, so reports of two computers can be put side by side.
+
+`--gpu-compare <folder>` runs a short windowless comparison at Low, saving `compare.json` and PNGs.
+Use `--scene <id>` to select one scene. The default set is Fog Chamber, Crawler Beam and Night Sequence.
+Each case warms up once and measures three frames with a 250 ms pause before each. The first six cases
+hold the simulation still at 640 × 360. They compare Low with three grid limits (195 × 126, 128 × 84,
+96 × 63), then request direct shadows and reuse at 128 × 84.
+The last advances one step per frame at 480 × 270. Check `direct` and `cacheHits` for the actual path.
+`totalMs` includes the simulation step when advancing, rendering, readback and display conversion.
+It excludes the pause, saving the PNG, the window and presenting the image. All times are medians.
+
+During playback, **View > Playback light grid** sets a separate light budget. The default limit is
+128 × 84 cells. The direct shadow switch allows harder shadows for up to four disc lights. Complex
+emitters use R-HRC. Pausing restores the selected picture profile and the full solver. The CPU
+reference remains available from View and takes over when the GPU cannot draw a requested channel.
 
 The content root is `--content` when given, else the one the session remembers, else this checkout's
 `assets/` (compiled in). It edits the sources, never the copy staged beside the executable.

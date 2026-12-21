@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -202,6 +203,130 @@ std::string lastGpuNote(const PreviewFrame& frame) {
         }
     }
     return "the GPU did not draw the frame";
+}
+
+// A deliberately short comparison for shared machines. Keep identical inputs for the first six
+// cases, then advance one step per frame at playback resolution. Sleep outside each measured interval.
+int comparePlayback(Bench& bench, const std::vector<std::pair<std::string, PreviewScene>>& scenes,
+                    const std::string& selected) {
+    using Clock = std::chrono::steady_clock;
+    struct Variant {
+        const char* name;
+        aether::GridSize limit;
+        bool direct, reuse, advance;
+    };
+    const Variant variants[] = {
+        {"low", {}, false, false, false},          {"grid195", {195, 126}, false, false, false},
+        {"grid", {128, 84}, false, false, false},  {"grid96", {96, 63}, false, false, false},
+        {"direct", {128, 84}, true, false, false}, {"reuse", {128, 84}, true, true, false},
+        {"play", {128, 84}, true, true, true}};
+    constexpr int samples = 3, pauseMs = 250;
+    Json rows = Json::array();
+    for (const auto& [file, scene] : scenes) {
+        if (selected.empty()
+                ? (scene.id != "fog-chamber" && scene.id != "crawler-beam" && scene.id != "night-sequence")
+                : selected != scene.id) {
+            continue;
+        }
+        PreviewRun run(bench.callbacks);
+        run.setScenario(std::make_shared<const RunScenario>(
+            makeScenario(scene, bench.effects, {.profile = aether::Profile::Low})));
+        const double seconds = scene.id == "night-sequence" ? 6. : scene.durationSeconds * .5;
+        run.seek(stepOfSeconds(seconds, scene.stepSeconds));
+        std::shared_ptr<const PreviewFrame> baseline;
+        for (const Variant& v : variants) {
+            RenderRequest request;
+            request.renderer = Renderer::Gpu;
+            request.output = v.advance ? aether::GridSize{480, 270} : aether::GridSize{640, 360};
+            request.transferLimit = v.limit;
+            request.localLights = v.direct;
+            request.reuseLighting = v.reuse;
+            std::vector<double> gpu, readback, total, display, step, masks, uploads;
+            std::shared_ptr<const PreviewFrame> frame;
+            DisplayImage image;
+            int hits = 0;
+            for (int i = 0; i <= samples; ++i) {
+                SDL_Delay(pauseMs);
+                const auto begin = Clock::now();
+                if (v.advance && i > 0) {
+                    run.seek(run.step() + 1);
+                }
+                frame = run.render(request);
+                if (!frame->gpu) {
+                    std::cerr << file << " " << lastGpuNote(*frame) << '\n';
+                    return 1;
+                }
+                const auto drawn = Clock::now();
+                image = displayFinal(*frame, {});
+                const auto end = Clock::now();
+                if (i == 0) {
+                    continue; // warm-up
+                }
+                hits += int(frame->gpu->lightingReused);
+                gpu.push_back(frame->gpu->frameMs);
+                readback.push_back(frame->gpu->readBackMs);
+                step.push_back(frame->cpu.stepsMs);
+                masks.push_back(frame->cpu.masksMs);
+                uploads.push_back(frame->gpu->uploadMs);
+                display.push_back(std::chrono::duration<double, std::milli>(end - drawn).count());
+                total.push_back(std::chrono::duration<double, std::milli>(end - begin).count());
+            }
+            if (!baseline) {
+                baseline = frame;
+            }
+            const auto grid = frame->plan.light.map.size;
+            const auto& times = *frame->gpu;
+            const std::string path = "img/" + fs::path(file).stem().stem().string() + "-" + v.name + ".png";
+            if (!savePng(bench.folder / path, image.width, image.height, std::move(image.rgba))) {
+                std::cerr << "Cannot save " << path << '\n';
+                return 1;
+            }
+            Json row{{"scene", scene.id},
+                     {"mode", v.name},
+                     {"lastStep", frame->step},
+                     {"particles", frame->renderFrame.particles},
+                     {"sources", frame->renderFrame.sources},
+                     {"device", times.device},
+                     {"output", {request.output.width, request.output.height}},
+                     {"lightGrid", {grid.width, grid.height}},
+                     {"direct", times.localLights},
+                     {"cacheHits", hits},
+                     {"residentBytes", times.residentBytes},
+                     {"picture", path},
+                     {"gpuMs", statOf(gpu).median},
+                     {"readBackMs", statOf(readback).median},
+                     {"displayMs", statOf(display).median},
+                     {"maskMs", statOf(masks).median},
+                     {"uploadMs", statOf(uploads).median},
+                     {"stepMs", statOf(step).median},
+                     {"totalMs", statOf(total).median},
+                     {"gpuSamples", gpu},
+                     {"totalSamples", total}};
+            if (!v.advance) {
+                double relative = 0;
+                differencePicture(frame->reference.output, baseline->reference.output, relative);
+                row["relativeRgba"] = relative;
+            }
+            std::cout << scene.id << " " << v.name << " GPU " << statOf(gpu).median << " ms, image "
+                      << statOf(total).median << " ms, cache hits " << hits << std::endl;
+            rows.push_back(std::move(row));
+        }
+    }
+    if (rows.empty()) {
+        std::cerr << "No matching comparison scene\n";
+        return 1;
+    }
+    const Json report{{"schema", "michelsonMorley.gpuCompare/1"},
+                      {"profile", "Low"},
+                      {"warmUp", 1},
+                      {"samples", samples},
+                      {"pauseMs", pauseMs},
+                      {"gpuTime", GpuTimes::method},
+                      {"results", std::move(rows)}};
+    std::ofstream out(bench.folder / "compare.json");
+    out << report.dump(2) << '\n';
+    out.close();
+    return out ? 0 : 1;
 }
 
 Case measure(Bench& bench, Case c, const PreviewScene& scene, aether::Profile profile) {
@@ -935,6 +1060,9 @@ int runGpuReport(const Options& options) {
             std::cerr << "michelson-morley: " << p << '\n';
         }
 
+        if (options.comparePlayback) {
+            return comparePlayback(bench, scenes, options.compareScene);
+        }
         Page out;
         out.settings = &bench.settings;
         out.commit = checkoutCommit(root);

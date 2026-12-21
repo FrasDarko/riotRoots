@@ -167,9 +167,12 @@ struct RenderRequest {
     /// scenario's (a cheaper picture while playing). The simulation keeps the scenario's quality, so this
     /// never changes the history; the frame's notes say so. Empty: the scenario's quality.
     std::optional<QualityChoice> picture{};
+    prkos::aether::GridSize transferLimit{}; ///< Optical only, after margin. Zero uses the profile.
     Renderer renderer = Renderer::Cpu;
-    bool timePasses = false; ///< GPU: also submit and time every pass on its own (slower).
-    bool timeMedium = false; ///< GPU: also time the medium's step from the last step's inputs.
+    bool timePasses = false;    ///< GPU: also submit and time every pass on its own (slower).
+    bool timeMedium = false;    ///< GPU: also time the medium's step from the last step's inputs.
+    bool reuseLighting = false; ///< Allow identical lighting to survive from the previous frame.
+    bool localLights = false;   ///< Direct shadows for small sets of disc sources.
 };
 
 /// @brief One fence-timed submission of the GPU path: a pass, or the medium's step.
@@ -180,15 +183,17 @@ struct GpuPassTime {
 };
 /// @brief Fence times of one GPU frame, milliseconds: from a submission until its fence signalled.
 struct GpuTimes {
-    std::string device{};             ///< Driver, adapter and driver version.
-    double frameMs = 0;               ///< The frame as one submission.
-    double uploadMs = 0;              ///< CPU time to prepare and record the uploads.
-    double readBackMs = 0;            ///< Copying the picture back.
+    std::string device{};              ///< Driver, adapter and driver version.
+    double frameMs = 0;                ///< The frame as one submission.
+    double uploadMs = 0;               ///< CPU time to prepare and record the uploads.
+    double readBackMs = 0;             ///< Copying the picture back.
     std::vector<GpuPassTime> passes{}; ///< With `timePasses`: each pass on its own.
     std::optional<double> mediumMs{};  ///< With `timeMedium`: the medium's step (velocity and density).
     std::vector<GpuPassTime> mediumPasses{};
     prkos::aether::GridSize mediumDensity{}; ///< The grid that step ran on.
-    std::uint64_t residentBytes = 0;          ///< What the GPU path holds for this plan.
+    std::uint64_t residentBytes = 0;         ///< What the GPU path holds for this plan.
+    bool lightingReused = false;
+    bool localLights = false;
     static constexpr const char* method =
         "fence time: submission until the fence signalled, steady_clock; an upper bound of the GPU's work "
         "(SDL GPU has no timer queries)";
@@ -203,6 +208,8 @@ struct GpuFrameJob {
     double stepSeconds = 1. / 60;
     bool timePasses = false;
     bool timeMedium = false;
+    bool reuseLighting = false;
+    bool localLights = false;
 };
 /// @brief A GPU renderer's answer: the picture as `renderReference` gives it and the fence times.
 struct GpuFrameResult {
@@ -277,7 +284,7 @@ struct PreviewFrame {
     prkos::aether::SimulationTelemetry renderFrame{}; ///< Of the paused frame: always 0 steps, 0 births.
     RecordsSummary records{};
     std::optional<ProbeReading> probe{};
-    CpuReferenceTimes cpu{}; ///< `renderMs` is 0 when the GPU drew the frame.
+    CpuReferenceTimes cpu{};           ///< `renderMs` is 0 when the GPU drew the frame.
     Renderer renderer = Renderer::Cpu; ///< Who drew it (a GPU request may fall back: see the notes).
     std::optional<GpuTimes> gpu{};     ///< When the GPU drew it.
     std::vector<std::string> notes{};  ///< What this frame could not show, and why.

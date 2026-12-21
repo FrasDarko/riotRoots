@@ -305,6 +305,9 @@ void Preview::update(double frameSeconds, const DocumentStore& store, const Cata
     request.view.timePasses = request.view.timeMedium = view.renderer == Renderer::Gpu && !moving;
     if (moving) {
         request.view.picture = config.playingPicture;
+        request.view.transferLimit = view.playbackLightLimit;
+        request.view.reuseLighting = true;
+        request.view.localLights = view.playbackLocalLights;
     }
     if (inspectScene && !moving) {
         request.inspect = inspectScene;
@@ -313,6 +316,9 @@ void Preview::update(double frameSeconds, const DocumentStore& store, const Cata
     Hasher key;
     key.add(scenarioSerial).add(std::uint64_t(request.targetStep));
     key.add(std::uint64_t(request.view.output.width)).add(std::uint64_t(request.view.output.height));
+    key.add(std::uint64_t(request.view.transferLimit.width))
+        .add(std::uint64_t(request.view.transferLimit.height))
+        .add(std::uint64_t(request.view.localLights));
     key.add(std::uint64_t(request.view.fog)).add(std::uint64_t(request.view.channel));
     key.add(std::uint64_t(view.probe.has_value()));
     if (view.probe) {

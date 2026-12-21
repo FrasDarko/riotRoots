@@ -26,6 +26,7 @@
 /// @code
 ///   michelson-morley --gpu-report ~/aether-report           # then open ~/aether-report/index.html
 ///   michelson-morley --gpu-report /tmp/quick --quick
+///   michelson-morley --gpu-compare /tmp/playback --scene fog-chamber  # compare.json and img/
 /// @endcode
 #pragma once
 #include "app/options.hpp"

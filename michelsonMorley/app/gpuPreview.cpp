@@ -93,6 +93,8 @@ struct GpuPreview::State {
         options.timePasses = job.timePasses;
         options.readBack = true;
         options.keepViews = job.settings.keepViews;
+        options.reuseLighting = job.reuseLighting;
+        options.localLights = job.localLights;
         options.pictures = atlases();
         prkos::render::AetherGpuFrame frame =
             gpu->render(job.plan, job.products, job.obstacles, &job.system.medium(), job.settings, options);
@@ -108,6 +110,8 @@ struct GpuPreview::State {
         t.uploadMs = frame.uploadMs;
         t.readBackMs = frame.readBackMs;
         t.residentBytes = frame.residentBytes;
+        t.lightingReused = frame.lightingReused;
+        t.localLights = frame.localLights;
         for (const prkos::render::AetherPassTime& p : frame.passes) {
             t.passes.push_back({p.name, p.ms, p.dispatches});
         }
