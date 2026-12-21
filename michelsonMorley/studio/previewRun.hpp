@@ -38,8 +38,12 @@
 /// geometry until the scenario is replayed. Every new world starts with one paused frame at step 0, so a
 /// render at step 0 changes nothing either.
 ///
-/// Times are CPU reference times measured with `steady_clock`: what the CPU simulation and the CPU
-/// reference renderer cost on this machine, never GPU times (those are not measured: N/A).
+/// Times are measured with `steady_clock`: what the CPU simulation and the CPU reference renderer cost on
+/// this machine. A request for the GPU (`RenderRequest::renderer`) is drawn by the run's `GpuRenderer`
+/// (the app gives one: `prkos::render::AetherGpu` on a device of its own) from the same inputs; its times
+/// are fence times, from a submission until its fence signalled (SDL GPU has no timer queries), an upper
+/// bound of the GPU's work, and they are labelled so. Without a GPU renderer, or when it fails, the CPU
+/// reference draws the frame and the notes say why; `PreviewFrame::renderer` is always who drew it.
 ///
 /// Not thread-safe: one owner (the preview worker's thread). The callbacks run on that thread.
 ///
@@ -135,6 +139,14 @@ prkos::aether::ViewState sceneView(const SceneCamera& camera);
 /// @return Aether's id for a scene light: stable, top bit clear (effect lights have it set).
 std::uint64_t sceneLightId(std::string_view lightId);
 
+/// @brief Who draws a frame.
+enum class Renderer {
+    Cpu, ///< `prkos::aether::renderReference`.
+    Gpu  ///< The run's `GpuRenderer`: Aether's GPU passes.
+};
+/// @return "CPU reference" or "GPU".
+const char* rendererName(Renderer renderer);
+
 /// @brief What the run draws, and the contribution switches of 06.2 (they change what is rendered; the
 /// channel only changes what is looked at).
 struct RenderRequest {
@@ -155,7 +167,55 @@ struct RenderRequest {
     /// scenario's (a cheaper picture while playing). The simulation keeps the scenario's quality, so this
     /// never changes the history; the frame's notes say so. Empty: the scenario's quality.
     std::optional<QualityChoice> picture{};
+    Renderer renderer = Renderer::Cpu;
+    bool timePasses = false; ///< GPU: also submit and time every pass on its own (slower).
+    bool timeMedium = false; ///< GPU: also time the medium's step from the last step's inputs.
 };
+
+/// @brief One fence-timed submission of the GPU path: a pass, or the medium's step.
+struct GpuPassTime {
+    std::string name{};
+    double ms = 0;
+    int dispatches = 0;
+};
+/// @brief Fence times of one GPU frame, milliseconds: from a submission until its fence signalled.
+struct GpuTimes {
+    std::string device{};             ///< Driver, adapter and driver version.
+    double frameMs = 0;               ///< The frame as one submission.
+    double uploadMs = 0;              ///< CPU time to prepare and record the uploads.
+    double readBackMs = 0;            ///< Copying the picture back.
+    std::vector<GpuPassTime> passes{}; ///< With `timePasses`: each pass on its own.
+    std::optional<double> mediumMs{};  ///< With `timeMedium`: the medium's step (velocity and density).
+    std::vector<GpuPassTime> mediumPasses{};
+    prkos::aether::GridSize mediumDensity{}; ///< The grid that step ran on.
+    std::uint64_t residentBytes = 0;          ///< What the GPU path holds for this plan.
+    static constexpr const char* method =
+        "fence time: submission until the fence signalled, steady_clock; an upper bound of the GPU's work "
+        "(SDL GPU has no timer queries)";
+};
+/// @brief What a GPU renderer is given: what `renderReference` takes, and the system for the medium.
+struct GpuFrameJob {
+    const prkos::aether::TargetPlan& plan;
+    const prkos::aether::FrameProducts& products;
+    const prkos::aether::Obstacles& obstacles;
+    const prkos::aether::EffectSystem& system;
+    const prkos::aether::ReferenceSettings& settings;
+    double stepSeconds = 1. / 60;
+    bool timePasses = false;
+    bool timeMedium = false;
+};
+/// @brief A GPU renderer's answer: the picture as `renderReference` gives it and the fence times.
+struct GpuFrameResult {
+    bool ok = false;
+    std::string error{};
+    prkos::aether::ReferenceFrame reference{};
+    GpuTimes times{};
+    std::vector<std::string> notes{}; ///< What the GPU path left out.
+};
+/// @brief Draws a frame on the GPU; called on the run's thread (the preview worker or the lab's).
+using GpuRenderer = std::function<GpuFrameResult(const GpuFrameJob&)>;
+/// @return Whether the GPU path makes this channel (else the CPU reference draws the frame).
+bool gpuShowsChannel(prkos::aether::View channel);
 
 /// @brief One grid's cell under a plane point.
 struct ProbeCell {
@@ -217,8 +277,10 @@ struct PreviewFrame {
     prkos::aether::SimulationTelemetry renderFrame{}; ///< Of the paused frame: always 0 steps, 0 births.
     RecordsSummary records{};
     std::optional<ProbeReading> probe{};
-    CpuReferenceTimes cpu{};
-    std::vector<std::string> notes{}; ///< What this frame could not show, and why.
+    CpuReferenceTimes cpu{}; ///< `renderMs` is 0 when the GPU drew the frame.
+    Renderer renderer = Renderer::Cpu; ///< Who drew it (a GPU request may fall back: see the notes).
+    std::optional<GpuTimes> gpu{};     ///< When the GPU drew it.
+    std::vector<std::string> notes{};  ///< What this frame could not show, and why.
 };
 
 /// @brief Calls into the app (the SDL side), made on the run's thread; both may be empty.
@@ -226,6 +288,7 @@ struct RunCallbacks {
     prkos::aether::ImageProbe images{};      ///< Pixel sizes for validation (thread-safe).
     prkos::aether::TextureSampler sampler{}; ///< Texels for the CPU reference (thread-safe).
     std::filesystem::path contentRoot{};     ///< The content folder (assets/), for the library.
+    GpuRenderer gpu{};                       ///< Draws `Renderer::Gpu` requests; empty: none.
 };
 
 /// @return Whether to go on: (steps done, steps in all).

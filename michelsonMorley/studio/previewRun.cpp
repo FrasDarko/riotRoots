@@ -689,10 +689,42 @@ std::shared_ptr<const PreviewFrame> PreviewRun::render(const RenderRequest& requ
     settings.keepViews =
         request.keepViews || request.channel != aether::View::Final || request.probe.has_value();
     settings.sampler = calls.sampler;
-    started = std::chrono::steady_clock::now();
-    frame->reference =
-        aether::renderReference(frame->plan, *products, obstacles, &effects->medium(), settings);
-    frame->cpu.renderMs = millisecondsSince(started);
+    bool drawn = false;
+    if (request.renderer == Renderer::Gpu) {
+        if (!calls.gpu) {
+            frame->notes.push_back("GPU asked for, but this run has no GPU renderer: drawn by the CPU reference");
+        } else if (!gpuShowsChannel(request.channel)) {
+            frame->notes.push_back(std::string("the GPU path does not keep the ") +
+                                   aether::viewName(request.channel) +
+                                   " channel: this frame is drawn by the CPU reference");
+        } else {
+            GpuFrameResult gpu = calls.gpu({.plan = frame->plan,
+                                            .products = *products,
+                                            .obstacles = obstacles,
+                                            .system = *effects,
+                                            .settings = settings,
+                                            .stepSeconds = history.stepSeconds,
+                                            .timePasses = request.timePasses,
+                                            .timeMedium = request.timeMedium});
+            if (gpu.ok) {
+                frame->reference = std::move(gpu.reference);
+                frame->renderer = Renderer::Gpu;
+                frame->gpu = std::move(gpu.times);
+                for (const std::string& note : gpu.notes) {
+                    frame->notes.push_back("GPU: " + note);
+                }
+                drawn = true;
+            } else {
+                frame->notes.push_back("the GPU path failed (" + gpu.error + "): drawn by the CPU reference");
+            }
+        }
+    }
+    if (!drawn) {
+        started = std::chrono::steady_clock::now();
+        frame->reference =
+            aether::renderReference(frame->plan, *products, obstacles, &effects->medium(), settings);
+        frame->cpu.renderMs = millisecondsSince(started);
+    }
     started = std::chrono::steady_clock::now();
     frame->channelView = request.channel;
     if (request.channel != aether::View::Final) {
@@ -756,9 +788,17 @@ std::shared_ptr<const PreviewFrame> PreviewRun::render(const RenderRequest& requ
             if (c->inside && ref.transfer.image.size().cells() != 0) {
                 r.emission = ref.transfer.image.emission.at(c->i, c->j);
                 r.transmittance = ref.transfer.image.transmittance.at(c->i, c->j);
-                r.coverage = ref.transfer.coverage.at(c->i, c->j);
-                r.transferDensity = ref.transfer.density.at(c->i, c->j);
-                r.instantDensity = ref.transfer.instant.at(c->i, c->j);
+                // Each grid on its own: the GPU path keeps no transfer density.
+                const aether::GridSize size = ref.transfer.map.size;
+                if (ref.transfer.coverage.size == size) {
+                    r.coverage = ref.transfer.coverage.at(c->i, c->j);
+                }
+                if (ref.transfer.density.size == size) {
+                    r.transferDensity = ref.transfer.density.at(c->i, c->j);
+                }
+                if (ref.transfer.instant.size == size) {
+                    r.instantDensity = ref.transfer.instant.at(c->i, c->j);
+                }
                 if (ref.light.size == ref.transfer.map.size) {
                     r.light = ref.light.at(c->i, c->j);
                 }
@@ -787,13 +827,41 @@ std::shared_ptr<const PreviewFrame> PreviewRun::render(const RenderRequest& requ
     return frame;
 }
 
+const char* rendererName(Renderer renderer) {
+    return renderer == Renderer::Gpu ? "GPU" : "CPU reference";
+}
+
+bool gpuShowsChannel(aether::View channel) {
+    switch (channel) {
+    case aether::View::Final:
+    case aether::View::Emission:
+    case aether::View::Coverage:
+    case aether::View::Transmittance:
+    case aether::View::Light:
+    case aether::View::Film:
+    case aether::View::Velocity:
+    case aether::View::Bloom:
+        return true;
+    case aether::View::Density: // the transfer's density is not read back
+    case aether::View::Sharp:
+    case aether::View::Soft:
+        return false;
+    }
+    return false;
+}
+
 const std::vector<UnavailableFeature>& unavailableFeatures() {
     static const std::vector<UnavailableFeature> list = {
-        {"GPU passes",
-         "the renderer has no runner for Aether's GPU passes; the preview draws with the CPU reference",
-         "a renderer runner for prkos::aether::planGpu(...) passes (compute pipelines) and an HDR target"},
-        {"GPU timings", "SDL GPU has no timer queries: Aether's Telemetry::gpuMs stays empty (shown as N/A)",
-         "timer queries in the renderer backend filling prkos::aether::Telemetry::gpuMs"},
+        {"GPU timer queries",
+         "SDL GPU has none: GPU times are fence times (submission until the fence signalled), an upper "
+         "bound of the GPU's work, and Aether's Telemetry::gpuMs stays empty",
+         "timestamp queries in SDL GPU (or the renderer backend) filling prkos::aether::Telemetry::gpuMs"},
+        {"GPU particles and a GPU-owned medium",
+         "the GPU path draws frames of the CPU simulation: particles and the medium are simulated on the "
+         "CPU; the medium's GPU step is timed from the CPU state, particleStep.comp does not run",
+         "particle curves over life on the GPU and a medium kept on the GPU from frame to frame"},
+        {"Shapes on the GPU", "obstacle shapes are not drawn into masks on the GPU: the preview gives masks",
+         "a GPU rasteriser for prkos::aether::ObstacleShape"},
         {"3D shadows and alsoIn3D lamps", "no 3D renderer is connected to the preview",
          "a renderer link for LightDef::alsoIn3D lamps and SceneObstacle cast3DShadows geometry"},
         {"Separate particle collision and flow blocking",

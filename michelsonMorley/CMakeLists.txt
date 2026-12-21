@@ -30,15 +30,17 @@ prkos_warnings(michelson_morley_studio)
 
 file(GLOB michelson_morley_sources CONFIGURE_DEPENDS app/*.cpp view/*.cpp panels/*.cpp)
 add_executable(michelson-morley ${michelson_morley_sources})
-target_link_libraries(michelson-morley PRIVATE michelson_morley_studio prkos::toolkit prkos::platform)
+target_link_libraries(michelson-morley PRIVATE michelson_morley_studio prkos::toolkit prkos::platform
+    prkos::render)
 # The content the tool edits by default: this checkout's assets/ (a development tool works on the sources,
 # never on the staged copy beside the executable). `--content <folder>` and the session override it.
 target_compile_definitions(michelson-morley PRIVATE
     MICHELSON_MORLEY_CONTENT_ROOT="${PRKOS_ASSETS_SOURCE}")
 prkos_warnings(michelson-morley)
 prkos_windows_runtime(michelson-morley)
-# The interface font and Dear ImGui's licence come with prkos_toolkit_assets.
-add_dependencies(michelson-morley prkos_toolkit_assets)
+# The interface font and Dear ImGui's licence come with prkos_toolkit_assets; Aether's compiled shaders
+# (assets/shaders/aether beside the executable, for the GPU path) with prkos_shaders.
+add_dependencies(michelson-morley prkos_toolkit_assets prkos_shaders)
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

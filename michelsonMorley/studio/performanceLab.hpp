@@ -10,9 +10,10 @@
 ///
 /// Samples are per measured frame: CPU step, CPU inputs (masks and the paused frame) and CPU reference
 /// render in milliseconds (steady_clock on this machine), the counts of the step (instances, particles,
-/// sources, born, thinned, rejected, refused events) and the plan's profile, limit and transfer size. GPU
-/// times are never available here (`N/A`): the preview has no GPU path and Aether's `Telemetry::gpuMs` is
-/// empty. A missing reading stays missing: it is not 0 in any statistic or export.
+/// sources, born, thinned, rejected, refused events) and the plan's profile, limit and transfer size. A
+/// series whose render asks for the GPU (`RenderRequest::renderer`) and runs with a `GpuRenderer` has the
+/// GPU's fence time of the whole frame (`GpuTimes::method`) instead of the CPU render time; the report's
+/// device names the adapter. A missing reading stays missing: it is not 0 in any statistic or export.
 ///
 /// Percentiles: the sorted value at rank `ceil(p N)` (1-based); N = 0 gives no value. A short series warns
 /// when a percentile is just the maximum. Two series never mix: summaries are per series label and count.
@@ -91,7 +92,7 @@ struct LabSample {
     int count = 0, repetition = 0, frame = 0;
     std::int64_t step = 0;
     std::optional<double> cpuStepMs{}, cpuInputsMs{}, cpuRenderMs{};
-    std::optional<double> gpuMs{}; ///< Always empty here (no GPU path).
+    std::optional<double> gpuMs{}; ///< Fence time of the GPU frame, when the GPU drew it.
     int instances = 0, particles = 0, sources = 0;
     int born = 0, thinned = 0, rejected = 0, eventsRefused = 0, capacityOverflows = 0;
     std::string profile{}, limitedBy{};

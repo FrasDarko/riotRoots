@@ -300,6 +300,9 @@ void Preview::update(double frameSeconds, const DocumentStore& store, const Cata
     request.view.effectLights = view.effectLights;
     request.view.directParticles = view.directParticles;
     request.view.prerendered = view.prerendered;
+    request.view.renderer = view.renderer;
+    // Paused on the GPU, every pass and the medium's step are timed on their own as well (the tables).
+    request.view.timePasses = request.view.timeMedium = view.renderer == Renderer::Gpu && !moving;
     if (moving) {
         request.view.picture = config.playingPicture;
     }
@@ -318,7 +321,7 @@ void Preview::update(double frameSeconds, const DocumentStore& store, const Cata
     key.add(std::uint64_t(view.rhrcOcclusion) | std::uint64_t(view.sceneLights) << 1 |
             std::uint64_t(view.effectLights) << 2 | std::uint64_t(view.directParticles) << 3 |
             std::uint64_t(moving) << 4 | std::uint64_t(view.prerendered) << 5);
-    key.add(request.inspect ? inspectSerial : 0).add(pictureStamp);
+    key.add(request.inspect ? inspectSerial : 0).add(pictureStamp).add(std::uint64_t(view.renderer));
     if (asideOut == 0 && key.value() != submittedKey) {
         submittedKey = key.value();
         lastRequest = request;

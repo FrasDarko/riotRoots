@@ -10,7 +10,8 @@
 ///   passes read (its dependencies; a resource read from its own last state is marked "(last)"), the
 ///   format and whether it is kept between frames, as planned. Sharp elements drawn at the output's size
 ///   have no image of their own (they go straight onto the composite); the transfer's targets have none
-///   while the transfer is off. GPU time is never measured here: "N/A".
+///   while the transfer is off. GPU time is "N/A" in the plan; `measuredGpuTime` reads it from a frame the
+///   GPU drew pass by pass (fence times, labelled so).
 /// - **Proposal** (10.3 point 1). `proposalEffect` lists the targets whose accepted grid would change,
 ///   grouped by the grid they share (one changed size changes the whole group), and whether the history
 ///   replays: the simulation's quality is part of a run's history (previewRun.hpp), so a new profile, step,
@@ -32,6 +33,7 @@
 ///   if (const ProfileApply done = applyProposal(edit); !done.applied) { show(done.refused); }
 /// @endcode
 #pragma once
+#include "studio/previewRun.hpp"
 #include "studio/previewScene.hpp"
 #include "studio/qualityProfile.hpp"
 
@@ -57,10 +59,14 @@ struct TargetPass {
     std::string frequency{};           ///< "every frame", "every frame, kept between frames".
     std::string sharesWith{};          ///< The resource whose memory it reuses (aliasing), if any.
     std::string note{};                ///< Why it has no image of its own, or a format that disagrees.
-    std::string gpuTime = "N/A";       ///< Never measured: SDL GPU has no timer queries.
+    std::string gpuTime = "N/A";       ///< The plan has no time: see `measuredGpuTime`.
 };
 /// @return One entry per target of `TargetPlan`, in comparePlan's row order.
 std::vector<TargetPass> targetPasses(const prkos::aether::TargetPlan& plan);
+/// @return The fence time of the passes that write a target in a frame the GPU drew pass by pass
+/// ("0.42 ms (fence: splats + inputs)"), or "N/A: ..." with the reason (drawn by the CPU reference, not
+/// timed pass by pass, no pass of the frame writes it).
+std::string measuredGpuTime(const TargetPass& pass, const PreviewFrame* frame);
 
 /// @brief A plan's memory, all of it planned (an estimate, never a measurement).
 struct PlannedMemory {

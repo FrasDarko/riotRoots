@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <map>
 
 namespace michelsonMorley {
@@ -282,5 +283,39 @@ std::vector<TargetComponents> targetComponents(const aether::EffectDefinition& e
         }
     }
     return out;
+}
+std::string measuredGpuTime(const TargetPass& pass, const PreviewFrame* frame) {
+    if (!frame || !frame->gpu) {
+        return "N/A: drawn by the CPU reference";
+    }
+    if (frame->gpu->passes.empty()) {
+        return "N/A: the GPU frame was not timed pass by pass";
+    }
+    double ms = 0;
+    std::vector<std::string> found;
+    for (const std::string& owner : pass.owners) {
+        bool timed = false;
+        for (const std::vector<GpuPassTime>* list : {&frame->gpu->passes, &frame->gpu->mediumPasses}) {
+            for (const GpuPassTime& t : *list) {
+                if (t.name == owner) {
+                    ms += t.ms;
+                    timed = true;
+                }
+            }
+        }
+        if (timed) {
+            found.push_back(owner);
+        }
+    }
+    if (found.empty()) {
+        return "N/A: no pass of the shown frame writes it";
+    }
+    char text[48];
+    std::snprintf(text, sizeof text, "%.2f ms", ms);
+    std::string out = std::string(text) + " (fence: ";
+    for (std::size_t k = 0; k < found.size(); ++k) {
+        out += (k ? " + " : "") + found[k];
+    }
+    return out + ")";
 }
 } // namespace michelsonMorley

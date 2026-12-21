@@ -245,12 +245,14 @@ std::string targetStatus(const FogTransferTarget& target, const Percentiles& gpu
     if (gpuMs.count == 0 || !gpuMs.p95) {
         std::snprintf(
             text, sizeof text,
-            "N/A: no GPU timings (the preview has no GPU path; Telemetry::gpuMs is empty); the %.2f ms "
-            "hypothesis is not tested",
+            "N/A: no GPU timings (the series was drawn by the CPU reference); the %.2f ms hypothesis is "
+            "not tested",
             target.totalMs);
         return text;
     }
-    std::snprintf(text, sizeof text, "GPU P95 %.3f ms against the %.2f ms target (a hypothesis): %s",
+    std::snprintf(text, sizeof text,
+                  "GPU P95 %.3f ms (the whole Aether frame, fence time) against the %.2f ms target for fog "
+                  "and transfer (a hypothesis): %s",
                   *gpuMs.p95, target.totalMs, *gpuMs.p95 <= target.totalMs ? "within" : "above");
     return text;
 }
@@ -299,7 +301,19 @@ LabReport runSeries(const SeriesDescription& series, const LabCallback& progress
                     s.cpuStepMs = outcome.cpuMs;
                 }
                 s.cpuInputsMs = frame->cpu.masksMs + frame->cpu.frameMs;
-                s.cpuRenderMs = frame->cpu.renderMs;
+                if (frame->renderer == Renderer::Gpu && frame->gpu) {
+                    s.gpuMs = frame->gpu->frameMs;
+                    if (report.device.rfind("GPU", 0) != 0) {
+                        report.device = "GPU: " + frame->gpu->device + "; " + GpuTimes::method;
+                    }
+                } else {
+                    s.cpuRenderMs = frame->cpu.renderMs;
+                    if (series.render.renderer == Renderer::Gpu && report.notes.empty()) {
+                        report.notes.push_back("asked for the GPU, drawn by the CPU reference: " +
+                                               (frame->notes.empty() ? std::string("no reason given")
+                                                                     : frame->notes.back()));
+                    }
+                }
                 s.instances = frame->renderFrame.instances;
                 s.particles = frame->renderFrame.particles;
                 s.sources = frame->renderFrame.sources;
@@ -467,7 +481,9 @@ Json labJson(const LabReport& report, const SeriesDescription* series) {
     j["units"] = Json{{"cpuStepMs", "ms, steady_clock, one fixed step of the CPU simulation"},
                       {"cpuInputsMs", "ms, steady_clock, masks and the paused frame"},
                       {"cpuRenderMs", "ms, steady_clock, renderReference (CPU)"},
-                      {"gpuMs", "N/A: no GPU readings"}};
+                      {"gpuMs", report.device.rfind("GPU", 0) == 0
+                                    ? std::string("ms, ") + GpuTimes::method + ", the whole Aether frame"
+                                    : std::string("N/A: drawn by the CPU reference")}};
     j["samples"] = report.samples.size();
     j["droppedSamples"] = 0;
     j["droppedReasons"] = Json::array();

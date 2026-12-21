@@ -3,8 +3,9 @@
 The desktop workbench of Aether effects: write an effect, put it in a preview scene with walls, slits and
 lights, look at how Aether's light travels through the medium, compare two settings side by side, and
 measure what a profile costs. It edits the same JSON the runtime loads (`prkos.aether.effect/1`) and runs
-the effects on Aether itself (`prkos::aether`): the library, the simulation, the planner and the CPU
-reference of the light transport. It holds no second copy of Aether's rules.
+the effects on Aether itself (`prkos::aether`): the library, the simulation, the planner, the CPU
+reference of the light transport and, on View > Draw on the GPU, Aether's GPU passes
+(`prkos::render::AetherGpu`, on a device of the preview's own). It holds no second copy of Aether's rules.
 
 It is built by every preset of the workspace (option `PRKOS_BUILD_MICHELSON_MORLEY`, on by default) and
 runs from the release build like the other tools:
@@ -100,10 +101,15 @@ paths. `aether-validate <effect.json>` runs the same validator from the command 
 
 ## What it does not show
 
-The preview is Aether's CPU reference, not the game's renderer. Where a feature needs something Aether
-does not have yet, the window shows it disabled with the reason instead of imitating it:
+The preview is Aether's CPU reference or its GPU passes, not the game's renderer. Where a feature needs
+something Aether does not have yet, the window shows it disabled with the reason instead of imitating it:
 
-- GPU times: the GPU passes have no runner, and SDL3 GPU has no timer queries. GPU columns read N/A.
+- GPU timer queries: SDL3 GPU has none. GPU times are fence times, from a submission until its fence
+  signalled: an upper bound of the GPU's work, labelled so. Drawn by the CPU reference, GPU columns read
+  N/A. While paused on the GPU every pass is also timed on its own (the Profile panel's passes table).
+- GPU particles and a medium kept on the GPU: the GPU draws frames of the CPU simulation; the medium's GPU
+  step is timed from the CPU's state. The Density, Sharp and Soft channels are drawn by the CPU reference
+  (the GPU path does not keep them), and the frame says so.
 - 3D shadows, 3D surfaces, `alsoIn3D` and the 3D shadow resolution of a profile: no link to the 3D
   renderer.
 - Temporal filtering, the upscaling switch and overdraw: not in Aether's CPU reference (the 1:1 light
@@ -113,12 +119,12 @@ does not have yet, the window shows it disabled with the reason instead of imita
 - Textured particles in the CPU reference: splats are drawn without their atlas.
 - The probe's sample id: Aether's reference frame has no id per cell.
 - Aether's measured memory: its telemetry repeats the plan, so memory is shown as planned (an estimate)
-  beside the whole process's measured memory.
+  beside the whole process's measured memory, and on the GPU what the GPU path created for the plan.
 - A budget from SOKRAT: none is connected; profiles are local and say so.
 - Bloom, exposure and tone mapping are owned by the preview, because no game renderer is connected.
 
-Times measured here are times of the CPU reference on this computer. They are no evidence of the game's
-frame time.
+Times measured here are times of this computer: of the CPU reference, or fence times of Aether's GPU
+passes. They are no evidence of the game's frame time.
 
 ## Building and connecting it
 

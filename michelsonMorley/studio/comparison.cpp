@@ -227,6 +227,7 @@ Capture capture(const PreviewFrame& frame, const RunScenario& scenario, const Re
                        {"effectLights", request.effectLights},
                        {"directParticles", request.directParticles},
                        {"prerendered", request.prerendered},
+                       {"renderer", rendererName(frame.renderer)},
                        {"inspected", frame.inspected}};
     j["requested"] = Json{
         {"profile", aether::profileName(scenario.quality.profile)},

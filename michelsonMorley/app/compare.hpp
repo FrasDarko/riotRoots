@@ -160,7 +160,8 @@ private:
     void submitFront(Workbench& bench);
     void finish(Workbench& bench);
     void restore(Workbench& bench);
-    CaptureLabels labels(Workbench& bench, const RunScenario& scenario, std::string label) const;
+    CaptureLabels labels(Workbench& bench, const RunScenario& scenario, std::string label,
+                         const PreviewFrame& frame) const;
     CompareSlot shownSlot(Workbench& bench, std::string name) const;
     void changed();
     void applyLock(Workbench& bench);

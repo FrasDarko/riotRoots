@@ -81,6 +81,8 @@ struct PreviewView {
     bool linearHdr = false;
     /// The picture without overlays (handles, outlines, the grid, labels): the clean view of 06.2.
     bool clean = false;
+    /// Who draws the picture: the CPU reference or Aether's GPU passes (the frame says who did).
+    Renderer renderer = Renderer::Cpu;
     bool operator==(const PreviewView&) const = default;
 };
 

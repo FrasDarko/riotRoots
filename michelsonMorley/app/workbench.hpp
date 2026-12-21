@@ -47,6 +47,7 @@
 /// @endcode
 #pragma once
 #include "app/compare.hpp"
+#include "app/gpuPreview.hpp"
 #include "app/options.hpp"
 #include "app/preview.hpp"
 #include "app/workspace.hpp"
@@ -80,10 +81,11 @@ namespace michelsonMorley {
 inline constexpr const char* effectPayload = "MM_EFFECT";
 
 struct WorkbenchSetup {
-    std::filesystem::path contentRoot{}; ///< `assets/`: the documents' root.
-    std::filesystem::path localFolder{}; ///< The user's folder: drafts, thumbnails, diagnostics, captures.
-    std::filesystem::path sessionFile{}; ///< Empty: the session is neither read nor written.
-    SDL_Renderer* renderer = nullptr;    ///< Borrowed: the window's compositor (textures of panels).
+    std::filesystem::path contentRoot{};  ///< `assets/`: the documents' root.
+    std::filesystem::path localFolder{};  ///< The user's folder: drafts, thumbnails, diagnostics, captures.
+    std::filesystem::path sessionFile{};  ///< Empty: the session is neither read nor written.
+    SDL_Renderer* renderer = nullptr;     ///< Borrowed: the window's compositor (textures of panels).
+    std::filesystem::path shaderFolder{}; ///< Aether's compiled shaders, for the preview's GPU path.
     std::string appVersion = "michelson-morley";
     std::string runtimeVersion = "prkos aether";
 };
@@ -154,6 +156,10 @@ public:
     }
     const Recovery& recovery() const {
         return drafts;
+    }
+    /// @return The preview's GPU path (its device is made on the first frame asked for on the GPU).
+    const GpuPreview& gpu() const {
+        return gpuPath;
     }
     view::PictureCache& pictures() {
         return pictureCache;
@@ -324,6 +330,7 @@ private:
     FileWatcher fileWatcher;
     Recovery drafts;
     view::PictureCache pictureCache;
+    GpuPreview gpuPath;
     Catalog library;
     DocumentStore documents;
     EffectSources effectSources;

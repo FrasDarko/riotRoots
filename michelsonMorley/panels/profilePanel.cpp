@@ -589,6 +589,8 @@ void ProfilePanel::passes(Workbench& bench) {
                      " m");
 
     const std::vector<TargetPass> passes = targetPasses(now.accepted);
+    const auto& shownResult = bench.preview().result();
+    const PreviewFrame* shownFrame = shownResult ? shownResult->frame.get() : nullptr;
     // The parts of the effects the preview plays, by target.
     std::map<std::string, std::vector<std::string>> parts;
     if (const auto& scenario = preview.scenario()) {
@@ -683,8 +685,10 @@ void ProfilePanel::passes(Workbench& bench) {
             ImGui::TableNextColumn();
             cell(pass.frequency + (pass.sharesWith.empty() ? "" : ", memory of " + pass.sharesWith));
             ImGui::TableNextColumn();
-            cell(pass.gpuTime, style::faint);
-            style::tip("Not measured: SDL GPU has no timer queries (never shown as 0)");
+            const std::string measured = measuredGpuTime(pass, shownFrame);
+            cell(measured, measured.rfind("N/A", 0) == 0 ? style::faint : 0);
+            style::tip(std::string("Of the frame the preview shows, drawn on the GPU while paused: ") +
+                       GpuTimes::method + ". Never shown as 0");
             ImGui::TableNextColumn();
             std::string why = row.reason;
             if (!pass.note.empty()) {

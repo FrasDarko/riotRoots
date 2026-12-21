@@ -132,7 +132,8 @@ std::string waitingText(const Workbench& bench) {
     if (preview.mode() == PreviewMode::Empty) {
         return "Open an effect from the library (double click) to see it through Aether";
     }
-    return "Rendering the first picture (Aether's CPU reference)...";
+    return preview.view.renderer == Renderer::Gpu ? "Rendering the first picture (Aether's GPU passes)..."
+                                                  : "Rendering the first picture (Aether's CPU reference)...";
 }
 } // namespace
 

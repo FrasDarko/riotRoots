@@ -33,13 +33,13 @@ Every header opens with what it is for and a usage example.
 | `masks.hpp` | the light, collision and front masks Aether takes (light: `1 - prod(1 - c (1 - t))`) |
 | `clock.hpp` | one step clock: `t = k dt`, play, speed, loop `[in, out)`, never far ahead of the preview |
 | `previewInputs.hpp` | what a scenario is made of between the documents and the run: the effect texts (open documents' active revisions first, then the library's files), how a new revision enters a playing history, temporary mutes |
-| `previewRun.hpp`, `previewWorker.hpp` | the deterministic run on `EffectLibrary` and `EffectSystem`, replay from step 0, Inspect Lighting in a paused frame, rendering with Aether's CPU reference; its thread, where the newest request wins |
+| `previewRun.hpp`, `previewWorker.hpp` | the deterministic run on `EffectLibrary` and `EffectSystem`, replay from step 0, Inspect Lighting in a paused frame, rendering with Aether's CPU reference or with the app's `GpuRenderer` (fence times, a fallback to the CPU that says why); its thread, where the newest request wins |
 | `display.hpp` | the picture for the screen: the stand-in scene, Aether's HDR over it, bloom, exposure, tone mapping; panel and plane coordinates |
 | `qualityProfile.hpp` | quality presets (`michelson-morley.profile/1`) and what Aether's planner accepted of them |
 | `lighting.hpp` | the Lighting workspace's rules: channels and their scales, linear HDR before display, contribution switches, the pixel probe, the full-wall check, the first experiment's scenes and locks |
 | `comparison.hpp`, `performanceLab.hpp` | A/B captures with locked inputs; measured series, percentiles, CSV and JSON |
 | `compareSession.hpp` | A/B session rules: jobs of the 11.3 presets, when a result is used, retried or marked incomplete, difference images, capture and comparison JSON |
-| `profilePasses.hpp` | the Profile panel's rules: each target's passes, reads, format and lifetime from Aether's GPU plan; planned memory; what a proposal changes (grouped grids, a replay or not); refusals that keep the last valid profile; the budget's origin; which parts of an effect go into which target |
+| `profilePasses.hpp` | the Profile panel's rules: each target's passes, reads, format and lifetime from Aether's GPU plan; planned memory; the passes' fence times from a GPU frame; what a proposal changes (grouped grids, a replay or not); refusals that keep the last valid profile; the budget's origin; which parts of an effect go into which target |
 | `labRunner.hpp` | a series on a thread of its own (progress, live samples, cancel, the report), the report's files in the user's folder, the process's measured memory |
 | `hashing.hpp` | content hashes (revisions) and seeds derived from stable ids |
 

@@ -208,6 +208,73 @@ MM_TEST(labRunnerMeasuresOnItsOwnThread) {
     require(lab.report()->samples.size() < 9, "and stops the measurement");
 }
 
+MM_TEST(gpuRequestsUseTheRunsRendererOrSayWhyNot) {
+    // A stand-in GPU renderer: the CPU reference's picture with fixed fence times.
+    int calls = 0;
+    const RunCallbacks onGpu{.gpu = [&](const GpuFrameJob& job) {
+        ++calls;
+        GpuFrameResult r;
+        r.ok = true;
+        r.reference = aether::renderReference(job.plan, job.products, job.obstacles, &job.system.medium(),
+                                              job.settings);
+        r.times.device = "test device";
+        r.times.frameMs = 1.5;
+        r.times.passes = {{"splats", .25, 1}, {"inputs", .5, 1}};
+        r.notes = {"a test note"};
+        return r;
+    }};
+    SeriesDescription series = tinySeries();
+    const auto scenario = std::make_shared<const RunScenario>(
+        makeScenario(seriesScene(series, 1), {series.effect}, series.quality));
+    PreviewRun run(onGpu);
+    run.setScenario(scenario);
+    run.seek(4);
+    RenderRequest request = series.render;
+    request.renderer = Renderer::Gpu;
+    std::shared_ptr<const PreviewFrame> frame = run.render(request);
+    require(frame->renderer == Renderer::Gpu && frame->gpu && frame->gpu->frameMs == 1.5 &&
+                frame->cpu.renderMs == 0 && calls == 1,
+            "the GPU drew it, with its times and no CPU render time");
+    require(anyContains(frame->notes, "GPU: a test note"), "the GPU path's notes are the frame's");
+    TargetPass pass;
+    pass.owners = {"splats", "inputs", "film"};
+    require(measuredGpuTime(pass, frame.get()) == "0.75 ms (fence: splats + inputs)",
+            "the passes table sums the passes that write a target, labelled as fence times");
+    require(measuredGpuTime(pass, nullptr).rfind("N/A", 0) == 0, "no frame: N/A, never 0");
+
+    request.channel = aether::View::Sharp;
+    frame = run.render(request);
+    require(frame->renderer == Renderer::Cpu && !frame->gpu && anyContains(frame->notes, "does not keep") &&
+                calls == 1,
+            "a channel the GPU path does not keep is drawn by the CPU reference, saying so");
+
+    PreviewRun failing({.gpu = [](const GpuFrameJob&) {
+        GpuFrameResult r;
+        r.error = "no device here";
+        return r;
+    }});
+    failing.setScenario(scenario);
+    frame = failing.render({.output = {32, 18}, .renderer = Renderer::Gpu});
+    require(frame->renderer == Renderer::Cpu && anyContains(frame->notes, "no device here") &&
+                frame->reference.output.size.cells() == 32 * 18,
+            "a failed GPU frame is drawn by the CPU reference with the reason");
+    PreviewRun without;
+    without.setScenario(scenario);
+    frame = without.render({.output = {32, 18}, .renderer = Renderer::Gpu});
+    require(frame->renderer == Renderer::Cpu && anyContains(frame->notes, "no GPU renderer"),
+            "a run without a GPU renderer says so");
+
+    series.render.renderer = Renderer::Gpu;
+    const LabReport report = runSeries(series, {}, onGpu);
+    require(!report.samples.empty() &&
+                std::all_of(report.samples.begin(), report.samples.end(),
+                            [](const LabSample& s) { return s.gpuMs && *s.gpuMs == 1.5 && !s.cpuRenderMs; }),
+            "the lab takes the GPU's frame time, and no CPU render time it did not measure");
+    require(report.device.find("test device") != std::string::npos &&
+                labJson(report)["units"]["gpuMs"].get<std::string>().find("fence") != std::string::npos,
+            "the report names the device and the kind of time");
+}
+
 MM_TEST(cancelledSeriesContinuesWhereItStopped) {
     // 14.2 P11: a series stopped inside one configuration, then continued: the stopped count is measured
     // again from its first repetition, and the joined report is the same series as one run without a stop.
@@ -227,13 +294,13 @@ MM_TEST(cancelledSeriesContinuesWhereItStopped) {
     require(joined.samples.size() == whole.samples.size(), "as many frames as one whole run");
     for (std::size_t i = 0; i < whole.samples.size(); ++i) {
         const LabSample &a = joined.samples[i], &b = whole.samples[i];
-        require(a.count == b.count && a.repetition == b.repetition && a.frame == b.frame && a.step == b.step &&
-                    a.instances == b.instances && a.particles == b.particles && a.born == b.born,
+        require(a.count == b.count && a.repetition == b.repetition && a.frame == b.frame &&
+                    a.step == b.step && a.instances == b.instances && a.particles == b.particles &&
+                    a.born == b.born,
                 "frame " + std::to_string(i) + " is the uninterrupted run's");
     }
-    require(joined.summaries.size() == 3 &&
-                std::none_of(joined.summaries.begin(), joined.summaries.end(),
-                             [](const SeriesSummary& s) { return s.partial; }),
+    require(joined.summaries.size() == 3 && std::none_of(joined.summaries.begin(), joined.summaries.end(),
+                                                         [](const SeriesSummary& s) { return s.partial; }),
             "three summaries, none partial");
     require(std::any_of(joined.notes.begin(), joined.notes.end(),
                         [](const std::string& n) { return n.starts_with("continued after"); }) &&

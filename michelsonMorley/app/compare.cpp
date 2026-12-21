@@ -33,9 +33,13 @@ CompareBench::CompareBench(SDL_Renderer* renderer)
       texB(std::make_unique<view::ScreenTexture>(renderer)),
       texDiff(std::make_unique<view::ScreenTexture>(renderer)) {}
 
-CaptureLabels CompareBench::labels(Workbench& bench, const RunScenario& scenario, std::string label) const {
+CaptureLabels CompareBench::labels(Workbench& bench, const RunScenario& scenario, std::string label,
+                                   const PreviewFrame& frame) const {
     CaptureLabels l;
     l.label = std::move(label);
+    if (frame.gpu) {
+        l.device = "GPU: " + frame.gpu->device + " (Aether's GPU passes)";
+    }
     l.appVersion = bench.setup().appVersion;
     l.engineVersion = bench.setup().runtimeVersion;
     for (const std::string& path : resourcePaths(scenario)) {
@@ -57,8 +61,8 @@ CompareSlot CompareBench::shownSlot(Workbench& bench, std::string name) const {
     s.render.picture.reset(); // paused: the scenario's own quality drew it
     s.display = p.display;
     s.step = r.step;
-    s.capture =
-        capture(*r.frame, *q.scenario, q.view, p.display, r.applied, labels(bench, *q.scenario, name));
+    s.capture = capture(*r.frame, *q.scenario, q.view, p.display, r.applied,
+                        labels(bench, *q.scenario, name, *r.frame));
     for (std::string& reason : shownFrameNotes(*r.frame, *q.scenario)) {
         markIncomplete(s.capture, std::move(reason));
     }
@@ -377,7 +381,7 @@ void CompareBench::update(Workbench& bench) {
                 return;
             }
             if (r->frame) {
-                CompareSlot s = slotOf(job, *r, labels(bench, *job.scenario, job.name));
+                CompareSlot s = slotOf(job, *r, labels(bench, *job.scenario, job.name, *r->frame));
                 if (check.use == ResultUse::Incomplete) {
                     markIncomplete(s.capture, check.reason);
                 }

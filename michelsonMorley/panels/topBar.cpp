@@ -150,6 +150,18 @@ void viewMenu(Workbench& bench) {
         layout.viewZoom = 1;
         layout.viewPan = {};
     }
+    ImGui::Separator();
+    Renderer& renderer = bench.preview().view.renderer;
+    if (ImGui::MenuItem("Draw on the CPU Reference", nullptr, renderer == Renderer::Cpu)) {
+        renderer = Renderer::Cpu;
+    }
+    style::tip("Aether's renderReference on the preview worker: the reference every GPU result is held to");
+    if (ImGui::MenuItem("Draw on the GPU", nullptr, renderer == Renderer::Gpu)) {
+        renderer = Renderer::Gpu;
+    }
+    style::tip("Aether's GPU passes on a device of the preview's own: " + bench.gpu().status() +
+               ". The simulation stays on the CPU; a channel the GPU path does not keep is drawn on the CPU "
+               "reference, and the frame says so");
     ImGui::EndMenu();
 }
 
@@ -266,7 +278,11 @@ void drawTopBar(Workbench& bench) {
     const Document* doc = bench.store().find(target);
     const std::string saveLabel = "Save " + kind + (doc ? " (" + doc->title() + ")" : "");
     const bool connected = bench.preview().connected();
-    const std::string status = connected ? "Aether connected (CPU reference)" : "Documents only";
+    const auto& shownResult = bench.preview().result();
+    const bool onGpu = shownResult && shownResult->frame && shownResult->frame->renderer == Renderer::Gpu;
+    const std::string status = !connected ? "Documents only"
+                               : onGpu    ? "Aether connected (GPU)"
+                                          : "Aether connected (CPU reference)";
     const ImGuiStyle& st = ImGui::GetStyle();
     float switchWidth = 0;
     for (const auto& w : bench.workspaces()) {
@@ -316,8 +332,12 @@ void drawTopBar(Workbench& bench) {
     ImGui::AlignTextToFramePadding();
     if (connected) {
         style::badge("*", status, style::teal);
-        style::tip("Aether's library and system run on the preview worker; the picture is the CPU reference "
-                   "(no GPU runner for Aether's passes exists yet)");
+        style::tip(onGpu
+                       ? "Aether's library and system run on the preview worker; the picture is drawn by "
+                         "Aether's GPU passes on " +
+                             bench.gpu().status()
+                       : std::string("Aether's library and system run on the preview worker; the picture is "
+                                     "the CPU reference (View > Draw on the GPU)"));
     } else {
         style::badge("!", status, style::warning);
         style::tip("Preview unavailable: " + bench.documentsOnlyReason() +

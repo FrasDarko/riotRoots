@@ -1,7 +1,8 @@
 // The Performance Lab (work order MM_12): Configure (scene, effect, profile, counts, repetitions, warm-up,
 // measured frames, layout), Start on the lab's own thread, Cancel (partial), Export CSV and JSON into the
-// user's folder, live graphs of the CPU step and render times per frame beside an empty GPU timeline (N/A),
-// and the percentile table per count. The rules are in studio/performanceLab.hpp and studio/labRunner.hpp.
+// user's folder, live graphs of the CPU step, CPU render and GPU frame times per frame (the GPU's when the
+// preview draws on the GPU, else empty, never 0), and the percentile table per count. The rules are in
+// studio/performanceLab.hpp and studio/labRunner.hpp.
 #include "app/workbench.hpp"
 #include "panels/panels.hpp"
 #include "panels/performance.hpp"
@@ -159,7 +160,8 @@ std::shared_ptr<const SeriesDescription> LabPanel::describe(Workbench& bench, co
                    .fog = bench.preview().view.fog,
                    .channel = aether::View::Final,
                    .probe = std::nullopt,
-                   .keepViews = false},
+                   .keepViews = false,
+                   .renderer = bench.preview().view.renderer},
         .instanceCapacity = std::max(instanceCapacity, 1),
         .particleCapacity = std::max(particleCapacity, 1)});
 }
@@ -258,9 +260,15 @@ void LabPanel::exportReport(Workbench& bench) {
 void LabPanel::setup(Workbench& bench, const ProfilePanel& profile) {
     style::heading("Performance Lab");
     ImGui::SameLine();
-    style::faintText("CPU reference");
-    style::tip("Every time is measured with steady_clock on this machine: the CPU simulation and the CPU "
-               "reference renderer. GPU times are not available");
+    const bool onGpu = bench.preview().view.renderer == Renderer::Gpu;
+    style::faintText(onGpu ? "GPU" : "CPU reference");
+    style::tip(onGpu
+                   ? "Frames are drawn by Aether's GPU passes (View > Draw on the CPU Reference to change): "
+                     "GPU ms is the whole frame's " +
+                         std::string(GpuTimes::method) + "; the CPU simulation is timed with steady_clock"
+                   : std::string("Every time is measured with steady_clock on this machine: the CPU "
+                                 "simulation and the CPU reference renderer. GPU times need View > Draw on "
+                                 "the GPU"));
     const bool locked = runner.running();
     if (locked) {
         style::badge("~", "measuring: the inputs are fixed until it ends", style::warning);
@@ -346,7 +354,8 @@ void LabPanel::setup(Workbench& bench, const ProfilePanel& profile) {
             output = {std::clamp(size[0], 16, 4096), std::clamp(size[1], 9, 4096)};
         }
     }
-    style::tip("The size each measured frame is rendered at by the CPU reference");
+    style::tip("The size each measured frame is rendered at (by the CPU reference or the GPU, as the preview "
+               "draws: View menu)");
 
     // Counts.
     ImGui::TextUnformatted("Instances");
@@ -434,7 +443,9 @@ void LabPanel::setup(Workbench& bench, const ProfilePanel& profile) {
                                    std::size_t(std::max(measuredFrames, 1));
         const aether::GridSize size = useProfileOutput ? profile.applied().output : output;
         style::note("Runs " + countList(planned.counts) + " instances: " + std::to_string(frames) +
-                    " measured frames, each one step and one CPU reference render at " + sizeText(size));
+                    " measured frames, each one step and one " +
+                    (bench.preview().view.renderer == Renderer::Gpu ? "GPU" : "CPU reference") +
+                    " render at " + sizeText(size));
         for (const std::string& n : planned.notes) {
             style::badge("!", n, style::warning);
         }
@@ -547,10 +558,13 @@ void LabPanel::graphs(Workbench& bench, float width, float height) {
     if (graphedSamples != samples.size() || graphedTarget != fogTarget.totalMs) {
         graphedSamples = samples.size();
         graphedTarget = fogTarget.totalMs;
-        double stepMax = .1, renderMax = 1;
+        double stepMax = .1, renderMax = 1, gpuMax = fogTarget.totalMs * 1.4;
+        bool anyGpu = false;
         for (const LabSample& s : samples) {
             stepMax = std::max(stepMax, s.cpuStepMs.value_or(0));
             renderMax = std::max(renderMax, s.cpuRenderMs.value_or(0));
+            gpuMax = std::max(gpuMax, s.gpuMs.value_or(0));
+            anyGpu = anyGpu || s.gpuMs.has_value();
         }
         const double n = std::max<double>(double(samples.size()), 10);
         auto base = [&](toolkit::Graph& g, double top, std::string_view unit) {
@@ -561,10 +575,11 @@ void LabPanel::graphs(Workbench& bench, float width, float height) {
         };
         base(stepGraph, stepMax, "ms");
         base(renderGraph, renderMax, "ms");
-        base(gpuGraph, fogTarget.totalMs * 1.6, "ms");
+        base(gpuGraph, gpuMax, "ms");
         toolkit::GraphTrace step{.points = {}, .colour = toolkit::Rgba::hex(0x2ec4b6), .readout = "CPU step"};
         toolkit::GraphTrace render{
             .points = {}, .colour = toolkit::Rgba::hex(0x7fb0c8), .readout = "CPU render"};
+        toolkit::GraphTrace gpu{.points = {}, .colour = toolkit::Rgba::hex(0xc8a0e8), .readout = "GPU frame"};
         int lastCount = -1;
         for (std::size_t i = 0; i < samples.size(); ++i) {
             const LabSample& s = samples[i];
@@ -574,6 +589,9 @@ void LabPanel::graphs(Workbench& bench, float width, float height) {
             }
             if (s.cpuRenderMs) {
                 render.points.push_back({double(i), *s.cpuRenderMs});
+            }
+            if (s.gpuMs) {
+                gpu.points.push_back({double(i), *s.gpuMs});
             }
             if (s.count != lastCount) {
                 lastCount = s.count;
@@ -589,6 +607,7 @@ void LabPanel::graphs(Workbench& bench, float width, float height) {
         }
         stepGraph.traces.push_back(std::move(step));
         renderGraph.traces.push_back(std::move(render));
+        gpuGraph.traces.push_back(std::move(gpu));
         gpuGraph.rules.push_back({.vertical = false,
                                   .at = fogTarget.totalMs,
                                   .colour = toolkit::Rgba::hex(0xe8a33a),
@@ -598,16 +617,19 @@ void LabPanel::graphs(Workbench& bench, float width, float height) {
                                    .offsetY = -14,
                                    .text = "target (a hypothesis, GPU only)",
                                    .colour = toolkit::Rgba::hex(0xe8a33a)});
-        gpuGraph.labels.push_back({.at = {n / 2, fogTarget.totalMs * .5},
-                                   .offsetX = -80,
-                                   .text = "N/A: no GPU timings",
-                                   .colour = toolkit::Rgba::hex(0x96a5aa)});
+        if (!anyGpu) {
+            gpuGraph.labels.push_back({.at = {n / 2, fogTarget.totalMs * .5},
+                                       .offsetX = -80,
+                                       .text = "N/A: drawn by the CPU reference",
+                                       .colour = toolkit::Rgba::hex(0x96a5aa)});
+        }
     }
     style::faintText("CPU step ms per frame: one fixed step of Aether's simulation (steady_clock)");
     toolkit::graphEditor("lab-step", stepGraph, stepDrag, width, each);
     style::faintText("CPU render ms per frame: the CPU reference renderer (renderReference)");
     toolkit::graphEditor("lab-render", renderGraph, renderDrag, width, each);
-    style::faintText("GPU ms: N/A - SDL GPU has no timer queries; nothing is drawn, never 0");
+    style::faintText("GPU ms per frame: the whole Aether frame, fence time (an upper bound; SDL GPU has no "
+                     "timer queries); empty when the CPU reference drew it, never 0");
     toolkit::graphEditor("lab-gpu", gpuGraph, gpuDrag, width, each);
 }
 

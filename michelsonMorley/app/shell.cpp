@@ -137,13 +137,14 @@ int runShell(const Options& options) {
         }
     }
     auto bench = std::make_unique<Workbench>(
-        WorkbenchSetup{.contentRoot = contentRootOf(options, session),
-                       .localFolder = local.path,
-                       .sessionFile = sessionFile,
-                       .renderer = renderer,
-                       .appVersion = "michelson-morley",
-                       .runtimeVersion =
-                           "prkos engine with aether (" + graphics->backendName() + " compositor)"},
+        WorkbenchSetup{
+            .contentRoot = contentRootOf(options, session),
+            .localFolder = local.path,
+            .sessionFile = sessionFile,
+            .renderer = renderer,
+            .shaderFolder = std::filesystem::path(SDL_GetBasePath()) / "assets" / "shaders" / "aether",
+            .appVersion = "michelson-morley",
+            .runtimeVersion = "prkos engine with aether (" + graphics->backendName() + " compositor)"},
         session);
     applyOptions(*bench, options);
     if (!std::filesystem::is_directory(bench->contentRoot())) {

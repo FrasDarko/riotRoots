@@ -106,12 +106,22 @@ void drawStatusBar(Workbench& bench) {
             ImGui::TextUnformatted("CPU step -");
         }
         ImGui::SameLine(0, 8);
-        ImGui::Text("render %.0f ms", f.cpu.renderMs + f.cpu.masksMs + f.cpu.frameMs + f.cpu.viewMs);
-        style::tip("Measured on this machine with steady_clock: Aether's CPU simulation per step and the CPU "
-                   "reference renderer for this picture. Not GPU times.");
+        ImGui::Text("%s %.0f ms", f.renderer == Renderer::Gpu ? "CPU inputs" : "render",
+                    f.cpu.renderMs + f.cpu.masksMs + f.cpu.frameMs + f.cpu.viewMs);
+        style::tip(
+            f.renderer == Renderer::Gpu
+                ? "Measured on this machine with steady_clock: Aether's CPU simulation per step, and the "
+                  "masks and the paused frame that feed the GPU's picture"
+                : "Measured on this machine with steady_clock: Aether's CPU simulation per step and the "
+                  "CPU reference renderer for this picture. Not GPU times.");
         separatorGap();
-        ImGui::TextUnformatted("GPU N/A");
-        style::tip("SDL GPU has no timer queries: Aether's GPU times are not measured (never shown as 0)");
+        if (f.gpu) {
+            ImGui::Text("GPU %.2f ms (fence)", f.gpu->frameMs);
+            style::tip(std::string("The whole Aether frame on ") + f.gpu->device + ". " + GpuTimes::method);
+        } else {
+            ImGui::TextUnformatted("GPU N/A");
+            style::tip("Drawn by the CPU reference: no GPU time (View > Draw on the GPU; never shown as 0)");
+        }
         separatorGap();
         ImGui::Text("memory planned %s (estimate)",
                     megabytes(f.plan.imageBytes + f.plan.transferBytes).c_str());
@@ -119,9 +129,16 @@ void drawStatusBar(Workbench& bench) {
                    ") and the transfer's levels (" + megabytes(f.plan.transferBytes) +
                    "). An estimate, not a measurement");
         ImGui::SameLine(0, 8);
-        ImGui::TextUnformatted("measured: Aether N/A");
-        style::tip("Aether's memory is not measured: the preview has no GPU path and Aether's telemetry only "
-                   "repeats its plan");
+        if (f.gpu) {
+            ImGui::Text("GPU holds %s", megabytes(f.gpu->residentBytes).c_str());
+            style::tip("The textures and buffers the GPU path made for this plan (after shared memory), "
+                       "counted as created; not the driver's own allocation");
+        } else {
+            ImGui::TextUnformatted("measured: Aether N/A");
+            style::tip(
+                "Drawn by the CPU reference: what the GPU path would hold is not measured, and Aether's "
+                "telemetry only repeats its plan");
+        }
         if (const std::optional<std::uint64_t> resident = residentNow()) {
             ImGui::SameLine(0, 8);
             ImGui::Text("process %s", megabytes(*resident).c_str());
