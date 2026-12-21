@@ -5,13 +5,6 @@
 #include <system_error>
 #include <utility>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
-
 namespace michelsonMorley {
 const char* changeName(FileEvent::Change change) {
     switch (change) {
@@ -136,18 +129,6 @@ std::vector<FileEvent> FileWatcher::drain() {
 
 FileWatcher::Stat FileWatcher::statOf(const std::filesystem::path& file) {
     Stat stat;
-#ifdef _WIN32
-    // Some MinGW versions truncate filesystem::last_write_time to seconds. A same-size
-    // editor save inside that second must still start the quiet interval.
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &data) &&
-        !(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
-        stat.exists = true;
-        stat.size = (std::uintmax_t(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
-        stat.time =
-            (std::uint64_t(data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime;
-    }
-#else
     std::error_code error;
     const std::filesystem::file_status status = std::filesystem::status(file, error);
     if (error || !std::filesystem::is_regular_file(status)) {
@@ -156,7 +137,6 @@ FileWatcher::Stat FileWatcher::statOf(const std::filesystem::path& file) {
     stat.exists = true;
     stat.size = std::filesystem::file_size(file, error);
     stat.time = std::filesystem::last_write_time(file, error);
-#endif
     return stat;
 }
 
@@ -239,13 +219,14 @@ void FileWatcher::pollNow() {
                 entry.changedAt = now;
                 entry.pending = true;
             }
-            if (entry.pending && now - entry.changedAt >= settings.quiet) {
+            if (entry.pending ? now - entry.changedAt >= settings.quiet : entry.recheck) {
                 due.push_back({file, stat, entry.keepContent, entry.baseline && !entry.keepContent});
             }
         }
     }
     for (Due& item : due) {
         ReadResult read;
+        const auto started = std::filesystem::file_time_type::clock::now();
         if (item.hashOnlyBaseline || !item.stat.exists) {
             read.exists =
                 item.stat.exists; // pictures are not read for their baseline; missing files cannot be
@@ -263,6 +244,16 @@ void FileWatcher::pollNow() {
         Entry& entry = found->second;
         if (read.exists && !read.ok && !item.hashOnlyBaseline) {
             continue; // unreadable for now (locked by a writer): stays pending
+        }
+        // Some filesystems and standard libraries expose only whole seconds. While this second
+        // is still open, check the bytes again next poll, including the first poll past its end.
+        using std::chrono::seconds;
+        entry.recheck = read.ok && std::chrono::floor<seconds>(item.stat.time) == item.stat.time &&
+                        started >= item.stat.time && started - item.stat.time < seconds(1);
+        if (!entry.pending && entry.hashKnown && read.ok && entry.reportedHash != read.hash) {
+            entry.changedAt = now;
+            entry.pending = true;
+            continue;
         }
         entry.pending = false;
         if (entry.baseline) {

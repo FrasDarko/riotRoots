@@ -101,11 +101,7 @@ private:
     struct Stat {
         bool exists = false;
         std::uintmax_t size = 0;
-#ifdef _WIN32
-        std::uint64_t time = 0;
-#else
         std::filesystem::file_time_type time{};
-#endif
         bool operator==(const Stat&) const = default;
     };
     struct Entry {
@@ -115,6 +111,7 @@ private:
         Stat seen; ///< Last stat observed.
         Clock::time_point changedAt{};
         bool pending = true;  ///< Read once it has been quiet.
+        bool recheck = false; ///< A second write may still share this timestamp.
         bool baseline = true; ///< The next read sets the reported state without an event.
         bool reportedExists = false;
         ContentHash reportedHash = 0;
