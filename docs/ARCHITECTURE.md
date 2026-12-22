@@ -1,6 +1,6 @@
 # Architecture
 
-The workspace holds five products. Each one only knows what is below it.
+The workspace holds six products. Each one only knows what is below it.
 
 ```
 ┌──────────────────┐  ┌───────────────────┐  ┌───────────────────────┐
@@ -31,7 +31,9 @@ The workspace holds five products. Each one only knows what is below it.
   like Foundry) is the workbench of Aether effects. It edits the effect files the engine's `aether`
   module loads and runs them on that module; it holds none of its rules.
 
-Foundry and the game never include each other; nothing includes Puppetworks or MichelsonMorley. What
+- **Nursery** edits and previews flowers on the engine’s vegetation module and the toolkit.
+
+Foundry and the game never include each other; nothing includes Puppetworks, MichelsonMorley or Nursery. What
 all need lives in the engine, and what only the tools need (Dear ImGui and widgets) in `toolkit/`.
 
 ## One idea carries the whole design
@@ -80,6 +82,7 @@ the table below on every test run.
 | strike | `strike/` | a swept striker against round and capsule targets | math | no |
 | input | `input/` | actions, bindings and device states: nothing reads keys directly | — | no |
 | model | `model/` | skinned 3D models and the GLB loader | math | no |
+| vegetation | `procgen/vegetation/` | flower traits, habitat resolution, geometry and joint animation | core, math | no |
 | figures | `procgen/figures/` | generated character models: the batter, her bat, the Crawler, a seed | math, model, rig, biped, crawler | no |
 | character | `character/` | a body and a skin together: models that follow a pose, skins on disk | math, collision, model, rig, biped, crawler, figures | no |
 | geometry | `geometry/` | metric points, curves, polygons, camera maths | core | no |
@@ -91,7 +94,7 @@ the table below on every test run.
 | level | `level/` | the level document (load, save, validate) and what is generated from it | core, geometry, terrain, buildings, profile, playground | no |
 | sokrat | `sokrat/` | decides what of a large scene is prepared when, and what stands in while it is late | core, geometry | no |
 | aether | `aether/` | particles, fog and light through the medium (R-HRC): effect files, the simulation, the GPU plan and its CPU reference | core, math, geometry | no |
-| render | `render/` | GPU renderer: terrain tiles, buildings, 3D models, Aether's passes | sokrat, aether, terrain, terrainPaint, buildings, terrainContact, model (and math), geometry, core | yes |
+| render | `render/` | GPU renderer: terrain tiles, buildings, 3D models, Aether's passes | vegetation, sokrat, aether, terrain, terrainPaint, buildings, terrainContact, model (and math), geometry, core | yes |
 | runtime | `runtime/` | glue: from a generated level to a drawable scene | level, render and what they use | no |
 | platform | `platform/` | window, GPU device, input devices, asset folder (thin SDL wrappers) | core, geometry, input | yes |
 
@@ -153,7 +156,7 @@ tested without opening a window. Everything else is presentation and may be rewo
 touching it. `editor/`, `view/`, `ui/` and `graphics/` build into the `foundry_editor` library, so the
 interface test links the same editor as the program. `foundry/README.md` walks through a frame.
 
-Dear ImGui is linked by the tools only (Foundry, Puppetworks and MichelsonMorley, through `toolkit/`).
+Dear ImGui is linked by the tools only (Foundry, Puppetworks, MichelsonMorley and Nursery, through `toolkit/`).
 
 ## Seed & Sprocket
 
@@ -215,6 +218,12 @@ Aether's GPU passes (`prkos::render::AetherGpu`, on a device of its own, with fe
 the game's renderer are not connected, and the window says so where they would be. `michelson-morley
 --gpu-report <folder>` writes a performance page of both renderers over the preview scenes.
 `michelsonMorley/README.md` lists what it reads and what it does not show.
+
+## Nursery
+
+[Nursery](../nursery/README.md) uses the engine's vegetation generator, the plant preview in
+`render` and the shared toolkit. Its `studio` keeps four headless experiments. The panels edit
+parameters and the view draws the selected comparison. Species descriptions live in `assets/vegetation`.
 
 ## Assets
 

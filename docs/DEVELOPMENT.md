@@ -11,6 +11,7 @@ build/release/bin/foundry            # the level editor
 build/release/bin/seed-and-sprocket  # the game
 build/release/bin/puppetworks        # the character workbench
 build/release/bin/michelson-morley   # the workbench of Aether effects
+build/release/bin/nursery             # the plant workbench
 ```
 
 If that command is green, the change is good to commit. Everything else on this page is detail.
@@ -60,6 +61,7 @@ Options (all `-D<name>=ON|OFF` at configure time):
 | --- | --- | --- |
 | `PRKOS_BUILD_FOUNDRY` | ON | build the editor |
 | `PRKOS_BUILD_GAME` | ON | build the game |
+| `PRKOS_BUILD_NURSERY` | ON | build the plant workbench |
 | `PRKOS_BUILD_PROBES` | ON | build interactive GPU measurement tools |
 | `PRKOS_WARNINGS_AS_ERRORS` | OFF (ON in presets) | fail on any first-party warning |
 | `PRKOS_ENABLE_LTO` | OFF (ON in `shipping`) | link-time optimisation |
@@ -132,7 +134,7 @@ diff does not.
 | a character's or an item's look | a skin folder under `assets/characters/` or `assets/items/` |
 | an image, level, font, material, licence text | `assets/` |
 | a script for developers | `tools/` |
-| a test | next to the module: `prkosEngine/tests/`, `foundry/tests/`, `seedAndSprocket/tests/`, `puppetworks/tests/`, `michelsonMorley/tests/` |
+| a test | next to the module: `prkosEngine/tests/`, `foundry/tests/`, `seedAndSprocket/tests/`, `puppetworks/tests/`, `michelsonMorley/tests/`, `nursery/tests/` |
 
 ### Adding an engine module
 

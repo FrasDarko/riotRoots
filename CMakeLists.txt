@@ -6,6 +6,7 @@
 #   toolkit/          what the desktop tools share: Dear ImGui lifetime, graph editor, parameter panel
 #   puppetworks/      character and movement workbench (rig, curves) built on the engine and the toolkit
 #   michelsonMorley/  workbench of Aether effects (authoring, preview scenes, lighting, cost) on the engine
+#   nursery/           procedural plant workbench
 #   assets/           all media: materials, levels, terrain studies, source art, history
 #
 # Quick start:   cmake --workflow --preset check      (configure + build + test, Release)
@@ -23,6 +24,7 @@ option(PRKOS_BUILD_FOUNDRY "Build the Foundry level editor" ON)
 option(PRKOS_BUILD_GAME "Build the Seed & Sprocket game" ON)
 option(PRKOS_BUILD_PUPPETWORKS "Build the Puppetworks character and movement workbench" ON)
 option(PRKOS_BUILD_MICHELSON_MORLEY "Build the MichelsonMorley workbench of Aether effects" ON)
+option(PRKOS_BUILD_NURSERY "Build the Nursery plant workbench" ON)
 option(PRKOS_BUILD_PROBES "Build interactive GPU measurement tools (Linux desktop only)" ON)
 option(PRKOS_ENABLE_LTO "Link-time optimization for shipping builds" OFF)
 
@@ -47,7 +49,7 @@ include(CTest)
 
 add_subdirectory(prkosEngine)
 include(PrkosAssets)
-if(PRKOS_BUILD_FOUNDRY OR PRKOS_BUILD_PUPPETWORKS OR PRKOS_BUILD_MICHELSON_MORLEY)
+if(PRKOS_BUILD_FOUNDRY OR PRKOS_BUILD_PUPPETWORKS OR PRKOS_BUILD_MICHELSON_MORLEY OR PRKOS_BUILD_NURSERY)
     add_subdirectory(toolkit)
 endif()
 if(PRKOS_BUILD_FOUNDRY)
@@ -61,5 +63,8 @@ if(PRKOS_BUILD_PUPPETWORKS)
 endif()
 if(PRKOS_BUILD_MICHELSON_MORLEY)
     add_subdirectory(michelsonMorley)
+endif()
+if(PRKOS_BUILD_NURSERY)
+    add_subdirectory(nursery)
 endif()
 include(PrkosChecks)

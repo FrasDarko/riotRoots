@@ -1,0 +1,31 @@
+add_library(nursery_studio STATIC studio/studio.cpp)
+target_include_directories(nursery_studio PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(nursery_studio PUBLIC prkos::vegetation)
+prkos_warnings(nursery_studio)
+
+set(PRKOS_STAGE_STAMPS)
+prkos_stage_directory(nursery_plants vegetation)
+add_custom_target(nursery_assets DEPENDS ${PRKOS_STAGE_STAMPS})
+add_executable(nursery app/main.cpp view/garden.cpp panels/workbench.cpp)
+target_link_libraries(nursery PRIVATE nursery_studio prkos::toolkit prkos::render prkos::platform)
+prkos_warnings(nursery)
+prkos_windows_runtime(nursery)
+add_dependencies(nursery prkos_toolkit_assets prkos_shaders nursery_assets)
+
+if(BUILD_TESTING)
+    add_executable(nursery_tests tests/studioTests.cpp)
+    target_link_libraries(nursery_tests PRIVATE nursery_studio)
+    prkos_warnings(nursery_tests)
+    prkos_windows_runtime(nursery_tests)
+    add_test(NAME nursery.studio COMMAND nursery_tests
+        "${PRKOS_ASSETS_SOURCE}/vegetation/flower.plant.json" "${CMAKE_CURRENT_BINARY_DIR}/scratch")
+    add_test(NAME nursery.capture COMMAND nursery --inspect --panel C --axes --limits --growth 0.63
+        --capture "${CMAKE_CURRENT_BINARY_DIR}/studio.png")
+    set_tests_properties(nursery.capture PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy" TIMEOUT 20)
+endif()
+
+if(PRKOS_BUILD_PROBES)
+    add_executable(nursery_grass_probe tests/grassProbe.cpp)
+    target_link_libraries(nursery_grass_probe PRIVATE prkos::sokrat)
+    prkos_warnings(nursery_grass_probe)
+endif()
