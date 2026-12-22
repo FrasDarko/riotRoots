@@ -8,6 +8,15 @@ namespace veg = prkos::vegetation;
 /// Bind the length coordinate to five controls. Models remain shared between moving organs.
 void bindBlade(prkos::model::Model& model);
 using BladePose = std::array<prkos::model::JointMatrix, 5>;
+/// Growth of a single organ. The caller passes the existing pose for a common clock.
+struct Development {
+    veg::Vec2 reach;
+    double open = 1;
+    bool petal = false;
+};
+Development develop(const veg::Organ& n, const veg::Pose& pose);
+/// Contract the distal controls and fold the blade towards its bud shape.
+void unfurl(BladePose& palette, const Development& development, double length);
 struct Motion {
     struct Spring {
         double value = 0, speed = 0;

@@ -3,6 +3,62 @@
 #include <cmath>
 
 namespace nursery {
+namespace {
+double smoothRange(double x, double a, double b) {
+    const double t = std::clamp((x - a) / (b - a), 0., 1.);
+    return t * t * (3 - 2 * t);
+}
+} // namespace
+Development develop(const veg::Organ& n, const veg::Pose& pose) {
+    auto origin = veg::deform(n.anchor, pose);
+    auto d = veg::deform(n.tip, pose) - origin;
+    if (n.kind != veg::OrganKind::Petal) {
+        double progress = pose.clock[0] / (pose.spans.back()[0] + pose.spans.back()[1]);
+        return {d, smoothRange(progress, n.tip.start, n.tip.end), false};
+    }
+    double age = pose.clock[1];
+    if (age >= 1) {
+        return {d, 1, true};
+    }
+    // Derive individual schedules from the seed-dependent timings already stored on the petal.
+    double delay = std::clamp(double(n.tip.start) - .8, 0., .05);
+    double size = smoothRange(age, .72 + delay * .35, .87 + delay * .3);
+    double open = smoothRange(age, .835 + delay, n.tip.end);
+    auto mature = pose;
+    mature.clock[1] = 1;
+    auto goal = veg::deform(n.tip, mature) - veg::deform(n.anchor, mature);
+    // Interpolate angles to keep a downward petal from reversing through a zero-length chord.
+    auto& head = pose.spans.back();
+    double up = std::atan2(head[3], head[2]);
+    double angle = std::remainder(std::atan2(goal.x, goal.y) - up, 6.283185307179586);
+    double direction = up + std::lerp(.135 * std::sin(angle), angle, open);
+    double extent = std::hypot(goal.x, goal.y) * size * (.55 + .45 * open);
+    return {{std::sin(direction) * extent, std::cos(direction) * extent}, open, true};
+}
+void unfurl(BladePose& palette, const Development& stage, double length) {
+    if (stage.open >= 1) {
+        return;
+    }
+    double closed = 1 - stage.open;
+    for (size_t i = 0; i < palette.size(); ++i) {
+        double t = double(i) / 4;
+        auto& m = palette[i];
+        double front = smoothRange(stage.open, 0, .4 + .6 * t);
+        double width = stage.petal ? std::lerp(.68 - .48 * t * t, 1., front) : std::lerp(.23, 1., front);
+        // Shorten the axis from the tip back, preserving the root, and cup the distal sections.
+        double bend = closed * t * (stage.petal ? .9 : .56);
+        double lift = length * closed * t * t * (stage.petal ? .34 : .22);
+        double retreat = length * t * t * (1 - front) * .19;
+        double c = std::cos(bend), s = std::sin(bend);
+        for (int j : {0, 4, 8}) {
+            double along = m[j + 1], normal = m[j + 2];
+            m[j] *= float(width);
+            m[j + 1] = float(along * c + normal * s);
+            m[j + 2] = float((normal * c - along * s) * width);
+            m[j + 3] += float((along - m[j + 1]) * length * t + normal * lift - along * retreat);
+        }
+    }
+}
 void bindBlade(prkos::model::Model& model) {
     for (int i = 1; i <= 4; ++i) {
         auto joint = model.joints.front();

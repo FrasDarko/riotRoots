@@ -114,6 +114,22 @@ void test(const std::filesystem::path& source, const std::filesystem::path& outp
     check(moved.front() == base && moved.back() != base, "Anchored spring");
     motion.advance(bloom, frame, 3000);
     check(motion.palette(slot, base, 1, 600) == moved, "Paused spring drift");
+    const auto& petalStage = *bloom.find("petal.3");
+    auto before = nursery::develop(petalStage, animate(bloom.form, {.65, 0, 0, 0}));
+    auto bud = nursery::develop(petalStage, animate(bloom.form, {.84, 0, 0, 0}));
+    auto partway = nursery::develop(petalStage, animate(bloom.form, {.92, 0, 0, 0}));
+    auto mature = animate(bloom.form, {1, .8, .42, 0});
+    auto open = nursery::develop(petalStage, mature);
+    check(std::hypot(before.reach.x, before.reach.y) == 0 && bud.reach.y > 0 && bud.open < partway.open &&
+              partway.open < open.open,
+          "Petal development");
+    check(open.reach == deform(petalStage.tip, mature) - deform(petalStage.anchor, mature),
+          "Mature pose changed");
+    auto posed = moved;
+    nursery::unfurl(posed, open, 1);
+    check(posed == moved, "Unexpected changes after flowering");
+    nursery::unfurl(posed, bud, 1);
+    check(posed != moved && posed[0][3] == 0 && posed[0][7] == 0 && posed[0][11] == 0, "Bud detached");
     auto farPose = motion.palette(slot, base, 1, 70);
     check(farPose.back() == base, "Distant spring detail");
     frame.seconds = 5;

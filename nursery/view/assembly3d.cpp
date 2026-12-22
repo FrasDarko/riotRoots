@@ -134,7 +134,8 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
         const auto& n = plant.organs[use.organ];
         bool petal = n.kind == Kind::Petal;
         auto origin = veg::deform(n.anchor, pose);
-        auto d = veg::deform(n.tip, pose) - origin;
+        auto stage = develop(n, pose);
+        auto d = stage.reach;
         double len = std::hypot(d.x, d.y);
         if (len < 1e-6) {
             continue;
@@ -146,7 +147,8 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
         const auto tier = recipe.geometry == "splineSurface"
                               ? build::splineDetail(lod == 2   ? 128.
                                                     : lod == 1 ? 3200.
-                                                               : len * detailScale * std::max(1.f, width))
+                                                               : std::hypot(n.tip.x, n.tip.y) * detailScale *
+                                                                     std::max(1.f, width))
                               : 0;
         auto& m = surface(recipe, tier);
         const float dx = float(d.x / recipe.length), dy = float(d.y / recipe.length);
@@ -170,13 +172,14 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
                             0,
                             0,
                             0,
-                            -float(n.depth / recipe.length),
+                            -float(n.depth * stage.open / recipe.length),
                             -float(len / recipe.length) * width,
                             0};
         const auto pigment = n.pigment;
         if (tier) {
             auto& palette = bladePoses.at(use.organ);
             palette = motion.palette(use.organ, matrix, recipe.length, lod == 2 ? 0. : len * scale);
+            unfurl(palette, stage, recipe.length);
             place(coarse ? m.coarse : m.full, origin, petal ? -f.radius : 0, palette, pigment,
                   coarse ? m.coarseCount : m.fineCount);
         } else {
@@ -185,7 +188,7 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
         }
         if (use.neighbour && lod != 2 && len * scale > 160) {
             const auto& other = plant.organs[*use.neighbour];
-            auto v = veg::deform(other.tip, pose) - origin;
+            auto v = develop(other, pose).reach;
             double norm = std::max(1e-10, len * std::hypot(v.x, v.y));
             double align = (d.x * v.x + d.y * v.y) / norm;
             double side = (v.x * d.y - v.y * d.x) / norm;
@@ -266,6 +269,10 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
     auto origin = veg::deform(centre.anchor, pose);
     auto delta = veg::deform(centre.tip, pose) - origin;
     float radius = float(std::hypot(delta.x, delta.y));
+    if (draft.bloom) {
+        float show = std::clamp((pose.clock[1] - .88f) / .095f, 0.f, 1.f);
+        radius *= show * show * (3 - 2 * show);
+    }
     if (radius > 1e-6) {
         const double depth = -f.radius - radius * .28 - centre.depth;
         if (centreKey) {

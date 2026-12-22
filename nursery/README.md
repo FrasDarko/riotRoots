@@ -105,6 +105,18 @@ fade with projected size. Assembly switches to the existing 2D preview below 112
 and returns to 3D at 128 pixels to avoid flicker near the transition.
 The field continues to use its own distant coverage and colour bands.
 
+### Development in Assembly
+
+Jump to **Leaves**, **Bud**, **Opening** or **Bloom** to pause at a stage, or drag
+**Growth** and **Time** separately. **Duration** sets seconds from emergence to flower.
+Restart plays the cycle from zero. At full bloom the shape remains open and wind continues.
+The preview stops development here. It has no death, fruit or automatic reset.
+
+Blade controls progressively extend and widen with the stem. Petal timing follows the
+existing seeded schedule. A folded, upright bud turns towards each authored direction
+and opens to the original surface. The close 3D view interpolates the control poses,
+while the distant 2D preview retains its simpler growth animation.
+
 ### Movement in Assembly
 
 The close view skins each swept surface to five stations. The stem drives the head,

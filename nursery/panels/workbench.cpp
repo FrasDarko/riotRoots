@@ -1,6 +1,8 @@
 #include "panels/workbench.hpp"
 #include <algorithm>
+#include <array>
 #include <cstdio>
+#include <utility>
 
 namespace nursery {
 namespace {
@@ -710,16 +712,32 @@ void Workbench::draw(Studio& st, Garden& garden, ImFont* title) {
         st.frame.seconds = time;
         st.paused = true;
     }
+    if (editor.active) {
+        for (auto [caption, age] : std::array<std::pair<const char*, double>, 4>{
+                 {{"Leaves", .57}, {"Bud", .84}, {"Opening", .92}, {"Bloom", 1}}}) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton(caption)) {
+                st.frame.growth = age;
+                st.frame.seconds = age * st.duration;
+                st.paused = true;
+            }
+        }
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(125);
+        float seconds = float(st.duration);
+        if (ImGui::SliderFloat("Duration", &seconds, 1, 30, "%.1f s", ImGuiSliderFlags_AlwaysClamp)) {
+            st.duration = seconds;
+        }
+    }
     ImGui::SameLine();
-    if (garden.median > 0) {
+    if (garden.median > 0 && !editor.active) {
         ImGui::TextColored(subtle, "Submit %.2f ms  p95 %.2f  |", garden.median, garden.p95);
         ImGui::SameLine();
     }
     ImGui::TextColored(
         subtle, "  %s    /    %s", backend.c_str(),
-        editor.active ? (editor.message.empty()
-                             ? "Pick a part or drag its gold tip. Scroll to zoom. Drag empty space to pan."
-                             : editor.message.c_str())
+        editor.active
+            ? (editor.message.empty() ? "Pick a part or drag its gold tip." : editor.message.c_str())
         : notice.empty()
             ? meadow.enabled
                   ? "Drag to pan. Scroll to zoom. Hold the right mouse button to bend plants on the ground "
