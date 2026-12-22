@@ -1,5 +1,7 @@
 #include "internal.hpp"
 #include "prkos/core/localSeed.hpp"
+#include "prkos/procgen/vegetation/field.hpp"
+#include <stdexcept>
 
 namespace prkos::vegetation {
 namespace {
@@ -118,6 +120,49 @@ Mesh bake(const Species& s, const Form& f) {
         b.disc(centre, r * .039, {1, 1, .75f}, {1, .67f, .18f}, 6);
     }
     return std::move(b.mesh);
+}
+// Sockets and growth times survive simplification. Each leaf and petal keeps its centre fold.
+static Mesh simplify(const Species& s, const Form& f) {
+    Brush b{{}, f};
+    for (int i = 0; i < 4; ++i) {
+        Vec2 edge{f.radius, 0};
+        b.arc = f.arc[i];
+        auto a = b.vertex(edge * (-1), s.leaf), c = b.vertex(edge, s.leaf);
+        b.arc = f.arc[i + 1];
+        b.quad(a, c, b.vertex(edge, s.leaf), b.vertex(edge * (-1), s.leaf));
+    }
+    for (const auto& leaf : f.branches) {
+        b.group = leaf.node;
+        b.phase = leaf.phase;
+        b.arc = leaf.arc;
+        b.start = b.arc / f.arc.back();
+        b.end = std::min(1., b.start + .13);
+        auto mid = leaf.reach * .5;
+        Vec2 side{-mid.y * .32, mid.x * .32};
+        b.quad(b.vertex({}, s.leaf), b.vertex(mid + side, tint(s.leaf, .7)),
+               b.vertex(leaf.reach, tint(s.leaf, 1.14), 0, 1), b.vertex(mid - side, s.leaf));
+    }
+    b.group = 33;
+    b.phase = -1;
+    b.arc = f.arc.back();
+    b.start = .8;
+    b.end = .99;
+    b.disc({}, f.flowerRadius * .86, s.petal, tint(s.petal, 1.12), 10);
+    b.disc({}, f.flowerRadius * .33, {1, .8f, .2f}, {1, .6f, .2f}, 6);
+    return std::move(b.mesh);
+}
+Library makeLibrary(std::span<const Species> species) {
+    Library library;
+    for (const auto& s : species) {
+        auto selection = resolve(s, {});
+        if (auto* f = selection.best()) {
+            double reach = f->arc.back() + std::max({s.flowerRadius, s.leafLength * 1.5, s.radius});
+            library.flowers.push_back({s, *f, bake(s, *f), simplify(s, *f), reach});
+        } else {
+            throw std::runtime_error("No open-ground form for " + s.id);
+        }
+    }
+    return library;
 }
 double limitedAngle(double raw, double left, double right) {
     const double limit = raw < 0 ? left : right;
