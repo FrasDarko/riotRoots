@@ -54,7 +54,22 @@ AssemblyEditor::Shape& AssemblyEditor::surface(const build::Recipe& r, int tier)
     }
     shape.fineCount = data.full.triangleCount();
     shape.coarseCount = data.reduced.triangleCount();
-    shape.projected = std::move(data.projected);
+    if (tier) {
+        shape.outline.reserve(data.reduced.indices.size());
+        for (auto index : data.reduced.indices) {
+            const auto& v = data.reduced.vertices[index];
+            shape.outline.push_back({v.position, v.uv[1] * 4});
+            if (v.uv[1] >= 1) {
+                shape.tip = v.position;
+            }
+        }
+    } else {
+        shape.projected = std::move(data.projected);
+    }
+    if (tier) {
+        bindBlade(data.full);
+        bindBlade(data.reduced);
+    }
     shape.full = painter.uploadModel(data.full);
     try {
         shape.coarse = painter.uploadModel(data.reduced);
@@ -159,8 +174,15 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
                             -float(len / recipe.length) * width,
                             0};
         const auto pigment = n.pigment;
-        instance(coarse ? m.coarse : m.full, origin, petal ? -f.radius : 0, matrix, pigment,
-                 coarse ? m.coarseCount : m.fineCount);
+        if (tier) {
+            auto& palette = bladePoses.at(use.organ);
+            palette = motion.palette(use.organ, matrix, recipe.length, lod == 2 ? 0. : len * scale);
+            place(coarse ? m.coarse : m.full, origin, petal ? -f.radius : 0, palette, pigment,
+                  coarse ? m.coarseCount : m.fineCount);
+        } else {
+            instance(coarse ? m.coarse : m.full, origin, petal ? -f.radius : 0, matrix, pigment,
+                     coarse ? m.coarseCount : m.fineCount);
+        }
         if (use.neighbour && lod != 2 && len * scale > 160) {
             const auto& other = plant.organs[*use.neighbour];
             auto v = veg::deform(other.tip, pose) - origin;
@@ -174,7 +196,38 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
         use.pixels = lod == 2 ? 128. : len * scale;
         auto& group = mapGroups[use.group];
         group.largest = std::max(group.largest, use.pixels);
-        if (picking) {
+        if (tier && (picking || n.id == selection)) {
+            const auto& palette = bladePoses[use.organ];
+            auto project = [&](PickVertex v) {
+                auto point = [&](int i) {
+                    auto& a = palette[i];
+                    auto& p = v.position;
+                    return Vec{a[0] * p[0] + a[1] * p[1] + a[2] * p[2] + a[3],
+                               -(a[4] * p[0] + a[5] * p[1] + a[6] * p[2] + a[7])};
+                };
+                int i = std::min(3, int(v.station));
+                double u = v.station - i;
+                return origin + point(i) * (1 - u) + point(i + 1) * u;
+            };
+            if (n.id == selection) {
+                selectedTip = project({m.tip, 4});
+            }
+            if (picking) {
+                auto side = [&](Vec a, Vec b) {
+                    return (b.x - a.x) * (mouse.y - a.y) - (b.y - a.y) * (mouse.x - a.x);
+                };
+                for (size_t i = 0; i < m.outline.size(); i += 3) {
+                    auto a = project(m.outline[i]), b = project(m.outline[i + 1]),
+                         c = project(m.outline[i + 2]);
+                    auto x = side(a, b), y = side(b, c), z = side(c, a);
+                    if ((x >= 0 && y >= 0 && z >= 0 && x + y + z > 1e-14) ||
+                        (x <= 0 && y <= 0 && z <= 0 && x + y + z < -1e-14)) {
+                        result = &n;
+                        break;
+                    }
+                }
+            }
+        } else if (picking) {
             auto v = mouse - origin;
             double factor = recipe.length / (len * len);
             Vec point{(v.x * d.y - v.y * d.x) * factor / width, (v.x * d.x + v.y * d.y) * factor};

@@ -1,5 +1,6 @@
 #include "prkos/procgen/vegetation/assembly.hpp"
 #include "prkos/procgen/vegetation/assemblyModels.hpp"
+#include "studio/motion.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -104,6 +105,28 @@ void test(const std::filesystem::path& source, const std::filesystem::path& outp
     auto bloom = assemble(poppy);
     const auto materials =
         prkos::construction::loadMaterials(source.parent_path().parent_path() / "materials/surfaces.json");
+    nursery::Motion motion;
+    Frame frame{1, 1.31, .86, .27};
+    const prkos::model::JointMatrix base{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+    size_t slot = size_t(bloom.find("leaf.4") - bloom.organs.data());
+    motion.advance(bloom, frame, 3000);
+    auto moved = motion.palette(slot, base, 1, 600);
+    check(moved.front() == base && moved.back() != base, "Anchored spring");
+    motion.advance(bloom, frame, 3000);
+    check(motion.palette(slot, base, 1, 600) == moved, "Paused spring drift");
+    auto farPose = motion.palette(slot, base, 1, 70);
+    check(farPose.back() == base, "Distant spring detail");
+    frame.seconds = 5;
+    motion.advance(bloom, frame, 3000);
+    frame.seconds = 1.31;
+    motion.advance(bloom, frame, 3000);
+    check(motion.palette(slot, base, 1, 600) == moved, "Nonrepeatable seek");
+    frame.wind = frame.contact = 0;
+    for (int i = 0; i < 240; ++i) {
+        frame.seconds += 1. / 120;
+        motion.advance(bloom, frame, 3000);
+    }
+    check(std::abs(motion.palette(slot, base, 1, 600).back()[1]) < .001, "Undamped spring");
     auto flat = assemble(poppy, true, materials);
     auto unpainted = assemble(poppy, true);
     auto* blade = flat.find("leaf.4");

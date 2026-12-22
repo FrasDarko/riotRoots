@@ -105,6 +105,15 @@ fade with projected size. Assembly switches to the existing 2D preview below 112
 and returns to 3D at 128 pixels to avoid flicker near the transition.
 The field continues to use its own distant coverage and colour bands.
 
+### Movement in Assembly
+
+The close view skins each swept surface to five stations. The stem drives the head,
+then each attached blade inherits motion and adds local gusts, delayed bending and twist.
+Wind and Touch work during playback and on a paused image. Time jumps use a bounded
+half-second warm-up. Medium-sized organs use one spring pair, then switch to the original
+rigid approximation below 90 pixels. Distant plants retain their existing
+procedural animation and aggregate field representation.
+
 ### Fine surface lighting
 
 Use the Folds, Fibres and Noise masks on colour and height layers. Fibres fade at low

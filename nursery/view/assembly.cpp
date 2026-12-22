@@ -163,6 +163,7 @@ void AssemblyEditor::replace(veg::Blueprint next) {
             }
         }
     }
+    motion = {};
     plant = std::move(full);
     small = std::move(reduced);
     draft = std::move(next);
@@ -490,10 +491,14 @@ void AssemblyEditor::canvas(float w, float h, veg::Frame frame) {
     list->AddRectFilledMultiColor(a, z, IM_COL32(23, 43, 44, 255), IM_COL32(23, 43, 44, 255),
                                   IM_COL32(37, 61, 53, 255), IM_COL32(37, 61, 53, 255));
     auto root = at({});
+    selectedTip.reset();
     bool three = device && surfaces && !(lod == 0 && low);
     picking = ImGui::IsItemHovered() && ImGui::IsMouseReleased(0);
     const veg::Organ* hit = nullptr;
     if (three) {
+        if (lod != 2) {
+            motion.advance(plant, frame, scale);
+        }
         hit = render3D(int(w), int(h), scale, pose, world(io.MousePos));
         list->AddImage(ImTextureID(target.get()), a, z);
     } else if (device) {
@@ -515,7 +520,7 @@ void AssemblyEditor::canvas(float w, float h, veg::Frame frame) {
         }
     }
     const auto& n = *model.find(selection);
-    auto p = screen(n.anchor), q = screen(n.tip);
+    auto p = screen(n.anchor), q = selectedTip ? at(*selectedTip) : screen(n.tip);
     bool hover = ImGui::IsItemHovered();
     bool down = ImGui::IsItemActive();
     bool handle = guides && n.visible && blade(n) && std::hypot(q.x - p.x, q.y - p.y) > 8;

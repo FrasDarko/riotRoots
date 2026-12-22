@@ -3,6 +3,7 @@
 #pragma once
 #include "prkos/procgen/vegetation/assembly.hpp"
 #include "prkos/render/plant.hpp"
+#include "studio/motion.hpp"
 #include "studio/navigation.hpp"
 #include "studio/studio.hpp"
 #include "view/parts.hpp"
@@ -25,7 +26,16 @@ private:
     SDL_Renderer* renderer;
     std::filesystem::path assets, path;
     Parts& library;
+    Motion motion;
+    std::array<BladePose, 67> bladePoses{};
+    struct PickVertex {
+        std::array<float, 3> position;
+        float station;
+    };
+    std::optional<veg::Vec2> selectedTip{};
     struct Shape {
+        std::vector<PickVertex> outline{};
+        std::array<float, 3> tip{};
         build::Recipe recipe;
         prkos::paint::ModelHandle full{}, coarse{};
         std::vector<build::FlatVertex> projected;

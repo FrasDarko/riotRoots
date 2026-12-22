@@ -1,4 +1,4 @@
-add_library(nursery_studio STATIC studio/studio.cpp studio/maps.cpp)
+add_library(nursery_studio STATIC studio/studio.cpp studio/maps.cpp studio/motion.cpp)
 target_include_directories(nursery_studio PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(nursery_studio PUBLIC prkos::vegetation prkos::geometry prkos::construction prkos::sokrat)
 prkos_warnings(nursery_studio)
