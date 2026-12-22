@@ -9,8 +9,8 @@ namespace {
 using Json = nlohmann::json;
 constexpr std::array profiles{"flat", "vFold", "concave", "convex"};
 constexpr std::array venation{"none", "pinnate", "parallel"};
-constexpr std::array channels{"colour", "height", "roughness", "thickness"};
-constexpr std::array masks{"all", "edge", "base", "tip", "center", "veins", "noise"};
+constexpr std::array channels{"colour", "height", "roughness", "thickness", "occlusion"};
+constexpr std::array masks{"all", "edge", "base", "tip", "center", "veins", "noise", "folds", "fibres"};
 constexpr std::array blends{"replace", "multiply", "screen", "overlay"};
 template <class T, class Names> T choice(const Json& value, const Names& names) {
     const auto name = value.get<std::string>();

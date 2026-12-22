@@ -143,6 +143,26 @@ void AssemblyEditor::replace(veg::Blueprint next) {
             mapGroups.push_back({std::move(material)});
         }
     }
+    // Find the closest overlapping petal once after an edit. Per-frame work is linear.
+    for (auto& use : surfaceUses) {
+        const auto& a = full.organs[use.organ];
+        if (a.kind != Kind::Petal || !next.bloom) {
+            continue;
+        }
+        double best = -.4;
+        for (const auto& other : surfaceUses) {
+            const auto& b = full.organs[other.organ];
+            if (b.kind != Kind::Petal || b.depth < a.depth || use.organ == other.organ) {
+                continue;
+            }
+            double x = a.tip.x, y = a.tip.y, u = b.tip.x, v = b.tip.y;
+            double score = (x * u + y * v) / std::max(1e-10, std::hypot(x, y) * std::hypot(u, v));
+            if (score > best) {
+                best = score;
+                use.neighbour = other.organ;
+            }
+        }
+    }
     plant = std::move(full);
     small = std::move(reduced);
     draft = std::move(next);

@@ -22,7 +22,7 @@ layout(set = 2, binding = 4) uniform sampler2D emissiveMap;   // sRGB.
 layout(set = 2, binding = 5) uniform sampler2D daylightMap;
 layout(set = 3, binding = 0, std140) uniform Material {
     vec4 baseColour; // Linear, times the instance's tint; alpha.
-    vec4 lightMode;  // Towards the sun (x right, y down, z towards the viewer); the view (unused).
+    vec4 lightMode;  // Towards the sun (x right, y down, z towards the viewer); the view or signed plant contact.
     vec4 emission;   // Linear colour and optional intensity for directional glass.
     vec4 response;   // The roughness and metal factors, the normal map's scale, the occlusion's strength.
     // z controls thin-surface transmission, w is zero for glTF, 1 + detail for packed properties.
@@ -60,6 +60,16 @@ void main() {
         rough = clamp(mix(response.x, roughMetal.g, detail), .05, 1.);
     }
     float visibility = mix(1., texture(occlusionMap, uv).r, response.w) * day.x;
+    if (detail > 0.) {
+        // The shared property texture carries visibility in alpha. Contact fades from the
+        // attachment towards the free edge and follows the current neighbouring tip.
+        visibility *= mix(1., roughMetal.a, detail);
+        float contact = lightMode.w;
+        float side = contact < 0. ? 1. - uv.x : uv.x;
+        float shadeContact = abs(contact) * detail * (1. - smoothstep(.08, .84, uv.y))
+                           * (.32 + .68 * smoothstep(.16, .95, side));
+        sunLit *= 1. - shadeContact;
+    }
     vec3 lighting = levelLight(n, visibility, sunLit);
     float shade = dot(pow(lighting, vec3(1. / 2.2)), vec3(.2126, .7152, .0722));
     // Metal reflects its own colour, everything else a little white.

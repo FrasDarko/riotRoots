@@ -74,5 +74,7 @@ struct ModelInstance {
     ModelHandle maps{};
     /// Fade mapped relief and thin-surface transmission independently of opacity.
     float mapDetail = 1, transmission = 0;
+    /// Signed amount of close-range shading from a neighbouring surface, in UV space.
+    float contactShade = 0;
 };
 } // namespace prkos::paint

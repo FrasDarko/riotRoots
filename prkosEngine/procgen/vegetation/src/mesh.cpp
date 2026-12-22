@@ -253,17 +253,22 @@ Mesh flowerMesh(const Species& s, const Form& f, bool reduced, const Blueprint* 
                    tint({1, .61f, .09f}, 1.16 - .42 * distance), 5);
         }
     }
+    const auto inner = composed && input->bloom ? input->bloom->envelope.back() : math::Vec3{};
+    const double centreY = inner.y * r;
     for (size_t j = centreStart; input && j < b.mesh.size(); ++j) {
         auto& v = b.mesh[j];
         v.x *= float(centreEdit.length);
-        v.y *= float(centreEdit.length);
+        v.y = v.y * float(centreEdit.length) + float(centreY);
         if (centreEdit.pigment && !composed) {
             v.colour = tint(*centreEdit.pigment, v.colour[0]);
         }
     }
-    record("centre", "head", OrganKind::Centre, 0, centreStart, anchor,
-           b.vertex({0, r * .31 * centreEdit.length}, s.petal, .5, 1),
+    record("centre", "head", OrganKind::Centre, 0, centreStart, b.vertex({0, centreY}, s.petal),
+           b.vertex({0, centreY + r * .31 * centreEdit.length}, s.petal, .5, 1),
            centreEdit.pigment.value_or(Rgb{1, .63f, .1f}));
+    if (organs) {
+        organs->back().depth = r * inner.z;
+    }
     return std::move(b.mesh);
 }
 } // namespace

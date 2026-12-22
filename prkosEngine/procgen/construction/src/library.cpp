@@ -252,9 +252,9 @@ void validateParameters(const Recipe& r) {
         throw std::invalid_argument("Invalid anatomy or material stack");
     }
     for (const auto& l : r.stack) {
-        if (int(l.channel) < 0 || l.channel > Channel::Thickness || int(l.mask) < 0 || l.mask > Mask::Noise ||
-            int(l.blend) < 0 || l.blend > Blend::Overlay || !within(l.strength, 0, 1) ||
-            !within(l.reach, .01f, 1) ||
+        if (int(l.channel) < 0 || l.channel > Channel::Occlusion || int(l.mask) < 0 ||
+            l.mask > Mask::Fibres || int(l.blend) < 0 || l.blend > Blend::Overlay ||
+            !within(l.strength, 0, 1) || !within(l.reach, .01f, 1) ||
             !std::ranges::all_of(l.value, [&](float v) { return within(v, 0, 1); })) {
             throw std::invalid_argument("Invalid material layer");
         }

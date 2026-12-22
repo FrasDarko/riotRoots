@@ -71,7 +71,14 @@
         {"channel": "roughness", "mask": "noise", "blend": "replace", "strength": 0.47, "reach": 0.9, "value": [0.52, 0, 0]},
         {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.32, 0, 0]},
         {"channel": "thickness", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.89, 0, 0]},
-        {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.33, "value": [0.06, 0, 0]}
+        {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.33, "value": [0.06, 0, 0]},
+        {"channel": "occlusion", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.64, "value": [0.7, 0, 0]},
+        {"channel": "occlusion", "mask": "folds", "blend": "screen", "strength": 0.09, "reach": 0.75, "value": [0.49, 0, 0]},
+        {"channel": "height", "mask": "fibres", "blend": "replace", "strength": 0.024, "reach": 0.78, "value": [0.85, 0, 0]},
+        {"channel": "height", "mask": "folds", "blend": "replace", "strength": 0.053, "reach": 0.74, "value": [0.92, 0, 0]},
+        {"channel": "colour", "mask": "fibres", "blend": "screen", "strength": 0.019, "reach": 0.71, "value": [1, 0.92, 0.78]},
+        {"channel": "colour", "mask": "folds", "blend": "multiply", "strength": 0.051, "reach": 0.9, "value": [0.47, 0.18, 0.26]},
+        {"channel": "colour", "mask": "noise", "blend": "multiply", "strength": 0.054, "reach": 0.72, "value": [0.25, 0.12, 0.08]}
       ],
       "spline": {
         "axis": [
@@ -135,7 +142,14 @@
         {"channel": "roughness", "mask": "veins", "blend": "replace", "strength": 0.7, "reach": 0.82, "value": [0.45, 0, 0]},
         {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
         {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
-        {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
+        {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]},
+        {"channel": "occlusion", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.43, "value": [0.49, 0, 0]},
+        {"channel": "occlusion", "mask": "folds", "blend": "screen", "strength": 0.09, "reach": 0.75, "value": [0.49, 0, 0]},
+        {"channel": "height", "mask": "fibres", "blend": "replace", "strength": 0.016, "reach": 0.78, "value": [0.85, 0, 0]},
+        {"channel": "height", "mask": "folds", "blend": "replace", "strength": 0.023, "reach": 0.74, "value": [0.92, 0, 0]},
+        {"channel": "colour", "mask": "fibres", "blend": "screen", "strength": 0.016, "reach": 0.71, "value": [1, 0.92, 0.78]},
+        {"channel": "colour", "mask": "folds", "blend": "multiply", "strength": 0.025, "reach": 0.9, "value": [0.47, 0.18, 0.26]},
+        {"channel": "colour", "mask": "noise", "blend": "multiply", "strength": 0.054, "reach": 0.72, "value": [0.25, 0.12, 0.08]}
       ],
       "spline": {
         "axis": [
@@ -211,7 +225,14 @@
           {"channel": "roughness", "mask": "noise", "blend": "replace", "strength": 0.47, "reach": 0.9, "value": [0.52, 0, 0]},
           {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.32, 0, 0]},
           {"channel": "thickness", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.89, 0, 0]},
-          {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.33, "value": [0.06, 0, 0]}
+          {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.33, "value": [0.06, 0, 0]},
+          {"channel": "occlusion", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.64, "value": [0.7, 0, 0]},
+          {"channel": "occlusion", "mask": "folds", "blend": "screen", "strength": 0.09, "reach": 0.75, "value": [0.49, 0, 0]},
+          {"channel": "height", "mask": "fibres", "blend": "replace", "strength": 0.024, "reach": 0.78, "value": [0.85, 0, 0]},
+          {"channel": "height", "mask": "folds", "blend": "replace", "strength": 0.053, "reach": 0.74, "value": [0.92, 0, 0]},
+          {"channel": "colour", "mask": "fibres", "blend": "screen", "strength": 0.019, "reach": 0.71, "value": [1, 0.92, 0.78]},
+          {"channel": "colour", "mask": "folds", "blend": "multiply", "strength": 0.051, "reach": 0.9, "value": [0.47, 0.18, 0.26]},
+          {"channel": "colour", "mask": "noise", "blend": "multiply", "strength": 0.054, "reach": 0.72, "value": [0.25, 0.12, 0.08]}
         ],
         "spline": {
           "axis": [
@@ -274,7 +295,14 @@
           {"channel": "roughness", "mask": "noise", "blend": "replace", "strength": 0.47, "reach": 0.9, "value": [0.52, 0, 0]},
           {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.32, 0, 0]},
           {"channel": "thickness", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.89, 0, 0]},
-          {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.33, "value": [0.06, 0, 0]}
+          {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.33, "value": [0.06, 0, 0]},
+          {"channel": "occlusion", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.64, "value": [0.7, 0, 0]},
+          {"channel": "occlusion", "mask": "folds", "blend": "screen", "strength": 0.09, "reach": 0.75, "value": [0.49, 0, 0]},
+          {"channel": "height", "mask": "fibres", "blend": "replace", "strength": 0.024, "reach": 0.78, "value": [0.85, 0, 0]},
+          {"channel": "height", "mask": "folds", "blend": "replace", "strength": 0.053, "reach": 0.74, "value": [0.92, 0, 0]},
+          {"channel": "colour", "mask": "fibres", "blend": "screen", "strength": 0.019, "reach": 0.71, "value": [1, 0.92, 0.78]},
+          {"channel": "colour", "mask": "folds", "blend": "multiply", "strength": 0.051, "reach": 0.9, "value": [0.47, 0.18, 0.26]},
+          {"channel": "colour", "mask": "noise", "blend": "multiply", "strength": 0.054, "reach": 0.72, "value": [0.25, 0.12, 0.08]}
         ],
         "spline": {
           "axis": [
@@ -356,7 +384,14 @@
           {"channel": "roughness", "mask": "veins", "blend": "replace", "strength": 0.7, "reach": 0.82, "value": [0.45, 0, 0]},
           {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
           {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
-          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
+          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]},
+          {"channel": "occlusion", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.43, "value": [0.49, 0, 0]},
+          {"channel": "occlusion", "mask": "folds", "blend": "screen", "strength": 0.09, "reach": 0.75, "value": [0.49, 0, 0]},
+          {"channel": "height", "mask": "fibres", "blend": "replace", "strength": 0.016, "reach": 0.78, "value": [0.85, 0, 0]},
+          {"channel": "height", "mask": "folds", "blend": "replace", "strength": 0.023, "reach": 0.74, "value": [0.92, 0, 0]},
+          {"channel": "colour", "mask": "fibres", "blend": "screen", "strength": 0.016, "reach": 0.71, "value": [1, 0.92, 0.78]},
+          {"channel": "colour", "mask": "folds", "blend": "multiply", "strength": 0.025, "reach": 0.9, "value": [0.47, 0.18, 0.26]},
+          {"channel": "colour", "mask": "noise", "blend": "multiply", "strength": 0.054, "reach": 0.72, "value": [0.25, 0.12, 0.08]}
         ],
         "spline": {
           "axis": [
@@ -425,7 +460,14 @@
           {"channel": "roughness", "mask": "veins", "blend": "replace", "strength": 0.7, "reach": 0.82, "value": [0.45, 0, 0]},
           {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
           {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
-          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
+          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]},
+          {"channel": "occlusion", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.43, "value": [0.49, 0, 0]},
+          {"channel": "occlusion", "mask": "folds", "blend": "screen", "strength": 0.09, "reach": 0.75, "value": [0.49, 0, 0]},
+          {"channel": "height", "mask": "fibres", "blend": "replace", "strength": 0.016, "reach": 0.78, "value": [0.85, 0, 0]},
+          {"channel": "height", "mask": "folds", "blend": "replace", "strength": 0.023, "reach": 0.74, "value": [0.92, 0, 0]},
+          {"channel": "colour", "mask": "fibres", "blend": "screen", "strength": 0.016, "reach": 0.71, "value": [1, 0.92, 0.78]},
+          {"channel": "colour", "mask": "folds", "blend": "multiply", "strength": 0.025, "reach": 0.9, "value": [0.47, 0.18, 0.26]},
+          {"channel": "colour", "mask": "noise", "blend": "multiply", "strength": 0.054, "reach": 0.72, "value": [0.25, 0.12, 0.08]}
         ],
         "spline": {
           "axis": [
@@ -508,7 +550,14 @@
           {"channel": "roughness", "mask": "veins", "blend": "replace", "strength": 0.7, "reach": 0.82, "value": [0.45, 0, 0]},
           {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
           {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
-          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
+          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]},
+          {"channel": "occlusion", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.43, "value": [0.49, 0, 0]},
+          {"channel": "occlusion", "mask": "folds", "blend": "screen", "strength": 0.09, "reach": 0.75, "value": [0.49, 0, 0]},
+          {"channel": "height", "mask": "fibres", "blend": "replace", "strength": 0.016, "reach": 0.78, "value": [0.85, 0, 0]},
+          {"channel": "height", "mask": "folds", "blend": "replace", "strength": 0.023, "reach": 0.74, "value": [0.92, 0, 0]},
+          {"channel": "colour", "mask": "fibres", "blend": "screen", "strength": 0.016, "reach": 0.71, "value": [1, 0.92, 0.78]},
+          {"channel": "colour", "mask": "folds", "blend": "multiply", "strength": 0.025, "reach": 0.9, "value": [0.47, 0.18, 0.26]},
+          {"channel": "colour", "mask": "noise", "blend": "multiply", "strength": 0.054, "reach": 0.72, "value": [0.25, 0.12, 0.08]}
         ],
         "spline": {
           "axis": [
@@ -577,7 +626,14 @@
           {"channel": "roughness", "mask": "veins", "blend": "replace", "strength": 0.7, "reach": 0.82, "value": [0.45, 0, 0]},
           {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
           {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
-          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
+          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]},
+          {"channel": "occlusion", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.43, "value": [0.49, 0, 0]},
+          {"channel": "occlusion", "mask": "folds", "blend": "screen", "strength": 0.09, "reach": 0.75, "value": [0.49, 0, 0]},
+          {"channel": "height", "mask": "fibres", "blend": "replace", "strength": 0.016, "reach": 0.78, "value": [0.85, 0, 0]},
+          {"channel": "height", "mask": "folds", "blend": "replace", "strength": 0.023, "reach": 0.74, "value": [0.92, 0, 0]},
+          {"channel": "colour", "mask": "fibres", "blend": "screen", "strength": 0.016, "reach": 0.71, "value": [1, 0.92, 0.78]},
+          {"channel": "colour", "mask": "folds", "blend": "multiply", "strength": 0.025, "reach": 0.9, "value": [0.47, 0.18, 0.26]},
+          {"channel": "colour", "mask": "noise", "blend": "multiply", "strength": 0.054, "reach": 0.72, "value": [0.25, 0.12, 0.08]}
         ],
         "spline": {
           "axis": [
@@ -647,7 +703,14 @@
           {"channel": "roughness", "mask": "veins", "blend": "replace", "strength": 0.7, "reach": 0.82, "value": [0.45, 0, 0]},
           {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
           {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
-          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
+          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]},
+          {"channel": "occlusion", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.43, "value": [0.49, 0, 0]},
+          {"channel": "occlusion", "mask": "folds", "blend": "screen", "strength": 0.09, "reach": 0.75, "value": [0.49, 0, 0]},
+          {"channel": "height", "mask": "fibres", "blend": "replace", "strength": 0.016, "reach": 0.78, "value": [0.85, 0, 0]},
+          {"channel": "height", "mask": "folds", "blend": "replace", "strength": 0.023, "reach": 0.74, "value": [0.92, 0, 0]},
+          {"channel": "colour", "mask": "fibres", "blend": "screen", "strength": 0.016, "reach": 0.71, "value": [1, 0.92, 0.78]},
+          {"channel": "colour", "mask": "folds", "blend": "multiply", "strength": 0.025, "reach": 0.9, "value": [0.47, 0.18, 0.26]},
+          {"channel": "colour", "mask": "noise", "blend": "multiply", "strength": 0.054, "reach": 0.72, "value": [0.25, 0.12, 0.08]}
         ],
         "spline": {
           "axis": [
@@ -717,7 +780,14 @@
           {"channel": "roughness", "mask": "veins", "blend": "replace", "strength": 0.7, "reach": 0.82, "value": [0.45, 0, 0]},
           {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
           {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
-          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
+          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]},
+          {"channel": "occlusion", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.43, "value": [0.49, 0, 0]},
+          {"channel": "occlusion", "mask": "folds", "blend": "screen", "strength": 0.09, "reach": 0.75, "value": [0.49, 0, 0]},
+          {"channel": "height", "mask": "fibres", "blend": "replace", "strength": 0.016, "reach": 0.78, "value": [0.85, 0, 0]},
+          {"channel": "height", "mask": "folds", "blend": "replace", "strength": 0.023, "reach": 0.74, "value": [0.92, 0, 0]},
+          {"channel": "colour", "mask": "fibres", "blend": "screen", "strength": 0.016, "reach": 0.71, "value": [1, 0.92, 0.78]},
+          {"channel": "colour", "mask": "folds", "blend": "multiply", "strength": 0.025, "reach": 0.9, "value": [0.47, 0.18, 0.26]},
+          {"channel": "colour", "mask": "noise", "blend": "multiply", "strength": 0.054, "reach": 0.72, "value": [0.25, 0.12, 0.08]}
         ],
         "spline": {
           "axis": [

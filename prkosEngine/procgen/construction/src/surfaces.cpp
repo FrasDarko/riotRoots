@@ -53,7 +53,7 @@ float combine(float base, float value, float opacity, Blend mode) {
 }
 struct Pixel {
     Colour colour;
-    float height, roughness, thickness;
+    float height, roughness, thickness, visibility = 1;
 };
 Pixel sample(const Material& m, const Recipe& r, const Tone& tone, float u, float v, float footprint,
              bool detail) {
@@ -87,7 +87,7 @@ Pixel sample(const Material& m, const Recipe& r, const Tone& tone, float u, floa
     }
     Pixel p{out, 0, m.roughness, 1};
     float x = std::abs(across);
-    float vascular = -1;
+    float vascular = -1, fold = -1, fibre = -1;
     for (const auto& l : r.stack) {
         if (!detail && l.channel != Channel::Pigment) {
             continue;
@@ -114,6 +114,21 @@ Pixel sample(const Material& m, const Recipe& r, const Tone& tone, float u, floa
             }
             f = smooth(vascular / l.reach);
             break;
+        case Mask::Folds:
+            if (fold < 0) {
+                float phase = across * (28.f - 9.f * v) + 2.4f * v + 1.6f * std::sin(across * 6.f + v * 3.f);
+                fold = .5f + .34f * std::sin(phase) + .16f * std::sin(phase * 2.35f + .5f);
+            }
+            f = smooth((fold - .5f) / l.reach + .5f);
+            break;
+        case Mask::Fibres:
+            if (fibre < 0) {
+                float a = across * (156.f - 19.f * v) + std::sin(13.f * across + v * 5.f) * 3.f;
+                float amplitude = smooth((1.f - footprint * 92.f) * 1.6f);
+                fibre = .5f + amplitude * (.31f * std::sin(a) + .19f * std::sin(1.63f * a + v * 9.f + noise));
+            }
+            f = smooth((fibre - .5f) / l.reach + .5f);
+            break;
         case Mask::Noise:
             f = smooth((noise - .5f) / l.reach + .5f);
             break;
@@ -132,6 +147,14 @@ Pixel sample(const Material& m, const Recipe& r, const Tone& tone, float u, floa
             break;
         case Channel::Roughness:
             apply(p.roughness);
+            break;
+        case Channel::Occlusion:
+            // Occlusion is authored as blocked light. Store visibility for lighting and mip generation.
+            {
+                float blocked = 1 - p.visibility;
+                apply(blocked);
+                p.visibility = 1 - blocked;
+            }
             break;
         case Channel::Thickness:
             apply(p.thickness);
@@ -193,16 +216,16 @@ model::Model bake(const Recipe& r, std::span<const Material> materials, const To
     if (uses(Channel::Height)) {
         m.normalImage = add("normal");
     }
-    if (uses(Channel::Roughness) || uses(Channel::Thickness)) {
+    if (uses(Channel::Roughness) || uses(Channel::Thickness) || uses(Channel::Occlusion)) {
         m.metallicRoughnessImage = add("properties");
     }
-    auto write = [&](int image, int i, float x, float y, float z) {
+    auto write = [&](int image, int i, float x, float y, float z, float alpha = 1) {
         auto byte = [](float val) { return std::uint8_t(std::clamp(val, 0.f, 1.f) * 255 + .5f); };
         auto* rgba = result.images[image].encoded.data() + 4 * i;
         rgba[0] = byte(x);
         rgba[1] = byte(y);
         rgba[2] = byte(z);
-        rgba[3] = 255;
+        rgba[3] = byte(alpha);
     };
     // Retain three height rows while emitting central differences, even for the largest map.
     std::vector<float> rows(m.normalImage < 0 ? 0 : 3 * w);
@@ -212,7 +235,7 @@ model::Model bake(const Recipe& r, std::span<const Material> materials, const To
             auto p = sample(*it, r, tone, (x + .5f) / w, (y + .5f) / size, 1.f / w, size >= 256);
             write(0, i, p.colour[0], p.colour[1], p.colour[2]);
             if (m.metallicRoughnessImage >= 0) {
-                write(m.metallicRoughnessImage, i, p.thickness, p.roughness, 1);
+                write(m.metallicRoughnessImage, i, p.thickness, p.roughness, 1, p.visibility);
             }
             if (!rows.empty()) {
                 rows[i % (3 * w)] = p.height;

@@ -161,6 +161,15 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
         const auto pigment = n.pigment;
         instance(coarse ? m.coarse : m.full, origin, petal ? -f.radius : 0, matrix, pigment,
                  coarse ? m.coarseCount : m.fineCount);
+        if (use.neighbour && lod != 2 && len * scale > 160) {
+            const auto& other = plant.organs[*use.neighbour];
+            auto v = veg::deform(other.tip, pose) - origin;
+            double norm = std::max(1e-10, len * std::hypot(v.x, v.y));
+            double align = (d.x * v.x + d.y * v.y) / norm;
+            double side = (v.x * d.y - v.y * d.x) / norm;
+            double pressure = std::clamp((align + .4) * .64, 0., .78) * std::min(1., double(width));
+            scene.back().contactShade = float(pressure * std::clamp(side * 4., -1., 1.));
+        }
         use.instance = scene.size() - 1;
         use.pixels = lod == 2 ? 128. : len * scale;
         auto& group = mapGroups[use.group];
@@ -183,14 +192,15 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
     const auto& centre = *plant.find("centre");
     // The painter submits translucent surfaces after opaque ones. Keep the centre
     // in front of those petals in the same pass, retaining its full opacity.
-    if (centreOverlay != blended) {
+    const bool recessed = centre.depth < 0;
+    if (centreOverlay != (blended && !recessed)) {
         for (auto* handle : {&core, &grain, &centreMeshes[0].handle, &centreMeshes[1].handle}) {
             if (*handle) {
                 painter.releaseModel(*handle);
                 *handle = {};
             }
         }
-        centreOverlay = blended;
+        centreOverlay = blended && !recessed;
     }
     auto uploadCentre = [&](prkos::model::Model& model) {
         if (centreOverlay) {
@@ -204,7 +214,7 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
     auto delta = veg::deform(centre.tip, pose) - origin;
     float radius = float(std::hypot(delta.x, delta.y));
     if (radius > 1e-6) {
-        const double depth = -f.radius - radius * .28;
+        const double depth = -f.radius - radius * .28 - centre.depth;
         if (centreKey) {
             const bool reduced = lod == 2 || (lod == 0 && radius * scale < 12);
             const auto& key = *centreKey;
@@ -227,7 +237,11 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
             instance(core, origin, depth, {radius, 0, 0, 0, 0, -radius, 0, 0, 0, 0, -radius * .55f, 0},
                      centre.pigment, coreCount);
         }
-        if (std::hypot(mouse.x - origin.x, mouse.y - origin.y) <= radius) {
+        // Draw recessed centres before surrounding petals even when depth values quantize together.
+        if (recessed && centreKey) {
+            std::rotate(scene.begin(), scene.end() - 1, scene.end());
+        }
+        if ((!recessed || !result) && std::hypot(mouse.x - origin.x, mouse.y - origin.y) <= radius) {
             result = &centre;
         }
         if (!draft.centre && !low) {

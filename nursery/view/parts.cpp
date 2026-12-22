@@ -186,13 +186,15 @@ bool pigmentControls(build::Recipe& recipe) {
         for (size_t i = 0; i < recipe.stack.size(); ++i) {
             ImGui::PushID(int(i));
             auto& layer = recipe.stack[i];
-            const char* names[] = {"Colour", "Height", "Roughness", "Thickness"};
-            const char* masks[] = {"Everywhere", "Edge", "Base", "Tip", "Center", "Veins", "Noise"};
+            const char* names[] = {"Colour", "Height", "Roughness", "Thickness", "Occlusion"};
+            const char* masks[] = {"Everywhere", "Edge",  "Base",  "Tip",   "Center",
+                                   "Veins",      "Noise", "Folds", "Fibres"};
             bool open = ImGui::TreeNodeEx("edit", ImGuiTreeNodeFlags_None, "%zu  %s / %s", i + 1,
                                           names[int(layer.channel)], masks[int(layer.mask)]);
             if (open) {
-                combo("Channel", layer.channel, "Colour\0Height\0Roughness\0Thickness\0");
-                combo("Mask", layer.mask, "Everywhere\0Edge\0Base\0Tip\0Center\0Veins\0Noise\0");
+                combo("Channel", layer.channel, "Colour\0Height\0Roughness\0Thickness\0Occlusion\0");
+                combo("Mask", layer.mask,
+                      "Everywhere\0Edge\0Base\0Tip\0Center\0Veins\0Noise\0Folds\0Fibres\0");
                 combo("Blend", layer.blend, "Replace\0Multiply\0Screen\0Overlay\0");
                 slider("Strength", layer.strength);
                 if (layer.mask != build::Mask::All) {

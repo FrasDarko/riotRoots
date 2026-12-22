@@ -105,6 +105,18 @@ fade with projected size. Assembly switches to the existing 2D preview below 112
 and returns to 3D at 128 pixels to avoid flicker near the transition.
 The field continues to use its own distant coverage and colour bands.
 
+### Fine surface lighting
+
+Use the Folds, Fibres and Noise masks on colour and height layers. Fibres fade at low
+texture resolution. Occlusion layers author blocked light (0 to 1) using the same masks.
+The generator stores visibility in the alpha channel of the existing packed properties map.
+The 128-pixel colour-only tier omits relief and occlusion.
+
+At close range each petal uses at most one neighbour selected when the assembly changes.
+The changing angle between their tips darkens the overlapping side near the base. This is
+a local lighting approximation and does not compute a shadow map. The last height and
+depth controls of the head curve also position the composed centre.
+
 ### Layered flowers
 
 Open poppy, iris, tulip, daisy or rose from Assembly. Choose **Flower head** and **Shape**.

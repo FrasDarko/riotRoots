@@ -462,6 +462,7 @@ void ModelPass::drawColour(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
                     constants[14] *= instance->mapDetail;
                     if (shared->maps[2] != whiteLinear.get()) {
                         constants[19] = 1 + instance->mapDetail;
+                        constants[7] = instance->contactShade;
                     }
                 }
                 SDL_PushGPUFragmentUniformData(cmd, 0, constants.data(), sizeof(constants));

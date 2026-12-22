@@ -40,8 +40,8 @@ struct Anatomy {
     float sweep = .55f, curvature = .3f, fold = 0;
     bool operator==(const Anatomy&) const = default;
 };
-enum class Channel { Pigment, Height, Roughness, Thickness };
-enum class Mask { All, Edge, Base, Tip, Center, Veins, Noise };
+enum class Channel { Pigment, Height, Roughness, Thickness, Occlusion };
+enum class Mask { All, Edge, Base, Tip, Center, Veins, Noise, Folds, Fibres };
 enum class Blend { Replace, Multiply, Screen, Overlay };
 struct Layer {
     Channel channel = Channel::Pigment;

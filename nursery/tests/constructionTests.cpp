@@ -97,6 +97,16 @@ void anatomy(const Library& lib, std::span<const Material> materials) {
     check(small.images.size() == 1 && large.images.size() == 3 && large.images[0].width == 256 &&
               large.materials.front().normalImage == 1 && large.materials.front().metallicRoughnessImage == 2,
           "Map packing");
+    auto fine = key;
+    fine.stack.push_back({Channel::Occlusion, Mask::Base, Blend::Replace, 1, .6f, {.6f, 0, 0}});
+    fine.stack.push_back({Channel::Height, Mask::Fibres, Blend::Replace, .3f, .6f, {.6f, 0, 0}});
+    fine.stack.push_back({Channel::Pigment, Mask::Folds, Blend::Multiply, .1f, .6f, {.6f, 0, 0}});
+    auto micro = bake(fine, materials, {}, 512);
+    check(micro.images.size() == large.images.size() && micro.images[2].encoded[3] < 160 &&
+              micro.images[2].encoded.back() == 255 && micro.images[1].encoded != large.images[1].encoded,
+          "Packed contact and fibre detail");
+    check(bake(fine, materials, {}, 128).images.size() == 1 && decodeRecipe(encodeRecipe(fine)) == fine,
+          "Surface detail LOD");
     const auto& normal = large.images[1].encoded;
     const auto& property = large.images[2].encoded;
     check(property[0] < 10 && property[128 * 4] > 240, "Thickness mask");

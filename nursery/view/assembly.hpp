@@ -42,6 +42,7 @@ private:
     struct SurfaceUse {
         size_t organ, group, instance = 0;
         double pixels = 0;
+        std::optional<size_t> neighbour{};
     };
     std::vector<MapGroup> mapGroups;
     std::vector<SurfaceUse> surfaceUses;
