@@ -84,6 +84,45 @@ int run() {
     auto grass = pixels();
     view.flowers = true;
     check(grass != pixels(), "Missing flower instances");
+    // At 80 px both meshes are legal, depending on which way the camera was zooming.
+    // Compare their silhouettes without changing the camera, growth or wind.
+    auto ground = veg::meadow(true);
+    ground.front().flowers = true;
+    field = veg::plantField(library, ground);
+    renderer.upload(library, field);
+    view.soil = false;
+    view.grassEnabled = false;
+    view.layers = false;
+    view.scale = 80 / field.flowerHeights.front();
+    view.height = 200;
+    view.centre = {50, -.6};
+    for (double growth : {.5, 1.}) {
+        view.frame.growth = growth;
+        view.detailed[1] = {true};
+        auto full = pixels();
+        const auto triangles = renderer.stats().triangles;
+        view.detailed[1] = {false};
+        auto reduced = pixels();
+        check(renderer.stats().triangles < triangles, "Did not switch flower detail");
+        size_t common = 0, either = 0;
+        for (size_t i = 3; i < full.size(); i += 4) {
+            common += full[i] && reduced[i];
+            either += full[i] || reduced[i];
+        }
+        std::cout << "Flower silhouette overlap at growth " << growth << ": " << common << "/" << either
+                  << '\n';
+        check(either && common >= .8 * either, "Flower silhouette changed at the zoom threshold");
+    }
+    view.width = 1000;
+    view.height = 160;
+    view.scale = 2;
+    view.centre = {50, 0};
+    view.frame.growth = 1;
+    view.flowerDetail = veg::FlowerDetail::Coverage;
+    auto band = pixels();
+    check(renderer.stats().triangles == 2 * field.bands.size(), "Expected two triangles per flower band");
+    view.flowers = false;
+    check(pixels() != band, "No visible coverage");
     return 0;
 }
 } // namespace

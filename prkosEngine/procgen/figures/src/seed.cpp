@@ -1,6 +1,6 @@
 #include "prkos/procgen/figures/seed.hpp"
 
-#include "mesh.hpp"
+#include "prkos/procgen/construction/mesh.hpp"
 
 #include <array>
 #include <cmath>
@@ -9,7 +9,7 @@
 #include <vector>
 
 namespace prkos::figures {
-using namespace detail;
+using namespace construction;
 
 model::Model seedModel(double lengthCm, const SeedLook& look) {
     if (!(lengthCm > 0)) {

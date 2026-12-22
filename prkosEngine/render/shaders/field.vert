@@ -92,6 +92,16 @@ void main(){
         return;
     }
 #else
+    if(style.y==6.){
+        // Instance layout: both ends of a band, its coverage tint and growth offset.
+        const vec2 quad[6]=vec2[](vec2(0,0),vec2(1,0),vec2(1,1),vec2(1,1),vec2(0,1),vec2(0,0));
+        vec2 st=quad[gl_VertexIndex];
+        p=mix(root.xy,root.zw,st.x);
+        p.y-=st.y*max(limits.x*1.65,limits.y*1.8)*g;
+        pigment=support.rgb;
+        gl_Position=vec4((p-camera.xy)*camera.zw*vec2(1.,-1.),0.,1.);
+        return;
+    }
     bool tuft=style.y==2.;
     int blade=tuft?gl_VertexIndex/3:0;
     int v=tuft?gl_VertexIndex%3:gl_VertexIndex%9;

@@ -127,6 +127,8 @@ struct Vertex {
 };
 using Mesh = std::vector<Vertex>;
 Mesh bake(const Species& species, const Form& form);
+/// @brief The same resolved form at the field's reduced resolution.
+Mesh bakeReduced(const Species& species, const Form& form);
 /// @brief Write derived geometry and bindings separately from the editable species.
 void exportForm(const Species& species, const Form& form, const Mesh& mesh,
                 const std::filesystem::path& path);

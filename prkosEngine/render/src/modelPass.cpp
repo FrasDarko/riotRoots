@@ -226,7 +226,15 @@ ModelHandle ModelPass::upload(const model::Model& m) {
         const model::Image& source = m.images[size_t(index)];
         std::vector<Uint8> rgba;
         Uint32 w = 0, h = 0;
-        if (!decodePng(source.encoded, rgba, w, h)) {
+        if (source.rgba8) {
+            if (source.width <= 0 || source.height <= 0 || source.width > 16384 || source.height > 16384 ||
+                source.encoded.size() != std::size_t(source.width) * source.height * 4) {
+                refuse("Invalid procedural texture " + source.name);
+            }
+            w = Uint32(source.width);
+            h = Uint32(source.height);
+            rgba = source.encoded;
+        } else if (!decodePng(source.encoded, rgba, w, h)) {
             refuse("image '" + source.name +
                    "' cannot be decoded (the renderer reads PNG): " + SDL_GetError());
         }

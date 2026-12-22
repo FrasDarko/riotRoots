@@ -1,0 +1,19 @@
+{
+    "format": "prkos.construction",
+    "version": 1,
+    "geometry": "loft",
+    "material": "porcelain",
+    "length": 0.76,
+    "radius": 0.29,
+    "depth": 0.62,
+    "bend": 0.03,
+    "twist": 43,
+    "widths": [
+        0.28,
+        0.13,
+        1.14
+    ],
+    "crease": 80,
+    "gradient": 0.93,
+    "grain": 0.08
+}

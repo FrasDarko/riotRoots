@@ -1,4 +1,4 @@
-# Nursery 0.2
+# Nursery 0.3
 
 Nursery is the desktop workbench for the Prkos vegetation generator. Open the staged seed 241 example
 or use **Open** to pick the purple Aster example or enter a version 4 plant file path. The editor uses the shared toolkit and the engine's plant shaders.
@@ -10,7 +10,7 @@ From the workspace root with the usual [build dependencies](../docs/DEVELOPMENT.
 
 ```sh
 cmake --preset release
-cmake --build --preset release --target nursery nursery_tests nursery_field_tests nursery_field_gpu_tests
+cmake --build --preset release --target nursery nursery_tests nursery_field_tests nursery_field_gpu_tests nursery_construction_tests
 ctest --preset release -R nursery
 build/release/bin/nursery
 ```
@@ -19,8 +19,27 @@ The build option is `PRKOS_BUILD_NURSERY`. On Windows start `nursery.exe` beside
 staged `assets` directory. The Linux executable needs SDL 3.4 or newer. The software renderer works
 without a Vulkan device. Pass `--vulkan` to also allow a software Vulkan driver.
 
+## Construction library
+
+Choose **Library** for the [shared construction module](../prkosEngine/procgen/construction/).
+**Open** has examples for a leaf, a loft and an ellipsoid. **Save as** saves a
+`.construction.json` recipe. An existing file needs a second click to replace it. **Reset** starts
+from the default profile. These are stand-alone constructions. The flower editor continues to
+use its existing plant format.
+
+- Drag green handles to change the width profile. The gold handle moves the tip and sets length.
+  The numeric controls change the same parameters. **Fit shape** returns to the centre.
+- Select an entry from the shared [material table](../assets/materials/surfaces.json).
+  Gradient blends the two pigments. Texture adds the ceramic pack's greyscale tone in local UVs.
+  Sun adjusts the renderer's directional light in 3D. The 2D projection has baked colour.
+- Automatic uses SOKRAT scale steps. The other modes force either 3D resolution, the 2D
+  projection or all three side by side. Software rendering always uses the projection.
+  New surfaces are built in the background. The last completed model remains on screen while editing.
+
 ## Compare plants
 
+- Scroll over a view to zoom around the pointer. Drag to pan. **Fit plant** resets the camera.
+  **Frame bloom** centres the selected flower. A plot shows its chosen geometry and triangle count.
 - **Same genotype** shows the same seed on open ground, against a wall, under a platform and in an
   alcove. **Four forms** previews each generator shape in isolation. **Seed variants** compares the
   current seed and the next three. The clock, camera scale and controls are shared.
@@ -45,6 +64,11 @@ zoom and hold the right mouse button near a root to push plants on the ground pl
 slider adds a second contact at the centre of the view. Wind, time and growth use the same timeline
 as the four plots. **Restart** sends a growth front along every surface.
 
+- **3 km** creates a flat test with 300,000 grass sources at full clearance plus seeded flowers.
+  Zoom out for the per-patch coverage bands. Choose flower and grass detail independently. With
+  both on automatic, SOKRAT can lower the effective selection scale under sustained load and
+  restore it after recovery. The Submit readout measures CPU work before presentation in groups
+  of 60 frames. Static buffer counts exclude render targets.
 - **100 m flat** fits the reference support to the window and removes flowers and the two extra
   planes. **Meadow** returns to the centre of the hills. **Cell borders** marks the ground plane
   every 8 m. Turn off **Depth planes** to isolate the ground.
@@ -57,11 +81,16 @@ as the four plots. **Restart** sends a growth front along every surface.
   species, the Aster example when distinct, both mesh resolutions, animation bindings and the
   grass profile. **Open** loads that library. **Reset** returns to edited species and default field
   controls. Use the other tabs for individual species files and selected-form exports.
-- The software preview uses simplified flowers, grass and moss. GPU measurements require Vulkan.
+- The software preview uses the same flower LOD choices and simpler shading. GPU measurements require Vulkan.
 
 ## Repeat a view
 
 ```sh
+build/release/bin/nursery --construction --surface-lod compare --capture compare.png
+build/release/bin/nursery --recipe assets/vegetation/leaf.construction.json --capture leaf.png
+build/release/bin/nursery --open assets/vegetation/aster.plant.json --bloom --capture bloom.png
+build/release/bin/nursery --stress --flowers coverage --benchmark
+build/release/bin/nursery --stress --flowers reduced --benchmark
 build/release/bin/nursery --open assets/vegetation/flower.plant.json --panel C --export flower.mesh.json
 build/release/bin/nursery --panel C --focus --inspect --limits --axes --time 2 --growth .63 --capture test.png
 SDL_VIDEODRIVER=dummy build/release/bin/nursery --variants --capture variants.png
@@ -81,8 +110,10 @@ Field uses repeatable test contours. To see the same library on actual rock, ope
 in the adjacent menu. Save **Show in game** to use the scene in Seed & Sprocket.
 
 Use `nursery --benchmark` for a hidden 1920 × 1080 editor run with 120 warm-up frames and 600
-measurements at a fixed animation step. The reported wall time includes UI and presentation. GPU
-pass time and the cost of the scene in a game must be measured separately.
+measurements at a fixed animation step. The reported wall time includes UI and presentation.
+Only the benchmark waits for the GPU to finish each frame to bound queued work in the hidden
+window. This measures a serial frame and includes the wait. GPU pass time and the cost of the
+scene in a game must be measured separately.
 
 With `PRKOS_BUILD_PROBES` enabled, build and run `nursery_grass_probe` on a hardware GPU. It
 compares 10,000 blades, 1,000 ten-blade tufts and a 400-interval strip. The 1920 × 1080 pass runs

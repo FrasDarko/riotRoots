@@ -14,10 +14,11 @@ Rgb tint(Rgb base, double brightness) {
 struct Brush {
     Mesh mesh;
     const Form& form;
+    bool reduced;
     double arc = 0, phase = -1;
     int group = 0;
     double start = 0, end = 1;
-    Vertex vertex(Vec2 offset, Rgb rgb, double u = 0, double v = 0, double ridge = 0) const {
+    Vertex vertex(Vec2 offset, Rgb rgb, double u = 0, double v = 0, Vec2 slope = {}) const {
         return {float(arc),
                 float(section(form, arc)),
                 float(offset.x),
@@ -27,7 +28,7 @@ struct Brush {
                 float(phase),
                 float(group),
                 rgb,
-                {float(ridge), 0, float(std::sqrt(1 - ridge * ridge))},
+                {float(slope.x), float(slope.y), float(std::sqrt(1 - math::dot(slope, slope)))},
                 {float(u), float(v)}};
     }
     void quad(Vertex a, Vertex b, Vertex c, Vertex d) {
@@ -35,43 +36,75 @@ struct Brush {
     }
     void stem(Rgb green) {
         std::array<Vertex, 3> last{};
+        const int steps = reduced ? 2 : 6;
+        // Share one cross-section at each joint so the outside of a bend never cracks.
         for (int i = 0; i < 4; ++i) {
-            const auto delta = form.axis[i + 1] - form.axis[i];
-            const Vec2 normal = Vec2{delta.y, -delta.x} * (1 / lengthOf(delta));
-            for (int j = 0; j <= 6; ++j) {
-                arc = std::lerp(form.arc[i], form.arc[i + 1], j / 6.);
+            for (int j = i ? 1 : 0; j <= steps; ++j) {
+                arc = std::lerp(form.arc[i], form.arc[i + 1], double(j) / steps);
+                auto delta = form.axis[i + 1] - form.axis[i];
+                if (j == steps && i < 3) {
+                    delta = form.axis[i + 2] - form.axis[i];
+                }
+                const Vec2 normal = Vec2{delta.y, -delta.x} * (1 / lengthOf(delta));
                 const double t = arc / form.arc.back();
                 const auto edge = normal * (form.radius * (1 - .52 * t));
-                std::array<Vertex, 3> next{vertex(edge * (-1), tint(green, .58), 0, t, -.7),
-                                           vertex(edge * .38, tint(green, 1.22), .65, t),
-                                           vertex(edge, tint(green, .72), 1, t, .7)};
+                auto shade = tint(green, .68 + .32 * smooth(t * 3));
+                std::array<Vertex, 3> next{
+                    vertex(edge * (-1), tint(shade, reduced ? .76 : .48), 0, t, normal * -.72),
+                    vertex(edge * .28, tint(shade, 1.18), .64, t),
+                    vertex(edge, tint(shade, reduced ? 1.06 : .72), 1, t, normal * .72)};
                 if (i || j) {
-                    for (int k = 0; k < 2; ++k) {
-                        quad(last[k], last[k + 1], next[k + 1], next[k]);
+                    if (reduced) {
+                        quad(last[0], last[2], next[2], next[0]);
+                    } else {
+                        for (int k = 0; k < 2; ++k) {
+                            quad(last[k], last[k + 1], next[k + 1], next[k]);
+                        }
                     }
                 }
                 last = next;
             }
         }
     }
-    // A folded blade. The crease is a shared vein between the shaded and lit halves.
+    // Both resolutions sample the same outline. The distant one omits the fold between the edges.
     void blade(Vec2 reach, Rgb pigment, double width, double curl, bool petal) {
-        Vec2 side{-reach.y, reach.x};
+        const Vec2 side{-reach.y, reach.x};
+        const Vec2 normal = side * (1 / lengthOf(side));
+        const int steps = reduced ? 4 : 10;
+        const int columns = reduced ? 2 : 4;
         std::array<Vertex, 4> last{};
-        for (int j = 0; j <= 10; ++j) {
-            double t = j * .1;
+        const auto base = vertex({}, tint(pigment, .42), .5, 0);
+        const auto tip = vertex(reach, tint(pigment, 1.21), .5, 1);
+        for (int j = 1; j < steps; ++j) {
+            double t = double(j) / steps;
+            // More samples around a petal's rounded end. Leaves taper to a sharp point.
+            if (petal) {
+                t = 1 - (1 - t) * (1 - t);
+            }
             const double bulge = 4 * t * (1 - t);
-            double w = width * (petal ? std::sqrt(bulge) * (.40 + .86 * t) : bulge * (1.3 - .6 * t));
-            Vec2 centre = reach * t + side * (curl * bulge);
-            double light = (petal ? .56 : .70) + .51 * t;
-            std::array<Vertex, 4> next{
-                vertex(centre - side * w, tint(pigment, light * .68), 0, t, -.68),
-                vertex(centre, tint(pigment, light), .49, t),
-                vertex(centre + side * (w * .055), tint(pigment, light * 1.26), .54, t),
-                vertex(centre + side * w, tint(pigment, light * .96), 1, t, .42)};
-            if (j) {
-                for (int k = 0; k < 3; ++k) {
+            const double bow = curl * bulge;
+            const double w =
+                petal ? width * std::sqrt(bulge) * (.39 + .86 * t) : width * bulge * (.75 + .5 * t);
+            const Vec2 centre = reach * t + side * bow;
+            const double light = petal ? .38 + .79 * smooth((t - .12) / .77) : .59 + .56 * smooth(t);
+            std::array<Vertex, 4> next;
+            next[0] =
+                vertex(centre - side * w, tint(pigment, light * (reduced ? .85 : .76)), 0, t, normal * -.61);
+            next[columns - 1] = vertex(centre + side * w, tint(pigment, light * 1.04), 1, t, normal * .56);
+            if (!reduced) {
+                next[1] =
+                    vertex(centre - side * (.045 * w), tint(pigment, light * .83), .48, t, normal * -.28);
+                next[2] =
+                    vertex(centre + side * (.045 * w), tint(pigment, light * 1.23), .52, t, normal * .24);
+            }
+            for (int k = 0; k < columns - 1; ++k) {
+                if (j == 1) {
+                    mesh.insert(mesh.end(), {base, next[k + 1], next[k]});
+                } else {
                     quad(last[k], last[k + 1], next[k + 1], next[k]);
+                }
+                if (j == steps - 1) {
+                    mesh.insert(mesh.end(), {next[k], next[k + 1], tip});
                 }
             }
             last = next;
@@ -87,9 +120,8 @@ struct Brush {
         }
     }
 };
-} // namespace
-Mesh bake(const Species& s, const Form& f) {
-    Brush b{{}, f};
+Mesh flowerMesh(const Species& s, const Form& f, bool reduced) {
+    Brush b{{}, f, reduced};
     const auto key = genotype(s);
     b.stem(s.leaf);
     for (const auto& leaf : f.branches) {
@@ -99,57 +131,45 @@ Mesh bake(const Species& s, const Form& f) {
         b.start = b.arc / f.arc.back();
         b.end = std::min(1., b.start + .13);
         const double light = .86 + .28 * (localSeed(key, {u"pigment", leaf.node}) / double(UINT32_MAX));
-        b.blade(leaf.reach, tint(s.leaf, light), .16, leaf.node % 2 ? -.06 : .06, false);
+        const double arch = localSeed(key, {u"arch", leaf.node}) / double(UINT32_MAX);
+        // The widest part is below .163 of the length. Leave room for the arch inside the .22 capsule.
+        b.blade(leaf.reach, tint(s.leaf, light), .16, (leaf.node % 2 ? -1 : 1) * (.012 + .043 * arch), false);
     }
     b.group = 33;
-    b.phase = -1;
     b.arc = f.arc.back();
     const double r = f.flowerRadius;
     for (int j = 0; j < s.petals; ++j) {
         auto noise = [&](int channel) { return localSeed(key, {u"petal", j, channel}) / double(UINT32_MAX); };
         b.start = .8 + .05 * noise(0);
         b.end = .97 + .03 * noise(1);
+        // Let the breeze travel around the head. Neighbouring petals move together with a small lag.
+        b.phase = 360 * degree * (j + .35 * noise(5)) / s.petals;
         auto reach = turn({0, r * (.83 + .15 * noise(2))}, (j + .13 * noise(3)) * 360 * degree / s.petals);
-        b.blade(reach, tint(s.petal, .9 + .2 * noise(4)), std::min(.34, 2.4 / s.petals), .035, true);
+        b.blade(reach, tint(s.petal, .9 + .2 * noise(4)), std::min(.34, 2.4 / s.petals),
+                .015 + .045 * noise(6), true);
     }
+    b.phase = -1;
     b.start = .8;
     b.end = .92;
-    b.disc({}, r * .31, {1, .63f, .1f}, {.4f, .12f, .09f}, 24);
-    for (int i = 0; i < 31; ++i) {
-        auto centre = turn({0, r * .26 * std::sqrt(i / 31.)}, i * 137.5 * degree);
-        b.disc(centre, r * .039, {1, 1, .75f}, {1, .67f, .18f}, 6);
+    if (reduced) {
+        b.disc({}, r * .31, {1, .84f, .32f}, {.87f, .38f, .07f}, 8);
+    } else {
+        b.disc({}, r * .31, {1, .63f, .1f}, {.36f, .11f, .06f}, 24);
+        for (int i = 0; i < 38; ++i) {
+            double distance = std::sqrt(i / 38.);
+            auto centre = turn({0, r * .27 * distance}, i * 137.5 * degree);
+            b.disc(centre, r * (.046 - .017 * distance), {1, .94f, .55f},
+                   tint({1, .61f, .09f}, 1.16 - .42 * distance), 5);
+        }
     }
     return std::move(b.mesh);
 }
-// Sockets and growth times survive simplification. Each leaf and petal keeps its centre fold.
-static Mesh simplify(const Species& s, const Form& f) {
-    Brush b{{}, f};
-    for (int i = 0; i < 4; ++i) {
-        Vec2 edge{f.radius, 0};
-        b.arc = f.arc[i];
-        auto a = b.vertex(edge * (-1), s.leaf), c = b.vertex(edge, s.leaf);
-        b.arc = f.arc[i + 1];
-        b.quad(a, c, b.vertex(edge, s.leaf), b.vertex(edge * (-1), s.leaf));
-    }
-    for (const auto& leaf : f.branches) {
-        b.group = leaf.node;
-        b.phase = leaf.phase;
-        b.arc = leaf.arc;
-        b.start = b.arc / f.arc.back();
-        b.end = std::min(1., b.start + .13);
-        auto mid = leaf.reach * .5;
-        Vec2 side{-mid.y * .32, mid.x * .32};
-        b.quad(b.vertex({}, s.leaf), b.vertex(mid + side, tint(s.leaf, .7)),
-               b.vertex(leaf.reach, tint(s.leaf, 1.14), 0, 1), b.vertex(mid - side, s.leaf));
-    }
-    b.group = 33;
-    b.phase = -1;
-    b.arc = f.arc.back();
-    b.start = .8;
-    b.end = .99;
-    b.disc({}, f.flowerRadius * .86, s.petal, tint(s.petal, 1.12), 10);
-    b.disc({}, f.flowerRadius * .33, {1, .8f, .2f}, {1, .6f, .2f}, 6);
-    return std::move(b.mesh);
+} // namespace
+Mesh bake(const Species& s, const Form& f) {
+    return flowerMesh(s, f, false);
+}
+Mesh bakeReduced(const Species& s, const Form& f) {
+    return flowerMesh(s, f, true);
 }
 Library makeLibrary(std::span<const Species> species) {
     Library library;
@@ -157,7 +177,7 @@ Library makeLibrary(std::span<const Species> species) {
         auto selection = resolve(s, {});
         if (auto* f = selection.best()) {
             double reach = f->arc.back() + std::max({s.flowerRadius, s.leafLength * 1.5, s.radius});
-            library.flowers.push_back({s, *f, bake(s, *f), simplify(s, *f), reach});
+            library.flowers.push_back({s, *f, bake(s, *f), bakeReduced(s, *f), reach});
         } else {
             throw std::runtime_error("No open-ground form for " + s.id);
         }

@@ -16,6 +16,6 @@ private:
     char path[1024]{};
     int operation = 0;
     bool overwrite = false;
-    void files(Studio& studio, Meadow& meadow);
+    void files(Studio& studio, Meadow& meadow, Parts& parts);
 };
 } // namespace nursery

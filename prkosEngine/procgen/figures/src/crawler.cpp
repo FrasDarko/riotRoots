@@ -1,6 +1,6 @@
 #include "prkos/procgen/figures/crawler.hpp"
 
-#include "mesh.hpp"
+#include "prkos/procgen/construction/mesh.hpp"
 
 #include "prkos/motion/crawler/pose.hpp"
 
@@ -14,7 +14,7 @@
 
 namespace prkos::figures {
 namespace {
-using namespace detail;
+using namespace construction;
 constexpr double pi = std::numbers::pi;
 constexpr double degToRad = pi / 180;
 

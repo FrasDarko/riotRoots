@@ -1,10 +1,17 @@
 /// @file
-/// @brief Private: a skinned `model::Model` built from closed surfaces ("patches") - the shapes the figures
-/// are made of (lofts through rings, surfaces of revolution, convex hulls, prisms, tori), their normals,
-/// their materials and the joints their points follow.
+/// @brief Shared construction of a skinned `model::Model` built from closed surfaces ("patches") - the shapes
+/// models are made of (lofts through rings, surfaces of revolution, convex hulls, prisms, tori), their
+/// normals, their materials and the joints their points follow.
 /// @details Every shape is made in model space (glTF's: metres, +Y up) and its points carry the joints they
 /// follow. `ModelBuilder::add` gives a patch its normals - averaged across edges flatter than a crease
 /// angle, split across sharper ones - and appends it under a material; `finish` makes one part per material.
+/// @code
+///   using namespace prkos::construction;
+///   ModelBuilder builder("bud");
+///   auto w = rigid(builder.joint("root", -1, {}));
+///   builder.add(sphere({}, .1, {0,1,0}, 24, 12, w), builder.material("leaf",0x498c49,.6f,0));
+///   auto bud = builder.finish();
+/// @endcode
 #pragma once
 #include "prkos/math/vector.hpp"
 #include "prkos/model/model.hpp"
@@ -15,7 +22,7 @@
 #include <string>
 #include <vector>
 
-namespace prkos::figures::detail {
+namespace prkos::construction {
 
 using math::Vec2;
 using math::Vec3;
@@ -120,4 +127,4 @@ float linearOf(float srgb);
 /// @brief `smoothstep` on 0..1, clamped.
 double smooth01(double t);
 
-} // namespace prkos::figures::detail
+} // namespace prkos::construction

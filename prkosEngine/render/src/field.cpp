@@ -12,7 +12,7 @@ struct Placement {
     Float4 limits;
 };
 static_assert(sizeof(Placement) == 192);
-enum Material { Soil, Blade, Tuft, Strip, Flower, Moss };
+enum Material { Soil, Blade, Tuft, Strip, Flower, Moss, Coverage };
 struct Prototype {
     Placement pose{};
     Buffer detailed, reduced;
@@ -27,7 +27,8 @@ Pipeline makePipeline(SDL_GPUDevice* device, const std::filesystem::path& path, 
                              SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
     auto fragment = loadShader(device, path / "field.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
     using veg::Vertex;
-    static_assert(sizeof(veg::Root) == 32 && sizeof(veg::SectionVertex) == 44);
+    static_assert(sizeof(veg::BloomBand) == 32 && sizeof(veg::Root) == 32 &&
+                  sizeof(veg::SectionVertex) == 44);
     SDL_GPUVertexBufferDescription layouts[] = {
         {0, section ? 44u : 32u, section ? SDL_GPU_VERTEXINPUTRATE_VERTEX : SDL_GPU_VERTEXINPUTRATE_INSTANCE,
          0},
@@ -84,7 +85,7 @@ struct FieldRenderer::Impl {
     SDL_GPUDevice* device;
     SDL_Renderer* renderer;
     Pipeline grass, sections, flowers;
-    Buffer roots, vertices, indices;
+    Buffer roots, vertices, indices, bands;
     Texture moss;
     Sampler sampler;
     std::vector<Prototype> models;
@@ -139,6 +140,7 @@ void FieldRenderer::upload(const veg::Library& library, const veg::Field& field)
         return uploadBuffer(p.device, bytes, usage);
     };
     p.roots = buffer(field.roots);
+    p.bands = buffer(field.bands);
     p.vertices = buffer(field.sections);
     p.indices = buffer(field.indices, SDL_GPU_BUFFERUSAGE_INDEX);
     p.moss = uploadPixels(p.device, field.moss.data(), field.atlasSide, field.atlasSide,
@@ -204,7 +206,9 @@ SDL_Texture* FieldRenderer::draw(const veg::Field& field, veg::View& view) {
                                                       : p.grass.get());
             SDL_BindGPUFragmentSamplers(pass, 0, &mask, 1);
             SDL_PushGPUVertexUniformData(cmd, 0, &data, sizeof(data));
-            SDL_GPUBufferBinding vertex[] = {{indexed ? p.vertices.get() : p.roots.get(),
+            SDL_GPUBufferBinding vertex[] = {{indexed                ? p.vertices.get()
+                                              : material == Coverage ? p.bands.get()
+                                                                     : p.roots.get(),
                                               indexed ? 0u : Uint32(range.first * sizeof(veg::Root))},
                                              {model, 0}};
             SDL_BindGPUVertexBuffers(pass, 0, vertex, model ? 2 : 1);
@@ -225,7 +229,12 @@ SDL_Texture* FieldRenderer::draw(const veg::Field& field, veg::View& view) {
         if (!view.soil && view.mossOverlay && view.moss) {
             batches(patches, frame.growth, [](auto& q) { return q.soil; }, [&](auto r) { draw(Moss, r); });
         }
-        if (view.flowers) {
+        if (view.flowers && view.coverage[i]) {
+            data.limits = {float(1 / proj.scale), float(field.grassHeight)};
+            batches(
+                patches, frame.growth, [](auto& q) { return q.cover; },
+                [&](auto r) { draw(Coverage, r, 6); });
+        } else if (view.flowers) {
             for (size_t j = 0; j < p.models.size(); ++j) {
                 auto& m = p.models[j];
                 data.segments = m.pose.segments;

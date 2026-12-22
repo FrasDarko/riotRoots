@@ -12,7 +12,7 @@ folder asks for one with `"generator": "batter"` (`character::skinModel`).
 | `prkos/procgen/figures/seed.hpp` | `SeedLook`, `seedModel` (a seed pod of a given length: a husk and its stem, one joint) |
 | `prkos/procgen/figures/crawler.hpp` | `CrawlerLook` (palette, case, core, gears, eyes), `crawlerModel` (the Crawler of a `crawler::Rig`), `crawlerSpinners` (how its gears and rings turn) |
 
-Depends on: `math`, `model`, `rig`, `biped`, `crawler`. Target: `prkos::figures`. Pure and deterministic:
+Depends on: `construction`, `math`, `model`, `rig`, `biped`, `crawler`. Target: `prkos::figures`. Pure and deterministic:
 no clock, no files, no globals. A model takes a few milliseconds; make it once, when the character loads.
 
 ## Example
@@ -30,7 +30,7 @@ model::Model it = figures::crawlerModel(crawler::build({}));   // about 10 000 t
 
 ## How they are made
 
-Everything is built from closed surfaces (`src/mesh.hpp`): lofts through rings, surfaces of revolution,
+Everything is built from closed surfaces ([shared constructions](../construction/include/prkos/procgen/construction/mesh.hpp)): lofts through rings, surfaces of revolution,
 convex hulls, prisms, tori. Each point carries the joints it follows; normals are smooth across edges
 flatter than a crease angle and hard across sharper ones (the head's hulls, the case, the gears); one
 part per material, flat base colours.

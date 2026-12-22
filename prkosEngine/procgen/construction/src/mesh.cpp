@@ -1,4 +1,4 @@
-#include "mesh.hpp"
+#include "prkos/procgen/construction/mesh.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -7,7 +7,7 @@
 #include <set>
 #include <utility>
 
-namespace prkos::figures::detail {
+namespace prkos::construction {
 namespace {
 constexpr double pi = std::numbers::pi;
 
@@ -581,4 +581,4 @@ double smooth01(double t) {
     return t * t * (3 - 2 * t);
 }
 
-} // namespace prkos::figures::detail
+} // namespace prkos::construction

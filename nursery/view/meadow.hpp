@@ -2,6 +2,7 @@
 /// @brief Field controls and cached preview. Call meadow.draw(studio,w,h) inside the workbench.
 #pragma once
 #include "prkos/render/field.hpp"
+#include "studio/navigation.hpp"
 #include "studio/studio.hpp"
 #include <future>
 
@@ -12,8 +13,8 @@ struct Meadow {
     veg::Library library;
     veg::Field field;
     std::filesystem::path examples;
-    bool enabled = false, flat = false, grid = false, imported = false;
-    float zoom = 1;
+    bool longField = false, enabled = false, flat = false, grid = false, imported = false;
+    Navigation camera;
     double room = 4, moisture = .75;
     void invalidate() {
         revision = 0;
@@ -25,8 +26,12 @@ struct Meadow {
     void open(const std::filesystem::path& path);
 
 private:
-    std::future<veg::Field> building;
-    bool wasFlat = false;
+    struct Prepared {
+        veg::Library models;
+        veg::Field field;
+    };
+    std::future<Prepared> building;
+    bool wasLong = false, wasFlat = false;
     std::uint64_t revision = 0;
 };
 } // namespace nursery

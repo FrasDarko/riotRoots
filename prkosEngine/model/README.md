@@ -1,7 +1,7 @@
 # model
 
 3D models as plain data, and reading them from files. A `Model` is one mesh of skinned triangles with
-its materials, its images (still encoded) and its joints — what a character skin, a held item or any
+its materials, its images (encoded PNG or generated RGBA8) and its joints — what a character skin, a held item or any
 other modelled thing is once it is loaded or generated. No GPU objects here: `render` draws a `Model`,
 generators in `procgen` build one, tools inspect one.
 

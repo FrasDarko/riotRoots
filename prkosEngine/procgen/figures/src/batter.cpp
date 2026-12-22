@@ -1,6 +1,6 @@
 #include "prkos/procgen/figures/batter.hpp"
 
-#include "mesh.hpp"
+#include "prkos/procgen/construction/mesh.hpp"
 
 #include "prkos/motion/biped/pose.hpp"
 
@@ -14,7 +14,7 @@
 
 namespace prkos::figures {
 namespace {
-using namespace detail;
+using namespace construction;
 using biped::Bone;
 using biped::Side;
 constexpr double pi = std::numbers::pi;

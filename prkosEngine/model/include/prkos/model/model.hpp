@@ -39,12 +39,13 @@ struct Vertex {
     std::array<float, 4> weights{1, 0, 0, 0}; ///< Add up to 1.
 };
 
-/// @brief An image as it came, still encoded (PNG). The renderer decodes it when it uploads it.
+/// @brief A PNG file, or ready-to-upload RGBA bytes from a procedural material.
 struct Image {
     std::string name;
     std::vector<std::uint8_t> encoded;
     int width = 0; ///< Read from the PNG header; 0 when the data is not a PNG.
     int height = 0;
+    bool rgba8 = false; ///< When true, encoded contains width * height tightly packed RGBA8 pixels.
 };
 
 enum class AlphaMode { Opaque, Mask, Blend };

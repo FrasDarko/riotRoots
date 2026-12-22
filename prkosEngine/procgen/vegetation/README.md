@@ -41,6 +41,10 @@ then builds full and reduced meshes with common joints. `exportLibrary` writes f
 of `prkos.vegetation`. `loadLibrary` checks the format, generator, species, bindings, grass profile
 and triangle data. A library contains no camera, terrain or runtime state.
 
+Both resolutions keep each leaf and petal tip, opening time and flutter phase. The reduced mesh
+samples the same curved outlines with fewer triangles and omits the folds and individual pollen
+grains. Existing libraries keep their baked geometry. Export a library again to use the new shapes.
+
 ```cpp
 auto library = veg::loadLibrary("meadow.library.json");
 auto surfaces = veg::meadow();
@@ -63,5 +67,11 @@ The remaining stations keep their original arc coordinates. Coverage uses seeded
 Keep one view per camera. Selection visits indexed cells within the view expanded for adult reach.
 The ground, back and front scales are 1, 0.64 and 1.18. Nominal grass heights below 15 pixels use
 strips, from 15 to 80 use tufts and above that use blades. Flower prototypes switch at 80 pixels.
+Below about two pixels across the largest bloom on a plane, one band replaces the individual
+meshes per uninterrupted patch. A band's colour is the diameter-weighted average petal pigment
+mixed into grass green by summed diameter divided by support length, clamped to full coverage.
+The band follows the original terrain knots. Coverage is estimated without tracking overlaps.
+The range is split at planting gaps. Override
+the automatic choice via `View::flowerDetail`. The `economical` flag scales automatic thresholds only.
 Thresholds use 10% hysteresis. Four radial contacts share world space with the wind and act only
 on the matching plane. Growth uses the original surface arc, independent of the selected mesh.

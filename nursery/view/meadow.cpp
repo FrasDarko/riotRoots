@@ -65,7 +65,16 @@ struct Plot {
         if (frame.growth <= patch.activation) {
             return;
         }
-        if (view.flowers) {
+        if (view.flowers && view.coverage[int(plane)]) {
+            for (unsigned j = 0; j < patch.cover.count; ++j) {
+                const auto& band = field.bands[patch.cover.first + j];
+                const auto c = band.pigment;
+                auto l = at({band.x0, band.y0}), r = at({band.x1, band.y1});
+                float h = float(std::max(1.65, projection.scale * field.grassHeight * 1.8)) *
+                          float(veg::growthAt(veg::Root{.activation = band.activation}, frame.growth));
+                list.AddQuadFilled(l, r, {r.x, r.y - h}, {l.x, l.y - h}, ImColor(c[0], c[1], c[2]));
+            }
+        } else if (view.flowers) {
             for (size_t m = 0; m < patch.flowers.size(); ++m) {
                 auto& model = library.flowers[m];
                 auto range = patch.flowers[m];
@@ -73,7 +82,7 @@ struct Plot {
                     auto& r = field.roots[range.first + j];
                     auto pose = veg::animate(model.form, {veg::growthAt(r, frame.growth), frame.seconds, 0,
                                                           veg::bendAt(r, plane, view, .4)});
-                    auto& mesh = model.far;
+                    const auto& mesh = view.detailed[int(plane)][m] ? model.near : model.far;
                     auto p = [&](size_t k) {
                         auto v = veg::deform(mesh[k], pose);
                         return at({r.x + v.x * r.height, r.y - v.y * r.height});
@@ -132,7 +141,7 @@ bool Meadow::prepare(const Studio& studio, bool wait) {
     auto ready = [&] {
         return wait || building.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     };
-    if (!revision || (!imported && revision != studio.revision) || wasFlat != flat) {
+    if (!revision || (!imported && revision != studio.revision) || wasLong != longField || wasFlat != flat) {
         // Discard a superseded result before starting another job. Only the video thread uploads data.
         if (building.valid()) {
             if (!ready()) {
@@ -140,27 +149,34 @@ bool Meadow::prepare(const Studio& studio, bool wait) {
             }
             building.get();
         }
-        if (!imported) {
-            auto aster = veg::load(examples / "aster.plant.json");
-            std::vector<veg::Species> plants{studio.species};
-            if (aster.id != studio.species.id) {
-                plants.push_back(aster);
-            }
-            library = veg::makeLibrary(plants);
-        }
         building =
-            std::async(std::launch::async, [models = library, ground = flat, space = room, water = moisture] {
-                return veg::plantField(models, veg::meadow(ground, space, water));
+            std::async(std::launch::async, [models = imported ? library : veg::Library{}, load = !imported,
+                                            current = studio.species, folder = examples, ground = flat,
+                                            large = longField, space = room, water = moisture]() mutable {
+                if (load) {
+                    auto aster = veg::load(folder / "aster.plant.json");
+                    std::vector<veg::Species> plants{current};
+                    if (aster.id != current.id) {
+                        plants.push_back(aster);
+                    }
+                    models = veg::makeLibrary(plants);
+                }
+                auto planted = veg::plantField(models, large ? veg::longMeadow(space, water)
+                                                             : veg::meadow(ground, space, water));
+                return Prepared{std::move(models), std::move(planted)};
             });
         revision = studio.revision;
         wasFlat = flat;
+        wasLong = longField;
     }
     if (building.valid()) {
         if (!ready()) {
             return false;
         }
         revision = 0;
-        field = building.get();
+        auto readyField = building.get();
+        library = std::move(readyField.models);
+        field = std::move(readyField.field);
         if (renderer) {
             renderer->upload(library, field);
         }
@@ -172,22 +188,24 @@ void Meadow::draw(Studio& studio, float width, float height) {
 
     view.width = std::max(1, int(width));
     view.height = std::max(1, int(height));
-    view.scale = width / 8 * zoom;
+    view.scale = width / 8 * camera.zoom;
     view.frame = studio.frame;
     auto& list = *ImGui::GetWindowDrawList();
     auto a = ImGui::GetCursorScreenPos();
     ImVec2 b{a.x + width, a.y + height}, mid{a.x + width * .5f, a.y + height * .5f};
-    view.centre.y = -height * .06 / view.scale;
+    if (!camera.placed) {
+        view.centre.y = -height * .06 / view.scale;
+    }
 
     ImGui::InvisibleButton("Field", {width, height});
     auto& io = ImGui::GetIO();
     bool hovered = ImGui::IsItemHovered();
-    if (hovered && io.MouseWheel) {
-        zoom = std::clamp(zoom * std::pow(1.15f, io.MouseWheel), .08f, 4.f);
-    }
-    if (ImGui::IsItemActive()) {
-        view.centre.x = std::clamp(view.centre.x - io.MouseDelta.x / view.scale, 0., 100.);
-    }
+    const auto delta = ImGui::IsItemActive() ? io.MouseDelta : ImVec2{};
+    camera.centre = {view.centre.x, view.centre.y};
+    camera.move(view.width, view.height, width / 8, {io.MousePos.x - a.x, io.MousePos.y - a.y},
+                hovered ? io.MouseWheel : 0, {delta.x, delta.y}, .002, 128);
+    view.centre = {camera.centre.x, camera.centre.y};
+    view.scale = width / 8 * camera.zoom;
     bool touch = hovered && ImGui::IsMouseDown(ImGuiMouseButton_Right);
     auto centre = view.centre;
     view.contacts[0] = {{centre.x, 0}, 1.6, view.frame.contact};
@@ -222,7 +240,7 @@ void Meadow::draw(Studio& studio, float width, float height) {
         list.Flags = flags;
     }
     if (grid) {
-        for (int x = 0; x <= 100; x += 8) {
+        for (int x = 0; x <= (longField ? 3000 : 100); x += 8) {
             float screen = mid.x + float((x - view.centre.x) * view.scale);
             list.AddLine({screen, a.y}, {screen, b.y}, IM_COL32(240, 255, 215, 101));
         }
@@ -231,8 +249,15 @@ void Meadow::draw(Studio& studio, float width, float height) {
         list.AddCircle(io.MousePos, float(1.1 * view.scale), IM_COL32(245, 255, 228, 190), 64, 1.5f);
     }
     char line[128];
-    std::snprintf(line, sizeof(line), "  %s    /    %.1f m    /    %.0f px/m  ",
-                  flat ? "100 m test" : "Meadow", view.centre.x, view.scale);
+    std::snprintf(line, sizeof(line), "  %s    /    %.1f m    /    %.2f px/m    /    %s  ",
+                  longField ? "3 km test"
+                  : flat    ? "100 m test"
+                            : "Meadow",
+                  view.centre.x, view.scale,
+                  !view.flowers || !field.flowerCount                ? "Grass"
+                  : view.coverage[1]                                 ? "Coverage"
+                  : !view.detailed[1].empty() && view.detailed[1][0] ? "Full"
+                                                                     : "Reduced");
     auto label = ImGui::CalcTextSize(line);
     list.AddRectFilled({a.x + 14, a.y + 14}, {a.x + 14 + label.x, a.y + 26 + label.y},
                        IM_COL32(17, 34, 32, 211), 5);

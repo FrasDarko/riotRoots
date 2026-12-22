@@ -34,6 +34,7 @@ Library loadLibrary(const std::filesystem::path& path);
 /// @brief Independently projected planes, ordered back to front.
 enum class Plane { Back, Ground, Front };
 /// @brief Automatic selects by projected adult height with per-view hysteresis.
+enum class FlowerDetail { Automatic, Full, Reduced, Coverage };
 enum class Grass { Automatic, Blades, Tufts, Strip };
 inline constexpr int cellMetres = 8, maskSide = 128;
 /// @brief A point on a support in world metres.
@@ -81,13 +82,22 @@ struct Patch {
     Plane plane{};
     double begin{}, end{};
     float activation{};
-    Range blades, tufts, grass, soil;
+    Range blades, tufts, grass, soil, cover;
     std::vector<Range> flowers;
     int column{}, row{};
+};
+/// @brief One segment of a patch's band. Mean petal colour weighted by projected bloom diameter.
+struct BloomBand {
+    float x0{}, y0{}, x1{}, y1{};
+    Rgb pigment{};
+    float activation{};
 };
 /// @brief Resident buffers shared by all cameras. Source count counts blades before grouping.
 struct Field {
     std::vector<Root> roots;
+    std::vector<BloomBand> bands;
+    std::size_t flowerCount{};
+    double maxDiameter{};
     std::vector<SectionVertex> sections;
     std::vector<std::uint32_t> indices;
     std::vector<std::uint8_t> moss;
@@ -102,6 +112,8 @@ Field plantField(const Library& library, std::span<const Surface> surfaces, std:
 /// @brief Repeatable 100 m reference ground. Rolling includes three independent supports.
 /// Room limits the vertical clearance in the ground plane. The flat benchmark has no flowers.
 std::vector<Surface> meadow(bool flat = false, double room = 20, double moisture = .75);
+/// @brief Flat 3 km support with flowers, 300,000 grass sources at full headroom.
+std::vector<Surface> longMeadow(double room = 20, double moisture = .75);
 /// @brief Signed local bend with smooth radial falloff. Zero radius disables the contact.
 struct Contact {
     Vec2 position{};
@@ -116,6 +128,9 @@ struct View {
     Frame frame;
     std::array<Contact, 4> contacts{};
     Grass grass = Grass::Automatic;
+    FlowerDetail flowerDetail = FlowerDetail::Automatic;
+    bool economical = false; ///< SOKRAT may lower automatic detail, never a manual selection.
+    std::array<bool, 3> coverage{};
     bool flowers = true, moss = true, soil = true, layers = true, grassEnabled = true;
     bool mossOverlay = false; ///< Blend just the moss into an existing terrain instead of painting soil.
     std::array<Grass, 3> previous{};

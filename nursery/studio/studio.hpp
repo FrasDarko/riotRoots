@@ -16,7 +16,7 @@ struct Specimen {
     veg::Species species;
     veg::Habitat habitat;
     veg::Selection selection;
-    veg::Mesh mesh;
+    veg::Mesh mesh, reduced;
 };
 enum class Mode { Habitats, Forms, Seeds };
 struct Studio {

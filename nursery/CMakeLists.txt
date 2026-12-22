@@ -1,15 +1,24 @@
 add_library(nursery_studio STATIC studio/studio.cpp)
 target_include_directories(nursery_studio PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(nursery_studio PUBLIC prkos::vegetation)
+target_link_libraries(nursery_studio PUBLIC prkos::vegetation prkos::geometry prkos::construction prkos::sokrat)
 prkos_warnings(nursery_studio)
 
-add_executable(nursery app/main.cpp view/garden.cpp view/meadow.cpp panels/workbench.cpp)
+add_executable(nursery app/main.cpp view/garden.cpp view/meadow.cpp view/parts.cpp panels/workbench.cpp)
 target_link_libraries(nursery PRIVATE nursery_studio prkos::toolkit prkos::render prkos::platform)
 prkos_warnings(nursery)
 prkos_windows_runtime(nursery)
-add_dependencies(nursery prkos_toolkit_assets prkos_shaders prkos_vegetation_assets)
+add_dependencies(nursery prkos_assets prkos_toolkit_assets prkos_shaders prkos_vegetation_assets)
 
 if(BUILD_TESTING)
+    add_executable(nursery_construction_tests tests/constructionTests.cpp)
+    target_link_libraries(nursery_construction_tests PRIVATE nursery_studio)
+    prkos_warnings(nursery_construction_tests)
+    prkos_windows_runtime(nursery_construction_tests)
+    add_test(NAME nursery.construction COMMAND nursery_construction_tests "${PRKOS_ASSETS_SOURCE}"
+        "${CMAKE_CURRENT_BINARY_DIR}/scratch.construction.json")
+    add_test(NAME nursery.projected COMMAND nursery --recipe "${PRKOS_ASSETS_SOURCE}/vegetation/leaf.construction.json"
+        --surface-lod projected --capture "${CMAKE_CURRENT_BINARY_DIR}/projected.png")
+    set_tests_properties(nursery.projected PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy" TIMEOUT 20)
     add_executable(nursery_field_gpu_tests tests/fieldGpuTests.cpp)
     target_link_libraries(nursery_field_gpu_tests PRIVATE prkos::render prkos::platform)
     prkos_warnings(nursery_field_gpu_tests)

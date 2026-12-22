@@ -2,6 +2,7 @@
 #include "internal.hpp"
 #include <set>
 #include <stdexcept>
+#include <utility>
 
 namespace prkos::vegetation {
 namespace {
@@ -99,9 +100,9 @@ struct Batch {
     Patch patch;
     std::vector<Root> blades, tufts;
     std::vector<std::vector<Root>> flowers;
-    std::vector<std::uint32_t> grass, soil;
+    std::vector<std::uint32_t> grass, soil, contour;
 };
-template <class T> Range append(std::vector<T>& dst, const std::vector<T>& src) {
+template <class T> Range append(std::vector<T>& dst, std::vector<T> src) {
     auto start = std::uint32_t(dst.size());
     dst.insert(dst.end(), src.begin(), src.end());
     return {start, std::uint32_t(src.size())};
@@ -169,8 +170,9 @@ void populate(std::vector<Batch>& batches, Field& field, const Library& library,
             }
             auto centre = path.root(i, middle, height);
             int x = cell(centre.x), y = cell(centre.y);
-            if (split || batches.size() == start || batches.back().patch.column != x ||
-                batches.back().patch.row != y) {
+            // A clearing may span several knots, including two parts of the same cell.
+            if (split || batches.size() == start || batches.back().patch.end + 1e-8 < begin ||
+                batches.back().patch.column != x || batches.back().patch.row != y) {
                 split = false;
                 auto& batch = batches.emplace_back();
                 batch.flowers.resize(library.flowers.size());
@@ -185,6 +187,15 @@ void populate(std::vector<Batch>& batches, Field& field, const Library& library,
             }
             auto& batch = batches.back();
             batch.patch.end = end;
+            // Follow original terrain knots without keeping the dense grass subdivisions.
+            if (batch.contour.empty()) {
+                batch.contour.push_back(last);
+                batch.contour.push_back(next);
+            } else if (begin == path.arc[i]) {
+                batch.contour.push_back(next);
+            } else {
+                batch.contour.back() = next;
+            }
             auto connect = [&](std::vector<std::uint32_t>& dest, int from, int to) {
                 dest.insert(dest.end(),
                             {last + from, next + from, next + to, last + from, next + to, last + to});
@@ -240,6 +251,7 @@ Field plantField(const Library& library, std::span<const Surface> surfaces, std:
     field.flexibility = library.flexibility;
     field.reach = library.grassHeight + .1;
     for (const auto& model : library.flowers) {
+        field.maxDiameter = std::max(field.maxDiameter, 2 * model.form.flowerRadius);
         field.flowerHeights.push_back(model.form.axis.back().y + model.form.flowerRadius);
         field.reach = std::max(field.reach, model.radius);
     }
@@ -265,23 +277,61 @@ Field plantField(const Library& library, std::span<const Surface> surfaces, std:
         }
         populate(batches, field, library, path);
     }
+    // Allocate each resident buffer once. Release patch storage as its contents are packed.
+    size_t roots = 0, indices = 0;
+    for (const auto& b : batches) {
+        roots += b.blades.size() + b.tufts.size();
+        for (const auto& group : b.flowers) {
+            roots += group.size();
+        }
+        indices += b.grass.size() + b.soil.size();
+    }
+    field.roots.reserve(roots);
+    field.indices.reserve(indices);
+    // Reduce once at preparation, before instance ranges are flattened. Keep clearings separate.
     for (auto& b : batches) {
-        b.patch.blades = append(field.roots, b.blades);
+        double width = 0;
+        Rgb mean{};
+        for (size_t j = 0; j < b.flowers.size(); ++j) {
+            const auto& m = library.flowers[j];
+            field.flowerCount += b.flowers[j].size();
+            for (const auto& r : b.flowers[j]) {
+                const double span = 2 * m.form.flowerRadius * r.height;
+                width += span;
+                for (size_t c = 0; c < 3; ++c) {
+                    mean[c] += float(span * m.species.petal[c]);
+                }
+            }
+        }
+        if (width > 0) {
+            const float coverage = float(std::min(1., width / (b.patch.end - b.patch.begin)));
+            constexpr Rgb green{.29f, .64f, .26f};
+            for (size_t c = 0; c < 3; ++c) {
+                mean[c] = std::lerp(green[c], float(mean[c] / width), coverage);
+            }
+            b.patch.cover = {std::uint32_t(field.bands.size()), std::uint32_t(b.contour.size() - 1)};
+            for (size_t j = 1; j < b.contour.size(); ++j) {
+                const auto& a = field.sections[b.contour[j - 1]].root;
+                const auto& z = field.sections[b.contour[j]].root;
+                field.bands.push_back({a.x, a.y, z.x, z.y, mean, a.activation});
+            }
+        }
         field.sourceCount += b.blades.size();
+        b.patch.blades = append(field.roots, std::move(b.blades));
     }
     for (auto& b : batches) {
-        b.patch.tufts = append(field.roots, b.tufts);
+        b.patch.tufts = append(field.roots, std::move(b.tufts));
     }
     for (size_t i = 0; i < library.flowers.size(); ++i) {
         for (auto& b : batches) {
-            b.patch.flowers.push_back(append(field.roots, b.flowers[i]));
+            b.patch.flowers.push_back(append(field.roots, std::move(b.flowers[i])));
         }
     }
     for (auto& b : batches) {
-        b.patch.grass = append(field.indices, b.grass);
+        b.patch.grass = append(field.indices, std::move(b.grass));
     }
     for (auto& b : batches) {
-        b.patch.soil = append(field.indices, b.soil);
+        b.patch.soil = append(field.indices, std::move(b.soil));
         field.cells[{b.patch.column, b.patch.row}].push_back(std::move(b.patch));
     }
     return field;
@@ -311,6 +361,9 @@ std::vector<Surface> meadow(bool flat, double room, double moisture) {
     }
     return result;
 }
+std::vector<Surface> longMeadow(double room, double moisture) {
+    return {{1, 1, Plane::Ground, {{{0, 0}, room}, {{3000, 0}, room}}, moisture, true}};
+}
 Projection project(const View& view, Plane plane) {
     double factor = plane == Plane::Back ? .64 : plane == Plane::Front ? 1.18 : 1.;
     return {view.centre, view.scale * factor};
@@ -327,16 +380,25 @@ Visible select(const Field& field, View& view) {
             continue;
         }
         auto proj = project(view, Plane(i));
-        double pixels = field.grassHeight * proj.scale;
+        const double automaticScale = proj.scale * (view.economical ? .65 : 1.);
+        double pixels = field.grassHeight * automaticScale;
         Grass& old = view.previous[i];
         double near = 80 * (old == Grass::Blades ? .9 : old == Grass::Automatic ? 1. : 1.1);
         double far = 15 * (old == Grass::Strip ? 1.1 : old == Grass::Automatic ? 1. : .9);
         old = pixels >= near ? Grass::Blades : pixels >= far ? Grass::Tufts : Grass::Strip;
+        auto& coverage = view.coverage[i];
+        coverage = view.flowerDetail == FlowerDetail::Coverage ||
+                   (view.flowerDetail == FlowerDetail::Automatic &&
+                    field.maxDiameter * automaticScale < (coverage ? 2.2 : 1.8));
         auto& detail = view.detailed[i];
         bool initial = detail.size() != field.flowerHeights.size();
         detail.resize(field.flowerHeights.size());
         for (size_t j = 0; j < detail.size(); ++j) {
-            detail[j] = field.flowerHeights[j] * proj.scale >= 80 * (initial ? 1. : detail[j] ? .9 : 1.1);
+            detail[j] = view.flowerDetail == FlowerDetail::Full ||
+                        (view.flowerDetail == FlowerDetail::Automatic && !coverage &&
+                         field.flowerHeights[j] * automaticScale >= 80 * (initial     ? 1.
+                                                                          : detail[j] ? .9
+                                                                                      : 1.1));
         }
         double w = view.width * .5 / proj.scale + field.reach,
                h = view.height * .5 / proj.scale + field.reach;

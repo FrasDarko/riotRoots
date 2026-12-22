@@ -23,12 +23,14 @@ struct Plot {
         draw->AddRectFilledMultiColor(a, b, top, top, bottom, bottom);
         // The major rulings are half metres in all views, even in the close-up.
         if (grid) {
-            for (int i = -int((b.x - a.x) / scale * 2) - 1; i * scale * .25f < b.x - origin.x; ++i) {
+            for (int i = int(std::floor((a.x - origin.x) * 4 / scale)); i * scale * .25f < b.x - origin.x;
+                 ++i) {
                 const auto line = IM_COL32(163, 202, 185, i % 2 ? 13 : 24);
                 float x = at({i * .25, 0}).x;
                 draw->AddLine({x, a.y}, {x, origin.y}, line);
             }
-            for (int i = 1; i * scale * .25f < origin.y - a.y; ++i) {
+            for (int i = std::max(1, int(std::floor((origin.y - b.y) * 4 / scale)));
+                 i * scale * .25f < origin.y - a.y; ++i) {
                 float y = at({0, i * .25}).y;
                 draw->AddLine({a.x, y}, {b.x, y}, IM_COL32(163, 202, 185, i % 2 ? 13 : 24));
                 if (i % 2 == 0 && y > a.y + 42) {
@@ -38,10 +40,13 @@ struct Plot {
                 }
             }
         }
-        draw->AddRectFilled({a.x, origin.y}, b, IM_COL32(23, 36, 36, 255));
+        if (origin.y < b.y) {
+            draw->AddRectFilled({a.x, std::max(origin.y, a.y)}, b, IM_COL32(23, 36, 36, 255));
+        }
         if (support) {
             draw->AddLine({a.x, origin.y}, {b.x, origin.y}, IM_COL32(126, 161, 123, 255), 2);
-            for (int i = -int((b.x - a.x) / scale * 5) - 1; i * scale * .1f < b.x - origin.x; ++i) {
+            for (int i = int(std::floor((a.x - origin.x) * 10 / scale)); i * scale * .1f < b.x - origin.x;
+                 ++i) {
                 float x = at({i * .1, 0}).x;
                 draw->AddLine({x, origin.y + 2}, {x, origin.y + (i % 5 == 0 ? 10 : 5)},
                               IM_COL32(135, 162, 140, 130));
@@ -134,20 +139,39 @@ struct Plot {
     }
 };
 } // namespace
-Garden::Garden(SDL_GPUDevice* device, SDL_Renderer* renderer, const std::filesystem::path& assets) {
+Garden::Garden(SDL_GPUDevice* device, SDL_Renderer* renderer, const std::filesystem::path& assets)
+    : parts(device, renderer, assets) {
     meadow.examples = assets / "vegetation";
     if (device) {
         meadow.renderer = std::make_unique<prkos::paint::FieldRenderer>(device, renderer, assets);
+        for (auto& p : distant) {
+            p = std::make_unique<prkos::paint::PlantPreview>(device, renderer, assets);
+        }
         for (auto& p : previews) {
             p = std::make_unique<prkos::paint::PlantPreview>(device, renderer, assets);
         }
     }
+}
+void Garden::record(double workMs, double seconds) {
+    samples.add(workMs);
+    if (samples.count() == 60) {
+        median = samples.percentile(.5);
+        p95 = samples.percentile(.95);
+        samples.clear();
+    }
+    const bool automatic = meadow.view.grass == veg::Grass::Automatic &&
+                           meadow.view.flowerDetail == veg::FlowerDetail::Automatic;
+    governor.follow({.seconds = seconds,
+                     .workMs = workMs,
+                     .counts = adaptive && meadow.enabled && automatic && seconds > 0 && seconds < .25});
+    meadow.view.economical = adaptive && automatic && governor.value(0) > 0;
 }
 void Garden::draw(Studio& studio, float width, float height) {
     if (uploaded != studio.revision) {
         for (int i = 0; i < 4; ++i) {
             if (previews[i] && !studio.plants[i].mesh.empty()) {
                 previews[i]->upload(studio.plants[i].mesh);
+                distant[i]->upload(studio.plants[i].reduced);
             }
         }
         uploaded = studio.revision;
@@ -163,7 +187,23 @@ void Garden::draw(Studio& studio, float width, float height) {
     if (reference) {
         size = std::max(size, 1.80f);
     }
-    const float scale = zoom * std::min((h - 80) / size, (w - 54) / (size * 1.52f));
+    const float fit = std::min((h - 80) / size, (w - 54) / (size * 1.52f));
+    if (!camera.placed) {
+        camera.centre = {0, -(h * .5 - 37) / fit};
+        camera.placed = true;
+    }
+    if (bloom) {
+        if (auto* f = studio.plants[studio.selected].selection.best()) {
+            auto pose = veg::animate(*f, studio.frame);
+            const auto& end = pose.joints.back();
+            camera.centre = {end[0] + end[2], -end[1] - end[3]};
+            camera.zoom = std::clamp(float(std::min(w, h) * .43 / (fit * f->flowerRadius)), .1f, 512.f);
+        }
+        bloom = false;
+    }
+    auto& io = ImGui::GetIO();
+    const float scale = camera.zoom * fit;
+    const auto centre = camera.centre;
     bool toggleFocus = false;
     for (int i = 0; i < 4; ++i) {
         if (focus && i != studio.selected) {
@@ -182,13 +222,20 @@ void Garden::draw(Studio& studio, float width, float height) {
             studio.selected = i;
             toggleFocus = true;
         }
+        if ((hover && io.MouseWheel) || (ImGui::IsItemActive() && ImGui::IsMouseDragging(0))) {
+            const auto delta = ImGui::IsMouseDragging(0) ? io.MouseDelta : ImVec2{};
+            camera.move(int(w), int(h), fit, {io.MousePos.x - a.x, io.MousePos.y - a.y},
+                        hover ? io.MouseWheel : 0, {delta.x, delta.y}, .1, 512);
+        }
         auto frame = studio.frame;
         if (hover && ImGui::GetIO().MouseDown[1]) {
-            frame.contact = std::clamp(double((ImGui::GetIO().MousePos.x - a.x) / w - .5f) * 3., -1., 1.);
+            frame.contact =
+                std::clamp((centre.x + (io.MousePos.x - a.x - w * .5) / scale) * 3 * fit / w, -1., 1.);
         }
         ImGui::PopID();
         list->PushClipRect(a, b, true);
-        const Plot plot{list, {a.x + w * .5f, b.y - 37}, scale};
+        const Plot plot{
+            list, {a.x + w * .5f - float(centre.x) * scale, a.y + h * .5f - float(centre.y) * scale}, scale};
         const auto* form = p.selection.best();
         plot.background(a, b, grid, studio.support, shadow && form, frame.growth);
         for (const auto& o : p.habitat.obstacles) {
@@ -200,14 +247,19 @@ void Garden::draw(Studio& studio, float width, float height) {
         char label[120];
         if (form) {
             auto pose = veg::animate(*form, frame);
-            if (auto& gpu = previews[i]) {
-                auto* texture = gpu->draw(pose, int(w * 2), int(h * 2), w, (h - 37) * 2, scale * 2);
+            const auto pixels = (form->axis.back().y + form->flowerRadius) * scale;
+            simple[i] = detail == 2 || (detail == 0 && pixels < (simple[i] ? 88 : 72));
+            const auto& mesh = simple[i] ? p.reduced : p.mesh;
+            if (auto& gpu = simple[i] ? distant[i] : previews[i]) {
+                auto* texture = gpu->draw(pose, int(w * 2), int(h * 2), (plot.origin.x - a.x) * 2,
+                                          (plot.origin.y - a.y) * 2, scale * 2);
                 list->AddImage(reinterpret_cast<ImTextureID>(texture), a, b);
             } else {
-                plot.cpu(p.mesh, pose);
+                plot.cpu(mesh, pose);
             }
             plot.overlay(*this, *form, pose);
-            std::snprintf(label, sizeof(label), "%s   /   %.0f%%", veg::name(form->shape), form->scale * 100);
+            std::snprintf(label, sizeof(label), "%s   /   %s   /   %zu tri", veg::name(form->shape),
+                          simple[i] ? "Reduced" : "Full", mesh.size() / 3);
         } else {
             std::snprintf(label, sizeof(label), "%s", veg::name(p.selection.status));
         }
@@ -239,6 +291,7 @@ void Garden::draw(Studio& studio, float width, float height) {
     }
     if (toggleFocus) {
         focus = !focus;
+        camera = {};
     }
     ImGui::SetCursorScreenPos(start);
     ImGui::Dummy({width, height});

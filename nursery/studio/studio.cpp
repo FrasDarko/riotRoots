@@ -20,6 +20,7 @@ void Studio::rebuild() {
                 species.variants.end()) {
                 p.selection = {};
                 p.mesh.clear();
+                p.reduced.clear();
                 p.habitat = {};
                 continue;
             }
@@ -51,6 +52,7 @@ void Studio::rebuild() {
         p.selection = veg::resolve(p.species, h);
         auto* f = p.selection.best();
         p.mesh = f ? veg::bake(p.species, *f) : veg::Mesh{};
+        p.reduced = f ? veg::bakeReduced(p.species, *f) : veg::Mesh{};
     }
     ++revision;
 }
@@ -60,6 +62,7 @@ void Studio::recolour() {
         p.species.petal = species.petal;
         if (auto* f = p.selection.best()) {
             p.mesh = veg::bake(p.species, *f);
+            p.reduced = veg::bakeReduced(p.species, *f);
         }
     }
     ++revision;

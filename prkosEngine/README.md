@@ -30,6 +30,7 @@ Lowest first. A layer may include only layers above it in this list (the exact t
 | `prkos::strike` | [strike/](strike/) | a swept striker against round and capsule targets |
 | `prkos::input` | [input/](input/) | actions, bindings and device states |
 | `prkos::model` | [model/](model/) | skinned 3D models and the GLB loader |
+| `prkos::construction` | [procgen/construction/](procgen/construction/) | shared procedural surfaces, materials and side projections |
 | `prkos::figures` | [procgen/figures/](procgen/figures/) | generated character models |
 | `prkos::character` | [character/](character/) | models that follow a pose; skins on disk |
 | `prkos::geometry` | [geometry/](geometry/) | metric points, curves, polygons, camera |

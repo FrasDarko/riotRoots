@@ -167,9 +167,10 @@ One page: what works, what is in progress, what is missing. Update it when that 
   scenes of its own; `michelson-morley --gpu-report <folder>` writes a performance page of both renderers.
   Its acceptance scenarios run head-less on its own scenes (`michelsonMorley/tests/acceptanceTests.cpp`).
 
-- [Nursery 0.2](nursery/README.md) edits flowers in four habitats and exports a shared vegetation
+- [Nursery 0.3](nursery/README.md) edits flowers in four habitats and exports a shared vegetation
   library. Field previews three depth planes with instanced flowers, grass and surface moss.
-  A 100 m reference scene compares blades, tufts and deformable strips on the GPU.
+  The Library edits reusable 3D constructions and compares them to side projections. The camera
+  zooms around the cursor. A 3 km field tests aggregate bloom coverage with 300,000 grass sources.
   Foundry previews plants on walkable rock with **Vegetation** or **P**, off at startup. Saved
   planting settings and clearings reach Seed & Sprocket when **Show in game** is enabled.
 

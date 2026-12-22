@@ -10,12 +10,13 @@
 
 namespace {
 struct Options {
-    std::filesystem::path source, output, capture, library, exportLibrary;
-    bool field = false, flat = false, grid = false;
+    std::filesystem::path source, output, capture, recipe, library, exportLibrary;
+    bool construction = false, stress = false, bloom = false, field = false, flat = false, grid = false;
     double zoom = 0, centre = 50, room = 4, moisture = .75;
     nursery::veg::Grass grass{};
+    nursery::veg::FlowerDetail lod{};
     bool benchmark = false, vulkan = false, axes = false, limits = false, focus = false;
-    int tab = 0;
+    int tab = 0, detail = 0;
 };
 Options parse(nursery::Studio& studio, int argc, char** argv) {
     Options o;
@@ -43,14 +44,47 @@ Options parse(nursery::Studio& studio, int argc, char** argv) {
             o.source = value();
         } else if (option == "--export") {
             o.output = value();
+        } else if (option == "--construction") {
+            o.construction = true;
+        } else if (option == "--recipe") {
+            o.recipe = value();
+            o.construction = true;
+        } else if (option == "--surface-lod") {
+            auto mode = value();
+            if (mode == "full") {
+                o.detail = 1;
+            } else if (mode == "reduced") {
+                o.detail = 2;
+            } else if (mode == "projected") {
+                o.detail = 3;
+            } else if (mode == "compare") {
+                o.detail = 4;
+            } else {
+                throw std::runtime_error("Expected full, reduced, projected or compare");
+            }
+            o.construction = true;
         } else if (option == "--field") {
             o.field = true;
+        } else if (option == "--stress") {
+            o.field = o.stress = true;
+            o.centre = 1500;
+        } else if (option == "--flowers") {
+            auto mode = value();
+            if (mode == "full") {
+                o.lod = nursery::veg::FlowerDetail::Full;
+            } else if (mode == "reduced") {
+                o.lod = nursery::veg::FlowerDetail::Reduced;
+            } else if (mode == "coverage") {
+                o.lod = nursery::veg::FlowerDetail::Coverage;
+            } else {
+                throw std::runtime_error("Expected full, reduced or coverage");
+            }
         } else if (option == "--flat") {
             o.field = o.flat = true;
         } else if (option == "--cells") {
             o.grid = true;
         } else if (option == "--zoom") {
-            o.zoom = number(.08, 4);
+            o.zoom = number(.002, 128);
         } else if (option == "--headroom") {
             o.field = true;
             o.room = number(0, 4);
@@ -58,7 +92,7 @@ Options parse(nursery::Studio& studio, int argc, char** argv) {
             o.field = true;
             o.moisture = number(0, 1);
         } else if (option == "--camera") {
-            o.centre = number(0, 100);
+            o.centre = number(0, 3000);
         } else if (option == "--library") {
             o.library = value();
             o.field = true;
@@ -84,6 +118,8 @@ Options parse(nursery::Studio& studio, int argc, char** argv) {
             o.axes = true;
         } else if (option == "--limits") {
             o.limits = true;
+        } else if (option == "--bloom") {
+            o.focus = o.bloom = true;
         } else if (option == "--focus") {
             o.focus = true;
         } else if (option == "--panel") {
@@ -126,7 +162,7 @@ Options parse(nursery::Studio& studio, int argc, char** argv) {
 int run(nursery::Studio& studio, const Options& options) {
     using namespace prkos::platform;
     VideoSession video;
-    Window window({.title = "Nursery 0.2",
+    Window window({.title = "Nursery 0.3",
                    .width = options.benchmark ? 1920 : 1440,
                    .height = options.benchmark ? 1080 : 900,
                    .minimumWidth = 1024,
@@ -136,10 +172,24 @@ int run(nursery::Studio& studio, const Options& options) {
     auto* renderer = graphics.renderer();
     toolkit::UiContext ui(window.handle(), renderer);
     nursery::Garden garden(graphics.gpu(), renderer, assetRoot());
-    garden.meadow.enabled = options.field;
-    garden.meadow.flat = options.flat;
+    garden.parts.enabled = options.construction;
+    garden.parts.wait = !options.capture.empty() || options.benchmark;
+    garden.parts.detail = options.detail;
+    if (!options.recipe.empty()) {
+        garden.parts.open(options.recipe);
+    }
+    if (options.construction && options.zoom > 0) {
+        garden.parts.camera.zoom = float(std::clamp(options.zoom, .02, 12.));
+    }
+    garden.meadow.enabled = options.field && !options.construction;
+    garden.meadow.flat = options.flat && !options.stress;
+    garden.meadow.longField = options.stress;
+    garden.meadow.view.flowerDetail = options.lod;
     garden.meadow.grid = options.grid;
-    garden.meadow.zoom = options.zoom > 0 ? float(options.zoom) : options.flat ? .08f : 1.f;
+    garden.meadow.camera.zoom = options.zoom > 0 ? float(options.zoom)
+                                : options.stress ? 8.f / 3000
+                                : options.flat   ? .08f
+                                                 : 1.f;
     garden.meadow.room = options.room;
     garden.meadow.moisture = options.moisture;
     garden.meadow.view.centre.x = options.centre;
@@ -153,6 +203,10 @@ int run(nursery::Studio& studio, const Options& options) {
     garden.axes = options.axes;
     garden.sectors = options.limits;
     garden.focus = options.focus;
+    garden.bloom = options.bloom;
+    if (!options.field && options.zoom > 0) {
+        garden.camera.zoom = float(std::max(.1, options.zoom));
+    }
     nursery::Workbench bench;
     bench.backend = graphics.backendName();
     bench.source = options.source;
@@ -186,6 +240,7 @@ int run(nursery::Studio& studio, const Options& options) {
         if (options.capture.empty()) {
             studio.advance(options.benchmark ? 1. / 60. : (now - previous) * 1e-9);
         }
+        const auto startFrame = previous;
         previous = now;
         if (!drawable(view) || window.minimized()) {
             SDL_Delay(50);
@@ -196,6 +251,10 @@ int run(nursery::Studio& studio, const Options& options) {
         SDL_RenderClear(renderer);
         bench.draw(studio, garden, ui.title());
         ui.finish();
+        if (options.capture.empty()) {
+            const double work = (SDL_GetTicksNS() - now) * 1e-6;
+            garden.record(work, (now - startFrame) * 1e-9);
+        }
         if (!options.capture.empty() && n >= 2) {
             SdlOwner<SDL_Surface, SDL_DestroySurface> surface(SDL_RenderReadPixels(renderer, nullptr));
             checkSdl(surface && SDL_SavePNG(surface.get(), options.capture.string().c_str()),
@@ -204,6 +263,11 @@ int run(nursery::Studio& studio, const Options& options) {
             return 0;
         }
         checkSdl(SDL_RenderPresent(renderer), "Present Nursery");
+        // A hidden window does not throttle submissions against a visible swapchain.
+        // Finish each measured frame so the benchmark cannot queue hundreds of targets.
+        if (options.benchmark && graphics.gpu()) {
+            checkSdl(SDL_WaitForGPUIdle(graphics.gpu()), "Finish Nursery benchmark frame");
+        }
         const double elapsed = (SDL_GetTicksNS() - now) * 1e-6;
         if (options.benchmark) {
             if (n >= 120) {
@@ -211,9 +275,9 @@ int run(nursery::Studio& studio, const Options& options) {
             }
             if (samples.count() == 600) {
                 std::cout << graphics.backendName() << " " << view.pixelWidth << "x" << view.pixelHeight
-                          << " 600 editor frames including present (ms), median " << samples.percentile(.5)
-                          << ", p95 " << samples.percentile(.95) << ", p99 " << samples.percentile(.99)
-                          << ", max " << samples.largest() << "\n";
+                          << " 600 completed editor frames including present (ms), median "
+                          << samples.percentile(.5) << ", p95 " << samples.percentile(.95) << ", p99 "
+                          << samples.percentile(.99) << ", max " << samples.largest() << "\n";
                 return 0;
             }
         } else if (elapsed < 16) {

@@ -83,7 +83,8 @@ the table below on every test run.
 | input | `input/` | actions, bindings and device states: nothing reads keys directly | — | no |
 | model | `model/` | skinned 3D models and the GLB loader | math | no |
 | vegetation | `procgen/vegetation/` | flower traits, habitat resolution, geometry and joint animation | core, math | no |
-| figures | `procgen/figures/` | generated character models: the batter, her bat, the Crawler, a seed | math, model, rig, biped, crawler | no |
+| construction | `procgen/construction/` | shared surfaces, materials and projected geometry | math, model | no |
+| figures | `procgen/figures/` | generated character models including the batter, her bat, the Crawler and a seed | construction, math, model, rig, biped, crawler | no |
 | character | `character/` | a body and a skin together: models that follow a pose, skins on disk | math, collision, model, rig, biped, crawler, figures | no |
 | geometry | `geometry/` | metric points, curves, polygons, camera maths | core | no |
 | terrain | `procgen/terrain/` | rock terrain from walkable curves: geometry, collision, walk lines | — (standard library only) | no |

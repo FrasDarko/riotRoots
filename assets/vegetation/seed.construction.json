@@ -1,0 +1,19 @@
+{
+    "format": "prkos.construction",
+    "version": 1,
+    "geometry": "ellipsoid",
+    "material": "brass",
+    "length": 0.64,
+    "radius": 0.25,
+    "depth": 0.68,
+    "bend": 0.11,
+    "twist": 32,
+    "widths": [
+        1,
+        1,
+        1
+    ],
+    "crease": 80,
+    "gradient": 0.93,
+    "grain": 0.08
+}
