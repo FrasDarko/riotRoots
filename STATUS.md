@@ -164,9 +164,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   scenes of its own; `michelson-morley --gpu-report <folder>` writes a performance page of both renderers.
   Its acceptance scenarios run head-less on its own scenes (`michelsonMorley/tests/acceptanceTests.cpp`).
 
-- [Nursery 0.1](nursery/README.md) edits an alternating-leaf flower and previews the same genotype
-  in four habitats. It saves species, exports a selected form and previews growth, wind, contact and
-  the two bend limits on the GPU or in software.
+- [Nursery 0.2](nursery/README.md) edits flowers in four habitats and exports a shared vegetation
+  library. Field previews three depth planes with instanced flowers, grass and surface moss.
+  A 100 m reference scene compares blades, tufts and deformable strips on the GPU.
 
 ## Missing
 

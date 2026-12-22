@@ -10,7 +10,10 @@
 
 namespace {
 struct Options {
-    std::filesystem::path source, output, capture;
+    std::filesystem::path source, output, capture, library, exportLibrary;
+    bool field = false, flat = false, grid = false;
+    double zoom = 0, centre = 50, room = 4, moisture = .75;
+    nursery::veg::Grass grass{};
     bool benchmark = false, vulkan = false, axes = false, limits = false, focus = false;
     int tab = 0;
 };
@@ -40,6 +43,39 @@ Options parse(nursery::Studio& studio, int argc, char** argv) {
             o.source = value();
         } else if (option == "--export") {
             o.output = value();
+        } else if (option == "--field") {
+            o.field = true;
+        } else if (option == "--flat") {
+            o.field = o.flat = true;
+        } else if (option == "--cells") {
+            o.grid = true;
+        } else if (option == "--zoom") {
+            o.zoom = number(.08, 4);
+        } else if (option == "--headroom") {
+            o.field = true;
+            o.room = number(0, 4);
+        } else if (option == "--moisture") {
+            o.field = true;
+            o.moisture = number(0, 1);
+        } else if (option == "--camera") {
+            o.centre = number(0, 100);
+        } else if (option == "--library") {
+            o.library = value();
+            o.field = true;
+        } else if (option == "--export-library") {
+            o.exportLibrary = value();
+        } else if (option == "--grass") {
+            o.field = true;
+            auto mode = value();
+            if (mode == "blades") {
+                o.grass = nursery::veg::Grass::Blades;
+            } else if (mode == "tufts") {
+                o.grass = nursery::veg::Grass::Tufts;
+            } else if (mode == "strip") {
+                o.grass = nursery::veg::Grass::Strip;
+            } else {
+                throw std::runtime_error("Expected blades, tufts or strip");
+            }
         } else if (option == "--benchmark") {
             o.benchmark = true;
         } else if (option == "--vulkan") {
@@ -79,7 +115,10 @@ Options parse(nursery::Studio& studio, int argc, char** argv) {
             throw std::runtime_error("Unknown option " + option);
         }
     }
-    if (o.benchmark && (!o.capture.empty() || !o.output.empty())) {
+    if (!o.exportLibrary.empty() && (!o.library.empty() || !o.output.empty())) {
+        throw std::runtime_error("Run --export-library separately from --library and --export");
+    }
+    if (o.benchmark && (!o.capture.empty() || !o.output.empty() || !o.exportLibrary.empty())) {
         throw std::runtime_error("Run --benchmark separately from capture and export");
     }
     return o;
@@ -87,7 +126,7 @@ Options parse(nursery::Studio& studio, int argc, char** argv) {
 int run(nursery::Studio& studio, const Options& options) {
     using namespace prkos::platform;
     VideoSession video;
-    Window window({.title = "Nursery 0.1",
+    Window window({.title = "Nursery 0.2",
                    .width = options.benchmark ? 1920 : 1440,
                    .height = options.benchmark ? 1080 : 900,
                    .minimumWidth = 1024,
@@ -97,6 +136,20 @@ int run(nursery::Studio& studio, const Options& options) {
     auto* renderer = graphics.renderer();
     toolkit::UiContext ui(window.handle(), renderer);
     nursery::Garden garden(graphics.gpu(), renderer, assetRoot());
+    garden.meadow.enabled = options.field;
+    garden.meadow.flat = options.flat;
+    garden.meadow.grid = options.grid;
+    garden.meadow.zoom = options.zoom > 0 ? float(options.zoom) : options.flat ? .08f : 1.f;
+    garden.meadow.room = options.room;
+    garden.meadow.moisture = options.moisture;
+    garden.meadow.view.centre.x = options.centre;
+    garden.meadow.view.grass = options.grass;
+    if (!options.library.empty()) {
+        garden.meadow.open(options.library);
+    }
+    if (options.field) {
+        garden.meadow.prepare(studio);
+    }
     garden.axes = options.axes;
     garden.sectors = options.limits;
     garden.focus = options.focus;
@@ -177,6 +230,15 @@ int main(int argc, char** argv) {
         studio.open(options.source);
         if (options.benchmark) {
             std::cout << "Load and resolve four panels (ms) " << (SDL_GetTicksNS() - start) * 1e-6 << "\n";
+        }
+        if (!options.exportLibrary.empty()) {
+            nursery::Meadow meadow;
+            meadow.examples = prkos::platform::assetRoot() / "vegetation";
+            meadow.prepare(studio);
+            nursery::veg::exportLibrary(meadow.library, options.exportLibrary);
+            if (options.capture.empty()) {
+                return 0;
+            }
         }
         if (!options.output.empty()) {
             studio.exportSelected(options.output);
