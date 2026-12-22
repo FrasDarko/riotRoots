@@ -1,6 +1,6 @@
 #include "prkos/core/id.hpp"
 #include "prkos/core/localSeed.hpp"
-#include "prkos/procgen/vegetation/plant.hpp"
+#include "prkos/procgen/vegetation/field.hpp"
 #include <algorithm>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -88,6 +88,61 @@ void validate(const Species& s) {
     scales(s.scales, s.minScale, "adaptation.scales");
     scales(s.branchScales, 0, "adaptation.branchScales");
 }
+static Species parseSpecies(const Json& data) {
+    require(integer(data.at("schemaVersion"), "schemaVersion") == 4, "schemaVersion");
+    Species s;
+    s.id = data.at("speciesId").get<std::string>();
+    s.traitsVersion = integer(data.at("traitsVersion"), "traitsVersion");
+    const auto& seed = data.at("genomeSeed");
+    require(seed.is_number_integer() && seed >= 0 && seed <= UINT32_MAX, "genomeSeed");
+    s.seed = seed.get<std::uint32_t>();
+    const auto& stem = data.at("stem");
+    s.height = stem.at("heightM");
+    s.maxArc = stem.at("maxArcM");
+    s.radius = stem.at("radiusM");
+    s.minScale = stem.at("minScale");
+    s.curvature = stem.value("curvature", 1.);
+    const auto& leaves = data.at("leaves");
+    require(leaves.at("arrangement") == "alternate", "leaves.arrangement");
+    s.nodes = integer(leaves.at("nodes"), "leaves.nodes", 32);
+    s.leafLength = leaves.value("lengthM", s.leafLength);
+    s.leaf = leaves.value("colour", s.leaf);
+    const auto& flower = data.at("flower");
+    require(flower.at("required") == true, "flower.required");
+    s.petals = integer(flower.at("petals"), "flower.petals", 32);
+    s.flowerRadius = flower.value("radiusM", s.flowerRadius);
+    s.petal = flower.value("colour", s.petal);
+    const auto& a = data.at("adaptation");
+    s.variants.clear();
+    require(a.at("variants").is_array(), "adaptation.variants");
+    for (const auto& v : a.at("variants")) {
+        bool found = false;
+        for (auto shape : {Shape::Upright, Shape::Left, Shape::Right, Shape::Low}) {
+            if (v == name(shape)) {
+                s.variants.push_back(shape);
+                found = true;
+            }
+        }
+        require(found, "adaptation.variants " + v.dump());
+    }
+    s.scales = a.at("scales").get<std::vector<double>>();
+    s.branchScales = a.at("branchScales").get<std::vector<double>>();
+    s.optional = 0;
+    require(a.at("optionalNodes").is_array(), "adaptation.optionalNodes");
+    for (const auto& n : a.at("optionalNodes")) {
+        const int node = integer(n, "adaptation.optionalNodes", s.nodes);
+        require(node > 0, "adaptation.optionalNodes");
+        auto bit = 1u << (node - 1);
+        require(!(s.optional & bit), "adaptation.optionalNodes (duplicate)");
+        s.optional |= bit;
+    }
+    s.maxWindDeg = a.at("maxWindDeg");
+    s.margin = a.at("clearanceM");
+    s.lightOpt = a.at("lightOpt");
+    s.moistureOpt = a.at("moistureOpt");
+    validate(s);
+    return s;
+}
 Species load(const std::filesystem::path& path) {
     try {
         std::ifstream input(path);
@@ -95,64 +150,12 @@ Species load(const std::filesystem::path& path) {
             throw std::runtime_error("Cannot read species");
         }
         auto data = Json::parse(input);
-        require(integer(data.at("schemaVersion"), "schemaVersion") == 4, "schemaVersion");
-        Species s;
-        s.id = data.at("speciesId").get<std::string>();
-        s.traitsVersion = integer(data.at("traitsVersion"), "traitsVersion");
-        const auto& seed = data.at("genomeSeed");
-        require(seed.is_number_integer() && seed >= 0 && seed <= UINT32_MAX, "genomeSeed");
-        s.seed = seed.get<std::uint32_t>();
-        const auto& stem = data.at("stem");
-        s.height = stem.at("heightM");
-        s.maxArc = stem.at("maxArcM");
-        s.radius = stem.at("radiusM");
-        s.minScale = stem.at("minScale");
-        s.curvature = stem.value("curvature", 1.);
-        const auto& leaves = data.at("leaves");
-        require(leaves.at("arrangement") == "alternate", "leaves.arrangement");
-        s.nodes = integer(leaves.at("nodes"), "leaves.nodes", 32);
-        s.leafLength = leaves.value("lengthM", s.leafLength);
-        s.leaf = leaves.value("colour", s.leaf);
-        const auto& flower = data.at("flower");
-        require(flower.at("required") == true, "flower.required");
-        s.petals = integer(flower.at("petals"), "flower.petals", 32);
-        s.flowerRadius = flower.value("radiusM", s.flowerRadius);
-        s.petal = flower.value("colour", s.petal);
-        const auto& a = data.at("adaptation");
-        s.variants.clear();
-        require(a.at("variants").is_array(), "adaptation.variants");
-        for (const auto& v : a.at("variants")) {
-            bool found = false;
-            for (auto shape : {Shape::Upright, Shape::Left, Shape::Right, Shape::Low}) {
-                if (v == name(shape)) {
-                    s.variants.push_back(shape);
-                    found = true;
-                }
-            }
-            require(found, "adaptation.variants " + v.dump());
-        }
-        s.scales = a.at("scales").get<std::vector<double>>();
-        s.branchScales = a.at("branchScales").get<std::vector<double>>();
-        s.optional = 0;
-        require(a.at("optionalNodes").is_array(), "adaptation.optionalNodes");
-        for (const auto& n : a.at("optionalNodes")) {
-            const int node = integer(n, "adaptation.optionalNodes", s.nodes);
-            require(node > 0, "adaptation.optionalNodes");
-            auto bit = 1u << (node - 1);
-            require(!(s.optional & bit), "adaptation.optionalNodes (duplicate)");
-            s.optional |= bit;
-        }
-        s.maxWindDeg = a.at("maxWindDeg");
-        s.margin = a.at("clearanceM");
-        s.lightOpt = a.at("lightOpt");
-        s.moistureOpt = a.at("moistureOpt");
-        validate(s);
-        return s;
+        return parseSpecies(data);
     } catch (const std::exception& e) {
         throw std::runtime_error(path.string() + " - " + e.what());
     }
 }
-void save(const Species& s, const std::filesystem::path& path) {
+static Json traits(const Species& s) {
     validate(s);
     Json variants = Json::array(), nodes = Json::array();
     for (auto shape : s.variants) {
@@ -163,35 +166,45 @@ void save(const Species& s, const std::filesystem::path& path) {
             nodes.push_back(i + 1);
         }
     }
-    write(
-        path,
-        {{"schemaVersion", 4},
-         {"speciesId", s.id},
-         {"traitsVersion", s.traitsVersion},
-         {"genomeSeed", s.seed},
-         {"stem",
-          {{"heightM", s.height},
-           {"maxArcM", s.maxArc},
-           {"radiusM", s.radius},
-           {"minScale", s.minScale},
-           {"curvature", s.curvature}}},
-         {"leaves",
-          {{"arrangement", "alternate"}, {"nodes", s.nodes}, {"lengthM", s.leafLength}, {"colour", s.leaf}}},
-         {"flower",
-          {{"required", true}, {"petals", s.petals}, {"radiusM", s.flowerRadius}, {"colour", s.petal}}},
-         {"adaptation",
-          {{"variants", variants},
-           {"optionalNodes", nodes},
-           {"scales", s.scales},
-           {"branchScales", s.branchScales},
-           {"maxWindDeg", s.maxWindDeg},
-           {"clearanceM", s.margin},
-           {"lightOpt", s.lightOpt},
-           {"moistureOpt", s.moistureOpt}}}});
+    return Json{
+        {"schemaVersion", 4},
+        {"speciesId", s.id},
+        {"traitsVersion", s.traitsVersion},
+        {"genomeSeed", s.seed},
+        {"stem",
+         {{"heightM", s.height},
+          {"maxArcM", s.maxArc},
+          {"radiusM", s.radius},
+          {"minScale", s.minScale},
+          {"curvature", s.curvature}}},
+        {"leaves",
+         {{"arrangement", "alternate"}, {"nodes", s.nodes}, {"lengthM", s.leafLength}, {"colour", s.leaf}}},
+        {"flower",
+         {{"required", true}, {"petals", s.petals}, {"radiusM", s.flowerRadius}, {"colour", s.petal}}},
+        {"adaptation",
+         {{"variants", variants},
+          {"optionalNodes", nodes},
+          {"scales", s.scales},
+          {"branchScales", s.branchScales},
+          {"maxWindDeg", s.maxWindDeg},
+          {"clearanceM", s.margin},
+          {"lightOpt", s.lightOpt},
+          {"moistureOpt", s.moistureOpt}}}};
 }
-void exportForm(const Species& s, const Form& f, const Mesh& mesh, const std::filesystem::path& path) {
+void save(const Species& s, const std::filesystem::path& path) {
+    write(path, traits(s));
+}
+static Json triangles(const Mesh& mesh) {
+    Json vertices = Json::array();
+    for (const auto& v : mesh) {
+        vertices.push_back(
+            {v.arc, v.segment, v.x, v.y, v.start, v.end, v.phase, v.group, v.colour, v.normal, v.uv});
+    }
+    return vertices;
+}
+static Json modelData(const Species& s, const Form& f, const Mesh& mesh) {
     validate(s);
-    Json axis = Json::array(), branches = Json::array(), vertices = Json::array();
+    Json axis = Json::array(), branches = Json::array();
     for (size_t i = 0; i < f.axis.size(); ++i) {
         axis.push_back({f.axis[i].x, f.axis[i].y, f.arc[i]});
     }
@@ -203,27 +216,139 @@ void exportForm(const Species& s, const Form& f, const Mesh& mesh, const std::fi
                             {"reachM", {b.reach.x, b.reach.y}},
                             {"phase", b.phase}});
     }
-    for (const auto& v : mesh) {
-        vertices.push_back(
-            {v.arc, v.segment, v.x, v.y, v.start, v.end, v.phase, v.group, v.colour, v.normal, v.uv});
+    return Json{{"format", "prkos.flower"},
+                {"version", 1},
+                {"generator", generatorVersion},
+                {"speciesId", s.id},
+                {"genomeSeed", s.seed},
+                {"genotypeKey", genotype(s)},
+                {"traitsVersion", s.traitsVersion},
+                {"meshId", f.meshId},
+                {"variant", name(f.shape)},
+                {"scale", f.scale},
+                {"axisXYArcM", axis},
+                {"up", "+Y"},
+                {"bendRad", {f.left, f.right}},
+                {"stemRadiusM", f.radius},
+                {"flowerRadiusM", f.flowerRadius},
+                {"branches", branches},
+                {"layout", "arcM segment dx dy start end phase group rgb normal uv"},
+                {"triangles", triangles(mesh)}};
+}
+void exportForm(const Species& s, const Form& f, const Mesh& mesh, const std::filesystem::path& path) {
+    write(path, modelData(s, f, mesh));
+}
+void exportLibrary(const Library& library, const std::filesystem::path& path) {
+    Json models = Json::array();
+    for (const auto& model : library.flowers) {
+        auto data = modelData(model.species, model.form, model.near);
+        data["traits"] = traits(model.species);
+        data["reducedTriangles"] = triangles(model.far);
+        data["reachM"] = model.radius;
+        models.push_back(std::move(data));
     }
-    write(path, {{"format", "prkos.flower"},
+    write(path, {{"format", "prkos.vegetation"},
                  {"version", 1},
                  {"generator", generatorVersion},
-                 {"speciesId", s.id},
-                 {"genomeSeed", s.seed},
-                 {"genotypeKey", genotype(s)},
-                 {"traitsVersion", s.traitsVersion},
-                 {"meshId", f.meshId},
-                 {"variant", name(f.shape)},
-                 {"scale", f.scale},
-                 {"axisXYArcM", axis},
-                 {"up", "+Y"},
-                 {"bendRad", {f.left, f.right}},
-                 {"stemRadiusM", f.radius},
-                 {"flowerRadiusM", f.flowerRadius},
-                 {"branches", branches},
-                 {"layout", "arcM segment dx dy start end phase group rgb normal uv"},
-                 {"triangles", vertices}});
+                 {"grass",
+                  {{"heightM", library.grassHeight},
+                   {"flexibility", library.flexibility},
+                   {"bladesPerTuft", 10},
+                   {"rows", {0, .5, 1}},
+                   {"bendWeights", {0, .3, 1}}}},
+                 {"models", models}});
+}
+static Mesh readMesh(const Json& data, const Form& f) {
+    require(data.is_array() && !data.empty() && data.size() % 3 == 0 && data.size() <= 100000, "triangles");
+    Mesh mesh;
+    mesh.reserve(data.size());
+    for (const auto& a : data) {
+        require(a.is_array() && a.size() == 11, "vertex");
+        Vertex v{a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10]};
+        require(v.arc >= 0 && v.arc <= float(f.arc.back()) && v.segment >= 0 && v.segment <= 3 &&
+                    v.segment == std::floor(v.segment) && std::abs(v.x) <= 10 && std::abs(v.y) <= 10 &&
+                    v.start >= 0 && v.start < v.end && v.end <= 1 && std::abs(v.phase) < 100 &&
+                    v.group >= 0 && v.group <= 33,
+                "binding");
+        for (float c : v.colour) {
+            require(c >= 0 && c <= 1, "colour");
+        }
+        for (float n : v.normal) {
+            require(std::abs(n) <= 1, "normal");
+        }
+        for (float u : v.uv) {
+            require(std::abs(u) <= 1, "uv");
+        }
+        mesh.push_back(v);
+    }
+    return mesh;
+}
+Library loadLibrary(const std::filesystem::path& path) {
+    std::ifstream input(path);
+    if (!input) {
+        throw std::runtime_error("Cannot read library " + path.string());
+    }
+    auto data = Json::parse(input);
+    require(data.at("format") == "prkos.vegetation" && data.at("version") == 1 &&
+                data.at("generator") == generatorVersion && data.at("models").is_array(),
+            "library version");
+    Library library;
+    const auto& grass = data.at("grass");
+    library.grassHeight = grass.at("heightM");
+    library.flexibility = grass.at("flexibility");
+    require(library.grassHeight >= .05 && library.grassHeight <= 1 && library.flexibility >= 0 &&
+                library.flexibility <= 1 && grass.at("bladesPerTuft") == 10 &&
+                grass.at("rows") == Json::array({0, .5, 1}) &&
+                grass.at("bendWeights") == Json::array({0, .3, 1}),
+            "grass profile");
+    for (const auto& item : data.at("models")) {
+        Model m;
+        m.species = parseSpecies(item.at("traits"));
+        auto& f = m.form;
+        require(item.at("speciesId") == m.species.id && item.at("genomeSeed") == m.species.seed &&
+                    item.at("genotypeKey") == genotype(m.species) && item.at("up") == "+Y" &&
+                    item.at("version") == 1 && item.at("generator") == generatorVersion &&
+                    item.at("format") == "prkos.flower",
+                "identity");
+        f.meshId = item.at("meshId");
+        auto variant = std::find_if(m.species.variants.begin(), m.species.variants.end(),
+                                    [&](Shape shape) { return name(shape) == item.at("variant"); });
+        require(variant != m.species.variants.end(), "variant");
+        f.shape = *variant;
+        f.scale = item.at("scale");
+        f.left = item.at("bendRad").at(0);
+        f.right = item.at("bendRad").at(1);
+        f.radius = item.at("stemRadiusM");
+        f.flowerRadius = item.at("flowerRadiusM");
+        const auto& axis = item.at("axisXYArcM");
+        require(axis.size() == 5 && f.scale > 0 && f.scale <= 1 && f.left >= 0 && f.left <= 1.1 &&
+                    f.right >= 0 && f.right <= 1.1,
+                "axis");
+        for (int i = 0; i < 5; ++i) {
+            const auto& joint = axis.at(i);
+            f.axis[i] = {joint.at(0), joint.at(1)};
+            f.arc[i] = joint.at(2);
+            require(i == 0 ? f.arc[i] == 0 && f.axis[i] == Vec2{}
+                           : f.arc[i] > f.arc[i - 1] && f.arc[i] <= 20 &&
+                                 std::abs(math::length(f.axis[i] - f.axis[i - 1]) -
+                                          (f.arc[i] - f.arc[i - 1])) < 1e-6,
+                    "arc");
+        }
+        for (const auto& b : item.at("branches")) {
+            const auto& reach = b.at("reachM");
+            f.branches.push_back({integer(b.at("node"), "node", 32),
+                                  b.at("arcM"),
+                                  b.at("scale"),
+                                  b.at("turnRad"),
+                                  b.at("phase"),
+                                  {reach.at(0), reach.at(1)}});
+        }
+        m.radius = item.at("reachM");
+        require(m.radius >= f.arc.back() && m.radius <= 32, "reachM");
+        m.near = readMesh(item.at("triangles"), f);
+        m.far = readMesh(item.at("reducedTriangles"), f);
+        library.flowers.push_back(std::move(m));
+    }
+    return library;
 }
 } // namespace prkos::vegetation

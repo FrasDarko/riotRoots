@@ -1,77 +1,81 @@
-// Cost of three CPU reference layouts along the same 100 m line. This isolates
-// sampling and deformation from the separate question of fragment coverage.
+// Fixed 100 m support. Separate CPU recording from wall time through GPU completion.
+#include "prkos/platform/graphicsDevice.hpp"
+#include "prkos/platform/window.hpp"
+#include "prkos/render/field.hpp"
 #include "prkos/sokrat/samples.hpp"
-#include <algorithm>
-#include <chrono>
-#include <cmath>
 #include <iostream>
-#include <stdexcept>
-#include <vector>
 
 namespace {
-struct Root {
-    double x, phase;
-};
-struct Point {
-    double x, y;
-};
-struct Field {
-    const char* name;
-    int count, bladesPerRoot;
-    double spacing;
-    int triangles;
-};
-
-void run(Field field) {
-    std::vector<Root> roots;
-    for (int i = 0; i < field.count; ++i) {
-        double x = (i + (field.bladesPerRoot ? .5 : 0)) * field.spacing;
-        roots.push_back({x, .35 * x});
-    }
-    const int perRoot = field.bladesPerRoot ? 3 * field.bladesPerRoot : 3;
-    std::vector<Point> vertices(perRoot * roots.size());
-    prkos::sokrat::Samples samples(600);
-    double checksum = 0;
-    for (int frame = 0; frame < 720; ++frame) {
-        const auto start = std::chrono::steady_clock::now();
-        const double seconds = frame / 60.;
-        const double front = seconds * 10;
-        size_t next = 0;
-        for (auto root : roots) {
-            const auto height = .25 * std::clamp(front - root.x, 0., 1.);
-            const double wind = .45 * std::sin(root.phase - 2.2 * seconds);
-            if (field.bladesPerRoot == 0) {
-                vertices[next++] = {root.x, 0};
-                vertices[next++] = {root.x + height * wind * .3, height * std::sqrt(.25 - .09 * wind * wind)};
-                vertices[next++] = {root.x + height * wind, height * std::sqrt(1 - wind * wind)};
-            } else {
-                for (int j = 0; j < field.bladesPerRoot; ++j) {
-                    const double x = root.x + (double(j) + .5 - .5 * field.bladesPerRoot) * .01;
-                    vertices[next++] = {x - .005, 0};
-                    vertices[next++] = {x + .005, 0};
-                    vertices[next++] = {x + height * wind, height * std::sqrt(1 - wind * wind)};
-                }
-            }
+namespace veg = prkos::vegetation;
+using namespace prkos::platform;
+void measure(GraphicsDevice& device, prkos::paint::FieldRenderer& pass, const veg::Field& field, double scale,
+             veg::Grass mode, const char* name, bool growing) {
+    veg::View view;
+    view.width = 1920;
+    view.height = 1080;
+    view.scale = scale;
+    view.soil = false;
+    view.grass = mode;
+    view.grassEnabled = mode != veg::Grass::Automatic;
+    prkos::sokrat::Samples cpu(600), total(600);
+    size_t maxUniforms = 0, maxTriangles = 0, maxDraws = 0;
+    for (int i = 0; i < 720; ++i) {
+        double progress = std::max(0, i - 120) / 599.;
+        view.frame.seconds = i / 60.;
+        view.frame.growth = growing ? progress : 1.;
+        view.frame.wind = .8;
+        view.contacts[0] = {{100 * progress, 0}, 1.6, .65};
+        if (scale > 20) {
+            view.centre.x = 10 + 80 * progress;
         }
-        auto elapsed = std::chrono::steady_clock::now() - start;
-        if (frame >= 120) {
-            samples.add(std::chrono::duration<double, std::micro>(elapsed).count());
-        }
-        for (auto v : vertices) {
-            checksum += v.y + v.x;
+        auto start = SDL_GetTicksNS();
+        pass.draw(field, view);
+        auto submitted = SDL_GetTicksNS();
+        checkSdl(SDL_WaitForGPUIdle(device.gpu()), "Wait for grass draw");
+        auto done = SDL_GetTicksNS();
+        if (i >= 120) {
+            cpu.add((submitted - start) * 1e-6);
+            total.add((done - start) * 1e-6);
+            maxUniforms = std::max(maxUniforms, pass.stats().uniformBytes);
+            maxTriangles = std::max(maxTriangles, pass.stats().triangles);
+            maxDraws = std::max(maxDraws, pass.stats().draws);
         }
     }
-    if (!std::isfinite(checksum) || vertices.back().y <= 0) {
-        throw std::runtime_error("invalid grass geometry");
-    }
-    std::cout << field.name << "  roots " << roots.size() << "  vertices " << vertices.size()
-              << "  triangles " << field.triangles << "  CPU us median " << samples.percentile(.5) << "  p95 "
-              << samples.percentile(.95) << "  p99 " << samples.percentile(.99) << "  checksum " << checksum
-              << "\n";
+    std::cout << name << " " << (growing ? "growth" : "adult") << " " << scale << " px/m, calls " << maxDraws
+              << ", triangles " << maxTriangles << ", uniform bytes " << maxUniforms
+              << ", CPU submission p50 " << cpu.percentile(.5) << ", through GPU idle p50 "
+              << total.percentile(.5) << ", p95 " << total.percentile(.95) << ", p99 "
+              << total.percentile(.99) << ", max " << total.largest() << " ms\n";
 }
 } // namespace
 int main() {
-    run({"blades", 10000, 1, .01, 10000});
-    run({"tufts", 1000, 10, .1, 10000});
-    run({"strip", 401, 0, .25, 1600});
+    try {
+        VideoSession video;
+        Window window({.title = "Nursery grass probe", .width = 1920, .height = 1080, .hidden = true});
+        GraphicsDevice device(window.handle());
+        if (!device.gpu()) {
+            throw std::runtime_error("Hardware GPU required for grass measurements");
+        }
+        prkos::paint::FieldRenderer pass(device.gpu(), device.renderer(), assetRoot());
+        veg::Library library;
+        auto field = veg::plantField(library, veg::meadow(true));
+        pass.upload(library, field);
+        std::cout << "100 m, " << field.sourceCount << " blades, 1920x1080, no soil or shadows, static bytes "
+                  << pass.stats().staticBytes << ", 120 warm-up + 600 measured frames per run\n";
+        for (double scale : {19.2, 140., 320.}) {
+            for (bool growing : {false, true}) {
+                if (growing && scale > 20) {
+                    continue;
+                }
+                measure(device, pass, field, scale, veg::Grass::Automatic, "clear", growing);
+                measure(device, pass, field, scale, veg::Grass::Blades, "blades", growing);
+                measure(device, pass, field, scale, veg::Grass::Tufts, "tufts", growing);
+                measure(device, pass, field, scale, veg::Grass::Strip, "strip", growing);
+            }
+        }
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
 }

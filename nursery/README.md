@@ -1,6 +1,6 @@
-# Nursery 0.1
+# Nursery 0.2
 
-Nursery is the desktop workbench for the Prkos flower generator. Open the staged seed 241 example
+Nursery is the desktop workbench for the Prkos vegetation generator. Open the staged seed 241 example
 or use **Open** to pick the purple Aster example or enter a version 4 plant file path. The editor uses the shared toolkit and the engine's plant shaders.
 The studio and the generator work without a window.
 
@@ -10,7 +10,7 @@ From the workspace root with the usual [build dependencies](../docs/DEVELOPMENT.
 
 ```sh
 cmake --preset release
-cmake --build --preset release --target nursery nursery_tests
+cmake --build --preset release --target nursery nursery_tests nursery_field_tests nursery_field_gpu_tests
 ctest --preset release -R nursery
 build/release/bin/nursery
 ```
@@ -38,6 +38,27 @@ without a Vulkan device. Pass `--vulkan` to also allow a software Vulkan driver.
   white guide follows the resting stem, the amber guides show its two limits. Shadows are contact
   shadows at the root.
 
+## Field
+
+Open **Field** to see the current species and an Aster on a rolling meadow. Drag to pan, scroll to
+zoom and hold the right mouse button near a root to push plants on the ground plane. The Touch
+slider adds a second contact at the centre of the view. Wind, time and growth use the same timeline
+as the four plots. **Restart** sends a growth front along every surface.
+
+- **100 m flat** fits the reference support to the window and removes flowers and the two extra
+  planes. **Meadow** returns to the centre of the hills. **Cell borders** marks the ground plane
+  every 8 m. Turn off **Depth planes** to isolate the ground.
+- **Headroom** bounds growth on the ground plane. At 4 cm only the moss remains there. **Moisture**
+  changes the moss mask on every surface. Release a slider to rebuild the field on a worker.
+- Choose **Blades**, **Tufts** or **Strip** to compare representations. **Automatic** selects them
+  independently per plane. The frame panel counts source blades in submitted patches, including
+  the culling margin. Triangle and call counts cover the entire field pass including soil.
+- In Field, **Export** writes a versioned `prkos.vegetation` library with the current open-ground
+  species, the Aster example when distinct, both mesh resolutions, animation bindings and the
+  grass profile. **Open** loads that library. **Reset** returns to edited species and default field
+  controls. Use the other tabs for individual species files and selected-form exports.
+- The software preview uses simplified flowers, grass and moss. GPU measurements require Vulkan.
+
 ## Repeat a view
 
 ```sh
@@ -45,20 +66,27 @@ build/release/bin/nursery --open assets/vegetation/flower.plant.json --panel C -
 build/release/bin/nursery --panel C --focus --inspect --limits --axes --time 2 --growth .63 --capture test.png
 SDL_VIDEODRIVER=dummy build/release/bin/nursery --variants --capture variants.png
 SDL_VIDEODRIVER=offscreen build/release/bin/nursery --vulkan --forms --capture forms.png
+build/release/bin/nursery --export-library meadow.library.json
+build/release/bin/nursery --library meadow.library.json --time 2 --growth 1 --capture field.png
+build/release/bin/nursery --field --camera 51 --zoom 2.2 --headroom .3 --moisture .8
+build/release/bin/nursery --flat --grass strip --cells --growth .5 --capture strip.png
 ```
 
 The export command can run without a display. PNG captures use a hidden window and fixed animation
 inputs. Other controls include `--panel A` through `--panel D`, `--habitat`, `--depth` in metres,
 `--wind` from -1 to 1 and `--touch` in degrees from -60 to 60.
 
-Version 0.1 handles one flower family on local, flat test sites with rectangular obstacles. The
-derived format belongs to this prototype. Foundry placement, gameplay, population streaming and
-automatic sampling of real terrain are outside this version.
+Field uses repeatable test contours. Foundry placement, gameplay, population streaming and live
+sampling of level terrain are outside this version.
 
 Use `nursery --benchmark` for a hidden 1920 × 1080 editor run with 120 warm-up frames and 600
 measurements at a fixed animation step. The reported wall time includes UI and presentation. GPU
 pass time and the cost of the scene in a game must be measured separately.
 
-With `PRKOS_BUILD_PROBES` enabled, `build/release/bin/nursery_grass_probe` compares CPU deformation of
-single blades, groups of ten and a three-row strip on a flat 100 m line under a shared gust and growth
-front. It measures the geometry calculation only. It cannot predict GPU draw time or overdraw.
+With `PRKOS_BUILD_PROBES` enabled, build and run `nursery_grass_probe` on a hardware GPU. It
+compares 10,000 blades, 1,000 ten-blade tufts and a 400-interval strip. The 1920 × 1080 pass runs
+without soil, shadows, UI or presentation. Each run warms up for 120 frames and measures 600.
+A clear-only run gives a baseline. The wide view includes a growth sweep. Medium and close views
+pan over mature plants. All representations share the same camera, wind, contact and timing inputs.
+CPU time ends at submission. The second timer includes submission and the wait for GPU completion.
+Neither timer isolates GPU execution alone.

@@ -135,7 +135,9 @@ struct Plot {
 };
 } // namespace
 Garden::Garden(SDL_GPUDevice* device, SDL_Renderer* renderer, const std::filesystem::path& assets) {
+    meadow.examples = assets / "vegetation";
     if (device) {
+        meadow.renderer = std::make_unique<prkos::paint::FieldRenderer>(device, renderer, assets);
         for (auto& p : previews) {
             p = std::make_unique<prkos::paint::PlantPreview>(device, renderer, assets);
         }

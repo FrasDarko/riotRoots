@@ -33,3 +33,31 @@ Keep the mesh until its inputs change. Per frame, `animate` supplies joint trans
 The renderer applies them to static buffers with `plant.vert`. The CPU reference `deform` is used in
 the software preview and tests. The derived file from `exportForm` is a triangle list with three
 consecutive vertices per face. Its layout field names the vertex attributes in order.
+
+## Vegetation fields
+
+`field.hpp` separates reusable meshes from placements. `makeLibrary` resolves open-ground forms,
+then builds full and reduced meshes with common joints. `exportLibrary` writes format version 1
+of `prkos.vegetation`. `loadLibrary` checks the format, generator, species, bindings, grass profile
+and triangle data. A library contains no camera, terrain or runtime state.
+
+```cpp
+auto library = veg::loadLibrary("meadow.library.json");
+auto surfaces = veg::meadow();
+auto field = veg::plantField(library, surfaces);
+veg::View camera;
+auto visible = veg::select(field, camera);
+```
+
+Supply one left-to-right polyline per uninterrupted support, in world metres with positive Y down.
+Each knot gives the available height. Start another surface at a gap, owner or depth change.
+Variation uses the seed, owner, surface and plane. The arc coordinate runs continuously across
+8 m cells. Shared strip sections carry three grass rows plus a soil endpoint. The moss atlas stores
+128 × 128 R8 texels per 8 m of arc with identical boundary samples. Each field fits at most 4,096
+pages. The reference scene keeps all three grass representations resident for instant comparison.
+
+Keep one view per camera. Selection visits indexed cells within the view expanded for adult reach.
+The ground, back and front scales are 1, 0.64 and 1.18. Nominal grass heights below 15 pixels use
+strips, from 15 to 80 use tufts and above that use blades. Flower prototypes switch at 80 pixels.
+Thresholds use 10% hysteresis. Four radial contacts share world space with the wind and act only
+on the matching plane. Growth uses the original surface arc, independent of the selected mesh.

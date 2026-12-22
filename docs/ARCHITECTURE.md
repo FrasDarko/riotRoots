@@ -31,7 +31,7 @@ The workspace holds six products. Each one only knows what is below it.
   like Foundry) is the workbench of Aether effects. It edits the effect files the engine's `aether`
   module loads and runs them on that module; it holds none of its rules.
 
-- **Nursery** edits and previews flowers on the engine’s vegetation module and the toolkit.
+- **Nursery** edits flowers and previews vegetation with the engine and toolkit.
 
 Foundry and the game never include each other; nothing includes Puppetworks, MichelsonMorley or Nursery. What
 all need lives in the engine, and what only the tools need (Dear ImGui and widgets) in `toolkit/`.
@@ -221,9 +221,11 @@ the game's renderer are not connected, and the window says so where they would b
 
 ## Nursery
 
-[Nursery](../nursery/README.md) uses the engine's vegetation generator, the plant preview in
-`render` and the shared toolkit. Its `studio` keeps four headless experiments. The panels edit
-parameters and the view draws the selected comparison. Species descriptions live in `assets/vegetation`.
+[Nursery](../nursery/README.md) uses the engine's vegetation generator, the plant and field passes
+in `render` and the shared toolkit. Its `studio` keeps four headless experiments. The panels edit
+parameters. The field view sends immutable inputs to a worker and uploads the result on the video
+thread. Species descriptions live in `assets/vegetation`. The engine owns the derived library format,
+spatial index, surface sampling and choice of representation.
 
 ## Assets
 

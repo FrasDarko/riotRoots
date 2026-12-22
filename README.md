@@ -9,7 +9,7 @@ characters are tuned in.
 | [foundry/](foundry/) | **Foundry** — the level editor. The designer draws the terrain's curves and rough building shapes; the engine generates rock, buildings and detail from them. |
 | [seedAndSprocket/](seedAndSprocket/) | **Seed & Sprocket** — the game, built on the engine, playing levels saved by Foundry. |
 | [puppetworks/](puppetworks/) | **Puppetworks** — the character workbench: every movement and animation on a test course that can be edited, graphs and sliders for every parameter, a rig viewer. |
-| [nursery/](nursery/) | **Nursery** — procedural flowers, habitat comparison, growth and wind preview. |
+| [nursery/](nursery/) | **Nursery** — procedural flowers, habitat comparison and a meadow with grass, moss and wind. |
 | [toolkit/](toolkit/) | What the desktop tools share: the Dear ImGui lifetime, a graph editor, parameter panels. |
 | [assets/](assets/) | All media: levels, materials, characters' skins, courses, seed kinds, licences. |
 | [docs/](docs/) | Architecture, workflow, standards, performance. |

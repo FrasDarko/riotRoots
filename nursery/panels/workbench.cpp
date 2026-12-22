@@ -160,15 +160,29 @@ void inspect(const Studio& st) {
     }
 }
 } // namespace
-void Workbench::files(Studio& studio) {
+void Workbench::files(Studio& studio, Meadow& meadow) {
     constexpr const char* actions[] = {"Open", "Save as", "Export"};
     for (int i = 0; i < 3; ++i) {
         ImGui::SameLine();
+        if (meadow.enabled && i == 1) {
+            if (button("Reset", 82)) {
+                meadow.imported = false;
+                meadow.invalidate();
+                meadow.zoom = meadow.flat ? .08f : 1.f;
+                meadow.view = veg::View{};
+                meadow.room = 4;
+                meadow.moisture = .75;
+                notice.clear();
+            }
+            continue;
+        }
         if (button(actions[i], 82, i == 2)) {
             operation = i;
-            const auto suggested = i == 0 ? source
-                                          : std::filesystem::current_path() /
-                                                (i == 1 ? "flower.plant.json" : "flower.mesh.json");
+            const auto suggested = i == 0 && !meadow.enabled ? source
+                                                             : std::filesystem::current_path() /
+                                                                   (i == 1           ? "flower.plant.json"
+                                                                    : meadow.enabled ? "meadow.library.json"
+                                                                                     : "flower.mesh.json");
             std::snprintf(path, sizeof(path), "%s", suggested.string().c_str());
             notice.clear();
             overwrite = false;
@@ -176,9 +190,10 @@ void Workbench::files(Studio& studio) {
         }
     }
     if (ImGui::BeginPopupModal("Plant file", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted(operation == 2 ? "Export selected form and mesh"
-                                              : "Flower species (.plant.json)");
-        if (operation == 0) {
+        ImGui::TextUnformatted(meadow.enabled && operation != 1 ? "Vegetation library (.library.json)"
+                               : operation == 2                 ? "Export selected form and mesh"
+                                                                : "Flower species (.plant.json)");
+        if (operation == 0 && !meadow.enabled) {
             ImGui::TextColored(subtle, "Examples");
             ImGui::SameLine();
             if (button("Seed 241", 110)) {
@@ -205,13 +220,22 @@ void Workbench::files(Studio& studio) {
                     notice = "This file already exists.";
                 } else {
                     if (operation == 0) {
-                        studio.open(path);
+                        if (meadow.enabled) {
+                            meadow.open(path);
+                        } else {
+                            studio.open(path);
+                        }
                     } else if (operation == 1) {
                         veg::save(studio.species, path);
                     } else {
-                        studio.exportSelected(path);
+                        if (meadow.enabled) {
+                            meadow.prepare(studio);
+                            veg::exportLibrary(meadow.library, path);
+                        } else {
+                            studio.exportSelected(path);
+                        }
                     }
-                    if (operation != 2) {
+                    if (operation != 2 && !meadow.enabled) {
                         source = path;
                     }
                     notice = std::string(operation == 0   ? "Opened "
@@ -257,60 +281,153 @@ void Workbench::draw(Studio& st, Garden& garden, ImFont* title) {
     ImGui::TextColored(mint, "Nursery");
     ImGui::PopFont();
     ImGui::SameLine();
-    ImGui::TextColored(subtle, "0.1");
-    ImGui::SameLine(330);
+    ImGui::TextColored(subtle, "0.2");
+    ImGui::SameLine(232);
+    auto& meadow = garden.meadow;
     constexpr const char* labels[] = {"Same genotype", "Four forms", "Seed variants"};
     for (int i = 0; i < 3; ++i) {
         if (i) {
             ImGui::SameLine();
         }
-        if (button(labels[i], i == 0 ? 138 : 113, st.mode == Mode(i)) && st.mode != Mode(i)) {
+        if (button(labels[i], i == 0 ? 138 : 113, !meadow.enabled && st.mode == Mode(i))) {
+            meadow.enabled = false;
             st.mode = Mode(i);
             st.rebuild();
         }
     }
+    ImGui::SameLine();
+    if (button("Field", 76, meadow.enabled)) {
+        meadow.enabled = true;
+    }
     ImGui::SameLine(ImGui::GetWindowWidth() - 288);
     ImGui::Dummy({0, 0});
-    files(st);
+    files(st, meadow);
     ImGui::Spacing();
     auto size = ImGui::GetContentRegionAvail();
     float height = size.y - 90;
     ImGui::BeginChild("Controls", {310, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
-    for (int i = 0; i < 3; ++i) {
-        if (i) {
-            ImGui::SameLine();
+    if (meadow.enabled) {
+        auto& v = meadow.view;
+        section("Terrain");
+        if (button("Meadow", 137, !meadow.flat)) {
+            meadow.flat = false;
+            meadow.zoom = 1;
+            v.centre.x = 50;
         }
-        if (button(i == 0 ? "Species" : i == 1 ? "Habitat" : "Inspect", 86, tab == i)) {
-            tab = i;
+        ImGui::SameLine();
+        if (button("100 m flat", 137, meadow.flat)) {
+            meadow.flat = true;
+            meadow.zoom = .08f;
+            v.centre.x = 50;
         }
+        slider("Camera X", v.centre.x, 0, 100, "%.1f m");
+        ImGui::Checkbox("Cell borders", &meadow.grid);
+        ImGui::SameLine(150);
+        ImGui::Checkbox("Depth planes", &v.layers);
+        section("Vegetation");
+        auto profile = [&](const char* label, double& value, double low, double high, const char* format) {
+            bool changed = slider(label, value, low, high, format);
+            if ((changed && !ImGui::IsItemActive()) || ImGui::IsItemDeactivatedAfterEdit()) {
+                meadow.invalidate();
+            }
+        };
+        profile("Headroom", meadow.room, 0, 4, "%.2f m");
+        profile("Moisture", meadow.moisture, 0, 1, "%.2f");
+        ImGui::Checkbox("Grass", &v.grassEnabled);
+        ImGui::SameLine(150);
+        ImGui::BeginDisabled(!v.soil);
+        ImGui::Checkbox("Moss", &v.moss);
+        ImGui::EndDisabled();
+        ImGui::BeginDisabled(meadow.flat);
+        ImGui::Checkbox("Flowers", &v.flowers);
+        ImGui::EndDisabled();
+        ImGui::SameLine(150);
+        ImGui::Checkbox("Soil", &v.soil);
+        section("Grass geometry");
+        constexpr const char* modes[] = {"Automatic", "Blades", "Tufts", "Strip"};
+        for (int i = 0; i < 4; ++i) {
+            if (i % 2) {
+                ImGui::SameLine();
+            }
+            if (button(modes[i], 137, v.grass == veg::Grass(i))) {
+                v.grass = veg::Grass(i);
+            }
+        }
+        section("Frame");
+        ImGui::Text("Ground          %s",
+                    modes[int(v.grass == veg::Grass::Automatic ? v.previous[1] : v.grass)]);
+        ImGui::Text("Patches         %zu", meadow.visited);
+        ImGui::Text("Blade samples   %zu / %zu", meadow.sources, meadow.field.sourceCount);
+        if (meadow.renderer) {
+            ImGui::Text("Draw calls      %zu", meadow.draws);
+            ImGui::Text("Triangles       %zu", meadow.triangles);
+            ImGui::Text("GPU buffers     %.2f MiB", meadow.bytes / 1048576.);
+        } else {
+            ImGui::TextColored(subtle, "Software preview");
+        }
+        section("Plant library");
+        ImGui::TextColored(subtle, "%s", meadow.imported ? "Imported library" : "Current species + examples");
+        for (const auto& model : meadow.library.flowers) {
+            ImGui::TextWrapped("%s", model.species.id.c_str());
+        }
+        if (meadow.imported && button("Use edited species", -1)) {
+            meadow.imported = false;
+            meadow.invalidate();
+        }
+    } else {
+        for (int i = 0; i < 3; ++i) {
+            if (i) {
+                ImGui::SameLine();
+            }
+            if (button(i == 0 ? "Species" : i == 1 ? "Habitat" : "Inspect", 86, tab == i)) {
+                tab = i;
+            }
+        }
+        bool changed = false;
+        if (tab == 0) {
+            changed = anatomy(st);
+        }
+        if (tab == 1) {
+            changed = habitat(st);
+        }
+        if (tab == 2) {
+            inspect(st);
+        }
+        if (changed) {
+            st.rebuild();
+            notice.clear();
+        }
+        section("Overlays");
+        ImGui::Checkbox("Axes", &garden.axes);
+        ImGui::SameLine(139);
+        ImGui::Checkbox("Capsules", &garden.capsules);
+        ImGui::Checkbox("Bend limits", &garden.sectors);
+        ImGui::SameLine(139);
+        ImGui::Checkbox("Grid", &garden.grid);
+        ImGui::Checkbox("Shadow", &garden.shadow);
+        ImGui::SameLine(139);
+        ImGui::Checkbox("1.75 m figure", &garden.reference);
     }
-    bool changed = false;
-    if (tab == 0) {
-        changed = anatomy(st);
-    }
-    if (tab == 1) {
-        changed = habitat(st);
-    }
-    if (tab == 2) {
-        inspect(st);
-    }
-    if (changed) {
-        st.rebuild();
-        notice.clear();
-    }
-    section("Overlays");
-    ImGui::Checkbox("Axes", &garden.axes);
-    ImGui::SameLine(139);
-    ImGui::Checkbox("Capsules", &garden.capsules);
-    ImGui::Checkbox("Bend limits", &garden.sectors);
-    ImGui::SameLine(139);
-    ImGui::Checkbox("Grid", &garden.grid);
-    ImGui::Checkbox("Shadow", &garden.shadow);
-    ImGui::SameLine(139);
-    ImGui::Checkbox("1.75 m figure", &garden.reference);
     ImGui::EndChild();
     ImGui::SameLine(330);
-    garden.draw(st, ImGui::GetContentRegionAvail().x, height);
+    bool ready = false;
+    if (meadow.enabled) {
+        try {
+            ready = meadow.prepare(st, false);
+        } catch (const std::exception& e) {
+            notice = e.what();
+            meadow.enabled = false;
+        }
+    }
+    if (meadow.enabled && !ready) {
+        ImGui::GetWindowDrawList()->AddText(ImGui::GetCursorScreenPos(), ImGui::GetColorU32(mint),
+                                            "Preparing vegetation...");
+        ImGui::Dummy({ImGui::GetContentRegionAvail().x, height});
+    } else if (meadow.enabled) {
+        meadow.draw(st, ImGui::GetContentRegionAvail().x, height);
+    } else {
+        garden.draw(st, ImGui::GetContentRegionAvail().x, height);
+    }
     ImGui::Spacing();
     ImGui::Separator();
     if (button(st.paused ? "Play" : "Pause", 70)) {
@@ -344,7 +461,8 @@ void Workbench::draw(Studio& st, Garden& garden, ImFont* title) {
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(track * .55f);
-    ImGui::SliderFloat("Zoom", &garden.zoom, .5f, 2, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Zoom", meadow.enabled ? &meadow.zoom : &garden.zoom, meadow.enabled ? .08f : .5f,
+                       meadow.enabled ? 4.f : 2.f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
     float time = float(st.frame.seconds);
     ImGui::SetNextItemWidth(158);
     if (ImGui::DragFloat("Time", &time, .02f, 0, 3600, "%.2f s", ImGuiSliderFlags_AlwaysClamp)) {
@@ -355,7 +473,10 @@ void Workbench::draw(Studio& st, Garden& garden, ImFont* title) {
     ImGui::TextColored(
         subtle, "  %s    /    %s", backend.c_str(),
         notice.empty()
-            ? "Double-click a plot to focus or return. Hold the right mouse button to bend the plant."
+            ? meadow.enabled
+                  ? "Drag to pan. Scroll to zoom. Hold the right mouse button to bend plants on the ground "
+                    "plane."
+                  : "Double-click a plot to focus or return. Hold the right mouse button to bend the plant."
             : notice.c_str());
     ImGui::End();
 }

@@ -3,6 +3,7 @@
 #pragma once
 #include "prkos/render/plant.hpp"
 #include "studio/studio.hpp"
+#include "view/meadow.hpp"
 
 namespace nursery {
 class Garden {
@@ -12,6 +13,7 @@ public:
     bool axes = false, capsules = false, sectors = false, shadow = true, grid = true, focus = false,
          reference = false;
     float zoom = 1;
+    Meadow meadow;
 
 private:
     std::array<std::unique_ptr<prkos::paint::PlantPreview>, 4> previews;
