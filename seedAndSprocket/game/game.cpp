@@ -80,14 +80,19 @@ Game::Game(const Options& requested)
     SDL_Log("Arena of %d x %d cells ready in %.1f ms, %.2f MiB", levelArena.columns(), levelArena.rows(),
             levelArena.buildMs(), static_cast<double>(levelArena.bytes()) / (1024 * 1024));
 
-    // Skins: the batter's by name, the Crawler's the prototype's (its only one).
+    // Both skins are selected by folder id, independent of the order on disk.
     const int skin = wardrobe.indexOf(options.skin);
     if (skin < 0) {
         throw std::runtime_error("no batter skin '" + options.skin + "' in assets/characters/batter/skins");
     }
     wardrobe.choose(skin);
-    machines.choose(std::max(0, machines.indexOf("prototype")));
     if (session.crawlerCount() > 0) {
+        const int machine = machines.indexOf(options.crawlerSkin);
+        if (machine < 0) {
+            throw std::runtime_error("no Crawler skin '" + options.crawlerSkin +
+                                     "' in assets/characters/crawler/skins");
+        }
+        machines.choose(machine);
         machines.rebuild(session.crawler(0).rig());
     }
     for (const std::string* problem : {&wardrobe.problem(), &machines.problem()}) {
@@ -165,8 +170,8 @@ Game::Game(const Options& requested)
     look.stepShadowScale = options.features.shadowScale;
     look.nearBuildings = options.features.nearBuildings;
     look.shadowDetail = quality.shadows();
-    if (options.daySeconds > 0) {
-        day.emplace(options.daySeconds, options.dayStart);
+    if (!options.daySeconds || *options.daySeconds > 0) {
+        day.emplace(options.daySeconds.value_or(0), options.dayStart);
     }
     if (options.lamps) {
         lanterns.emplace(levelArena, session.batterCount() > 0

@@ -130,8 +130,11 @@ One page: what works, what is in progress, what is missing. Update it when that 
   not throw the pelvis back; and a pose that leaves the body, or jumps against it, is brought back to it.
 - Characters are 3D models that follow the rig. A skin is a folder
   (`assets/characters/<character>/skins/<skin>`) that holds a GLB or names a generator; the batter has
-  three (`design-b`, `protagonistica-b`, the generated `prototype`), and the Crawler, the bat and
-  the seed are generated (`procgen/figures`). Models are drawn in the level's light and cast and
+  three (`design-b`, `protagonistica-b`, the generated `prototype`). The Crawler defaults to `crawler-j`,
+  whose weathered enamel and brass share three embedded material maps. Its eyes glance around, tap
+  together and follow the predicted path. Springs and sliding pistons build on the GLB's keyed turn. The generated Crawler remains
+  available with `--crawler-skin prototype`. The bat and seed come from `procgen/figures`.
+  Models are drawn in the level's light and cast and
   take the sun's and the lamps' shadows.
 - The rules of play are a headless library (`seedAndSprocket/play`): any number of batters and
   Crawlers, each driven by a control source through input actions (keyboard, gamepad); seed kinds as
@@ -141,9 +144,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   the one drawn: floors within 4 cm of it, walls and ceilings without chips to catch on. Buildings are part of
   the level: characters walk on their floors, through their openings and tunnels and over their platforms
   (supports let them pass), and they look as in Foundry, set into the rock with their material and the traces
-  where they meet it (`prkos/runtime/buildingScene.hpp`), in the day's light and the lamps'. A day and a night pass
-  every minute (the sun and the moon go round and light the level, `prkos::paint::SkyLight`), lanterns
-  hang along the ground and the batter carries one.
+  where they meet it (`prkos/runtime/buildingScene.hpp`), in the day's light and the lamps'. Play starts in fixed
+  summer dawn light. The sun and moon move when `--day S` supplies a positive period. Lanterns hang
+  along the ground and the batter carries one.
 - Puppetworks, the character workbench: a Course page (the course edited with the mouse while
   playing, players and who drives what, panels of every tuning, the reaction test), a Rig page (poses,
   gaits, style, joint editor, self tests) and a Curves page (speed, jump and climb graphs with live

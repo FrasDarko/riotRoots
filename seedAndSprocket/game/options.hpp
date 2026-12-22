@@ -86,12 +86,13 @@ struct Options {
     int batters = 1;               ///< Batters in the session (the first is driven by the keyboard).
     int crawlers = 1;              ///< Crawlers in the session.
     std::string skin = "design-b"; ///< The batter's skin (a folder of assets/characters/batter/skins).
+    std::string crawlerSkin = "crawler-j"; ///< Folder under assets/characters/crawler/skins.
     bool demo = false; ///< A script plays the first source instead of the keys, at 60 frames a second.
-    /// How long a day lasts, seconds of play (DayCycle); zero: the level's own sun, standing still.
-    double daySeconds = 60;
+    /// No period freezes the summer dawn. An explicit zero selects the level's authored light.
+    std::optional<double> daySeconds;
     /// The hour play starts at, as a share of the day: 0 sunrise, .25 noon, .5 sunset, .75 midnight.
-    double dayStart = .1;
-    bool lamps = true; ///< Lanterns hang along the ground and the batter carries one (Lanterns).
+    double dayStart = .01; ///< A summer morning around 05:30, sun 3.6 degrees above the horizon.
+    bool lamps = true;     ///< Lanterns hang along the ground and the batter carries one (Lanterns).
     /// Wait for the GPU to finish each frame, so that the frame timings hold its work (a measurement).
     bool synchronize = false;
     /// Follow this camera route (Route::named) from `focus` on, or the characters where the route leads no

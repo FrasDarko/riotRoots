@@ -17,6 +17,8 @@ build/release/bin/seed-and-sprocket --target-fps 120 --least-detail half     # h
 build/release/bin/seed-and-sprocket --focus 22 42 16                         # free camera on the point (22, 42), showing 16 m across
 build/release/bin/seed-and-sprocket --spawn 31 14 --batters 2 --crawlers 2   # start at (31, 14) m; a second batter and Crawler for the first gamepad
 build/release/bin/seed-and-sprocket --skin protagonistica-b                  # another skin of the batter
+build/release/bin/seed-and-sprocket --crawler-skin prototype                 # the earlier generated Crawler
+build/release/bin/seed-and-sprocket --batters 0 --crawlers 1                 # drive Crawler J immediately
 build/release/bin/seed-and-sprocket --demo --frames 75 --hidden --capture a.png   # a scripted player: a pitch, a swing, a run, a jump
 build/release/bin/seed-and-sprocket --day 30 --day-start .75                 # a day and a night in 30 s, starting at midnight
 build/release/bin/seed-and-sprocket --day 0 --no-lamps                       # the level's own sun, standing still, and no lamps
@@ -28,8 +30,9 @@ You play a batter and a Crawler standing on the level's ground. The camera follo
 drives. Characters start at `--spawn`, otherwise at the start of the level's first walkable line; a click in
 the level moves the start of the one you drive (with F and a click you are anywhere in the level at once).
 
-A day and a night pass every minute (`--day`): the sun rises on the left, crosses the sky and sets on the
-right, then the moon does, and the light, its colour and the sky behind the level follow them. Six
+The game holds the light at summer dawn, around 05:30. The low sun on the left lights the horizon
+under a cooler sky. Use `--day-start F` to hold another hour, `--day S` for a moving day lasting S
+seconds or `--day 0` for the level's authored light. Six
 lanterns hang along the ground around where play starts, and the batter carries one in her left hand
 (`--no-lamps` takes them away). On a weak GPU both are expensive; see `docs/PERFORMANCE.md`.
 
@@ -53,6 +56,11 @@ corner with the frame rate what is lowered. `--without quality` fixes it.
 | mouse wheel, Q / E | zoom |
 | F3 | hide or show the frame rate (top left: frames a second, the time a frame takes, rock tiles in view that are late) |
 | Esc | quit |
+
+Crawler J is the default skin. Press Tab to drive it and change direction with A and D. The two
+lamps look around independently at rest, sometimes tapping their brims together. The stalks lag
+as the machine accelerates, and the eyes look ahead around corners onto walls and ceilings.
+The core brightens with speed.
 
 To jump with the Crawler, run along the ground until you are moving faster than a walk, then press
 jump. It carries its speed into the air. Holding jump through the landing does not start another jump.

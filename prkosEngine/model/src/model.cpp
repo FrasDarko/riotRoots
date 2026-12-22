@@ -21,6 +21,22 @@ Vec3 across(Vec3 n) {
 }
 } // namespace
 
+math::Quat Joint::rotationAt(double phase) const {
+    if (rotations.empty()) {
+        return {};
+    }
+    const auto right = std::lower_bound(rotations.begin(), rotations.end(), phase,
+                                        [](const RotationKey& key, double t) { return key.phase < t; });
+    if (right == rotations.begin()) {
+        return right->rotation;
+    }
+    if (right == rotations.end()) {
+        return rotations.back().rotation;
+    }
+    const auto& left = *(right - 1);
+    return math::slerp(left.rotation, right->rotation, (phase - left.phase) / (right->phase - left.phase));
+}
+
 int Model::findJoint(std::string_view wanted) const {
     for (std::size_t i = 0; i < joints.size(); ++i) {
         if (joints[i].name == wanted) {

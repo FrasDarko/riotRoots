@@ -428,6 +428,7 @@ void ModelPass::drawColour(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
                     constants[c] *= instance->tint[c];
                     constants[4 + c] = lightMode[c];
                 }
+                constants[11] = instance->glassGlow;
                 SDL_PushGPUFragmentUniformData(cmd, 0, constants.data(), sizeof(constants));
                 SDL_DrawGPUIndexedPrimitives(pass, part.indexCount, 1, part.firstIndex, 0, 0);
                 ++stats.draws;

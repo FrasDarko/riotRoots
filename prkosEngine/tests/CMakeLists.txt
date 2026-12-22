@@ -75,6 +75,7 @@ foreach(case rules terrain canyons caves tunnels single-building two-buildings b
 endforeach()
 add_test(NAME engine.model.gltf COMMAND model_tests "${assets}/characters/batter/skins/design-b/model.glb")
 add_test(NAME engine.character.skins COMMAND character_tests "${assets}")
+add_test(NAME engine.character.crawler-j COMMAND figure_skin_tests "${assets}" crawler-j)
 foreach(figure batter bat crawler seed)
     add_test(NAME engine.figures.${figure} COMMAND figures_tests ${figure})
 endforeach()

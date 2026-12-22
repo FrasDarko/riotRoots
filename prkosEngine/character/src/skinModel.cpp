@@ -65,7 +65,7 @@ model::Model withoutParts(const model::Model& in, const std::vector<std::string>
 
 model::Model skinModel(const SkinInfo& skin, const SkinSubject& subject) {
     if (skin.generator.empty()) {
-        model::Model loaded = model::loadGlb(skin.modelFile());
+        model::Model loaded = model::loadGlb(skin.modelFile(), skin.facing);
         return skin.hide.empty() ? loaded : withoutParts(loaded, skin.hide);
     }
     const auto needs = [&](const void* given, const char* what) {

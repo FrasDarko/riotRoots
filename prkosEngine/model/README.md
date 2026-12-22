@@ -36,5 +36,11 @@ the joint they hang from, or a joint `root` when they hang from none — so a mo
 has exactly one joint and is drawn like any other.
 
 Refused with a message naming the reason: external buffers or images, sparse accessors, primitives that
-are not triangle lists, required extensions, a second skin. Animations, morph targets, cameras and
-lights are ignored; vertex colours (`COLOR_0`) are averaged into a copy of the primitive's material, as a vertex has no colour of its own: motion comes from the engine's rigs, not from files.
+are not triangle lists, required extensions, a second skin. The loader skips morph targets, cameras
+and lights. It averages vertex colours (`COLOR_0`) into a copy of the primitive's material.
+
+Animations are skipped by default. Pass a `RotationRange` to load the LINEAR joint rotations of one
+named animation. For example, `loadGlb(file, {"Look", 0.25, 1.75})` maps that interval in seconds to
+phases 0 through 1. `Joint::rotationAt(phase)` gives the local rotation relative to the bind pose.
+The rig supplies the phase and decides which joints take those keys. Translation and scale stay with
+the rig.

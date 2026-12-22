@@ -5,7 +5,7 @@
 /// on the right; in the second half the moon, opposite it, does the same. Whichever stands above the horizon
 /// lights the level: its light fades in as it rises and out as it sets, so that the light's change of
 /// direction at the horizon is not seen, and the moon's is weaker and cool. The ambient light follows the
-/// sun: full by day, warm at dawn and dusk, low and blue at night. Behind the level the sky takes the colour
+/// sun: full by day, cool at dawn and dusk, low and blue at night. Behind the level the sky takes the colour
 /// of the hour and shows the sun and the moon round the middle of the view, in the direction their light
 /// comes from.
 ///
@@ -25,7 +25,7 @@ namespace seedAndSprocket {
 /// @brief The hour of a day that lasts a given time, and its light.
 class DayCycle {
 public:
-    /// @param periodSeconds How long a day lasts; positive.
+    /// @param periodSeconds Seconds per day, or zero to hold the chosen light.
     /// @param startPhase The hour play starts at, as a share of the day: 0 sunrise, .25 noon, .5 sunset,
     /// .75 midnight.
     DayCycle(double periodSeconds, double startPhase);

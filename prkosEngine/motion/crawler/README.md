@@ -60,6 +60,12 @@ rider's `seat`, whether it is `attached` or in the `air`, its `speed`, the gait,
 (`way`, `wayCount`), and for each leg the hip, coxa end, knee, ankle and foot, the surface normal under
 the foot, how far the claws are spread (`grip`) and whether the foot stands, swings or hangs.
 
+`Pose::gaze` holds each stalk's lean and extension, the lamp's pitch and yaw and the pupil's swivel.
+The fixed step advances a random stream seeded by the spawn location, so copying a state or replaying
+a run reproduces the same glances. When moving, the eyes sample the same way as the feet, up to 32
+units ahead. The angle to that point and its predicted roll are measured in the body's frame, including
+when upside down. These offsets are visual only.
+
 ## Running and gripping
 
 The game decides when the run-up is fast enough and requests a jump with `StepInput::jumpHeight`.

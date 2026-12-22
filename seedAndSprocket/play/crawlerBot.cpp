@@ -145,6 +145,16 @@ void CrawlerBot::interpolate(double alpha) {
     drawn_.gearTurns = lerp(a.gearTurns, b.gearTurns, alpha);
     drawn_.facingDeg = lerp(a.facingDeg, b.facingDeg, alpha);
     drawn_.timeSeconds = lerp(a.timeSeconds, b.timeSeconds, alpha);
+    drawn_.gaze.turnOffset = lerp(a.gaze.turnOffset, b.gaze.turnOffset, alpha);
+    drawn_.gaze.tap = lerp(a.gaze.tap, b.gaze.tap, alpha);
+    for (std::size_t i = 0; i < drawn_.gaze.eyes.size(); ++i) {
+        const auto& from = a.gaze.eyes[i];
+        const auto& to = b.gaze.eyes[i];
+        drawn_.gaze.eyes[i] = {lerp(from.lean, to.lean, alpha),   lerp(from.yaw, to.yaw, alpha),
+                               lerp(from.pitch, to.pitch, alpha), lerp(from.shoulder, to.shoulder, alpha),
+                               lerp(from.elbow, to.elbow, alpha), lerp(from.extension, to.extension, alpha),
+                               lerp(from.pupil, to.pupil, alpha)};
+    }
     for (std::size_t i = 0; i < drawn_.legs.size(); ++i) {
         const auto& from = a.legs[i];
         const auto& to = b.legs[i];

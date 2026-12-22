@@ -23,7 +23,7 @@ layout(set = 2, binding = 5) uniform sampler2D daylightMap;
 layout(set = 3, binding = 0, std140) uniform Material {
     vec4 baseColour; // Linear, times the instance's tint; alpha.
     vec4 lightMode;  // Towards the sun (x right, y down, z towards the viewer); the view (unused).
-    vec4 emission;   // Linear colour; w unused.
+    vec4 emission;   // Linear colour and optional intensity for directional glass.
     vec4 response;   // The roughness and metal factors, the normal map's scale, the occlusion's strength.
     vec4 coverage;   // 1 when the base colour's alpha counts (masked or blended), the mask's cutoff (0: none).
 };
@@ -60,5 +60,15 @@ void main() {
     // Metal reflects its own colour, everything else a little white.
     vec3 spec = specularLight(n, mix(vec3(.045), base.rgb, metal), rough, sunLit);
     vec3 glow = emission.rgb * texture(emissiveMap, uv).rgb;
-    pixel = vec4(painted(displayColor(base.rgb * lighting + spec + glow), shade), base.a);
+    vec3 reflected = base.rgb * lighting + spec;
+    if (emission.w > 0. && any(greaterThan(glow, vec3(0.)))) {
+        // The middle of a convex lens shines through. At grazing angles retain its coloured rim.
+        float facing = max(dot(n, normalize(vec3(0., -lampFrame.x, 1.))), 0.);
+        float centre = facing * facing;
+        float peak = centre * centre * centre;
+        float power = emission.w * emission.w;
+        reflected *= .09;
+        glow = power * (glow * (.19 + 1.55 * centre) + vec3(.64 * peak * peak));
+    }
+    pixel = vec4(painted(displayColor(reflected + glow), shade), base.a);
 }

@@ -18,7 +18,7 @@ import sys
 import tempfile
 import zlib
 
-DAY = 20  # seconds; the light turns three times as fast as in play
+DAY = 20  # seconds for the moving-light trials
 FRAMES = 150  # at 60 a second: an eighth of that day, with the demo's pitch and swing in it
 MOMENTS = {"morning": .93, "evening": .36, "night": .62, "before sunrise": .84}
 KEPT = ["--without", "shadow-steps"]  # (steps move shadows by up to a pixel, which is meant)
@@ -79,10 +79,16 @@ def main():
             for how, options in (("kept", KEPT), ("anew", ANEW))}
     runs["night", "no lamps"] = (MOMENTS["night"], [*KEPT, "--no-lamps"])
 
-    def draw(number, start, options):
-        picture = folder / f"{number}.png"
-        command = [game, level, "--hidden", "--demo", "--size", 640, 360, "--day", DAY, "--day-start", start,
-                   "--frames", FRAMES, "--capture", picture, *options]
+    # A view above the level isolates the sky from the moving characters.
+    runs["dawn", "early"] = (None, ["--focus", "10", "-99", "14"])
+    runs["dawn", "late"] = (None, ["--focus", "10", "-99", "14"])
+
+    def draw(label, start, options):
+        picture = folder / f"{label[0]}-{label[1]}.png"
+        cycle = ["--day", DAY, "--day-start", start] if start is not None else []
+        frames = 44 if label == ("dawn", "early") else FRAMES
+        command = [game, level, "--hidden", "--demo", "--size", 640, 360, *cycle,
+                   "--frames", frames, "--capture", picture, *options]
         done = subprocess.run([str(part) for part in command], capture_output=True, text=True, timeout=240)
         if done.returncode != 0:
             raise SystemExit(f"{' '.join(options)}: exit {done.returncode}\n{done.stderr[-2000:]}")
@@ -90,8 +96,10 @@ def main():
 
     with tempfile.TemporaryDirectory() as name, concurrent.futures.ThreadPoolExecutor(3) as pool:
         folder = pathlib.Path(name)
-        drawn = dict(zip(runs, pool.map(lambda run: draw(run[0], *run[1]), enumerate(runs.values()))))
-    failed = False
+        drawn = dict(zip(runs, pool.map(lambda run: draw(run[0], *run[1]), runs.items())))
+    failed = drawn["dawn", "early"] != drawn["dawn", "late"]
+    if failed:
+        print("the default sky moved during play")
     for moment in MOMENTS:
         share, furthest = apart(drawn[moment, "kept"], drawn[moment, "anew"])
         print(f"{moment}: {100 * share:.4f} % of the pixels over {FAR} of 255 apart, at most {furthest}")

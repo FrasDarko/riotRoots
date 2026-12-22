@@ -18,6 +18,7 @@
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <random>
 
 namespace prkos::crawler {
 
@@ -93,6 +94,20 @@ struct Contacts {
     std::size_t count = 0;
 };
 
+/// @brief The eyes' springs and clock. A copied machine repeats the same glances.
+struct GazeState {
+    struct Eye {
+        math::Spring lean, yaw, pitch, shoulder, elbow, extension, pupil;
+        double look = 0;
+        double elevation = 0;
+    };
+    std::array<Eye, 2> eyes;
+    math::Spring turn;
+    std::minstd_rand random;
+    double glanceIn = 0;
+    double tapIn = 0;
+};
+
 /// @brief A crawler between steps. Lengths are world units, speeds units per second.
 struct State {
     bool placed = false;    ///< False until the first step after `place` has put the feet down.
@@ -121,7 +136,8 @@ struct State {
     math::Spring swayDepth; ///< And in depth.
     math::Spring inertia;   ///< The shift against the steering's acceleration.
     math::Spring facing;    ///< Degrees: 0 toward the +x end, -180 toward the other.
-    double direction = 1;   ///< +1 going toward the +x end, -1 toward the other. Kept across `place`.
+    GazeState gaze;
+    double direction = 1; ///< +1 going toward the +x end, -1 toward the other. Kept across `place`.
     bool air = false;
     double offSupportSeconds = 0; ///< How long too few feet have held.
     double noGripSeconds = 0;     ///< Time left in which the feet hold nothing, after letting go.

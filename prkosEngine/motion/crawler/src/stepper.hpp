@@ -3,8 +3,8 @@
 /// @details `Stepper` lives for one call of `step`. Its stages run in the order of `run` and each reads
 /// what the earlier ones left in the members below; nothing here outlives the step. The stages are
 /// spread over stepDrive.cpp (steering, the way ahead, the drive), stepBody.cpp (holding on, the body,
-/// its springs, the clock), stepFeet.cpp (gripping and claw motion), stepRun.cpp (open ground)
-/// and step.cpp (the legs and the pose).
+/// its springs, the clock), stepFeet.cpp (gripping and claw motion), stepRun.cpp (open ground),
+/// stepGaze.cpp (stalks and gaze) and step.cpp (the legs and the pose).
 #pragma once
 #include "foothold.hpp"
 #include "frames.hpp"
@@ -147,6 +147,9 @@ private:
     double carryAt(double u) const;
     double humpAt(double u) const;
 
+    // ---- stepGaze.cpp
+    void aimEyes();
+
     // ---- step.cpp
     void solveLegs();
 
@@ -218,5 +221,8 @@ private:
 
 /// @brief Put the feet on the level about the state's start (the first step after `place`).
 void resetState(const Rig& rig, State& state, const StepInput& input);
+
+/// Restart glances and springs at the new spawn.
+void resetGaze(State& state);
 
 } // namespace prkos::crawler::detail

@@ -19,7 +19,7 @@ constexpr float moonLight = .3f, nightAmbient = .35f;
 /// The sun's light low over the horizon and high up, the moon's, the ambient light at night and at dawn
 /// and dusk (linear; only their hues count).
 constexpr Colour lowSun{1, .6f, .34f}, highSun{1, .96f, .9f}, moon{.62f, .76f, 1};
-constexpr Colour nightSky{.5f, .64f, 1}, twilightSky{1, .74f, .66f};
+constexpr Colour nightSky{.5f, .64f, 1}, twilightSky{.78f, .82f, 1};
 /// The sky behind the level by day, at dawn and dusk and at night, 0..1 as shown.
 constexpr Colour dayBackdrop{.38f, .55f, .71f}, twilightBackdrop{.75f, .45f, .33f},
     nightBackdrop{.03f, .05f, .1f};
@@ -62,11 +62,12 @@ Hour hourAt(double phase) {
 } // namespace
 
 DayCycle::DayCycle(double periodSeconds, double startPhase)
-    : period(periodSeconds > 0 ? periodSeconds : 1), phase_(0) {
-    advance(startPhase * period);
-}
+    : period(periodSeconds), phase_(startPhase - std::floor(startPhase)) {}
 
 void DayCycle::advance(double seconds) {
+    if (period <= 0) {
+        return;
+    }
     phase_ = std::fmod(phase_ + seconds / period, 1.0);
     phase_ = phase_ < 0 ? phase_ + 1 : phase_;
 }
@@ -95,6 +96,27 @@ void DayCycle::drawSky(SDL_Renderer* renderer, const prkos::Viewport& viewport) 
     prkos::platform::checkSdl(SDL_SetRenderDrawColorFloat(renderer, backdrop[0], backdrop[1], backdrop[2], 1),
                               "Colour the sky");
     prkos::platform::checkSdl(SDL_RenderClear(renderer), "Clear the sky");
+    // A cool sky above the warm haze. The band disappears smoothly outside twilight.
+    if (h.twilight > 0) {
+        const float width = float(viewport.pixelWidth), height = float(viewport.pixelHeight);
+        const auto band = [&](float y, Colour c) {
+            const auto v = mix(backdrop, c, h.twilight);
+            return SDL_Vertex{{0, y * height}, {v[0], v[1], v[2], 1}, {}};
+        };
+        std::array<SDL_Vertex, 8> sky{};
+        sky[0] = band(0, {.24f, .32f, .54f});
+        sky[2] = band(.32f, {.58f, .55f, .71f});
+        sky[4] = band(.64f, {1, .72f, .54f});
+        sky[6] = band(1, {.54f, .39f, .51f});
+        for (std::size_t i = 1; i < sky.size(); i += 2) {
+            sky[i] = sky[i - 1];
+            sky[i].position.x = width;
+        }
+        constexpr int indices[]{0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6, 5, 7, 6};
+        prkos::platform::checkSdl(SDL_RenderGeometry(renderer, nullptr, sky.data(), int(sky.size()), indices,
+                                                     int(std::size(indices))),
+                                  "Draw twilight");
+    }
     // The sun and the moon go round a wide ring about the middle of the view, the horizon a little below
     // it, each where its light comes from (prkos::paint::sunlight: x right, y down), sinking out of sight
     // just under the horizon.

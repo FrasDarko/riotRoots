@@ -242,7 +242,9 @@ renderer decodes PNGs, with mipmaps (base colour and emission in sRGB), and a ma
 part. A model has at most `maxModelJoints` (85) joints, so that a draw takes its whole palette (3 x 4
 matrices) as one uniform push under SDL's 4 KiB; a rigid model is the one-joint case. Each frame `draw`
 takes `ModelInstance`s: the handle, the origin on the gameplay plane, how far behind it, the palette and a
-tint. Nothing is allocated or uploaded for them but uniforms; `releaseModel` frees the GPU resources.
+tint. A positive `glassGlow` highlights the face of an emissive lens and keeps its rim coloured.
+The intensity travels in the fourth component of the material's emission uniform. Only uniforms are
+uploaded per instance. `releaseModel` frees the GPU resources.
 
 `shaders/model.vert` skins each vertex (linear blend) and places it as the buildings are placed: a point `dz`
 metres behind the gameplay plane is drawn at `(x, y - rise × dz)` and lies at depth `lampDepth + dz ×
