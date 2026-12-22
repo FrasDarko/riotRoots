@@ -183,6 +183,27 @@ void constructionControls(Parts& p) {
     slider("Bend", r.bend, -.7, .7, "%.3f m");
     slider("Twist", r.twist, -180, 180, "%.1f deg");
     slider("Smoothing", r.crease, 0, 180, "%.1f deg");
+    auto toggle = [&](const char* label, build::Modifier op) {
+        bool active = std::ranges::find(r.order, op) != r.order.end();
+        if (ImGui::Checkbox(label, &active)) {
+            if (active) {
+                if (op == build::Modifier::Lobes) {
+                    r.order.insert(r.order.begin(), op);
+                } else {
+                    r.order.push_back(op);
+                }
+            } else {
+                std::erase(r.order, op);
+            }
+        }
+        return active;
+    };
+    if (toggle("Lobes", build::Modifier::Lobes)) {
+        lobeControls(r.lobes);
+    }
+    if (toggle("Ruffle", build::Modifier::Ruffle)) {
+        ruffleControls(r.ruffle);
+    }
     section("Material");
     ImGui::SetNextItemWidth(-1);
     if (ImGui::BeginCombo("##material", r.material.c_str())) {
@@ -204,6 +225,7 @@ void constructionControls(Parts& p) {
     }
     ImGui::SliderFloat("Gradient", &r.gradient, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SliderFloat("Texture", &r.grain, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    pigmentControls(r);
     ImGui::BeginDisabled(p.shown == 3);
     ImGui::SliderFloat("Sun", &p.sun, 0, 1.5, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     ImGui::EndDisabled();

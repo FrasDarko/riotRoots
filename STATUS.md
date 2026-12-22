@@ -168,7 +168,10 @@ One page: what works, what is in progress, what is missing. Update it when that 
   Its acceptance scenarios run head-less on its own scenes (`michelsonMorley/tests/acceptanceTests.cpp`).
 
 - [Nursery 0.4](nursery/README.md) adds an assembly editor with shared 3D organ surfaces,
-  a hierarchy of attachments and saved per-part overrides. It edits flowers in four habitats and exports a shared vegetation
+  a hierarchy of attachments and saved per-part overrides. Editable poppy and iris examples
+  demonstrate lobed and sword-shaped foliage, pinnate and parallel veins, stamens and pistils.
+  Assembly and Library share layered materials, adaptive cached maps and thin-surface lighting.
+  Nursery edits flowers in four habitats and exports a shared vegetation
   library. Field previews three depth planes with instanced flowers, grass and surface moss.
   The Library edits reusable 3D constructions and compares them to side projections. The camera
   zooms around the cursor. A 3 km field tests aggregate bloom coverage with 300,000 grass sources.

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <imgui.h>
+#include <type_traits>
 
 namespace nursery {
 namespace {
@@ -16,8 +17,152 @@ constexpr auto mint = IM_COL32(178, 229, 144, 255);
 constexpr auto white = IM_COL32(226, 237, 230, 255);
 constexpr auto ink = IM_COL32(17, 34, 32, 235);
 } // namespace
+bool lobeControls(build::Lobes& d) {
+    ImGui::SetNextItemWidth(-81);
+    bool changed = ImGui::SliderInt("Cuts", &d.count, 1, 8, "%d", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetNextItemWidth(-81);
+    changed |= ImGui::SliderFloat("Cut depth", &d.depth, 0, .9f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetNextItemWidth(-81);
+    changed |= ImGui::SliderFloat("Stagger", &d.offset, -.5f, .5f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    return changed;
+}
+bool ruffleControls(build::Ruffle& d) {
+    bool changed = false;
+    auto amount = [&](const char* label, float& value, float minimum, float maximum) {
+        ImGui::SetNextItemWidth(-96);
+        changed |= ImGui::SliderFloat(label, &value, minimum, maximum, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    };
+    amount("Folds", d.folds, 0, 1);
+    amount("Edge", d.edge, 0, 1);
+    amount("Asymmetry", d.asymmetry, -1, 1);
+    amount("Phase", d.phase, 0, 360);
+    return changed;
+}
+bool pigmentControls(build::Recipe& recipe) {
+    bool changed = false;
+    auto combo = [&](const char* name, auto& field, const char* choices) {
+        int index = int(field);
+        ImGui::SetNextItemWidth(-89);
+        if (ImGui::Combo(name, &index, choices)) {
+            field = static_cast<std::remove_reference_t<decltype(field)>>(index);
+            changed = true;
+        }
+    };
+    auto slider = [&](const char* name, float& f, float min = 0, float max = 1) {
+        ImGui::SetNextItemWidth(-89);
+        changed |= ImGui::SliderFloat(name, &f, min, max, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    };
+    if (ImGui::CollapsingHeader("Leaf anatomy")) {
+        auto& a = recipe.anatomy;
+        combo("Venation", a.type, "None\0Pinnate\0Parallel\0");
+        if (a.type != build::Venation::None) {
+            bool pinnate = a.type == build::Venation::Pinnate;
+            if (pinnate && std::ranges::find(recipe.order, build::Modifier::Lobes) != recipe.order.end()) {
+                ImGui::Text("Branch spacing follows %d cuts", recipe.lobes.count);
+            } else {
+                ImGui::SetNextItemWidth(-89);
+                changed |=
+                    ImGui::SliderInt("Branches", &a.branches, 1, 24, "%d", ImGuiSliderFlags_AlwaysClamp);
+            }
+            if (pinnate) {
+                slider("Sweep", a.sweep);
+            }
+            slider("Curvature", a.curvature, -1);
+            slider("Fold", a.fold, -.5f, .5f);
+            if (ImGui::SmallButton("Add vein colour and relief") && recipe.stack.size() <= 30) {
+                recipe.stack.push_back(
+                    {build::Channel::Pigment, build::Mask::Veins, build::Blend::Screen, .36f, .84f});
+                recipe.stack.push_back(
+                    {build::Channel::Height, build::Mask::Veins, build::Blend::Replace, .48f, .9f});
+                changed = true;
+            }
+        }
+    }
+    if (ImGui::CollapsingHeader("Material stack")) {
+        for (size_t i = 0; i < recipe.stack.size(); ++i) {
+            ImGui::PushID(int(i));
+            auto& layer = recipe.stack[i];
+            const char* names[] = {"Colour", "Height", "Roughness", "Thickness"};
+            const char* masks[] = {"Everywhere", "Edge", "Base", "Tip", "Center", "Veins", "Noise"};
+            bool open = ImGui::TreeNodeEx("edit", ImGuiTreeNodeFlags_None, "%zu  %s / %s", i + 1,
+                                          names[int(layer.channel)], masks[int(layer.mask)]);
+            if (open) {
+                combo("Channel", layer.channel, "Colour\0Height\0Roughness\0Thickness\0");
+                combo("Mask", layer.mask, "Everywhere\0Edge\0Base\0Tip\0Center\0Veins\0Noise\0");
+                combo("Blend", layer.blend, "Replace\0Multiply\0Screen\0Overlay\0");
+                slider("Strength", layer.strength);
+                if (layer.mask != build::Mask::All) {
+                    slider("Reach", layer.reach, .01f);
+                }
+                if (layer.channel == build::Channel::Pigment) {
+                    changed |= ImGui::ColorEdit3("Colour", layer.value.data(), ImGuiColorEditFlags_NoInputs);
+                } else {
+                    slider("Value", layer.value[0]);
+                }
+                ImGui::BeginDisabled(!i);
+                bool up = ImGui::SmallButton("Up");
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                ImGui::BeginDisabled(i + 1 == recipe.stack.size());
+                bool down = ImGui::SmallButton("Down");
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                bool remove = ImGui::SmallButton("Remove");
+                ImGui::TreePop();
+                if (up || down || remove) {
+                    if (remove) {
+                        recipe.stack.erase(recipe.stack.begin() + i);
+                    } else {
+                        std::swap(layer, recipe.stack[up ? i - 1 : i + 1]);
+                    }
+                    changed = true;
+                    ImGui::PopID();
+                    break;
+                }
+            }
+            ImGui::PopID();
+        }
+        if (recipe.stack.size() < 32 && ImGui::Button("Add layer", {-1, 0})) {
+            recipe.stack.emplace_back();
+            changed = true;
+        }
+    }
+    auto& layers = recipe.layers;
+    if (!ImGui::CollapsingHeader("Pigment layers")) {
+        return changed;
+    }
+    auto amount = [&](const char* label, float& value, float minimum = 0.f) {
+        ImGui::SetNextItemWidth(-81);
+        changed |= ImGui::SliderFloat(label, &value, minimum, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    };
+    amount("Spot", layers.spot);
+    amount("Reach", layers.reach, .05f);
+    changed |= ImGui::ColorEdit3("Spot colour", layers.colour.data(), ImGuiColorEditFlags_NoInputs);
+    if (recipe.anatomy.type == build::Venation::None) {
+        amount("Veins", layers.veins);
+    }
+    amount("Opacity", layers.opacity, .05f);
+    if (ImGui::SmallButton("Reset layers")) {
+        layers = {};
+        changed = true;
+    }
+    return changed;
+}
 Parts::Parts(SDL_GPUDevice* gpu, SDL_Renderer* screen, const std::filesystem::path& folder)
-    : device(gpu), renderer(screen), assets(folder) {}
+    : device(gpu), renderer(screen), assets(folder),
+      maps(
+          materials, tone, [this](const auto& data) { return painter->uploadMaps(data).id; },
+          [this](std::uint32_t id) { painter->releaseModel({id}); }) {}
+void Parts::bindMaps(prkos::paint::ModelInstance& instance, const build::Recipe& key, double pixels,
+                     double sharedPixels) {
+    auto binding = maps.request(key, pixels, wait, sharedPixels);
+    instance.maps = {binding.maps};
+    instance.mapDetail = binding.mapDetail;
+    instance.transmission = binding.transmission;
+    for (int i = 0; i < 3; ++i) {
+        instance.tint[i] *= binding.tint[i];
+    }
+}
 void Parts::ensureAssets() {
     if (!materials.empty()) {
         return;
@@ -71,12 +216,13 @@ void Parts::prepare() {
             }
             cache = std::move(next);
             current = requested;
+            currentKey = build::mapRecipe(*current);
         }
     }
     if (current != recipe) {
         requested = recipe;
         worker = std::async(std::launch::async,
-                            [this, r = requested] { return library.prepare(r, materials, tone); });
+                            [this, r = requested] { return library.prepare(r, materials, tone, 80, false); });
         if (wait) {
             prepare();
         }
@@ -97,7 +243,8 @@ SDL_Texture* Parts::render(int w, int h, double scale, int lod) {
         prkos::Camera cam{camera.centre, 1};
         cam.zoom = scale / cam.pixelsPerMeter(viewport);
         const prkos::model::JointMatrix matrix{1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0};
-        const prkos::paint::ModelInstance model{.model = lod == 1 ? full : coarse, .palette = {&matrix, 1}};
+        prkos::paint::ModelInstance model{.model = lod == 1 ? full : coarse, .palette = {&matrix, 1}};
+        bindMaps(model, currentKey, lod == 2 ? 128. : scale * current->length);
         painter->drawModels({&model, 1}, cam, viewport,
                             {.towardsSun = {-.42f, -.5f, .76f}, .ambient = .46f, .sun = sun, .rise = 0});
     } catch (...) {
@@ -162,6 +309,7 @@ void Parts::draw(float w, float h) {
         camera.move(int(w), int(h), fit, {io.MousePos.x - a.x, io.MousePos.y - a.y},
                     hover ? io.MouseWheel : 0, {delta.x, delta.y}, .02, 12);
     }
+    beginMaps();
     prepare();
     const double scale = camera.zoom * fit;
     const auto pixels = steps.follow(scale) * recipe.length;

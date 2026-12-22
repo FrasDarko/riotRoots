@@ -253,6 +253,8 @@ public:
     /// @throws std::runtime_error naming the model when it has more than maxModelJoints joints, an index or
     /// a joint out of range, or an image that cannot be decoded.
     ModelHandle uploadModel(const model::Model& model);
+    /// Upload the images of one shared material for ModelInstance::maps. Release with releaseModel.
+    ModelHandle uploadMaps(const model::Model& material);
     /// @brief Free a model's GPU resources (once the GPU no longer uses them). Its handle is not used again;
     /// releasing a handle that is not live does nothing.
     void releaseModel(ModelHandle model);

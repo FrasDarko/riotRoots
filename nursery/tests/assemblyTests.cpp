@@ -1,5 +1,6 @@
 #include "prkos/procgen/vegetation/assembly.hpp"
 #include "prkos/procgen/vegetation/assemblyModels.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -98,6 +99,66 @@ void test(const std::filesystem::path& source, const std::filesystem::path& outp
     r.edits.clear();
     r.edits["head"].width = -1;
     reject([&] { assemble(r); });
+
+    auto poppy = loadAssembly(source.parent_path() / "poppy.assembly.json");
+    auto bloom = assemble(poppy);
+    const auto materials =
+        prkos::construction::loadMaterials(source.parent_path().parent_path() / "materials/surfaces.json");
+    auto flat = assemble(poppy, true, materials);
+    auto unpainted = assemble(poppy, true);
+    auto* blade = flat.find("leaf.4");
+    check(blade && blade->count && flat.mesh.size() == unpainted.mesh.size() &&
+              flat.mesh[blade->first].colour != unpainted.mesh[blade->first].colour,
+          "Missing 2D surface tint");
+    check(blade->pigment == bloom.find("leaf.4")->pigment, "Leaf tint changed across detail levels");
+    equal(flat.mesh, assemble(poppy, true, materials).mesh);
+    const auto& upper = poppy.edits.at("leaf.7").surface;
+    check(std::ranges::find(poppy.leaves.order, M::Lobes) != poppy.leaves.order.end() && upper &&
+              upper->lobes.depth < poppy.leaves.lobes.depth,
+          "Poppy leaf profiles");
+    check(poppy.species.petals == 4 && bloom.find("petal.4") && !bloom.find("petal.5"), "Poppy ring");
+    check(poppy.edits.at("petal.2").surface && !poppy.edits.at("petal.1").surface,
+          "Local and shared petal surfaces");
+    saveAssembly(poppy, output);
+    auto restored = loadAssembly(output);
+    check(restored.petals == poppy.petals && restored.leaves == poppy.leaves &&
+              restored.edits == poppy.edits && restored.centre == poppy.centre,
+          "Poppy round trip");
+    equal(bloom.mesh, assemble(restored).mesh);
+    check(poppy.centre && bloom.florets.empty(), "Unexpected legacy florets");
+    auto c = *poppy.centre;
+    const auto layout = stamenLayout(c, 518);
+    check(layout.size() == size_t(c.stamens) && layout.front().tip.x == stamenLayout(c, 518).front().tip.x,
+          "Stamen count or reproducibility");
+    const auto full = centreModel(c, 518, {1, 1, 1}, false);
+    const auto small = centreModel(c, 518, {1, 1, 1}, true);
+    check(full.triangleCount() > small.triangleCount() && full.joints.size() == 1, "Centre detail");
+    poppy.centre->stamens = 65;
+    reject([&] { assemble(poppy); });
+    poppy.centre->stamens = 1;
+    poppy.centre->pistil = .93;
+    reject([&] { assemble(poppy); });
+
+    auto iris = loadAssembly(source.parent_path() / "iris.assembly.json");
+    const auto flower = assemble(iris);
+    check(iris.species.petals == 6 && iris.centre && iris.centre->stamens == 3, "Iris composition");
+    int up = 0, down = 0, leaves = 0;
+    for (const auto& organ : flower.organs) {
+        if (organ.kind == OrganKind::Petal) {
+            up += organ.tip.y > 0;
+            down += organ.tip.y < 0;
+        }
+        if (organ.kind == OrganKind::Leaf && organ.visible) {
+            ++leaves;
+        }
+    }
+    check(up == 3 && down == 3 && leaves == 8, "Iris standards, falls and foliage");
+    saveAssembly(iris, output);
+    const auto saved = loadAssembly(output);
+    check(saved.edits == iris.edits && saved.leaves == iris.leaves && saved.petals == iris.petals &&
+              saved.centre == iris.centre,
+          "Iris round trip");
+    equal(assemble(iris, true).mesh, assemble(saved, true).mesh);
 }
 } // namespace
 int main(int argc, char** argv) {

@@ -4,6 +4,7 @@
 #include "prkos/procgen/construction/library.hpp"
 #include "prkos/render/painterlyRenderer.hpp"
 #include "prkos/sokrat/scaleSteps.hpp"
+#include "studio/maps.hpp"
 #include "studio/navigation.hpp"
 #include <SDL3/SDL.h>
 #include <future>
@@ -11,6 +12,9 @@
 
 namespace nursery {
 namespace build = prkos::construction;
+bool pigmentControls(build::Recipe& recipe);
+bool ruffleControls(build::Ruffle& ruffle);
+bool lobeControls(build::Lobes& lobes);
 class Parts {
 public:
     Parts(SDL_GPUDevice* gpu, SDL_Renderer* renderer, const std::filesystem::path& assets);
@@ -26,6 +30,17 @@ public:
     void open(const std::filesystem::path& source);
     void draw(float width, float height);
     void ensureAssets();
+    void beginMaps() {
+        maps.beginFrame();
+    }
+    void bindMaps(prkos::paint::ModelInstance& instance, const build::Recipe& key, double pixels,
+                  double sharedPixels = 0);
+    size_t mapBytes() const {
+        return maps.bytes();
+    }
+    size_t mapCount() const {
+        return maps.count();
+    }
     prkos::paint::PainterlyRenderer& models() {
         return *painter;
     }
@@ -53,5 +68,7 @@ private:
     build::Prepared cache;
     int dragging = -1;
     std::future<build::Prepared> worker;
+    build::Recipe currentKey;
+    MapCache maps;
 };
 } // namespace nursery

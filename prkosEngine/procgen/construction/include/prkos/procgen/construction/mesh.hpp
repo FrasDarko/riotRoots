@@ -106,7 +106,7 @@ public:
                  float alpha = 1);
     /// @brief Append a patch under a material, its normals averaged across edges whose faces meet at less
     /// than `creaseDeg` and split across sharper ones.
-    void add(const Patch& patch, int material, double creaseDeg = 180);
+    void add(const Patch& patch, int material, double creaseDeg = 180, std::span<const Vec2> uv = {});
     /// @brief The model: one part per material that has triangles, measured, with tangents.
     model::Model finish();
 

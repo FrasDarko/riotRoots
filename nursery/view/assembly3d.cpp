@@ -28,7 +28,16 @@ AssemblyEditor::Shape& AssemblyEditor::surface(const build::Recipe& r) {
         i->used = true;
         return *i;
     }
-    auto data = library.library.prepare(r, library.materials, library.textureTone(), 40);
+    // Sample the rippled rim more densely without changing the reduced mesh.
+    const bool rippled =
+        r.ruffle.edge > 0 && std::ranges::find(r.order, build::Modifier::Ruffle) != r.order.end();
+    const bool lobed =
+        r.lobes.depth > 0 && std::ranges::find(r.order, build::Modifier::Lobes) != r.order.end();
+    auto data = library.library.prepare(r, library.materials, library.textureTone(),
+                                        lobed     ? 32
+                                        : rippled ? 56
+                                                  : 40,
+                                        false);
     auto& painter = library.models();
     Shape shape;
     shape.used = true;
@@ -53,13 +62,9 @@ AssemblyEditor::Shape& AssemblyEditor::surface(const build::Recipe& r) {
 const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg::Pose& pose, Vec mouse) {
     auto& painter = library.models();
     if (!stem) {
-        auto stalk = veg::stemModel(), middle = veg::roundModel(48), dot = veg::roundModel(14);
+        auto stalk = veg::stemModel();
         stem = painter.uploadModel(stalk);
-        core = painter.uploadModel(middle);
-        grain = painter.uploadModel(dot);
         stemCount = stalk.triangleCount();
-        coreCount = middle.triangleCount();
-        grainCount = dot.triangleCount();
     }
     for (auto& m : models) {
         m.used = false;
@@ -99,10 +104,13 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
         auto i = draft.edits.find(id);
         return i == draft.edits.end() ? defaults : i->second;
     };
-    for (const auto& n : plant.organs) {
-        if (!n.visible || (n.kind != Kind::Petal && n.kind != Kind::Leaf)) {
-            continue;
-        }
+    for (auto& group : mapGroups) {
+        group.largest = 0;
+    }
+    bool blended = false;
+    for (auto& use : surfaceUses) {
+        use.pixels = 0;
+        const auto& n = plant.organs[use.organ];
         bool petal = n.kind == Kind::Petal;
         auto origin = veg::deform(n.anchor, pose);
         auto d = veg::deform(n.tip, pose) - origin;
@@ -112,6 +120,7 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
         }
         const auto& e = edit(n.id);
         const auto& recipe = e.surface ? *e.surface : petal ? draft.petals : draft.leaves;
+        blended |= recipe.layers.opacity < 1;
         auto& m = surface(recipe);
         const float width = float(e.width * (petal ? edit("head").width : 1));
         const float dx = float(d.x / recipe.length), dy = float(d.y / recipe.length);
@@ -129,6 +138,10 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
         const auto pigment = n.pigment;
         instance(coarse ? m.coarse : m.full, origin, petal ? -f.radius : 0, matrix, pigment,
                  coarse ? m.coarseCount : m.fineCount);
+        use.instance = scene.size() - 1;
+        use.pixels = lod == 2 ? 128. : len * scale;
+        auto& group = mapGroups[use.group];
+        group.largest = std::max(group.largest, use.pixels);
         if (picking) {
             auto v = mouse - origin;
             double factor = recipe.length / (len * len);
@@ -138,18 +151,63 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
             }
         }
     }
+    for (const auto& use : surfaceUses) {
+        if (use.pixels > 0) {
+            const auto& group = mapGroups[use.group];
+            library.bindMaps(scene[use.instance], group.key, use.pixels, group.largest);
+        }
+    }
     const auto& centre = *plant.find("centre");
+    // The painter submits translucent surfaces after opaque ones. Keep the centre
+    // in front of those petals in the same pass, retaining its full opacity.
+    if (centreOverlay != blended) {
+        for (auto* handle : {&core, &grain, &centreMeshes[0].handle, &centreMeshes[1].handle}) {
+            if (*handle) {
+                painter.releaseModel(*handle);
+                *handle = {};
+            }
+        }
+        centreOverlay = blended;
+    }
+    auto uploadCentre = [&](prkos::model::Model& model) {
+        if (centreOverlay) {
+            for (auto& m : model.materials) {
+                m.alphaMode = prkos::model::AlphaMode::Blend;
+            }
+        }
+        return painter.uploadModel(model);
+    };
     auto origin = veg::deform(centre.anchor, pose);
     auto delta = veg::deform(centre.tip, pose) - origin;
     float radius = float(std::hypot(delta.x, delta.y));
     if (radius > 1e-6) {
         const double depth = -f.radius - radius * .28;
-        instance(core, origin, depth, {radius, 0, 0, 0, 0, -radius, 0, 0, 0, 0, -radius * .55f, 0},
-                 centre.pigment, coreCount);
+        if (centreKey) {
+            const bool reduced = lod == 2 || (lod == 0 && radius * scale < 12);
+            const auto& key = *centreKey;
+            auto& mesh = centreMeshes[reduced];
+            if (!mesh.handle) {
+                auto model = veg::centreModel(key.shape, key.seed, key.pigment, reduced);
+                mesh.handle = uploadCentre(model);
+                mesh.triangles = model.triangleCount();
+            }
+            instance(mesh.handle, origin, depth - radius * .35,
+                     {radius, 0, 0, 0, 0, -radius, 0, 0, 0, 0, -radius, 0}, {1, 1, 1}, mesh.triangles);
+        } else {
+            if (!core) {
+                auto middle = veg::roundModel(48), dot = veg::roundModel(14);
+                core = uploadCentre(middle);
+                grain = uploadCentre(dot);
+                coreCount = middle.triangleCount();
+                grainCount = dot.triangleCount();
+            }
+            instance(core, origin, depth, {radius, 0, 0, 0, 0, -radius, 0, 0, 0, 0, -radius * .55f, 0},
+                     centre.pigment, coreCount);
+        }
         if (std::hypot(mouse.x - origin.x, mouse.y - origin.y) <= radius) {
             result = &centre;
         }
-        if (!low) {
+        if (!draft.centre && !low) {
             for (const auto& seed : plant.florets) {
                 auto p = veg::deform(seed.centre, pose);
                 auto v = veg::deform(seed.edge, pose) - p;
@@ -236,6 +294,7 @@ bool AssemblyEditor::modifiers(const veg::Organ& n, veg::Blueprint& next, veg::A
     changed |= ImGui::SliderFloat("Gradient", &r.gradient, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SetNextItemWidth(-81);
     changed |= ImGui::SliderFloat("Texture", &r.grain, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    changed |= pigmentControls(r);
     auto slide = [&](const char* name, double& val, double a, double b) {
         ImGui::SetNextItemWidth(-86);
         changed |= ImGui::SliderScalar(name, ImGuiDataType_Double, &val, &a, &b, "%.2f",
@@ -250,7 +309,7 @@ bool AssemblyEditor::modifiers(const veg::Organ& n, veg::Blueprint& next, veg::A
     }
     using M = build::Modifier;
     ImGui::SeparatorText("Modifier order");
-    constexpr const char* names[] = {"Depth", "Twist", "Bend"};
+    constexpr const char* names[] = {"Depth", "Twist", "Bend", "Ruffle", "Lobes"};
     for (size_t i = 0; i < r.order.size(); ++i) {
         auto op = r.order[i];
         ImGui::PushID(int(i));
@@ -278,12 +337,22 @@ bool AssemblyEditor::modifiers(const veg::Organ& n, veg::Blueprint& next, veg::A
         if (op == M::Twist) {
             slide("Degrees", r.twist, -180, 180);
         }
+        if (op == M::Ruffle) {
+            changed |= ruffleControls(r.ruffle);
+        }
+        if (op == M::Lobes) {
+            changed |= lobeControls(r.lobes);
+        }
         ImGui::PopID();
     }
-    for (auto op : {M::Depth, M::Twist, M::Bend}) {
+    for (auto op : {M::Depth, M::Twist, M::Bend, M::Ruffle, M::Lobes}) {
         if (std::ranges::find(r.order, op) == r.order.end() &&
             ImGui::Button((std::string("Add ") + names[int(op)]).c_str())) {
-            r.order.push_back(op);
+            if (op == M::Lobes) {
+                r.order.insert(r.order.begin(), op);
+            } else {
+                r.order.push_back(op);
+            }
             changed = true;
         }
     }

@@ -45,8 +45,41 @@ void AssemblyEditor::replace(veg::Blueprint next) {
             library.library.validate(*edit.surface, library.materials);
         }
     }
-    auto full = veg::assemble(next);
-    auto reduced = veg::assemble(next, true);
+    auto full = veg::assemble(next, false, library.materials);
+    auto reduced = veg::assemble(next, true, library.materials);
+    std::optional<CentreKey> key;
+    if (next.centre) {
+        key = CentreKey{*next.centre, next.species.seed, full.find("centre")->pigment};
+    }
+    if (centreKey != key) {
+        for (auto& m : centreMeshes) {
+            if (m.handle) {
+                library.models().releaseModel(m.handle);
+                m = {};
+            }
+        }
+        centreKey = key;
+    }
+    // Group matching materials once per edit. Zoom only changes the largest
+    // visible footprint in each group, independent of geometry or organ tint.
+    mapGroups.clear();
+    surfaceUses.clear();
+    for (size_t i = 0; i < full.organs.size(); ++i) {
+        const auto& organ = full.organs[i];
+        if (!organ.visible || !blade(organ)) {
+            continue;
+        }
+        const auto e = next.edits.find(organ.id);
+        const auto& r = e != next.edits.end() && e->second.surface ? *e->second.surface
+                        : organ.kind == Kind::Petal                ? next.petals
+                                                                   : next.leaves;
+        auto material = build::mapRecipe(r);
+        auto it = std::ranges::find(mapGroups, material, &MapGroup::key);
+        surfaceUses.push_back({i, size_t(it - mapGroups.begin())});
+        if (it == mapGroups.end()) {
+            mapGroups.push_back({std::move(material)});
+        }
+    }
     plant = std::move(full);
     small = std::move(reduced);
     draft = std::move(next);
@@ -110,12 +143,13 @@ void AssemblyEditor::files(const veg::Species& s) {
         ImGui::TextUnformatted(save ? "Save a self-contained .assembly.json file"
                                     : "Open an assembly or a v4 species");
         if (!save) {
-            for (auto name : {"aster", "flower"}) {
+            for (auto name : {"aster", "flower", "poppy", "iris"}) {
                 ImGui::SameLine();
                 if (ImGui::Button(name)) {
-                    std::snprintf(
-                        filename, sizeof(filename), "%s",
-                        (assets / "vegetation" / (std::string(name) + ".plant.json")).string().c_str());
+                    const std::string id(name);
+                    const auto suffix = id == "aster" || id == "flower" ? ".plant.json" : ".assembly.json";
+                    auto file = assets / "vegetation" / (id + suffix);
+                    std::snprintf(filename, sizeof(filename), "%s", file.string().c_str());
                 }
             }
         }
@@ -232,6 +266,26 @@ void AssemblyEditor::inspector(float w, float h) {
             changed |= slider("Curve", next.species.curvature, 0, 2);
         } else {
             changed |= slider(n.kind == Kind::Centre ? "Size" : "Length", e.length, .35, 1.65);
+            if (n.kind == Kind::Centre) {
+                bool enabled = next.centre.has_value();
+                if (ImGui::Checkbox("Stamens and pistil", &enabled)) {
+                    if (enabled) {
+                        next.centre.emplace();
+                    } else {
+                        next.centre.reset();
+                    }
+                    changed = true;
+                }
+                if (next.centre) {
+                    auto& c = *next.centre;
+                    ImGui::SetNextItemWidth(-81);
+                    changed |=
+                        ImGui::SliderInt("Stamens", &c.stamens, 1, 64, "%d", ImGuiSliderFlags_AlwaysClamp);
+                    changed |= slider("Pistil", c.pistil, .18, .65);
+                    changed |=
+                        ImGui::ColorEdit3("Pistil colour", c.colour.data(), ImGuiColorEditFlags_NoInputs);
+                }
+            }
             if (n.kind != Kind::Centre) {
                 changed |= slider("Width", e.width, .3, 2);
                 changed |= slider("Angle", e.angle, -180, 180);
@@ -260,6 +314,9 @@ void AssemblyEditor::inspector(float w, float h) {
         ImGui::TextColored(dim, "%s", e.pigment ? "Local colour" : "Inherited");
         if (ImGui::Button("Reset part", {-1, 0})) {
             e = {};
+            if (n.kind == Kind::Centre) {
+                next.centre.reset();
+            }
             changed = true;
         }
         title("View");
@@ -278,6 +335,8 @@ void AssemblyEditor::inspector(float w, float h) {
             ImGui::Checkbox("3D surfaces", &surfaces);
             if (surfaces) {
                 ImGui::TextColored(dim, "%zu shared shapes", models.size());
+                ImGui::TextColored(dim, "%zu map sets   %.2f / 32 MiB", library.mapCount(),
+                                   library.mapBytes() / 1048576.);
             }
         } else {
             ImGui::TextColored(dim, "2D software preview");
@@ -301,6 +360,7 @@ void AssemblyEditor::inspector(float w, float h) {
     ImGui::EndChild();
 }
 void AssemblyEditor::canvas(float w, float h, veg::Frame frame) {
+    library.beginMaps();
     const auto a = ImGui::GetCursorScreenPos();
     ImVec2 z{a.x + w, a.y + h}, mid{a.x + w / 2, a.y + h / 2};
     ImGui::InvisibleButton("Plant view", {w, h});
@@ -318,7 +378,9 @@ void AssemblyEditor::canvas(float w, float h, veg::Frame frame) {
         bloom = false;
     }
     float scale = fit * camera.zoom;
-    bool wanted = lod == 2 || (lod == 0 && scale * plant.form.arc.back() < (low ? 88 : 72));
+    // Switch before the stem of the poppy becomes subpixel. Reuse the
+    // existing hysteresis so wheel motion cannot flip between projections.
+    bool wanted = lod == 2 || (lod == 0 && scale * plant.form.arc.back() < (low ? 128 : 112));
     if (low != wanted) {
         low = wanted;
         uploaded = false;
@@ -337,7 +399,7 @@ void AssemblyEditor::canvas(float w, float h, veg::Frame frame) {
     list->AddRectFilledMultiColor(a, z, IM_COL32(23, 43, 44, 255), IM_COL32(23, 43, 44, 255),
                                   IM_COL32(37, 61, 53, 255), IM_COL32(37, 61, 53, 255));
     auto root = at({});
-    bool three = device && surfaces && !(lod == 0 && scale * plant.form.arc.back() < 64);
+    bool three = device && surfaces && !(lod == 0 && low);
     picking = ImGui::IsItemHovered() && ImGui::IsMouseReleased(0);
     const veg::Organ* hit = nullptr;
     if (three) {

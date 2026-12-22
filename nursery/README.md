@@ -10,7 +10,7 @@ From the workspace root with the usual [build dependencies](../docs/DEVELOPMENT.
 
 ```sh
 cmake --preset release
-cmake --build --preset release --target nursery nursery_tests nursery_field_tests nursery_field_gpu_tests nursery_construction_tests nursery_assembly_tests
+cmake --build --preset release --target nursery nursery_tests nursery_field_tests nursery_field_gpu_tests nursery_construction_tests nursery_assembly_tests nursery_material_gpu_tests
 ctest --preset release -R nursery
 build/release/bin/nursery
 ```
@@ -26,6 +26,18 @@ Open the aster and choose **Assembly**, or run
 The assembly starts from the current species on open ground. Switching tabs preserves the draft.
 **Rebuild** replaces it with the current species after confirmation.
 
+Choose **Assembly** > **Open** > **poppy** > **Open file** for the editable four-petal
+example. Select **Flower head** and press **Flower** to frame the bloom.
+Choose **iris** in the same dialog for a violet iris with three upright standards,
+three hanging falls and a fan of narrow leaves. Select a leaf and choose **Surface**
+to inspect its profile. **Local surface** marks a part with its own recipe.
+To start in the same view from the command line, run
+`build/release/bin/nursery --document assets/vegetation/poppy.assembly.json --organ head --bloom --growth 1`.
+Select **Centre** to switch between the original disc and **Stamens and pistil**.
+The centre size scales the entire group. The pistil has its own radius and colour,
+and the centre pigment colours the filaments and anthers. Distant views combine the
+stamens into one disc.
+
 - Select a leaf, petal, stem or centre in the tree or on the plant. Drag a gold tip to
   rotate and resize a leaf or petal. The green dot marks its joint. **Connection graph**
   shows a clickable path to the parent. Select the flower head to edit the whole ring.
@@ -37,6 +49,23 @@ The assembly starts from the current species on open ground. Switching tabs pres
   Choose **Surface** to edit the profile, material and modifier order, or **Shape** to
   return to the organ controls. **Use Library shape**
   copies the current Library recipe. **Reset surface** restores the default recipe.
+  Expand **Pigment layers** to change the basal spot strength, reach, colour and veins.
+  **Leaf anatomy** selects pinnate or parallel veins and sets their curvature and the fold.
+  On a pinnate leaf with **Lobes**, the cut count and stagger also determine branch spacing.
+  **Add vein colour and relief** adds two editable layers. Expand **Material stack** to add,
+  reorder or remove colour, height, roughness and thickness layers. Select the affected
+  region using a mask and adjust strength and reach. Heights become tangent-space normals.
+  Thickness controls light through the back and rim of a surface independently of opacity.
+  **Opacity** uses 3D alpha blending. The projected side view remains opaque.
+  These controls also work in Library. The final colour includes the part's pigment tint.
+  Use **Add Ruffle** under **Modifier order** to adjust folds, edge waves, asymmetry and phase.
+  Move it after **Depth** so compression preserves the folds. In Library, check **Ruffle**
+  to append it to the stack. The phase is fixed in degrees, independent of wind and time.
+  For a lobed leaf choose **Add Lobes** or check **Lobes** in Library. **Cuts** sets
+  the number of incisions on each side, **Cut depth** controls the narrowing and
+  **Stagger** shifts the sides relative to one another in fractions of a repeat.
+  The editor inserts Lobes before bending and twisting. Select **Leaf 4** on the
+  poppy to compare a local leaf recipe with the shared one on **Leaf 1**.
   The Sun slider is a preview setting. Use `--clean` to hide the bindings for a capture.
 - In automatic mode small plants switch to the existing 2D assembly. Software displays
   the 2D geometry with the same attachments and basic edits. 3D material effects and
@@ -59,6 +88,22 @@ use its existing plant format.
 - Automatic uses SOKRAT scale steps. The other modes force either 3D resolution, the 2D
   projection or all three side by side. Software rendering always uses the projection.
   New surfaces are built in the background. The last completed model remains on screen while editing.
+
+## Surface detail and memory
+
+Library and Assembly share one cache of GPU maps. The Assembly view reports resident sets
+and MiB, including mipmaps. The 32 MiB budget covers these maps only. Geometry, framebuffers,
+driver allocations and temporary CPU memory are separate. A single background job bakes
+the next missing set while the closest available set or the material tint remains visible.
+Screenshots and benchmark runs wait for the requested maps. Unused sets expire after 180
+surface frames and the least recently used ones can be released sooner to stay within budget.
+
+The longest visible use of a material selects the map height. Below 160 pixels only the
+128-pixel colour map is needed. At 160, 320 and 720 pixels the requested heights are 256,
+512 and 1024. Narrow blades use fewer horizontal samples. Relief and thin-surface lighting
+fade with projected size. Assembly switches to the existing 2D preview below 112 stem pixels
+and returns to 3D at 128 pixels to avoid flicker near the transition.
+The field continues to use its own distant coverage and colour bands.
 
 ## Compare plants
 
@@ -135,6 +180,8 @@ in the adjacent menu. Save **Show in game** to use the scene in Seed & Sprocket.
 
 Use `nursery --benchmark` for a hidden 1920 × 1080 editor run with 120 warm-up frames and 600
 measurements at a fixed animation step. The reported wall time includes UI and presentation.
+For Assembly and Library it also prints peak resident surface map bytes including mipmaps,
+the final number of resident sets and how often the byte count changed after warm-up.
 Only the benchmark waits for the GPU to finish each frame to bound queued work in the hidden
 window. This measures a serial frame and includes the wait. GPU pass time and the cost of the
 scene in a game must be measured separately.

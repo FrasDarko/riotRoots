@@ -5,6 +5,7 @@
 #include <numbers>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <utility>
 
 namespace prkos::construction {
@@ -474,7 +475,10 @@ int ModelBuilder::material(std::string name, std::uint32_t srgb, float roughness
     return static_cast<int>(model_.materials.size() - 1);
 }
 
-void ModelBuilder::add(const Patch& patch, int material, double creaseDeg) {
+void ModelBuilder::add(const Patch& patch, int material, double creaseDeg, std::span<const Vec2> uv) {
+    if (!uv.empty() && uv.size() != patch.points.size()) {
+        throw std::invalid_argument("UV count must match patch points");
+    }
     const std::size_t faceCount = patch.triangles.size();
     std::vector<Vec3> area(faceCount);
     std::vector<Vec3> unit(faceCount);
@@ -519,6 +523,9 @@ void ModelBuilder::add(const Patch& patch, int material, double creaseDeg) {
             }
             if (!found) {
                 model::Vertex vertex;
+                if (!uv.empty()) {
+                    vertex.uv = {float(uv[v].x), float(uv[v].y)};
+                }
                 const Vec3 p = patch.points[v];
                 vertex.position = {static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)};
                 vertex.normal = {static_cast<float>(n.x), static_cast<float>(n.y), static_cast<float>(n.z)};

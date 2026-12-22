@@ -8,6 +8,12 @@ root at the origin. Change frames once when connecting to world geometry.
 of stem, leaves, flower head, petals and centre. The same generator records triangle ranges and
 attachment vertices at both resolutions. Leaf node numbers and one-based petal slots identify
 overrides. The versioned assembly embeds the v4 species, shared recipes and local overrides.
+An optional centre specifies a stamen count, pistil radius fraction and pistil colour.
+The detailed 2D and 3D views use the same seeded attachment positions. At small scales
+the centre reduces to two discs. Older documents keep the original florets.
+Anatomical leaves use seeded variations of reach, angle and pigment based on the plant
+and leaf slot, with length and tint also influenced by attachment height. Passing the material
+table to `assemble` bakes layer colours into the 2D mesh at preparation time.
 It is a separate open-ground preview. Local edits are outside the habitat clearance calculation.
 
 ```cpp

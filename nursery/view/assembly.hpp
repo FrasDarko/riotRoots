@@ -34,11 +34,33 @@ private:
         bool used = false;
     };
     std::vector<Shape> models;
+    struct MapGroup {
+        build::Recipe key;
+        double largest = 0;
+    };
+    struct SurfaceUse {
+        size_t organ, group, instance = 0;
+        double pixels = 0;
+    };
+    std::vector<MapGroup> mapGroups;
+    std::vector<SurfaceUse> surfaceUses;
     prkos::paint::ModelHandle stem{}, core{}, grain{};
+    struct CentreKey {
+        veg::FlowerCentre shape;
+        std::uint32_t seed;
+        veg::Rgb pigment;
+        bool operator==(const CentreKey&) const = default;
+    };
+    std::optional<CentreKey> centreKey;
+    struct CentreMesh {
+        prkos::paint::ModelHandle handle{};
+        size_t triangles = 0;
+    };
+    std::array<CentreMesh, 2> centreMeshes{};
     std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> target{nullptr, SDL_DestroyTexture};
     size_t triangles = 0;
     size_t stemCount = 0, coreCount = 0, grainCount = 0;
-    bool picking = false;
+    bool picking = false, centreOverlay = false;
     float sun = .8f;
     Shape& surface(const build::Recipe& r);
     const veg::Organ* render3D(int w, int h, double scale, const veg::Pose& pose, veg::Vec2 mouse);

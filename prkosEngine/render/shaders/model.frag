@@ -25,6 +25,7 @@ layout(set = 3, binding = 0, std140) uniform Material {
     vec4 lightMode;  // Towards the sun (x right, y down, z towards the viewer); the view (unused).
     vec4 emission;   // Linear colour and optional intensity for directional glass.
     vec4 response;   // The roughness and metal factors, the normal map's scale, the occlusion's strength.
+    // z controls thin-surface transmission, w is zero for glTF, 1 + detail for packed properties.
     vec4 coverage;   // 1 when the base colour's alpha counts (masked or blended), the mask's cutoff (0: none).
 };
 #include "surfaceLight.glsl"
@@ -54,6 +55,10 @@ void main() {
     float sunLit = receiveCast(positionM, z, day.y, sunShadow, lampShadows);
     vec4 roughMetal = texture(roughMetalMap, uv);
     float rough = clamp(response.x * roughMetal.g, .05, 1.), metal = clamp(response.y * roughMetal.b, 0., 1.);
+    float detail = max(0., coverage.w - 1.);
+    if (coverage.w >= 1.) {
+        rough = clamp(mix(response.x, roughMetal.g, detail), .05, 1.);
+    }
     float visibility = mix(1., texture(occlusionMap, uv).r, response.w) * day.x;
     vec3 lighting = levelLight(n, visibility, sunLit);
     float shade = dot(pow(lighting, vec3(1. / 2.2)), vec3(.2126, .7152, .0722));
@@ -61,6 +66,12 @@ void main() {
     vec3 spec = specularLight(n, mix(vec3(.045), base.rgb, metal), rough, sunLit);
     vec3 glow = emission.rgb * texture(emissiveMap, uv).rgb;
     vec3 reflected = base.rgb * lighting + spec;
+    if (coverage.z > 0.) {
+        // Red stores thickness. Only direct sunlight through the back or grazing the rim contributes.
+        float thin = mix(.48, 1. - roughMetal.r, detail);
+        float back = max(0., .38 - dot(n, normalize(lightMode.xyz)));
+        reflected += base.rgb * sunLight.rgb * (light.y * sunLight.w * sunLit * coverage.z * thin * back);
+    }
     if (emission.w > 0. && any(greaterThan(glow, vec3(0.)))) {
         // The middle of a convex lens shines through. At grazing angles retain its coloured rim.
         float facing = max(dot(n, normalize(vec3(0., -lampFrame.x, 1.))), 0.);

@@ -7,6 +7,18 @@
 namespace prkos::construction {
 namespace {
 using Json = nlohmann::json;
+constexpr std::array venation{"none", "pinnate", "parallel"};
+constexpr std::array channels{"colour", "height", "roughness", "thickness"};
+constexpr std::array masks{"all", "edge", "base", "tip", "center", "veins", "noise"};
+constexpr std::array blends{"replace", "multiply", "screen", "overlay"};
+template <class T, class Names> T choice(const Json& value, const Names& names) {
+    const auto name = value.get<std::string>();
+    const auto it = std::ranges::find(names, name);
+    if (it == names.end()) {
+        throw std::invalid_argument("Unknown material setting " + name);
+    }
+    return static_cast<T>(it - names.begin());
+}
 Json read(const std::filesystem::path& path) {
     std::ifstream input(path);
     if (!input) {
@@ -52,6 +64,48 @@ Recipe decodeRecipe(const std::string& data) {
     if (obj.contains("order")) {
         r.order = obj.at("order").get<std::vector<Modifier>>();
     }
+    if (obj.contains("layers")) {
+        const auto& layers = obj.at("layers");
+        r.layers.spot = layers.at("spot");
+        r.layers.reach = layers.at("reach");
+        r.layers.veins = layers.at("veins");
+        r.layers.colour = layers.at("colour").get<Colour>();
+        r.layers.opacity = layers.value("opacity", 1.f);
+    }
+    if (obj.contains("ruffle")) {
+        const auto& d = obj.at("ruffle");
+        r.ruffle = {d.at("folds"), d.at("edge"), d.at("asymmetry"), d.at("phase")};
+    }
+    if (obj.contains("lobes")) {
+        const auto& d = obj.at("lobes");
+        const auto& n = d.at("count");
+        if (!n.is_number_integer() || n < 1 || n > 8) {
+            throw std::invalid_argument("Invalid number of leaf incisions");
+        }
+        r.lobes = {n.get<int>(), d.at("depth"), d.at("offset")};
+    }
+    if (obj.contains("anatomy")) {
+        const auto& a = obj.at("anatomy");
+        if (!a.at("branches").is_number_integer() || a.at("branches") < 1 || a.at("branches") > 24) {
+            throw std::invalid_argument("Invalid branch count");
+        }
+        r.anatomy = {choice<Venation>(a.at("type"), venation), a.at("branches"), a.at("sweep"),
+                     a.at("curvature"), a.at("fold")};
+    }
+    if (obj.contains("stack")) {
+        const auto& list = obj.at("stack");
+        if (!list.is_array() || list.size() > 32) {
+            throw std::invalid_argument("Invalid layer list");
+        }
+        for (const auto& l : list) {
+            if (l.at("value").size() != 3) {
+                throw std::invalid_argument("Invalid layer value");
+            }
+            r.stack.push_back({choice<Channel>(l.at("channel"), channels), choice<Mask>(l.at("mask"), masks),
+                               choice<Blend>(l.at("blend"), blends), l.at("strength"), l.at("reach"),
+                               l.at("value").get<Colour>()});
+        }
+    }
     validateParameters(r);
     return r;
 }
@@ -71,6 +125,37 @@ std::string encodeRecipe(const Recipe& r) {
                  {"gradient", r.gradient},
                  {"order", r.order},
                  {"grain", r.grain}};
+    if (r.layers != PigmentLayers{}) {
+        data["layers"] = {{"spot", r.layers.spot},
+                          {"reach", r.layers.reach},
+                          {"veins", r.layers.veins},
+                          {"opacity", r.layers.opacity},
+                          {"colour", r.layers.colour}};
+    }
+    const auto& d = r.ruffle;
+    if (d != Ruffle{} || std::ranges::find(r.order, Modifier::Ruffle) != r.order.end()) {
+        data["ruffle"] = {
+            {"folds", d.folds}, {"edge", d.edge}, {"asymmetry", d.asymmetry}, {"phase", d.phase}};
+    }
+    if (r.lobes != Lobes{} || std::ranges::find(r.order, Modifier::Lobes) != r.order.end()) {
+        data["lobes"] = {{"count", r.lobes.count}, {"depth", r.lobes.depth}, {"offset", r.lobes.offset}};
+    }
+    const auto& a = r.anatomy;
+    if (a != Anatomy{}) {
+        data["anatomy"] = {{"type", venation[int(a.type)]},
+                           {"branches", a.branches},
+                           {"sweep", a.sweep},
+                           {"curvature", a.curvature},
+                           {"fold", a.fold}};
+    }
+    for (const auto& l : r.stack) {
+        data["stack"].push_back({{"channel", channels[int(l.channel)]},
+                                 {"mask", masks[int(l.mask)]},
+                                 {"blend", blends[int(l.blend)]},
+                                 {"strength", l.strength},
+                                 {"reach", l.reach},
+                                 {"value", l.value}});
+    }
     return data.dump(2);
 }
 void saveRecipe(const Recipe& r, const std::filesystem::path& path, const Library& library,

@@ -1,7 +1,11 @@
 [
     {"id":"petal","base":[0.41,0.19,0.55],"tip":[1,0.95,1],"roughness":0.57,"metallic":0},
     {"id":"orchid","base":[0.48,0.12,0.33],"tip":[1,0.69,0.81],"roughness":0.55,"metallic":0},
+    {"id":"scarlet","base":[0.36,0.09,0.14],"tip":[1,0.56,0.32],"roughness":0.74,"metallic":0},
     {"id":"leaf","base":[0.09,0.28,0.20],"tip":[0.65,0.87,0.36],"roughness":0.4,"metallic":0},
+    {"id":"sage","base":[0.16,0.32,0.25],"tip":[0.73,0.89,0.63],"roughness":0.69,"metallic":0},
+    {"id":"iris","base":[0.88,0.79,1],"tip":[0.31,0.16,0.78],"roughness":0.62,"metallic":0},
+    {"id":"lilac","base":[0.45,0.29,0.78],"tip":[0.86,0.75,1],"roughness":0.54,"metallic":0},
     {"id":"porcelain","base":[0.15,0.38,0.46],"tip":[0.95,0.97,0.85],"roughness":0.22,"metallic":0},
     {"id":"brass","base":[0.43,0.19,0.09],"tip":[1,0.78,0.33],"roughness":0.32,"metallic":0.72}
 ]

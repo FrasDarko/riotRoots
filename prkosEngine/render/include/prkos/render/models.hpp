@@ -70,5 +70,9 @@ struct ModelInstance {
     std::array<float, 4> tint{1, 1, 1, 1};
     /// Intensity of directional glass emission. Zero keeps the material's ordinary glTF emission.
     float glassGlow = 0;
+    /// Optional shared colour, normal and packed property images (uploadMaps).
+    ModelHandle maps{};
+    /// Fade mapped relief and thin-surface transmission independently of opacity.
+    float mapDetail = 1, transmission = 0;
 };
 } // namespace prkos::paint

@@ -1877,6 +1877,13 @@ ModelHandle PainterlyRenderer::uploadModel(const model::Model& model) {
     }
     return impl->modelPass->upload(model);
 }
+ModelHandle PainterlyRenderer::uploadMaps(const model::Model& material) {
+    if (!impl->modelPass) {
+        impl->modelPass =
+            std::make_unique<ModelPass>(impl->device, impl->assets / "shaders", impl->depthFormat);
+    }
+    return impl->modelPass->uploadMaps(material);
+}
 void PainterlyRenderer::releaseModel(ModelHandle model) {
     if (impl->modelPass) {
         impl->modelPass->release(model);

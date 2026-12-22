@@ -207,6 +207,11 @@ Blueprint loadAssembly(const std::filesystem::path& path) {
     } else {
         require(data.at("format") == "prkos.assembly" && data.at("version") == 1, "assembly format");
         r.species = parseSpecies(data.at("species"));
+        if (data.contains("centre")) {
+            const auto& c = data.at("centre");
+            r.centre = FlowerCentre{integer(c.at("stamens"), "stamens", 64), c.at("pistil"),
+                                    c.at("colour").get<Rgb>()};
+        }
         if (data.contains("surfaces")) {
             r.petals = construction::decodeRecipe(data.at("surfaces").at("petals").dump());
             r.leaves = construction::decodeRecipe(data.at("surfaces").at("leaves").dump());
@@ -244,13 +249,18 @@ void saveAssembly(const Blueprint& input, const std::filesystem::path& path) {
         }
         edits[id] = v;
     }
-    write(path, {{"format", "prkos.assembly"},
-                 {"version", 1},
-                 {"species", traits(input.species)},
-                 {"edits", edits},
-                 {"surfaces",
-                  {{"petals", Json::parse(construction::encodeRecipe(input.petals))},
-                   {"leaves", Json::parse(construction::encodeRecipe(input.leaves))}}}});
+    Json document = {{"format", "prkos.assembly"},
+                     {"version", 1},
+                     {"species", traits(input.species)},
+                     {"edits", edits},
+                     {"surfaces",
+                      {{"petals", Json::parse(construction::encodeRecipe(input.petals))},
+                       {"leaves", Json::parse(construction::encodeRecipe(input.leaves))}}}};
+    if (input.centre) {
+        const auto& c = *input.centre;
+        document["centre"] = {{"stamens", c.stamens}, {"pistil", c.pistil}, {"colour", c.colour}};
+    }
+    write(path, document);
 }
 static Json triangles(const Mesh& mesh) {
     Json vertices = Json::array();

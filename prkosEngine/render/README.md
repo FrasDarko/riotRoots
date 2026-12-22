@@ -253,6 +253,14 @@ unitsPerMetre`, the depth the buildings and the rock use for the shadows (the ga
 (`shaders/surfaceLight.glsl`: the `Sun` block, daylight, the diffuse and specular light, the paint's colour in
 shadow), in the shadows `model.vert` finds for each vertex: base colour, normal map, roughness and metal, occlusion and emission, and alpha masked or blended as the
 material says. Daylight is looked up where the fragment lies in the level's plane.
+
+For procedural surfaces, `uploadMaps` accepts a model containing one material and its images.
+Use the returned handle in `ModelInstance::maps` on multiple meshes, and release it with
+`releaseModel` after the last draw. The shared set supplies sRGB colour, tangent normals and
+linear properties. Red stores thickness, green absolute roughness and blue the metallic
+multiplier. The instance controls relief and transmission independently of alpha. The ordinary
+model material still determines blending and face culling.
+
 A model takes the rock's shading value in linear light, so that a face turned to the viewer in full sun shows
 its material's own colour, lifted as the rock's ramp lifts a shadow (`rampLift`): the same light, and the same
 shadow, look alike on both. Paint keeps its colour in shadow: a shadow takes less of its colour than of its

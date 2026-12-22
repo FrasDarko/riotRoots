@@ -1,0 +1,615 @@
+{
+  "format": "prkos.assembly",
+  "version": 1,
+  "species": {
+    "schemaVersion": 4,
+    "speciesId": "nursery.study.poppy",
+    "traitsVersion": 1,
+    "genomeSeed": 518,
+    "stem": {
+      "heightM": 1.2,
+      "maxArcM": 1.45,
+      "radiusM": 0.006,
+      "minScale": 0.7,
+      "curvature": 0.78
+    },
+    "leaves": {
+      "arrangement": "alternate",
+      "nodes": 9,
+      "lengthM": 0.322,
+      "colour": [0.69, 0.86, 0.75]
+    },
+    "flower": {
+      "petals": 4,
+      "required": true,
+      "radiusM": 0.185,
+      "colour": [1, 0.32, 0.25]
+    },
+    "adaptation": {
+      "variants": [
+        "upright",
+        "left",
+        "right",
+        "low"
+      ],
+      "scales": [1, 0.85, 0.7],
+      "optionalNodes": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+      "branchScales": [1, 0.75, 0.5, 0],
+      "maxWindDeg": 30,
+      "clearanceM": 0.02,
+      "lightOpt": 0.75,
+      "moistureOpt": 0.6
+    }
+  },
+  "surfaces": {
+    "petals": {
+      "format": "prkos.construction",
+      "version": 1,
+      "length": 1,
+      "geometry": "profile",
+      "material": "scarlet",
+      "radius": 0.307,
+      "widths": [0.21, 1.42, 1.6],
+      "twist": 21,
+      "depth": 0.072,
+      "bend": 0.03,
+      "crease": 145,
+      "gradient": 1,
+      "grain": 0.058,
+      "order": [0, 3, 1, 2],
+      "layers": {
+        "spot": 0.95,
+        "reach": 0.361,
+        "veins": 0.08,
+        "colour": [0.085, 0.095, 0.15],
+        "opacity": 1
+      },
+      "ruffle": {
+        "folds": 0.66,
+        "edge": 0.75,
+        "asymmetry": 0.36,
+        "phase": 38
+      },
+      "stack": [
+        {"channel": "colour", "mask": "edge", "blend": "screen", "strength": 0.13, "reach": 0.25, "value": [1, 0.45, 0.21]},
+        {"channel": "height", "mask": "noise", "blend": "replace", "strength": 0.035, "reach": 0.85, "value": [0.85, 0, 0]},
+        {"channel": "roughness", "mask": "noise", "blend": "replace", "strength": 0.47, "reach": 0.9, "value": [0.52, 0, 0]},
+        {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.32, 0, 0]},
+        {"channel": "thickness", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.89, 0, 0]},
+        {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.33, "value": [0.06, 0, 0]}
+      ]
+    },
+    "leaves": {
+      "format": "prkos.construction",
+      "version": 1,
+      "length": 1,
+      "geometry": "profile",
+      "material": "sage",
+      "radius": 0.169,
+      "widths": [0.1, 1.14, 1.05],
+      "twist": 30,
+      "depth": 0.069,
+      "bend": -0.189,
+      "crease": 145,
+      "gradient": 0.92,
+      "grain": 0.077,
+      "order": [4, 0, 3, 1, 2],
+      "ruffle": {
+        "folds": 0.62,
+        "edge": 0.9,
+        "phase": 335,
+        "asymmetry": 0.88
+      },
+      "layers": {
+        "spot": 0.21,
+        "reach": 0.5,
+        "veins": 0,
+        "colour": [0.21, 0.39, 0.31],
+        "opacity": 1
+      },
+      "lobes": {
+        "count": 5,
+        "depth": 0.82,
+        "offset": 0.22
+      },
+      "anatomy": {
+        "type": "pinnate",
+        "branches": 5,
+        "sweep": 0.59,
+        "curvature": 0.45,
+        "fold": 0.095
+      },
+      "stack": [
+        {"channel": "colour", "mask": "edge", "blend": "screen", "strength": 0.19, "reach": 0.19, "value": [0.62, 0.76, 0.35]},
+        {"channel": "colour", "mask": "veins", "blend": "screen", "strength": 0.54, "reach": 0.85, "value": [0.72, 0.8, 0.42]},
+        {"channel": "height", "mask": "veins", "blend": "replace", "strength": 0.57, "reach": 0.92, "value": [1, 0, 0]},
+        {"channel": "roughness", "mask": "veins", "blend": "replace", "strength": 0.7, "reach": 0.82, "value": [0.45, 0, 0]},
+        {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
+        {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
+        {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
+      ]
+    }
+  },
+  "edits": {
+    "centre": {
+      "angle": 0,
+      "length": 0.8,
+      "width": 1,
+      "visible": true,
+      "pigment": [0.17, 0.085, 0.12]
+    },
+    "head": {
+      "angle": 19,
+      "length": 1,
+      "width": 1.62,
+      "visible": true
+    },
+    "petal.1": {
+      "angle": -3,
+      "length": 0.99,
+      "width": 1.09,
+      "visible": true
+    },
+    "petal.2": {
+      "angle": 4,
+      "length": 1.06,
+      "width": 0.95,
+      "visible": true,
+      "surface": {
+        "format": "prkos.construction",
+        "version": 1,
+        "length": 1,
+        "geometry": "profile",
+        "material": "scarlet",
+        "radius": 0.307,
+        "widths": [0.21, 1.42, 1.6],
+        "twist": -29,
+        "depth": 0.072,
+        "bend": -0.085,
+        "crease": 145,
+        "gradient": 1,
+        "grain": 0.058,
+        "order": [0, 3, 1, 2],
+        "layers": {
+          "spot": 0.95,
+          "reach": 0.336,
+          "veins": 0.08,
+          "colour": [0.085, 0.095, 0.15],
+          "opacity": 1
+        },
+        "ruffle": {
+          "folds": 0.58,
+          "edge": 0.81,
+          "asymmetry": -0.28,
+          "phase": 218
+        },
+        "stack": [
+          {"channel": "colour", "mask": "edge", "blend": "screen", "strength": 0.13, "reach": 0.25, "value": [1, 0.45, 0.21]},
+          {"channel": "height", "mask": "noise", "blend": "replace", "strength": 0.035, "reach": 0.85, "value": [0.85, 0, 0]},
+          {"channel": "roughness", "mask": "noise", "blend": "replace", "strength": 0.47, "reach": 0.9, "value": [0.52, 0, 0]},
+          {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.32, 0, 0]},
+          {"channel": "thickness", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.89, 0, 0]},
+          {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.33, "value": [0.06, 0, 0]}
+        ]
+      }
+    },
+    "petal.3": {
+      "angle": -3,
+      "length": 0.97,
+      "width": 0.98,
+      "visible": true
+    },
+    "petal.4": {
+      "angle": -3,
+      "length": 1.1,
+      "width": 1.04,
+      "visible": true,
+      "surface": {
+        "format": "prkos.construction",
+        "version": 1,
+        "length": 1,
+        "geometry": "profile",
+        "material": "scarlet",
+        "radius": 0.307,
+        "widths": [0.21, 1.42, 1.6],
+        "twist": -13,
+        "depth": 0.072,
+        "bend": 0.085,
+        "crease": 145,
+        "gradient": 1,
+        "grain": 0.058,
+        "order": [0, 3, 1, 2],
+        "layers": {
+          "spot": 0.95,
+          "reach": 0.38,
+          "veins": 0.08,
+          "colour": [0.085, 0.095, 0.15],
+          "opacity": 1
+        },
+        "ruffle": {
+          "folds": 0.7,
+          "edge": 0.83,
+          "asymmetry": 0.6,
+          "phase": 173
+        },
+        "stack": [
+          {"channel": "colour", "mask": "edge", "blend": "screen", "strength": 0.13, "reach": 0.25, "value": [1, 0.45, 0.21]},
+          {"channel": "height", "mask": "noise", "blend": "replace", "strength": 0.035, "reach": 0.85, "value": [0.85, 0, 0]},
+          {"channel": "roughness", "mask": "noise", "blend": "replace", "strength": 0.47, "reach": 0.9, "value": [0.52, 0, 0]},
+          {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.32, 0, 0]},
+          {"channel": "thickness", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.89, 0, 0]},
+          {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.33, "value": [0.06, 0, 0]}
+        ]
+      }
+    },
+    "leaf.9": {
+      "angle": 0,
+      "length": 1,
+      "width": 1,
+      "visible": false
+    },
+    "leaf.8": {
+      "angle": 0,
+      "length": 1,
+      "width": 1,
+      "visible": false
+    },
+    "leaf.7": {
+      "angle": 21,
+      "length": 0.6,
+      "width": 0.73,
+      "visible": true,
+      "surface": {
+        "format": "prkos.construction",
+        "version": 1,
+        "length": 1,
+        "geometry": "profile",
+        "material": "sage",
+        "radius": 0.154,
+        "widths": [0.11, 1.05, 0.68],
+        "twist": 24,
+        "depth": 0.069,
+        "bend": 0.086,
+        "crease": 145,
+        "gradient": 0.92,
+        "grain": 0.077,
+        "order": [4, 0, 3, 1, 2],
+        "ruffle": {
+          "folds": 0.62,
+          "edge": 0.9,
+          "asymmetry": 0.4,
+          "phase": 47
+        },
+        "layers": {
+          "spot": 0.21,
+          "reach": 0.5,
+          "veins": 0,
+          "colour": [0.21, 0.39, 0.31],
+          "opacity": 1
+        },
+        "lobes": {
+          "count": 3,
+          "depth": 0.52,
+          "offset": -0.23
+        },
+        "anatomy": {
+          "type": "pinnate",
+          "branches": 3,
+          "sweep": 0.59,
+          "curvature": 0.45,
+          "fold": 0.095
+        },
+        "stack": [
+          {"channel": "colour", "mask": "edge", "blend": "screen", "strength": 0.19, "reach": 0.19, "value": [0.62, 0.76, 0.35]},
+          {"channel": "colour", "mask": "veins", "blend": "screen", "strength": 0.54, "reach": 0.85, "value": [0.72, 0.8, 0.42]},
+          {"channel": "height", "mask": "veins", "blend": "replace", "strength": 0.57, "reach": 0.92, "value": [1, 0, 0]},
+          {"channel": "roughness", "mask": "veins", "blend": "replace", "strength": 0.7, "reach": 0.82, "value": [0.45, 0, 0]},
+          {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
+          {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
+          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
+        ]
+      }
+    },
+    "leaf.6": {
+      "angle": -11,
+      "length": 0.66,
+      "width": 0.73,
+      "visible": true,
+      "surface": {
+        "format": "prkos.construction",
+        "version": 1,
+        "length": 1,
+        "geometry": "profile",
+        "material": "sage",
+        "radius": 0.154,
+        "widths": [0.11, 1.05, 0.68],
+        "twist": 24,
+        "depth": 0.069,
+        "bend": 0.086,
+        "crease": 145,
+        "gradient": 0.92,
+        "grain": 0.077,
+        "order": [4, 0, 3, 1, 2],
+        "ruffle": {
+          "folds": 0.62,
+          "edge": 0.9,
+          "asymmetry": 0.4,
+          "phase": 47
+        },
+        "layers": {
+          "spot": 0.21,
+          "reach": 0.5,
+          "veins": 0,
+          "colour": [0.21, 0.39, 0.31],
+          "opacity": 1
+        },
+        "lobes": {
+          "count": 3,
+          "depth": 0.52,
+          "offset": -0.23
+        },
+        "anatomy": {
+          "type": "pinnate",
+          "branches": 3,
+          "sweep": 0.59,
+          "curvature": 0.45,
+          "fold": 0.095
+        },
+        "stack": [
+          {"channel": "colour", "mask": "edge", "blend": "screen", "strength": 0.19, "reach": 0.19, "value": [0.62, 0.76, 0.35]},
+          {"channel": "colour", "mask": "veins", "blend": "screen", "strength": 0.54, "reach": 0.85, "value": [0.72, 0.8, 0.42]},
+          {"channel": "height", "mask": "veins", "blend": "replace", "strength": 0.57, "reach": 0.92, "value": [1, 0, 0]},
+          {"channel": "roughness", "mask": "veins", "blend": "replace", "strength": 0.7, "reach": 0.82, "value": [0.45, 0, 0]},
+          {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
+          {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
+          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
+        ]
+      }
+    },
+    "stem": {
+      "angle": 0,
+      "length": 1,
+      "width": 1,
+      "visible": true,
+      "pigment": [0.42, 0.61, 0.32]
+    },
+    "leaf.1": {
+      "angle": 0,
+      "length": 1.13,
+      "width": 1.14,
+      "visible": true,
+      "pigment": [0.63, 0.8, 0.69]
+    },
+    "leaf.2": {
+      "angle": -20,
+      "length": 1.17,
+      "width": 1.09,
+      "visible": true,
+      "surface": {
+        "format": "prkos.construction",
+        "version": 1,
+        "length": 1,
+        "geometry": "profile",
+        "material": "sage",
+        "radius": 0.169,
+        "widths": [0.1, 1.14, 1.05],
+        "twist": -30,
+        "depth": 0.069,
+        "bend": 0.165,
+        "crease": 145,
+        "gradient": 0.92,
+        "grain": 0.077,
+        "order": [4, 0, 3, 1, 2],
+        "ruffle": {
+          "folds": 0.62,
+          "edge": 0.9,
+          "phase": 148,
+          "asymmetry": -0.72
+        },
+        "layers": {
+          "spot": 0.21,
+          "reach": 0.5,
+          "veins": 0,
+          "colour": [0.21, 0.39, 0.31],
+          "opacity": 1
+        },
+        "lobes": {
+          "count": 4,
+          "depth": 0.78,
+          "offset": -0.31
+        },
+        "anatomy": {
+          "type": "pinnate",
+          "branches": 4,
+          "sweep": 0.59,
+          "curvature": 0.45,
+          "fold": 0.095
+        },
+        "stack": [
+          {"channel": "colour", "mask": "edge", "blend": "screen", "strength": 0.19, "reach": 0.19, "value": [0.62, 0.76, 0.35]},
+          {"channel": "colour", "mask": "veins", "blend": "screen", "strength": 0.54, "reach": 0.85, "value": [0.72, 0.8, 0.42]},
+          {"channel": "height", "mask": "veins", "blend": "replace", "strength": 0.57, "reach": 0.92, "value": [1, 0, 0]},
+          {"channel": "roughness", "mask": "veins", "blend": "replace", "strength": 0.7, "reach": 0.82, "value": [0.45, 0, 0]},
+          {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
+          {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
+          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
+        ]
+      }
+    },
+    "leaf.3": {
+      "angle": 9,
+      "length": 0.95,
+      "width": 1,
+      "visible": true,
+      "surface": {
+        "format": "prkos.construction",
+        "version": 1,
+        "length": 1,
+        "geometry": "profile",
+        "material": "sage",
+        "radius": 0.169,
+        "widths": [0.1, 1.14, 1.05],
+        "twist": -25,
+        "depth": 0.069,
+        "bend": 0.213,
+        "crease": 145,
+        "gradient": 0.92,
+        "grain": 0.077,
+        "order": [4, 0, 3, 1, 2],
+        "ruffle": {
+          "folds": 0.62,
+          "edge": 0.9,
+          "asymmetry": 0.7,
+          "phase": 215
+        },
+        "layers": {
+          "spot": 0.21,
+          "reach": 0.5,
+          "veins": 0,
+          "colour": [0.21, 0.39, 0.31],
+          "opacity": 1
+        },
+        "lobes": {
+          "count": 4,
+          "depth": 0.69,
+          "offset": 0.32
+        },
+        "anatomy": {
+          "type": "pinnate",
+          "branches": 4,
+          "sweep": 0.59,
+          "curvature": 0.45,
+          "fold": 0.095
+        },
+        "stack": [
+          {"channel": "colour", "mask": "edge", "blend": "screen", "strength": 0.19, "reach": 0.19, "value": [0.62, 0.76, 0.35]},
+          {"channel": "colour", "mask": "veins", "blend": "screen", "strength": 0.54, "reach": 0.85, "value": [0.72, 0.8, 0.42]},
+          {"channel": "height", "mask": "veins", "blend": "replace", "strength": 0.57, "reach": 0.92, "value": [1, 0, 0]},
+          {"channel": "roughness", "mask": "veins", "blend": "replace", "strength": 0.7, "reach": 0.82, "value": [0.45, 0, 0]},
+          {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
+          {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
+          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
+        ]
+      },
+      "pigment": [0.68, 0.86, 0.75]
+    },
+    "leaf.4": {
+      "angle": -16,
+      "length": 1.02,
+      "width": 0.92,
+      "visible": true,
+      "surface": {
+        "format": "prkos.construction",
+        "version": 1,
+        "length": 1,
+        "geometry": "profile",
+        "material": "sage",
+        "radius": 0.169,
+        "widths": [0.1, 1.14, 1.05],
+        "twist": -30,
+        "depth": 0.069,
+        "bend": 0.165,
+        "crease": 145,
+        "gradient": 0.92,
+        "grain": 0.077,
+        "order": [4, 0, 3, 1, 2],
+        "ruffle": {
+          "folds": 0.62,
+          "edge": 0.9,
+          "phase": 148,
+          "asymmetry": -0.72
+        },
+        "layers": {
+          "spot": 0.21,
+          "reach": 0.5,
+          "veins": 0,
+          "colour": [0.21, 0.39, 0.31],
+          "opacity": 1
+        },
+        "lobes": {
+          "count": 4,
+          "depth": 0.78,
+          "offset": -0.31
+        },
+        "anatomy": {
+          "type": "pinnate",
+          "branches": 4,
+          "sweep": 0.59,
+          "curvature": 0.45,
+          "fold": 0.095
+        },
+        "stack": [
+          {"channel": "colour", "mask": "edge", "blend": "screen", "strength": 0.19, "reach": 0.19, "value": [0.62, 0.76, 0.35]},
+          {"channel": "colour", "mask": "veins", "blend": "screen", "strength": 0.54, "reach": 0.85, "value": [0.72, 0.8, 0.42]},
+          {"channel": "height", "mask": "veins", "blend": "replace", "strength": 0.57, "reach": 0.92, "value": [1, 0, 0]},
+          {"channel": "roughness", "mask": "veins", "blend": "replace", "strength": 0.7, "reach": 0.82, "value": [0.45, 0, 0]},
+          {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
+          {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
+          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
+        ]
+      },
+      "pigment": [0.75, 0.93, 0.71]
+    },
+    "leaf.5": {
+      "angle": 2,
+      "length": 0.86,
+      "width": 0.82,
+      "visible": true,
+      "surface": {
+        "format": "prkos.construction",
+        "version": 1,
+        "length": 1,
+        "geometry": "profile",
+        "material": "sage",
+        "radius": 0.154,
+        "widths": [0.11, 1.05, 0.68],
+        "twist": 24,
+        "depth": 0.069,
+        "bend": 0.086,
+        "crease": 145,
+        "gradient": 0.92,
+        "grain": 0.077,
+        "order": [4, 0, 3, 1, 2],
+        "ruffle": {
+          "folds": 0.62,
+          "edge": 0.9,
+          "asymmetry": 0.4,
+          "phase": 47
+        },
+        "layers": {
+          "spot": 0.21,
+          "reach": 0.5,
+          "veins": 0,
+          "colour": [0.21, 0.39, 0.31],
+          "opacity": 1
+        },
+        "lobes": {
+          "count": 3,
+          "depth": 0.52,
+          "offset": -0.23
+        },
+        "anatomy": {
+          "type": "pinnate",
+          "branches": 3,
+          "sweep": 0.59,
+          "curvature": 0.45,
+          "fold": 0.095
+        },
+        "stack": [
+          {"channel": "colour", "mask": "edge", "blend": "screen", "strength": 0.19, "reach": 0.19, "value": [0.62, 0.76, 0.35]},
+          {"channel": "colour", "mask": "veins", "blend": "screen", "strength": 0.54, "reach": 0.85, "value": [0.72, 0.8, 0.42]},
+          {"channel": "height", "mask": "veins", "blend": "replace", "strength": 0.57, "reach": 0.92, "value": [1, 0, 0]},
+          {"channel": "roughness", "mask": "veins", "blend": "replace", "strength": 0.7, "reach": 0.82, "value": [0.45, 0, 0]},
+          {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
+          {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
+          {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
+        ]
+      }
+    }
+  },
+  "centre": {
+    "stamens": 56,
+    "pistil": 0.35,
+    "colour": [0.62, 0.68, 0.38]
+  }
+}

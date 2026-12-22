@@ -47,6 +47,7 @@ public:
     ModelPass(SDL_GPUDevice* device, const std::filesystem::path& shaders, SDL_GPUTextureFormat depth);
     /// @brief Upload a model (PainterlyRenderer::uploadModel). @throws std::runtime_error naming the model.
     ModelHandle upload(const model::Model& model);
+    ModelHandle uploadMaps(const model::Model& material);
     void release(ModelHandle handle);
 
     /// @return A box around everything drawn of an instance (level metres, in the view's oblique projection),
@@ -108,6 +109,7 @@ private:
         std::vector<Bone> bones;
         size_t textureBytes{}, meshBytes{};
     };
+    void surfaces(const model::Model& m, GpuModel& g);
     const GpuModel* find(const ModelInstance& instance) const;
     /// Push an instance's placement and palette (model.vert), with its index among the models casting
     /// shadows (or -1), and bind its buffers.

@@ -3,6 +3,7 @@
 #include "prkos/platform/window.hpp"
 #include "prkos/sokrat/samples.hpp"
 #include "toolkit/uiContext.hpp"
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <set>
@@ -257,6 +258,7 @@ int run(nursery::Studio& studio, const Options& options) {
     bench.examples = assetRoot() / "vegetation";
     bench.tab = options.tab;
     prkos::sokrat::Samples samples(600);
+    size_t peakMaps = 0, priorMaps = 0, changes = 0;
     if (options.benchmark) {
         SDL_SetRenderVSync(renderer, 0);
         std::set<std::uint32_t> meshes;
@@ -314,10 +316,19 @@ int run(nursery::Studio& studio, const Options& options) {
         }
         const double elapsed = (SDL_GetTicksNS() - now) * 1e-6;
         if (options.benchmark) {
+            const auto resident = garden.parts.mapBytes();
+            peakMaps = std::max(peakMaps, resident);
             if (n >= 120) {
                 samples.add(elapsed);
+                changes += resident != priorMaps;
             }
+            priorMaps = resident;
             if (samples.count() == 600) {
+                if (options.assembly || options.construction) {
+                    std::cout << "Surface maps including mips, peak bytes " << peakMaps << ", final sets "
+                              << garden.parts.mapCount() << ", byte count changes after warm-up " << changes
+                              << '\n';
+                }
                 std::cout << graphics.backendName() << " " << view.pixelWidth << "x" << view.pixelHeight
                           << " 600 completed editor frames including present (ms), median "
                           << samples.percentile(.5) << ", p95 " << samples.percentile(.95) << ", p99 "

@@ -149,6 +149,14 @@ Mesh flowerMesh(const Species& s, const Form& f, bool reduced, const Blueprint* 
         auto head = petal ? edit("head") : Adjustment{};
         reach = turn(reach, e.angle * degree + head.angle * degree) * (head.length * e.length);
         pigment = e.pigment.value_or(head.pigment.value_or(pigment));
+        const auto& surface = e.surface ? *e.surface : input->leaves;
+        if (!petal && surface.anatomy.type != construction::Venation::None) {
+            // Instance variation affects both projections and leaves shared maps intact.
+            const double plant = localSeed(s.seed, {u"foliage"}) / double(UINT32_MAX) - .5;
+            const double leaf = localSeed(s.seed, {u"blade", slot}) / double(UINT32_MAX) - .5;
+            reach = turn(reach, leaf * .065) * (1 + .045 * plant + .055 * leaf - .045 * b.start);
+            pigment = tint(pigment, 1 + .065 * plant + .035 * leaf + .045 * (b.start - .5));
+        }
         auto first = b.mesh.size();
         if (e.visible) {
             b.blade(reach, pigment, width * e.width * head.width, curl, petal);
@@ -197,7 +205,25 @@ Mesh flowerMesh(const Species& s, const Form& f, bool reduced, const Blueprint* 
     b.end = .92;
     const auto centreStart = b.mesh.size();
     auto centreEdit = edit("centre");
-    if (reduced) {
+    const bool composed = input && input->centre.has_value();
+    if (composed) {
+        const auto& c = *input->centre;
+        const auto pigment = centreEdit.pigment.value_or(Rgb{1, .63f, .1f});
+        const double radius = r * .31;
+        auto stamens = stamenLayout(c, s.seed);
+        if (reduced) {
+            b.disc({}, radius * .9, pigment, tint(pigment, .68), 10);
+        } else {
+            for (const auto& stamen : stamens) {
+                const auto a = stamen.base * radius, end = stamen.tip * radius;
+                const auto side = turn(end - a, 90 * degree) * .035;
+                b.quad(b.vertex(a - side, pigment), b.vertex(a + side, pigment),
+                       b.vertex(end + side, pigment), b.vertex(end - side, pigment));
+                b.disc(end, radius * .06, tint(pigment, 1.65), pigment, 7);
+            }
+        }
+        b.disc({}, radius * c.pistil, c.colour, tint(c.colour, .62), reduced ? 8 : 24);
+    } else if (reduced) {
         b.disc({}, r * .31, {1, .84f, .32f}, {.87f, .38f, .07f}, 8);
     } else {
         b.disc({}, r * .31, {1, .63f, .1f}, {.36f, .11f, .06f}, 24);
@@ -219,7 +245,7 @@ Mesh flowerMesh(const Species& s, const Form& f, bool reduced, const Blueprint* 
         auto& v = b.mesh[j];
         v.x *= float(centreEdit.length);
         v.y *= float(centreEdit.length);
-        if (centreEdit.pigment) {
+        if (centreEdit.pigment && !composed) {
             v.colour = tint(*centreEdit.pigment, v.colour[0]);
         }
     }
@@ -229,6 +255,22 @@ Mesh flowerMesh(const Species& s, const Form& f, bool reduced, const Blueprint* 
     return std::move(b.mesh);
 }
 } // namespace
+std::vector<Stamen> stamenLayout(const FlowerCentre& c, std::uint32_t seed) {
+    if (c.stamens < 1 || c.stamens > 64 || !(c.pistil >= .18 && c.pistil <= .65) ||
+        !std::ranges::all_of(c.colour, [](float x) { return x >= 0 && x <= 1; })) {
+        throw std::invalid_argument("Invalid flower centre");
+    }
+    std::vector<Stamen> result;
+    result.reserve(c.stamens);
+    for (int i = 0; i < c.stamens; ++i) {
+        const auto noise = [&](int k) { return localSeed(seed, {u"stamen", i, k}) / double(UINT32_MAX); };
+        const auto angle = (i + .36 * noise(0)) * 360 * degree / c.stamens;
+        const auto reach = std::max(c.pistil + .06, .62 + .32 * noise(1));
+        result.push_back(
+            {turn({0, c.pistil * .78}, angle), turn({0, reach}, angle + (noise(2) - .5) * 12 * degree)});
+    }
+    return result;
+}
 const Organ* Assembly::find(const std::string& id) const {
     auto it = std::ranges::find(organs, id, &Organ::id);
     return it == organs.end() ? nullptr : &*it;
@@ -247,7 +289,7 @@ const Organ* Assembly::pick(Vec2 point, const Pose& pose) const {
     }
     return nullptr;
 }
-Assembly assemble(const Blueprint& input, bool reduced) {
+Assembly assemble(const Blueprint& input, bool reduced, std::span<const construction::Material> materials) {
     validate(input.species);
     auto selection = resolve(input.species, {});
     if (!selection.best()) {
@@ -269,6 +311,34 @@ Assembly assemble(const Blueprint& input, bool reduced) {
     for (const auto& [id, e] : input.edits) {
         if (!result.find(id)) {
             throw std::invalid_argument("Missing organ: " + id);
+        }
+    }
+    if (!materials.empty()) {
+        for (const auto& part : result.organs) {
+            if (part.kind != OrganKind::Petal && part.kind != OrganKind::Leaf) {
+                continue;
+            }
+            const auto e = input.edits.find(part.id);
+            const auto& r = e != input.edits.end() && e->second.surface ? *e->second.surface
+                            : part.kind == OrganKind::Petal             ? input.petals
+                                                                        : input.leaves;
+            if (r.stack.empty() && r.anatomy.type == construction::Venation::None) {
+                continue;
+            }
+            construction::validateParameters(r);
+            const auto material = std::ranges::find(materials, r.material, &construction::Material::id);
+            if (material == materials.end()) {
+                throw std::invalid_argument("Unknown surface material");
+            }
+            for (size_t j = part.first; j < part.first + part.count; ++j) {
+                auto& v = result.mesh[j];
+                // Reduced blades have only edge vertices. Sample inside each half of the blade.
+                const float u = reduced ? .25f + .5f * v.uv[0] : v.uv[0];
+                auto c = construction::surfaceColour(*material, r, {}, u, v.uv[1]);
+                for (size_t k = 0; k < 3; ++k) {
+                    v.colour[k] *= c[k];
+                }
+            }
         }
     }
     return result;

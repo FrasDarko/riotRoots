@@ -209,6 +209,43 @@ ModelHandle ModelPass::upload(const model::Model& m) {
         g.bones.resize(capsulesPerModel);
     }
 
+    surfaces(m, g);
+    for (const auto& part : m.parts) {
+        if (size_t(part.firstIndex) + part.indexCount > m.indices.size() ||
+            part.material >= int(m.materials.size())) {
+            refuse("part '" + part.name + "' lies beyond its triangles or materials");
+        }
+        if (part.indexCount > 0) {
+            g.parts.push_back(
+                {part.firstIndex, part.indexCount,
+                 part.material < 0 ? std::uint32_t(m.materials.size()) : std::uint32_t(part.material)});
+        }
+    }
+    if (m.parts.empty()) {
+        g.parts.push_back({0, std::uint32_t(m.indices.size()), std::uint32_t(m.materials.size())});
+    }
+    g.vertices = uploadBuffer(device, std::as_bytes(std::span(m.vertices)), SDL_GPU_BUFFERUSAGE_VERTEX);
+    g.indices = uploadBuffer(device, std::as_bytes(std::span(m.indices)), SDL_GPU_BUFFERUSAGE_INDEX);
+    g.meshBytes = m.vertices.size() * sizeof(model::Vertex) + m.indices.size() * sizeof(std::uint32_t);
+    const ModelHandle handle{nextId++};
+    models.emplace(handle.id, std::move(g));
+    return handle;
+}
+
+ModelHandle ModelPass::uploadMaps(const model::Model& m) {
+    if (m.materials.size() != 1) {
+        throw std::invalid_argument("Expected one shared material");
+    }
+    GpuModel g;
+    surfaces(m, g);
+    const ModelHandle handle{nextId++};
+    models.emplace(handle.id, std::move(g));
+    return handle;
+}
+void ModelPass::surfaces(const model::Model& m, GpuModel& g) {
+    const auto refuse = [&](const std::string& what) {
+        throw std::runtime_error("Model '" + m.name + "': " + what);
+    };
     // Each image once per way it is sampled: colour (base colour, emission) as sRGB, data linear.
     std::map<std::pair<int, bool>, SDL_GPUTexture*> decoded;
     const auto image = [&](int index, bool srgb, SDL_GPUTexture* fallback) -> SDL_GPUTexture* {
@@ -233,12 +270,12 @@ ModelHandle ModelPass::upload(const model::Model& m) {
             }
             w = Uint32(source.width);
             h = Uint32(source.height);
-            rgba = source.encoded;
         } else if (!decodePng(source.encoded, rgba, w, h)) {
             refuse("image '" + source.name +
                    "' cannot be decoded (the renderer reads PNG): " + SDL_GetError());
         }
-        g.textures.push_back(uploadTexture(device, rgba, w, h, srgb, g.textureBytes));
+        g.textures.push_back(
+            uploadTexture(device, source.rgba8 ? source.encoded : rgba, w, h, srgb, g.textureBytes));
         return decoded[key] = g.textures.back().get();
     };
     // A part without a material is plain grey (prkos::model::Part).
@@ -280,35 +317,16 @@ ModelHandle ModelPass::upload(const model::Model& m) {
                        0,
                        0};
     }
-    for (const auto& part : m.parts) {
-        if (size_t(part.firstIndex) + part.indexCount > m.indices.size() ||
-            part.material >= int(m.materials.size())) {
-            refuse("part '" + part.name + "' lies beyond its triangles or materials");
-        }
-        if (part.indexCount > 0) {
-            g.parts.push_back(
-                {part.firstIndex, part.indexCount,
-                 part.material < 0 ? std::uint32_t(m.materials.size()) : std::uint32_t(part.material)});
-        }
-    }
-    if (m.parts.empty()) {
-        g.parts.push_back({0, std::uint32_t(m.indices.size()), std::uint32_t(m.materials.size())});
-    }
-    g.vertices = uploadBuffer(device, std::as_bytes(std::span(m.vertices)), SDL_GPU_BUFFERUSAGE_VERTEX);
-    g.indices = uploadBuffer(device, std::as_bytes(std::span(m.indices)), SDL_GPU_BUFFERUSAGE_INDEX);
-    g.meshBytes = m.vertices.size() * sizeof(model::Vertex) + m.indices.size() * sizeof(std::uint32_t);
-    const ModelHandle handle{nextId++};
-    models.emplace(handle.id, std::move(g));
-    return handle;
 }
-
 void ModelPass::release(ModelHandle handle) {
     models.erase(handle.id);
 }
 
 const ModelPass::GpuModel* ModelPass::find(const ModelInstance& instance) const {
     const auto it = models.find(instance.model.id);
-    return it == models.end() || instance.palette.size() < it->second.joints ? nullptr : &it->second;
+    return it == models.end() || !it->second.joints || instance.palette.size() < it->second.joints
+               ? nullptr
+               : &it->second;
 }
 
 std::optional<Bounds> ModelPass::reach(const ModelInstance& instance, double rise) const {
@@ -408,6 +426,8 @@ void ModelPass::drawColour(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
             if (!g) {
                 continue;
             }
+            const auto overrides = instance->maps ? models.find(instance->maps.id) : models.end();
+            const auto* shared = overrides == models.end() ? nullptr : &overrides->second.surfaces.front();
             bool placed = false;
             for (const Part& part : g->parts) {
                 const Surface& s = g->surfaces[part.surface];
@@ -428,7 +448,7 @@ void ModelPass::drawColour(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
                 }
                 std::array<SDL_GPUTextureSamplerBinding, 5> maps{};
                 for (size_t k = 0; k < maps.size(); ++k) {
-                    maps[k] = {s.maps[k], sampler.get()};
+                    maps[k] = {shared && k < 3 ? shared->maps[k] : s.maps[k], sampler.get()};
                 }
                 SDL_BindGPUFragmentSamplers(pass, 0, maps.data(), Uint32(maps.size()));
                 std::array<float, 20> constants = s.constants;
@@ -437,6 +457,13 @@ void ModelPass::drawColour(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
                     constants[4 + c] = lightMode[c];
                 }
                 constants[11] = instance->glassGlow;
+                if (shared) {
+                    constants[18] = instance->transmission;
+                    constants[14] *= instance->mapDetail;
+                    if (shared->maps[2] != whiteLinear.get()) {
+                        constants[19] = 1 + instance->mapDetail;
+                    }
+                }
                 SDL_PushGPUFragmentUniformData(cmd, 0, constants.data(), sizeof(constants));
                 SDL_DrawGPUIndexedPrimitives(pass, part.indexCount, 1, part.firstIndex, 0, 0);
                 ++stats.draws;
