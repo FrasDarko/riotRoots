@@ -207,6 +207,23 @@ Blueprint loadAssembly(const std::filesystem::path& path) {
     } else {
         require(data.at("format") == "prkos.assembly" && data.at("version") == 1, "assembly format");
         r.species = parseSpecies(data.at("species"));
+        if (data.contains("bloom")) {
+            auto& b = data.at("bloom");
+            auto& shape = r.bloom.emplace();
+            shape.spiral = b.at("spiral");
+            shape.openness = b.at("openness");
+            shape.variation = b.at("variation");
+            require(b.at("layers").is_array() && b.at("layers").size() <= 8 && b.at("envelope").size() == 3,
+                    "bloom");
+            for (auto& k : b.at("layers")) {
+                shape.layers.push_back({integer(k.at("count"), "count", 32), k.at("angle"), k.at("length"),
+                                        k.at("overlap"), k.at("tilt"), k.at("height")});
+            }
+            for (size_t i = 0; i < 3; ++i) {
+                auto& v = b.at("envelope").at(i);
+                shape.envelope[i] = {v.at(0), v.at(1), v.at(2)};
+            }
+        }
         if (data.contains("centre")) {
             const auto& c = data.at("centre");
             r.centre = FlowerCentre{integer(c.at("stamens"), "stamens", 64), c.at("pistil"),
@@ -256,6 +273,26 @@ void saveAssembly(const Blueprint& input, const std::filesystem::path& path) {
                      {"surfaces",
                       {{"petals", Json::parse(construction::encodeRecipe(input.petals))},
                        {"leaves", Json::parse(construction::encodeRecipe(input.leaves))}}}};
+    if (input.bloom) {
+        auto& b = *input.bloom;
+        Json layers = Json::array(), envelope = Json::array();
+        for (auto& k : b.layers) {
+            layers.push_back({{"count", k.count},
+                              {"angle", k.angle},
+                              {"length", k.length},
+                              {"overlap", k.overlap},
+                              {"tilt", k.tilt},
+                              {"height", k.height}});
+        }
+        for (auto& v : b.envelope) {
+            envelope.push_back({v.x, v.y, v.z});
+        }
+        document["bloom"] = {{"spiral", b.spiral},
+                             {"openness", b.openness},
+                             {"variation", b.variation},
+                             {"layers", layers},
+                             {"envelope", envelope}};
+    }
     if (input.centre) {
         const auto& c = *input.centre;
         document["centre"] = {{"stamens", c.stamens}, {"pistil", c.pistil}, {"colour", c.colour}};

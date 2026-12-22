@@ -1,0 +1,262 @@
+{
+  "format": "prkos.assembly",
+  "version": 1,
+  "species": {
+    "schemaVersion": 4,
+    "speciesId": "nursery.study.tulip",
+    "traitsVersion": 1,
+    "genomeSeed": 94,
+    "stem": {
+      "heightM": 1.2,
+      "maxArcM": 1.45,
+      "radiusM": 0.006,
+      "minScale": 0.7,
+      "curvature": 0.14
+    },
+    "leaves": {
+      "arrangement": "alternate",
+      "nodes": 4,
+      "lengthM": 0.54,
+      "colour": [0.69, 0.86, 0.75]
+    },
+    "flower": {
+      "petals": 6,
+      "required": true,
+      "radiusM": 0.185,
+      "colour": [1, 0.84, 0.43]
+    },
+    "adaptation": {
+      "variants": ["upright", "left", "right", "low"],
+      "scales": [1, 0.85, 0.7],
+      "optionalNodes": [1, 2, 3, 4],
+      "branchScales": [1, 0.75, 0.5, 0],
+      "maxWindDeg": 30,
+      "clearanceM": 0.02,
+      "lightOpt": 0.75,
+      "moistureOpt": 0.6
+    }
+  },
+  "surfaces": {
+    "petals": {
+      "format": "prkos.construction",
+      "version": 1,
+      "length": 1,
+      "geometry": "splineSurface",
+      "material": "scarlet",
+      "radius": 0.27,
+      "widths": [0.46, 1.48, 1.06],
+      "twist": 11,
+      "depth": 0.072,
+      "bend": 0.018,
+      "crease": 145,
+      "gradient": 1,
+      "grain": 0.058,
+      "order": [0, 3, 1, 2],
+      "layers": {
+        "spot": 0.38,
+        "reach": 0.27,
+        "veins": 0.08,
+        "colour": [1, 0.76, 0.19],
+        "opacity": 1
+      },
+      "ruffle": {
+        "folds": 0.11,
+        "edge": 0.16,
+        "asymmetry": 0.19,
+        "phase": 38
+      },
+      "stack": [
+        {"channel": "colour", "mask": "edge", "blend": "screen", "strength": 0.36, "reach": 0.25, "value": [1, 1, 0.97]},
+        {"channel": "height", "mask": "noise", "blend": "replace", "strength": 0.035, "reach": 0.85, "value": [0.85, 0, 0]},
+        {"channel": "roughness", "mask": "noise", "blend": "replace", "strength": 0.47, "reach": 0.9, "value": [0.52, 0, 0]},
+        {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.32, 0, 0]},
+        {"channel": "thickness", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.89, 0, 0]},
+        {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.33, "value": [0.06, 0, 0]}
+      ],
+      "spline": {
+        "axis": [
+          {"point": [0, 0, 0]},
+          {"point": [0, 0.32, 0.04]},
+          {"point": [-0.016, 0.71, 0.082]},
+          {"point": [0, 1, 0.043]}
+        ],
+        "sections": [
+          {"at": 0, "profile": "vFold", "thickness": 0.105},
+          {"at": 0.57, "profile": "concave", "curve": 0.16, "thickness": 0.061},
+          {"at": 1, "profile": "flat", "curve": 0.14, "thickness": 0.017}
+        ]
+      }
+    },
+    "leaves": {
+      "format": "prkos.construction",
+      "version": 1,
+      "length": 1,
+      "geometry": "splineSurface",
+      "material": "sage",
+      "radius": 0.117,
+      "widths": [1, 1.39, 0.24],
+      "twist": 17,
+      "depth": 0.15,
+      "bend": -0.1,
+      "crease": 145,
+      "gradient": 0.97,
+      "grain": 0.03,
+      "order": [0, 3, 1, 2],
+      "ruffle": {
+        "folds": 0.45,
+        "edge": 0,
+        "asymmetry": 0.1,
+        "phase": 55
+      },
+      "layers": {
+        "spot": 0.21,
+        "reach": 0.5,
+        "veins": 0,
+        "colour": [0.21, 0.39, 0.31],
+        "opacity": 1
+      },
+      "lobes": {
+        "count": 8,
+        "depth": 0,
+        "offset": 0.22
+      },
+      "anatomy": {
+        "type": "parallel",
+        "branches": 5,
+        "sweep": 0.59,
+        "curvature": 0.22,
+        "fold": 0.13
+      },
+      "stack": [
+        {"channel": "colour", "mask": "edge", "blend": "screen", "strength": 0.19, "reach": 0.19, "value": [0.62, 0.76, 0.35]},
+        {"channel": "colour", "mask": "veins", "blend": "screen", "strength": 0.27, "reach": 0.85, "value": [0.72, 0.8, 0.42]},
+        {"channel": "height", "mask": "veins", "blend": "replace", "strength": 0.27, "reach": 0.92, "value": [1, 0, 0]},
+        {"channel": "roughness", "mask": "veins", "blend": "replace", "strength": 0.7, "reach": 0.82, "value": [0.45, 0, 0]},
+        {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
+        {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
+        {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
+      ],
+      "spline": {
+        "axis": [
+          {"point": [0, 0, 0]},
+          {"point": [0.008, 0.41, 0.035]},
+          {"point": [0.006, 0.77, 0.024]},
+          {"point": [0, 1, -0.017]}
+        ],
+        "sections": [
+          {"at": 0, "profile": "vFold", "thickness": 0.19},
+          {"at": 0.41, "profile": "vFold", "fold": -0.18, "thickness": 0.16},
+          {"at": 1, "profile": "flat", "thickness": 0.01}
+        ]
+      }
+    }
+  },
+  "edits": {
+    "head": {
+      "angle": 0,
+      "width": 1,
+      "length": 1,
+      "visible": true
+    },
+    "centre": {
+      "angle": 0,
+      "width": 1,
+      "length": 0.4,
+      "visible": true,
+      "pigment": [1, 0.67, 0.085]
+    },
+    "leaf.1": {
+      "angle": -21,
+      "width": 1,
+      "length": 1.21,
+      "visible": true
+    },
+    "leaf.2": {
+      "angle": 21,
+      "width": 1,
+      "length": 1.21,
+      "visible": true
+    },
+    "leaf.3": {
+      "angle": -21,
+      "width": 1,
+      "length": 1.21,
+      "visible": true
+    },
+    "leaf.4": {
+      "angle": 21,
+      "width": 1,
+      "length": 1.21,
+      "visible": true
+    },
+    "petal.1": {
+      "angle": -32,
+      "width": 1,
+      "length": 0.94,
+      "visible": true
+    },
+    "petal.2": {
+      "angle": -119,
+      "width": 1,
+      "length": 1,
+      "visible": true
+    },
+    "petal.3": {
+      "angle": 154,
+      "width": 1,
+      "length": 0.94,
+      "visible": true
+    },
+    "petal.4": {
+      "angle": -43,
+      "width": 1,
+      "length": 1,
+      "visible": true
+    },
+    "petal.5": {
+      "angle": -178,
+      "width": 1,
+      "length": 0.94,
+      "visible": true
+    },
+    "petal.6": {
+      "angle": 44,
+      "width": 1,
+      "length": 1,
+      "visible": true
+    }
+  },
+  "centre": {
+    "stamens": 6,
+    "pistil": 0.28,
+    "colour": [1, 0.62, 0.083]
+  },
+  "bloom": {
+    "layers": [
+      {
+        "count": 3,
+        "angle": 0,
+        "length": 1,
+        "overlap": 1.17,
+        "tilt": 0,
+        "height": 0
+      },
+      {
+        "count": 3,
+        "angle": 60,
+        "length": 0.93,
+        "overlap": 1.11,
+        "tilt": 0,
+        "height": 0
+      }
+    ],
+    "envelope": [
+      [1, 0, -0.17],
+      [1, 0, 0.01],
+      [0.96, 0, 0.21]
+    ],
+    "openness": 1,
+    "variation": 0.019,
+    "spiral": false
+  }
+}

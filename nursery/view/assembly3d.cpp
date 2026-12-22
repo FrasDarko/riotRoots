@@ -127,7 +127,7 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
         const auto& e = edit(n.id);
         const auto& recipe = e.surface ? *e.surface : petal ? draft.petals : draft.leaves;
         blended |= recipe.layers.opacity < 1;
-        const float width = float(e.width * (petal ? edit("head").width : 1));
+        const float width = float(n.widthScale * e.width * (petal ? edit("head").width : 1));
         const auto tier = recipe.geometry == "splineSurface"
                               ? build::splineDetail(lod == 2   ? 128.
                                                     : lod == 1 ? 3200.
@@ -146,8 +146,18 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
             continue;
         }
         const bool coarse = lod == 2 || (lod == 0 && len * scale < 200);
-        const Matrix matrix{
-            width * dy, dx, 0, 0, width * dx, -dy, 0, 0, 0, 0, -float(len / recipe.length) * width, 0};
+        const Matrix matrix{width * dy,
+                            dx,
+                            0,
+                            0,
+                            width * dx,
+                            -dy,
+                            0,
+                            0,
+                            0,
+                            -float(n.depth / recipe.length),
+                            -float(len / recipe.length) * width,
+                            0};
         const auto pigment = n.pigment;
         instance(coarse ? m.coarse : m.full, origin, petal ? -f.radius : 0, matrix, pigment,
                  coarse ? m.coarseCount : m.fineCount);

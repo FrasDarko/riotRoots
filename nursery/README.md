@@ -105,6 +105,16 @@ fade with projected size. Assembly switches to the existing 2D preview below 112
 and returns to 3D at 128 pixels to avoid flicker near the transition.
 The field continues to use its own distant coverage and colour bands.
 
+### Layered flowers
+
+Open poppy, iris, tulip, daisy or rose from Assembly. Choose **Flower head** and **Shape**.
+**Layered bloom** distributes up to 32 slots across up to eight rings or one spiral. The
+three points of **Head curve** control radius, height and depth from outside to centre.
+Openness reduces radial spread and raises tips. Each layer adjusts rotation, length, overlap,
+tilt and height. The seed fixes variation. Local edits still follow the numbered slots,
+so changing a layer count can move an override to the next layer. The small preview uses
+the same petal directions and a simplified centre. The game plant format stays unchanged.
+
 ### Swept leaves and petals
 
 Select **splineSurface** in Library or **Surface type** in Assembly. Expand **Spline surface**

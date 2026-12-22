@@ -26,6 +26,24 @@ struct Stamen {
 };
 /// Positions in the centre's unit disc, shared by the side projection and 3D model.
 std::vector<Stamen> stamenLayout(const FlowerCentre& centre, std::uint32_t seed);
+/// Concentric whorls share a radial, vertical and depth envelope, outer to inner.
+struct Whorl {
+    int count = 1;
+    double angle = 0, length = 1, overlap = 1, tilt = 0, height = 0;
+    bool operator==(const Whorl&) const = default;
+};
+struct Bloom {
+    bool spiral = false;
+    double openness = 1, variation = .06;
+    std::vector<Whorl> layers;
+    std::array<math::Vec3, 3> envelope{{{1, 0, 0}, {.75, 0, .1}, {.45, 0, .2}}};
+    bool operator==(const Bloom&) const = default;
+};
+struct Placement {
+    Vec2 direction;
+    double width = 1, depth = 0, phase = 0;
+};
+std::vector<Placement> petalLayout(const Bloom& bloom, int count, std::uint32_t seed);
 /// Sparse overrides keyed by source node or petal slot, independent of resolution.
 struct Blueprint {
     Species species;
@@ -34,6 +52,7 @@ struct Blueprint {
                                 150,       {.21, .86, 1.35}, .93f, .055f};
     construction::Recipe leaves{"profile", "leaf", 1, .19, .16, .065, 36, 140, {.56, 1.45, .14}, .84f, .07f};
     std::optional<FlowerCentre> centre{};
+    std::optional<Bloom> bloom{};
 };
 struct Organ {
     std::string id, parent;
@@ -43,6 +62,7 @@ struct Organ {
     Vertex anchor, tip;
     Rgb pigment;
     bool visible;
+    double widthScale = 1, depth = 0;
 };
 struct Assembly {
     struct Floret {

@@ -739,5 +739,25 @@
     "stamens": 56,
     "pistil": 0.35,
     "colour": [0.62, 0.68, 0.38]
+  },
+  "bloom": {
+    "layers": [
+      {
+        "count": 4,
+        "angle": 4,
+        "length": 0.93,
+        "overlap": 1.05,
+        "tilt": 9,
+        "height": 0
+      }
+    ],
+    "envelope": [
+      [1, 0, 0],
+      [0.75, 0, 0.1],
+      [0.45, 0, 0.2]
+    ],
+    "openness": 1,
+    "variation": 0.057,
+    "spiral": false
   }
 }

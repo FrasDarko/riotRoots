@@ -32,6 +32,69 @@ bool slider(const char* s, double& x, double a, double b) {
     ImGui::SetNextItemWidth(-81);
     return ImGui::SliderScalar(s, ImGuiDataType_Double, &x, &a, &b, "%.3f", ImGuiSliderFlags_AlwaysClamp);
 }
+bool bloomControls(veg::Blueprint& next) {
+    bool enabled = next.bloom.has_value(), changed = false;
+    int& count = next.species.petals;
+    if (ImGui::Checkbox("Layered bloom", &enabled)) {
+        if (enabled) {
+            next.bloom.emplace().layers.push_back({count});
+        } else {
+            next.bloom.reset();
+        }
+        changed = true;
+    }
+    if (!enabled) {
+        return changed;
+    }
+    auto& b = *next.bloom;
+    changed |= ImGui::Checkbox("Spiral", &b.spiral);
+    changed |= slider("Openness", b.openness, 0, 1);
+    changed |= slider("Variation", b.variation, 0, .5);
+    if (ImGui::TreeNode("Head curve")) {
+        for (int i = 0; i < 3; ++i) {
+            ImGui::PushID(i);
+            ImGui::TextUnformatted(i == 0 ? "Outer" : i == 1 ? "Middle" : "Inner");
+            auto& v = b.envelope[i];
+            changed |= slider("Radius", v.x, .1, 1.5);
+            changed |= slider("Height", v.y, -1, 1);
+            changed |= slider("Depth", v.z, -1, 1);
+            ImGui::PopID();
+        }
+        ImGui::TreePop();
+    }
+    for (size_t i = 0; i < b.layers.size(); ++i) {
+        ImGui::PushID(int(i));
+        auto& layer = b.layers[i];
+        if (ImGui::TreeNode("layer", "Layer %zu    %d petals", i + 1, layer.count)) {
+            int other = count - layer.count;
+            ImGui::SetNextItemWidth(-81);
+            if (ImGui::SliderInt("Count", &layer.count, std::max(1, 3 - other), 32 - other, "%d",
+                                 ImGuiSliderFlags_AlwaysClamp)) {
+                count = other + layer.count;
+                changed = true;
+            }
+            changed |= slider("Rotation", layer.angle, -360, 360);
+            changed |= slider("Length", layer.length, .25, 1.5);
+            changed |= slider("Overlap", layer.overlap, .2, 2);
+            changed |= slider("Tilt", layer.tilt, -85, 85);
+            changed |= slider("Height", layer.height, -1, 1);
+            if (other >= 3 && ImGui::SmallButton("Remove layer")) {
+                b.layers.erase(b.layers.begin() + i);
+                count = other;
+                changed = true;
+            }
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+    if (b.layers.size() < 8 && count < 32 && ImGui::Button("Add layer")) {
+        int add = std::min(5, 32 - count);
+        b.layers.push_back({add, 180. / add});
+        count += add;
+        changed = true;
+    }
+    return changed;
+}
 bool blade(const veg::Organ& n) {
     return n.kind == Kind::Petal || n.kind == Kind::Leaf;
 }
@@ -143,7 +206,7 @@ void AssemblyEditor::files(const veg::Species& s) {
         ImGui::TextUnformatted(save ? "Save a self-contained .assembly.json file"
                                     : "Open an assembly or a v4 species");
         if (!save) {
-            for (auto name : {"aster", "flower", "poppy", "iris"}) {
+            for (auto name : {"aster", "flower", "poppy", "iris", "tulip", "daisy", "rose"}) {
                 ImGui::SameLine();
                 if (ImGui::Button(name)) {
                     const std::string id(name);
@@ -294,9 +357,14 @@ void AssemblyEditor::inspector(float w, float h) {
                 changed |= ImGui::Checkbox("Visible", &e.visible);
             }
             if (n.kind == Kind::Head) {
+                int before = next.species.petals;
+                changed |= bloomControls(next);
                 ImGui::SetNextItemWidth(-81);
-                if (ImGui::SliderInt("Petals", &next.species.petals, 3, 32, "%d",
-                                     ImGuiSliderFlags_AlwaysClamp)) {
+                if (!next.bloom && ImGui::SliderInt("Petals", &next.species.petals, 3, 32, "%d",
+                                                    ImGuiSliderFlags_AlwaysClamp)) {
+                    changed = true;
+                }
+                if (before != next.species.petals) {
                     for (int j = next.species.petals + 1; j <= 32; ++j) {
                         next.edits.erase("petal." + std::to_string(j));
                     }
@@ -316,6 +384,9 @@ void AssemblyEditor::inspector(float w, float h) {
             e = {};
             if (n.kind == Kind::Centre) {
                 next.centre.reset();
+            }
+            if (n.kind == Kind::Head) {
+                next.bloom.reset();
             }
             changed = true;
         }

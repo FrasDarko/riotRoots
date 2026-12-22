@@ -139,6 +139,18 @@ void test(const std::filesystem::path& source, const std::filesystem::path& outp
     poppy.centre->pistil = .93;
     reject([&] { assemble(poppy); });
 
+    for (auto name : {"tulip", "daisy", "rose"}) {
+        auto sample = loadAssembly(source.parent_path() / (std::string(name) + ".assembly.json"));
+        auto model = assemble(sample);
+        check(sample.bloom && model.find("petal." + std::to_string(sample.species.petals)),
+              "Missing layered organ");
+        saveAssembly(sample, output);
+        auto reloaded = loadAssembly(output);
+        check(reloaded.bloom == sample.bloom, "Lost bloom shape");
+        equal(model.mesh, assemble(reloaded).mesh);
+        ++sample.bloom->layers.front().count;
+        reject([&] { assemble(sample); });
+    }
     auto iris = loadAssembly(source.parent_path() / "iris.assembly.json");
     const auto flower = assemble(iris);
     check(iris.species.petals == 6 && iris.centre && iris.centre->stamens == 3, "Iris composition");

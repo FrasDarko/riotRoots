@@ -190,6 +190,8 @@ Mesh flowerMesh(const Species& s, const Form& f, bool reduced, const Blueprint* 
     record("head", "stem", OrganKind::Head, 0, b.mesh.size(), anchor, anchor,
            edit("head").pigment.value_or(s.petal));
     const double r = f.flowerRadius;
+    auto layout =
+        input && input->bloom ? petalLayout(*input->bloom, s.petals, s.seed) : std::vector<Placement>{};
     for (int j = 0; j < s.petals; ++j) {
         auto noise = [&](int channel) { return localSeed(key, {u"petal", j, channel}) / double(UINT32_MAX); };
         b.start = .8 + .05 * noise(0);
@@ -197,8 +199,18 @@ Mesh flowerMesh(const Species& s, const Form& f, bool reduced, const Blueprint* 
         // Let the breeze travel around the head. Neighbouring petals move together with a small lag.
         b.phase = 360 * degree * (j + .35 * noise(5)) / s.petals;
         auto reach = turn({0, r * (.83 + .15 * noise(2))}, (j + .13 * noise(3)) * 360 * degree / s.petals);
-        blade(true, j + 1, reach, tint(s.petal, .9 + .2 * noise(4)), std::min(.34, 2.4 / s.petals),
+        double overlap = 1;
+        if (!layout.empty()) {
+            reach = layout[j].direction * r;
+            overlap = layout[j].width;
+            b.phase = layout[j].phase;
+        }
+        blade(true, j + 1, reach, tint(s.petal, .9 + .2 * noise(4)), overlap * std::min(.34, 2.4 / s.petals),
               .015 + .045 * noise(6));
+        if (organs && !layout.empty()) {
+            organs->back().widthScale = overlap;
+            organs->back().depth = r * layout[j].depth;
+        }
     }
     b.phase = -1;
     b.start = .8;
@@ -268,6 +280,57 @@ std::vector<Stamen> stamenLayout(const FlowerCentre& c, std::uint32_t seed) {
         const auto reach = std::max(c.pistil + .06, .62 + .32 * noise(1));
         result.push_back(
             {turn({0, c.pistil * .78}, angle), turn({0, reach}, angle + (noise(2) - .5) * 12 * degree)});
+    }
+    return result;
+}
+std::vector<Placement> petalLayout(const Bloom& bloom, int count, std::uint32_t seed) {
+    if (bloom.layers.empty() || bloom.layers.size() > 8 ||
+        !(bloom.openness >= 0 && bloom.openness <= 1 && bloom.variation >= 0 && bloom.variation <= .5)) {
+        throw std::invalid_argument("Invalid bloom envelope");
+    }
+    std::array<construction::AxisPoint, 3> points{};
+    for (size_t i = 0; i < points.size(); ++i) {
+        auto v = bloom.envelope[i];
+        if (!(v.x >= .1 && v.x <= 1.5 && std::abs(v.y) <= 1 && std::abs(v.z) <= 1)) {
+            throw std::invalid_argument("Invalid bloom control");
+        }
+        points[i].point = v;
+    }
+    auto curve = construction::hermite(points);
+    std::vector<Placement> result;
+    for (size_t k = 0; k < bloom.layers.size(); ++k) {
+        auto& layer = bloom.layers[k];
+        if (layer.count < 1 || layer.count > 32 ||
+            !(std::abs(layer.angle) <= 360 && layer.length >= .25 && layer.length <= 1.5 &&
+              layer.overlap >= .2 && layer.overlap <= 2 && std::abs(layer.tilt) <= 85 &&
+              std::abs(layer.height) <= 1)) {
+            throw std::invalid_argument("Invalid whorl");
+        }
+        for (int j = 0; j < layer.count; ++j) {
+            int slot = int(result.size());
+            if (slot >= count) {
+                throw std::invalid_argument("Too many petal slots");
+            }
+            auto variation = [&](int channel) {
+                return bloom.variation *
+                       (2. * localSeed(seed, {u"whorl", slot, channel}) / double(UINT32_MAX) - 1);
+            };
+            double t = bloom.spiral ? double(slot) / std::max(1, count - 1)
+                                    : double(k) / double(std::max(size_t(2), bloom.layers.size()) - 1);
+            auto v = t < .5 ? curve[0].point(2 * t) : curve[1].point(2 * t - 1);
+            double angle =
+                (layer.angle + (bloom.spiral ? 137.507764 * slot : j * 360. / layer.count)) * degree +
+                variation(0);
+            double tilt = layer.tilt * degree;
+            double radial = layer.length * v.x * (1 + variation(1)) * bloom.openness;
+            auto d = turn({0, radial}, angle);
+            d.y = d.y * std::cos(tilt) + layer.height + v.y + layer.length * (1 - bloom.openness);
+            result.push_back({d, layer.overlap * (1 + variation(2)),
+                              v.z + radial * std::cos(angle) * std::sin(tilt) + variation(3) * .25, angle});
+        }
+    }
+    if (int(result.size()) != count) {
+        throw std::invalid_argument("Petal count differs from whorls");
     }
     return result;
 }
