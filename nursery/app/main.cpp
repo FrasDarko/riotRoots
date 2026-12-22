@@ -17,6 +17,9 @@ struct Options {
     nursery::veg::FlowerDetail lod{};
     bool benchmark = false, vulkan = false, axes = false, limits = false, focus = false;
     int tab = 0, detail = 0;
+    bool assembly = false, graph = false, clean = false, surfacePanel = false, flatAssembly = false;
+    std::filesystem::path document;
+    std::string organ = "petal.1";
 };
 Options parse(nursery::Studio& studio, int argc, char** argv) {
     Options o;
@@ -44,6 +47,27 @@ Options parse(nursery::Studio& studio, int argc, char** argv) {
             o.source = value();
         } else if (option == "--export") {
             o.output = value();
+        } else if (option == "--assembly" || option == "--graph" || option == "--clean") {
+            o.assembly = true;
+            if (option == "--graph") {
+                o.graph = true;
+            }
+            if (option == "--clean") {
+                o.clean = true;
+            }
+        } else if (option == "--modifiers" || option == "--assembly-2d") {
+            o.assembly = true;
+            if (option == "--modifiers") {
+                o.surfacePanel = true;
+            } else {
+                o.flatAssembly = true;
+            }
+        } else if (option == "--document") {
+            o.assembly = true;
+            o.document = value();
+        } else if (option == "--organ") {
+            o.assembly = true;
+            o.organ = value();
         } else if (option == "--construction") {
             o.construction = true;
         } else if (option == "--recipe") {
@@ -151,6 +175,9 @@ Options parse(nursery::Studio& studio, int argc, char** argv) {
             throw std::runtime_error("Unknown option " + option);
         }
     }
+    if (o.assembly && (o.field || o.construction)) {
+        throw std::runtime_error("Run Assembly separately from Field and Library views");
+    }
     if (!o.exportLibrary.empty() && (!o.library.empty() || !o.output.empty())) {
         throw std::runtime_error("Run --export-library separately from --library and --export");
     }
@@ -162,7 +189,7 @@ Options parse(nursery::Studio& studio, int argc, char** argv) {
 int run(nursery::Studio& studio, const Options& options) {
     using namespace prkos::platform;
     VideoSession video;
-    Window window({.title = "Nursery 0.3",
+    Window window({.title = "Nursery 0.4",
                    .width = options.benchmark ? 1920 : 1440,
                    .height = options.benchmark ? 1080 : 900,
                    .minimumWidth = 1024,
@@ -172,6 +199,23 @@ int run(nursery::Studio& studio, const Options& options) {
     auto* renderer = graphics.renderer();
     toolkit::UiContext ui(window.handle(), renderer);
     nursery::Garden garden(graphics.gpu(), renderer, assetRoot());
+    if (options.assembly) {
+        auto& a = garden.assembly;
+        if (options.document.empty()) {
+            a.start(studio.species);
+        } else {
+            a.open(options.document);
+        }
+        a.selection = options.organ;
+        a.surfacePanel = options.surfacePanel;
+        a.surfaces = !options.flatAssembly;
+        a.guides = !options.clean;
+        a.graph = options.graph;
+        a.bloom = options.bloom;
+        if (options.zoom > 0) {
+            a.camera.zoom = float(options.zoom);
+        }
+    }
     garden.parts.enabled = options.construction;
     garden.parts.wait = !options.capture.empty() || options.benchmark;
     garden.parts.detail = options.detail;

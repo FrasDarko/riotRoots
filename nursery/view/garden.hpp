@@ -6,6 +6,7 @@
 #include "prkos/sokrat/samples.hpp"
 #include "studio/navigation.hpp"
 #include "studio/studio.hpp"
+#include "view/assembly.hpp"
 #include "view/meadow.hpp"
 #include "view/parts.hpp"
 
@@ -21,6 +22,7 @@ public:
     int detail = 0;
     Meadow meadow;
     Parts parts;
+    AssemblyEditor assembly;
     bool adaptive = true;
     double median = 0, p95 = 0;
     void record(double workMs, double seconds);

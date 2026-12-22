@@ -38,9 +38,19 @@ Patch ellipsoid(const Recipe& r, int n) {
 void deform(Patch& patch, const Recipe& r) {
     for (auto& p : patch.points) {
         const double t = p.y / r.length, a = t * r.twist * pi / 180;
-        double x = p.x, z = p.z * r.depth;
-        p.x = r.bend * t * t + x * std::cos(a) - z * std::sin(a);
-        p.z = x * std::sin(a) + z * std::cos(a);
+        for (auto op : r.order) {
+            if (op == Modifier::Depth) {
+                p.z *= r.depth;
+            }
+            if (op == Modifier::Bend) {
+                p.x += r.bend * t * t;
+            }
+            if (op == Modifier::Twist) {
+                double x = p.x, z = p.z;
+                p.x = x * std::cos(a) - z * std::sin(a);
+                p.z = x * std::sin(a) + z * std::cos(a);
+            }
+        }
     }
 }
 Colour sample(const Material& m, const Recipe& r, const Tone& tone, float u, float v) {
@@ -139,10 +149,21 @@ void Library::registerShape(std::string name, Generator buildShape) {
     shapes.push_back({std::move(name), buildShape});
 }
 void Library::validate(const Recipe& r, std::span<const Material> materials) const {
-    auto within = [](double x, double lo, double hi) { return lo <= x && x <= hi; };
     if (std::ranges::find(shapes, r.geometry, &Entry::id) == shapes.end() ||
         std::ranges::find(materials, r.material, &Material::id) == materials.end()) {
         throw std::invalid_argument("Unknown shape or material");
+    }
+    validateParameters(r);
+}
+void validateParameters(const Recipe& r) {
+    auto within = [](double x, double lo, double hi) { return lo <= x && x <= hi; };
+    if (r.order.size() > 3) {
+        throw std::invalid_argument("Too many modifiers");
+    }
+    for (auto op : r.order) {
+        if (int(op) < 0 || int(op) > 2 || std::ranges::count(r.order, op) != 1) {
+            throw std::invalid_argument("Invalid modifier stack");
+        }
     }
     if (!within(r.length, .1, 2) || !within(r.radius, .02, .7) || !within(r.depth, .05, 1) ||
         !within(r.bend, -.7, .7) || !within(r.twist, -180, 180) || !within(r.crease, 0, 180) ||
@@ -151,15 +172,19 @@ void Library::validate(const Recipe& r, std::span<const Material> materials) con
         throw std::invalid_argument("Construction parameter outside its range");
     }
 }
-Prepared Library::prepare(const Recipe& r, std::span<const Material> materials, const Tone& tone) const {
+Prepared Library::prepare(const Recipe& r, std::span<const Material> materials, const Tone& tone,
+                          int resolution) const {
     validate(r, materials);
+    if (resolution < 16 || resolution > 80) {
+        throw std::invalid_argument("Surface resolution outside 16 to 80");
+    }
     if (tone.pixels.size() != size_t(tone.width) * tone.height) {
         throw std::invalid_argument("Invalid tone map");
     }
     auto generate = std::ranges::find(shapes, r.geometry, &Entry::id)->build;
     const auto& m = *std::ranges::find(materials, r.material, &Material::id);
     Prepared result;
-    result.full = build(generate, r, m, tone, 80);
+    result.full = build(generate, r, m, tone, resolution);
     result.reduced = build(generate, r, m, tone, 16);
     result.projected = flatten(result.reduced, m, r, tone);
     return result;

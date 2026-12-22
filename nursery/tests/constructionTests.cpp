@@ -35,6 +35,16 @@ void run(const std::filesystem::path& assets, const std::filesystem::path& outpu
     Library lib;
     const auto mats = loadMaterials(assets / "materials/surfaces.json");
     auto recipe = loadRecipe(assets / "vegetation/leaf.construction.json", lib, mats);
+    auto original = lib.prepare(recipe, mats);
+    auto reverse = recipe;
+    reverse.order = {Modifier::Bend, Modifier::Twist, Modifier::Depth};
+    auto reversed = lib.prepare(reverse, mats);
+    check(original.full.vertices.back().position != reversed.full.vertices.back().position,
+          "Stack order had no effect");
+    reverse.order.clear();
+    check(decodeRecipe(encodeRecipe(reverse)) == reverse, "Empty stack round trip");
+    reverse.order = {static_cast<Modifier>(42)};
+    reject([&] { lib.prepare(reverse, mats); });
     lib.registerShape("round", [](const Recipe& r, int n) {
         return sphere({0, r.radius, 0}, r.radius, {0, 1, 0}, n, n, rigid(0));
     });

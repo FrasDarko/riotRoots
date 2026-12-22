@@ -17,11 +17,13 @@ struct Material {
     Colour base{}, tip{};
     float roughness{}, metallic{};
 };
+enum class Modifier { Depth, Twist, Bend };
 struct Recipe {
     std::string geometry = "profile", material = "orchid";
     double length = .82, radius = .27, depth = .42, bend = .13, twist = 38, crease = 135;
     std::array<double, 3> widths{.40, 1., .86};
     float gradient = 1, grain = 0;
+    std::vector<Modifier> order{Modifier::Depth, Modifier::Twist, Modifier::Bend};
     bool operator==(const Recipe&) const = default;
 };
 /// Grey detail map shared with a material pack. Empty means an untextured surface.
@@ -51,13 +53,19 @@ public:
         return shapes;
     }
     void validate(const Recipe& recipe, std::span<const Material> materials) const;
-    Prepared prepare(const Recipe& recipe, std::span<const Material> materials, const Tone& tone = {}) const;
+    Prepared prepare(const Recipe& recipe, std::span<const Material> materials, const Tone& tone = {},
+                     int resolution = 80) const;
 
 private:
     std::vector<Entry> shapes;
 };
 /// Position of the editable width handle at the given section, in local metres.
 Vec2 handle(const Recipe& recipe, int index);
+/// Validate parameter ranges and modifier order independently of an asset registry.
+void validateParameters(const Recipe& recipe);
+/// Embedded recipe codec. Resolve material IDs against the host library before rendering.
+std::string encodeRecipe(const Recipe& recipe);
+Recipe decodeRecipe(const std::string& data);
 std::vector<Material> loadMaterials(const std::filesystem::path& path);
 Recipe loadRecipe(const std::filesystem::path& path, const Library& library,
                   std::span<const Material> materials);

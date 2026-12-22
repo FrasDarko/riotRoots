@@ -36,7 +36,12 @@ std::vector<Material> loadMaterials(const std::filesystem::path& path) {
 }
 Recipe loadRecipe(const std::filesystem::path& path, const Library& library,
                   std::span<const Material> materials) {
-    auto obj = read(path);
+    auto result = decodeRecipe(read(path).dump());
+    library.validate(result, materials);
+    return result;
+}
+Recipe decodeRecipe(const std::string& data) {
+    auto obj = Json::parse(data);
     if (obj.at("format") != "prkos.construction" || obj.at("version") != 1 || obj.at("widths").size() != 3) {
         throw std::invalid_argument("Unsupported construction");
     }
@@ -44,12 +49,14 @@ Recipe loadRecipe(const std::filesystem::path& path, const Library& library,
              obj.at("radius"),   obj.at("depth"),    obj.at("bend"),
              obj.at("twist"),    obj.at("crease"),   obj.at("widths").get<std::array<double, 3>>(),
              obj.at("gradient"), obj.at("grain")};
-    library.validate(r, materials);
+    if (obj.contains("order")) {
+        r.order = obj.at("order").get<std::vector<Modifier>>();
+    }
+    validateParameters(r);
     return r;
 }
-void saveRecipe(const Recipe& r, const std::filesystem::path& path, const Library& library,
-                std::span<const Material> materials) {
-    library.validate(r, materials);
+std::string encodeRecipe(const Recipe& r) {
+    validateParameters(r);
     Json data = {{"format", "prkos.construction"},
                  {"version", 1},
                  {"geometry", r.geometry},
@@ -62,7 +69,14 @@ void saveRecipe(const Recipe& r, const std::filesystem::path& path, const Librar
                  {"crease", r.crease},
                  {"widths", r.widths},
                  {"gradient", r.gradient},
+                 {"order", r.order},
                  {"grain", r.grain}};
+    return data.dump(2);
+}
+void saveRecipe(const Recipe& r, const std::filesystem::path& path, const Library& library,
+                std::span<const Material> materials) {
+    library.validate(r, materials);
+    const auto encoded = encodeRecipe(r);
     auto tmp = path;
     tmp += ".tmp";
     if (std::filesystem::exists(tmp) || std::filesystem::is_symlink(tmp)) {
@@ -72,7 +86,7 @@ void saveRecipe(const Recipe& r, const std::filesystem::path& path, const Librar
     if (!out) {
         throw std::runtime_error("Cannot create " + tmp.string());
     }
-    out << data.dump(2) << '\n';
+    out << encoded << '\n';
     out.close();
     std::error_code ec;
     if (out) {

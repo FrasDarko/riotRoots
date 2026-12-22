@@ -3,13 +3,22 @@ target_include_directories(nursery_studio PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(nursery_studio PUBLIC prkos::vegetation prkos::geometry prkos::construction prkos::sokrat)
 prkos_warnings(nursery_studio)
 
-add_executable(nursery app/main.cpp view/garden.cpp view/meadow.cpp view/parts.cpp panels/workbench.cpp)
+add_executable(nursery app/main.cpp view/garden.cpp view/meadow.cpp view/parts.cpp view/assembly.cpp view/assembly3d.cpp panels/workbench.cpp)
 target_link_libraries(nursery PRIVATE nursery_studio prkos::toolkit prkos::render prkos::platform)
 prkos_warnings(nursery)
 prkos_windows_runtime(nursery)
 add_dependencies(nursery prkos_assets prkos_toolkit_assets prkos_shaders prkos_vegetation_assets)
 
 if(BUILD_TESTING)
+    add_executable(nursery_assembly_tests tests/assemblyTests.cpp)
+    target_link_libraries(nursery_assembly_tests PRIVATE nursery_studio)
+    prkos_warnings(nursery_assembly_tests)
+    prkos_windows_runtime(nursery_assembly_tests)
+    add_test(NAME nursery.assembly COMMAND nursery_assembly_tests "${PRKOS_ASSETS_SOURCE}/vegetation/aster.plant.json"
+        "${CMAKE_CURRENT_BINARY_DIR}/scratch.assembly.json")
+    add_test(NAME nursery.assemblyCapture COMMAND nursery --assembly --open "${PRKOS_ASSETS_SOURCE}/vegetation/aster.plant.json"
+        --bloom --organ petal.4 --graph --capture "${CMAKE_CURRENT_BINARY_DIR}/assembly.png")
+    set_tests_properties(nursery.assemblyCapture PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy" TIMEOUT 20)
     add_executable(nursery_construction_tests tests/constructionTests.cpp)
     target_link_libraries(nursery_construction_tests PRIVATE nursery_studio)
     prkos_warnings(nursery_construction_tests)

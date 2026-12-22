@@ -1,0 +1,300 @@
+#include "prkos/procgen/vegetation/assemblyModels.hpp"
+#include "view/assembly.hpp"
+#include <algorithm>
+#include <cmath>
+#include <deque>
+#include <imgui.h>
+
+namespace nursery {
+namespace {
+using Matrix = prkos::model::JointMatrix;
+using Handle = prkos::paint::ModelHandle;
+using Kind = veg::OrganKind;
+using Vec = veg::Vec2;
+bool hit(const std::vector<build::FlatVertex>& mesh, Vec p) {
+    auto side = [&](Vec a, Vec b) { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); };
+    for (size_t i = 0; i < mesh.size(); i += 3) {
+        auto a = mesh[i].point, b = mesh[i + 1].point, c = mesh[i + 2].point;
+        if (side(a, b) >= 0 && side(b, c) >= 0 && side(c, a) >= 0) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+AssemblyEditor::Shape& AssemblyEditor::surface(const build::Recipe& r) {
+    auto i = std::ranges::find(models, r, &Shape::recipe);
+    if (i != models.end()) {
+        i->used = true;
+        return *i;
+    }
+    auto data = library.library.prepare(r, library.materials, library.textureTone(), 40);
+    auto& painter = library.models();
+    Shape shape;
+    shape.used = true;
+    shape.recipe = r;
+    for (auto* mesh : {&data.full, &data.reduced}) {
+        for (const auto& v : mesh->vertices) {
+            shape.extent = std::max(shape.extent, std::abs(double(v.position[0])));
+        }
+    }
+    shape.fineCount = data.full.triangleCount();
+    shape.coarseCount = data.reduced.triangleCount();
+    shape.projected = std::move(data.projected);
+    shape.full = painter.uploadModel(data.full);
+    try {
+        shape.coarse = painter.uploadModel(data.reduced);
+    } catch (...) {
+        painter.releaseModel(shape.full);
+        throw;
+    }
+    return models.emplace_back(std::move(shape));
+}
+const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg::Pose& pose, Vec mouse) {
+    auto& painter = library.models();
+    if (!stem) {
+        auto stalk = veg::stemModel(), middle = veg::roundModel(48), dot = veg::roundModel(14);
+        stem = painter.uploadModel(stalk);
+        core = painter.uploadModel(middle);
+        grain = painter.uploadModel(dot);
+        stemCount = stalk.triangleCount();
+        coreCount = middle.triangleCount();
+        grainCount = dot.triangleCount();
+    }
+    for (auto& m : models) {
+        m.used = false;
+    }
+    triangles = 0;
+    std::vector<prkos::paint::ModelInstance> scene;
+    std::deque<Matrix> matrices;
+    auto place = [&](Handle handle, Vec origin, double depth, std::span<const Matrix> palette, veg::Rgb rgb,
+                     size_t count) {
+        scene.push_back(
+            {.model = handle,
+             .origin = {origin.x, -origin.y},
+             .depthM = depth,
+             .palette = palette,
+             .tint = {build::linearOf(rgb[0]), build::linearOf(rgb[1]), build::linearOf(rgb[2]), 1}});
+        triangles += count;
+    };
+    auto instance = [&](Handle handle, Vec origin, double depth, Matrix matrix, veg::Rgb rgb, size_t count) {
+        place(handle, origin, depth, {&matrices.emplace_back(matrix), 1}, rgb, count);
+    };
+    const auto& f = plant.form;
+    std::array<Matrix, 5> stemPose;
+    for (int i = 0; i < 5; ++i) {
+        veg::Vertex v{};
+        v.arc = float(f.arc[i]);
+        v.segment = float(std::min(i, 3));
+        auto p = veg::deform(v, pose);
+        float radius = float(f.radius);
+        stemPose[i] = {radius, 0, 0, float(p.x), 0, -1, 0, i * .25f - float(p.y), 0, 0, -radius, 0};
+    }
+    if (pose.clock[0] > 0) {
+        place(stem, {}, f.radius, stemPose, plant.find("stem")->pigment, stemCount);
+    }
+    const veg::Organ* result = nullptr;
+    auto edit = [&](const std::string& id) -> const veg::Adjustment& {
+        static const veg::Adjustment defaults;
+        auto i = draft.edits.find(id);
+        return i == draft.edits.end() ? defaults : i->second;
+    };
+    for (const auto& n : plant.organs) {
+        if (!n.visible || (n.kind != Kind::Petal && n.kind != Kind::Leaf)) {
+            continue;
+        }
+        bool petal = n.kind == Kind::Petal;
+        auto origin = veg::deform(n.anchor, pose);
+        auto d = veg::deform(n.tip, pose) - origin;
+        double len = std::hypot(d.x, d.y);
+        if (len < 1e-6) {
+            continue;
+        }
+        const auto& e = edit(n.id);
+        const auto& recipe = e.surface ? *e.surface : petal ? draft.petals : draft.leaves;
+        auto& m = surface(recipe);
+        const float width = float(e.width * (petal ? edit("head").width : 1));
+        const float dx = float(d.x / recipe.length), dy = float(d.y / recipe.length);
+        // The entire profile lies inside this rotated rectangle, even after bending.
+        const auto halfX = w * .5 / scale + std::abs(dy) * width * m.extent;
+        const auto halfY = h * .5 / scale + std::abs(dx) * width * m.extent;
+        auto middle = origin + d * .5;
+        if (std::abs(middle.x - camera.centre.x) > halfX + std::abs(d.x) * .5 ||
+            std::abs(middle.y + camera.centre.y) > halfY + std::abs(d.y) * .5) {
+            continue;
+        }
+        const bool coarse = lod == 2 || (lod == 0 && len * scale < 200);
+        const Matrix matrix{
+            width * dy, dx, 0, 0, width * dx, -dy, 0, 0, 0, 0, -float(len / recipe.length) * width, 0};
+        const auto pigment = n.pigment;
+        instance(coarse ? m.coarse : m.full, origin, petal ? -f.radius : 0, matrix, pigment,
+                 coarse ? m.coarseCount : m.fineCount);
+        if (picking) {
+            auto v = mouse - origin;
+            double factor = recipe.length / (len * len);
+            Vec point{(v.x * d.y - v.y * d.x) * factor / width, (v.x * d.x + v.y * d.y) * factor};
+            if (point.y >= 0 && point.y <= recipe.length && hit(m.projected, point)) {
+                result = &n;
+            }
+        }
+    }
+    const auto& centre = *plant.find("centre");
+    auto origin = veg::deform(centre.anchor, pose);
+    auto delta = veg::deform(centre.tip, pose) - origin;
+    float radius = float(std::hypot(delta.x, delta.y));
+    if (radius > 1e-6) {
+        const double depth = -f.radius - radius * .28;
+        instance(core, origin, depth, {radius, 0, 0, 0, 0, -radius, 0, 0, 0, 0, -radius * .55f, 0},
+                 centre.pigment, coreCount);
+        if (std::hypot(mouse.x - origin.x, mouse.y - origin.y) <= radius) {
+            result = &centre;
+        }
+        if (!low) {
+            for (const auto& seed : plant.florets) {
+                auto p = veg::deform(seed.centre, pose);
+                auto v = veg::deform(seed.edge, pose) - p;
+                float r = float(std::hypot(v.x, v.y));
+                instance(grain, p, depth - radius * .53, {r, 0, 0, 0, 0, -r, 0, 0, 0, 0, -r, 0},
+                         seed.centre.colour, grainCount);
+            }
+        }
+    }
+    std::erase_if(models, [&](auto& m) {
+        if (m.used) {
+            return false;
+        }
+        painter.releaseModel(m.full);
+        painter.releaseModel(m.coarse);
+        return true;
+    });
+    if (!target || target->w != w || target->h != h) {
+        target.reset(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, w, h));
+        if (!target) {
+            throw std::runtime_error(SDL_GetError());
+        }
+    }
+    auto* previous = SDL_GetRenderTarget(renderer);
+    if (!SDL_SetRenderTarget(renderer, target.get())) {
+        throw std::runtime_error(SDL_GetError());
+    }
+    try {
+        SDL_SetRenderDrawColor(renderer, 24, 44, 44, 255);
+        SDL_RenderClear(renderer);
+        prkos::Viewport viewport{w, h, w, h};
+        prkos::Camera cam{camera.centre, 1};
+        cam.zoom = scale / cam.pixelsPerMeter(viewport);
+        if (!scene.empty()) {
+            painter.drawModels(scene, cam, viewport,
+                               {.towardsSun = {-.42f, -.5f, .76f}, .ambient = .46f, .sun = sun, .rise = 0});
+        }
+    } catch (...) {
+        SDL_SetRenderTarget(renderer, previous);
+        throw;
+    }
+    if (!SDL_SetRenderTarget(renderer, previous)) {
+        throw std::runtime_error(SDL_GetError());
+    }
+    return result;
+}
+bool AssemblyEditor::modifiers(const veg::Organ& n, veg::Blueprint& next, veg::Adjustment& e) {
+    ImGui::SetNextItemWidth(-81);
+    ImGui::SliderFloat("Sun", &sun, 0, 1.5f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    const bool petal = n.kind == Kind::Petal || n.kind == Kind::Head;
+    if (!petal && n.kind != Kind::Leaf) {
+        return false;
+    }
+    bool changed = false;
+    auto& common = petal ? next.petals : next.leaves;
+    ImGui::SeparatorText("Surface");
+    if (n.kind != Kind::Head) {
+        bool unique = bool(e.surface);
+        if (ImGui::Checkbox("Local surface", &unique)) {
+            if (unique) {
+                e.surface = common;
+            } else {
+                e.surface.reset();
+            }
+            changed = true;
+        }
+    }
+    auto& r = e.surface ? *e.surface : common;
+    ImGui::TextColored({.69f, .9f, .59f, 1}, "%s",
+                       e.surface ? "This part"
+                       : petal   ? "Shared by petals"
+                                 : "Shared by leaves");
+    ImGui::SetNextItemWidth(-81);
+    if (ImGui::BeginCombo("Material", r.material.c_str())) {
+        for (auto& material : library.materials) {
+            if (ImGui::Selectable(material.id.c_str(), material.id == r.material)) {
+                r.material = material.id;
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::SetNextItemWidth(-81);
+    changed |= ImGui::SliderFloat("Gradient", &r.gradient, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetNextItemWidth(-81);
+    changed |= ImGui::SliderFloat("Texture", &r.grain, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    auto slide = [&](const char* name, double& val, double a, double b) {
+        ImGui::SetNextItemWidth(-86);
+        changed |= ImGui::SliderScalar(name, ImGuiDataType_Double, &val, &a, &b, "%.2f",
+                                       ImGuiSliderFlags_AlwaysClamp);
+    };
+    if (ImGui::CollapsingHeader("Profile")) {
+        slide("Base", r.widths[0], .05, 1.8);
+        slide("Middle", r.widths[1], .05, 1.8);
+        slide("Tip", r.widths[2], .05, 1.8);
+        slide("Radius", r.radius, .02, .7);
+        slide("Smoothing", r.crease, 0, 180);
+    }
+    using M = build::Modifier;
+    ImGui::SeparatorText("Modifier order");
+    constexpr const char* names[] = {"Depth", "Twist", "Bend"};
+    for (size_t i = 0; i < r.order.size(); ++i) {
+        auto op = r.order[i];
+        ImGui::PushID(int(i));
+        ImGui::Text("%zu   %s", i + 1, names[int(op)]);
+        ImGui::SameLine(112);
+        ImGui::BeginDisabled(!i);
+        if (ImGui::SmallButton("Up")) {
+            std::swap(r.order[i], r.order[i - 1]);
+            changed = true;
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Remove")) {
+            r.order.erase(r.order.begin() + i);
+            changed = true;
+            ImGui::PopID();
+            break;
+        }
+        if (op == M::Depth) {
+            slide("Ratio", r.depth, .05, 1);
+        }
+        if (op == M::Bend) {
+            slide("Offset", r.bend, -.7, .7);
+        }
+        if (op == M::Twist) {
+            slide("Degrees", r.twist, -180, 180);
+        }
+        ImGui::PopID();
+    }
+    for (auto op : {M::Depth, M::Twist, M::Bend}) {
+        if (std::ranges::find(r.order, op) == r.order.end() &&
+            ImGui::Button((std::string("Add ") + names[int(op)]).c_str())) {
+            r.order.push_back(op);
+            changed = true;
+        }
+    }
+    if (ImGui::Button("Use Library shape", {-1, 0})) {
+        r = library.recipe;
+        changed = true;
+    }
+    if (ImGui::Button("Reset surface", {-1, 0})) {
+        r = petal ? veg::Blueprint{}.petals : veg::Blueprint{}.leaves;
+        changed = true;
+    }
+    return changed;
+}
+} // namespace nursery

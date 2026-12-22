@@ -21,7 +21,7 @@
 #     strike         a striker swept against round and capsule targets -> math
 #     input          actions, bindings, a player's controls         -> (nothing)
 #     model          3D models as data, read from glTF binary       -> math
-#     vegetation     procedural plants and habitat queries          -> core, math
+#     vegetation     procedural plants and habitat queries          -> core, math, construction
 #     construction   shared surfaces and materials             -> math, model
 #     figures        the prototype's figures as skinned models      -> math, model, rig, biped, crawler
 #     character      models that follow a rig's pose; skins on disk -> math, model, rig, biped, crawler, figures

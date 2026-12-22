@@ -1,8 +1,14 @@
 # Vegetation
 
-The headless `prkos::vegetation` C++ target depends on core and math. Its JSON implementation is private.
+The headless `prkos::vegetation` C++ target depends on core, math and construction. Its JSON implementation is private.
 It resolves a version 4 flower in a local habitat, then bakes its shape into triangles. Metres, +Y up,
 root at the origin. Change frames once when connecting to world geometry.
+
+[assembly.hpp](include/prkos/procgen/vegetation/assembly.hpp) gives the editor a hierarchy
+of stem, leaves, flower head, petals and centre. The same generator records triangle ranges and
+attachment vertices at both resolutions. Leaf node numbers and one-based petal slots identify
+overrides. The versioned assembly embeds the v4 species, shared recipes and local overrides.
+It is a separate open-ground preview. Local edits are outside the habitat clearance calculation.
 
 ```cpp
 #include "prkos/procgen/vegetation/plant.hpp"

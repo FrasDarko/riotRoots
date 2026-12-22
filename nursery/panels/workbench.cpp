@@ -390,8 +390,9 @@ void Workbench::draw(Studio& st, Garden& garden, ImFont* title) {
     ImGui::TextColored(mint, "Nursery");
     ImGui::PopFont();
     ImGui::SameLine();
-    ImGui::TextColored(subtle, "0.3");
-    ImGui::SameLine(165);
+    ImGui::TextColored(subtle, "0.4");
+    ImGui::SameLine(148);
+    auto& editor = garden.assembly;
     auto& parts = garden.parts;
     auto& meadow = garden.meadow;
     constexpr const char* labels[] = {"Same genotype", "Four forms", "Seed variants"};
@@ -399,22 +400,38 @@ void Workbench::draw(Studio& st, Garden& garden, ImFont* title) {
         if (i) {
             ImGui::SameLine();
         }
-        if (button(labels[i], i == 0 ? 138 : 113, !parts.enabled && !meadow.enabled && st.mode == Mode(i))) {
+        if (button(labels[i], i == 0 ? 116 : 98,
+                   !editor.active && !parts.enabled && !meadow.enabled && st.mode == Mode(i))) {
+            editor.active = false;
             parts.enabled = meadow.enabled = false;
             st.mode = Mode(i);
             st.rebuild();
         }
     }
     ImGui::SameLine();
-    if (button("Field", 76, meadow.enabled)) {
+    if (button("Field", 62, meadow.enabled)) {
+        editor.active = false;
         parts.enabled = false;
         meadow.enabled = true;
     }
     ImGui::SameLine();
-    if (button("Library", 83, parts.enabled)) {
+    if (button("Library", 74, parts.enabled)) {
+        editor.active = false;
         parts.enabled = true;
         meadow.enabled = false;
         notice.clear();
+    }
+    ImGui::SameLine();
+    if (button("Assembly", 90, editor.active)) {
+        parts.enabled = meadow.enabled = false;
+        if (!editor.active) {
+            try {
+                editor.start(st.species);
+                notice.clear();
+            } catch (const std::exception& e) {
+                notice = e.what();
+            }
+        }
     }
     if (parts.enabled) {
         try {
@@ -426,177 +443,189 @@ void Workbench::draw(Studio& st, Garden& garden, ImFont* title) {
     }
     ImGui::SameLine(ImGui::GetWindowWidth() - 288);
     ImGui::Dummy({0, 0});
-    files(st, meadow, parts);
+    if (editor.active) {
+        editor.files(st.species);
+    } else {
+        files(st, meadow, parts);
+    }
     ImGui::Spacing();
     auto size = ImGui::GetContentRegionAvail();
     float height = size.y - 90;
-    ImGui::BeginChild("Controls", {310, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
-    if (parts.enabled) {
-        constructionControls(parts);
-    } else if (meadow.enabled) {
-        auto& v = meadow.view;
-        section("Terrain");
-        if (button("Meadow", 137, !meadow.flat && !meadow.longField)) {
-            meadow.longField = false;
-            meadow.flat = false;
-            meadow.camera = {};
-            meadow.camera.zoom = 1;
-            v.centre.x = 50;
-        }
-        ImGui::SameLine();
-        if (button("100 m flat", 137, meadow.flat)) {
-            meadow.longField = false;
-            meadow.flat = true;
-            meadow.camera = {};
-            meadow.camera.zoom = .08f;
-            v.centre.x = 50;
-        }
-        if (button("3 km   /   300,000 blades", 282, meadow.longField)) {
-            meadow.longField = true;
-            meadow.flat = false;
-            meadow.camera = {};
-            meadow.camera.zoom = 8.f / 3000;
-            v.centre.x = 1500;
-        }
-        slider("Camera X", v.centre.x, 0, meadow.longField ? 3000 : 100, "%.1f m");
-        ImGui::Checkbox("Cell borders", &meadow.grid);
-        ImGui::SameLine(150);
-        ImGui::Checkbox("Depth planes", &v.layers);
-        section("Vegetation");
-        auto profile = [&](const char* label, double& value, double low, double high, const char* format) {
-            bool changed = slider(label, value, low, high, format);
-            if ((changed && !ImGui::IsItemActive()) || ImGui::IsItemDeactivatedAfterEdit()) {
+    if (editor.active) {
+        editor.draw(size.x, height, st.frame);
+    } else {
+        ImGui::BeginChild("Controls", {310, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
+        if (parts.enabled) {
+            constructionControls(parts);
+        } else if (meadow.enabled) {
+            auto& v = meadow.view;
+            section("Terrain");
+            if (button("Meadow", 137, !meadow.flat && !meadow.longField)) {
+                meadow.longField = false;
+                meadow.flat = false;
+                meadow.camera = {};
+                meadow.camera.zoom = 1;
+                v.centre.x = 50;
+            }
+            ImGui::SameLine();
+            if (button("100 m flat", 137, meadow.flat)) {
+                meadow.longField = false;
+                meadow.flat = true;
+                meadow.camera = {};
+                meadow.camera.zoom = .08f;
+                v.centre.x = 50;
+            }
+            if (button("3 km   /   300,000 blades", 282, meadow.longField)) {
+                meadow.longField = true;
+                meadow.flat = false;
+                meadow.camera = {};
+                meadow.camera.zoom = 8.f / 3000;
+                v.centre.x = 1500;
+            }
+            slider("Camera X", v.centre.x, 0, meadow.longField ? 3000 : 100, "%.1f m");
+            ImGui::Checkbox("Cell borders", &meadow.grid);
+            ImGui::SameLine(150);
+            ImGui::Checkbox("Depth planes", &v.layers);
+            section("Vegetation");
+            auto profile = [&](const char* label, double& value, double low, double high,
+                               const char* format) {
+                bool changed = slider(label, value, low, high, format);
+                if ((changed && !ImGui::IsItemActive()) || ImGui::IsItemDeactivatedAfterEdit()) {
+                    meadow.invalidate();
+                }
+            };
+            profile("Headroom", meadow.room, 0, 4, "%.2f m");
+            profile("Moisture", meadow.moisture, 0, 1, "%.2f");
+            ImGui::Checkbox("Grass", &v.grassEnabled);
+            ImGui::SameLine(150);
+            ImGui::BeginDisabled(!v.soil);
+            ImGui::Checkbox("Moss", &v.moss);
+            ImGui::EndDisabled();
+            ImGui::BeginDisabled(meadow.flat);
+            ImGui::Checkbox("Flowers", &v.flowers);
+            ImGui::EndDisabled();
+            ImGui::SameLine(150);
+            ImGui::Checkbox("Soil", &v.soil);
+            section("Grass geometry");
+            constexpr const char* modes[] = {"Automatic", "Blades", "Tufts", "Strip"};
+            for (int i = 0; i < 4; ++i) {
+                if (i % 2) {
+                    ImGui::SameLine();
+                }
+                if (button(modes[i], 137, v.grass == veg::Grass(i))) {
+                    v.grass = veg::Grass(i);
+                }
+            }
+            section("Flower geometry");
+            constexpr const char* flowerModes[] = {"Auto", "Full", "Reduced", "Coverage"};
+            for (int i = 0; i < 4; ++i) {
+                if (i % 2) {
+                    ImGui::SameLine();
+                }
+                if (button(flowerModes[i], 137, v.flowerDetail == veg::FlowerDetail(i))) {
+                    v.flowerDetail = veg::FlowerDetail(i);
+                }
+            }
+            ImGui::Checkbox("SOKRAT", &garden.adaptive);
+            ImGui::SameLine();
+            ImGui::TextColored(subtle, "%s",
+                               v.grass != veg::Grass::Automatic ||
+                                       v.flowerDetail != veg::FlowerDetail::Automatic
+                                   ? "Manual LOD"
+                               : v.economical ? "Economy"
+                                              : "Native scale");
+            section("Frame");
+            ImGui::Text("Flowers         %zu", meadow.field.flowerCount);
+            ImGui::Text("Ground          %s",
+                        modes[int(v.grass == veg::Grass::Automatic ? v.previous[1] : v.grass)]);
+            ImGui::Text("Patches         %zu", meadow.visited);
+            ImGui::Text("Blade samples   %zu / %zu", meadow.sources, meadow.field.sourceCount);
+            if (meadow.renderer) {
+                ImGui::Text("Draw calls      %zu", meadow.draws);
+                ImGui::Text("Triangles       %zu", meadow.triangles);
+                ImGui::Text("GPU buffers     %.2f MiB", meadow.bytes / 1048576.);
+            } else {
+                ImGui::TextColored(subtle, "Software preview");
+            }
+            section("Plant library");
+            ImGui::TextColored(subtle, "%s",
+                               meadow.imported ? "Imported library" : "Current species + examples");
+            for (const auto& model : meadow.library.flowers) {
+                ImGui::TextWrapped("%s", model.species.id.c_str());
+            }
+            if (meadow.imported && button("Use edited species", -1)) {
+                meadow.imported = false;
                 meadow.invalidate();
             }
-        };
-        profile("Headroom", meadow.room, 0, 4, "%.2f m");
-        profile("Moisture", meadow.moisture, 0, 1, "%.2f");
-        ImGui::Checkbox("Grass", &v.grassEnabled);
-        ImGui::SameLine(150);
-        ImGui::BeginDisabled(!v.soil);
-        ImGui::Checkbox("Moss", &v.moss);
-        ImGui::EndDisabled();
-        ImGui::BeginDisabled(meadow.flat);
-        ImGui::Checkbox("Flowers", &v.flowers);
-        ImGui::EndDisabled();
-        ImGui::SameLine(150);
-        ImGui::Checkbox("Soil", &v.soil);
-        section("Grass geometry");
-        constexpr const char* modes[] = {"Automatic", "Blades", "Tufts", "Strip"};
-        for (int i = 0; i < 4; ++i) {
-            if (i % 2) {
-                ImGui::SameLine();
-            }
-            if (button(modes[i], 137, v.grass == veg::Grass(i))) {
-                v.grass = veg::Grass(i);
-            }
-        }
-        section("Flower geometry");
-        constexpr const char* flowerModes[] = {"Auto", "Full", "Reduced", "Coverage"};
-        for (int i = 0; i < 4; ++i) {
-            if (i % 2) {
-                ImGui::SameLine();
-            }
-            if (button(flowerModes[i], 137, v.flowerDetail == veg::FlowerDetail(i))) {
-                v.flowerDetail = veg::FlowerDetail(i);
-            }
-        }
-        ImGui::Checkbox("SOKRAT", &garden.adaptive);
-        ImGui::SameLine();
-        ImGui::TextColored(subtle, "%s",
-                           v.grass != veg::Grass::Automatic || v.flowerDetail != veg::FlowerDetail::Automatic
-                               ? "Manual LOD"
-                           : v.economical ? "Economy"
-                                          : "Native scale");
-        section("Frame");
-        ImGui::Text("Flowers         %zu", meadow.field.flowerCount);
-        ImGui::Text("Ground          %s",
-                    modes[int(v.grass == veg::Grass::Automatic ? v.previous[1] : v.grass)]);
-        ImGui::Text("Patches         %zu", meadow.visited);
-        ImGui::Text("Blade samples   %zu / %zu", meadow.sources, meadow.field.sourceCount);
-        if (meadow.renderer) {
-            ImGui::Text("Draw calls      %zu", meadow.draws);
-            ImGui::Text("Triangles       %zu", meadow.triangles);
-            ImGui::Text("GPU buffers     %.2f MiB", meadow.bytes / 1048576.);
         } else {
-            ImGui::TextColored(subtle, "Software preview");
-        }
-        section("Plant library");
-        ImGui::TextColored(subtle, "%s", meadow.imported ? "Imported library" : "Current species + examples");
-        for (const auto& model : meadow.library.flowers) {
-            ImGui::TextWrapped("%s", model.species.id.c_str());
-        }
-        if (meadow.imported && button("Use edited species", -1)) {
-            meadow.imported = false;
-            meadow.invalidate();
-        }
-    } else {
-        for (int i = 0; i < 3; ++i) {
-            if (i) {
-                ImGui::SameLine();
+            for (int i = 0; i < 3; ++i) {
+                if (i) {
+                    ImGui::SameLine();
+                }
+                if (button(i == 0 ? "Species" : i == 1 ? "Habitat" : "Inspect", 86, tab == i)) {
+                    tab = i;
+                }
             }
-            if (button(i == 0 ? "Species" : i == 1 ? "Habitat" : "Inspect", 86, tab == i)) {
-                tab = i;
+            bool changed = false;
+            if (tab == 0) {
+                changed = anatomy(st);
+            }
+            if (tab == 1) {
+                changed = habitat(st);
+            }
+            if (tab == 2) {
+                inspect(st);
+            }
+            if (changed) {
+                st.rebuild();
+                notice.clear();
+            }
+            section("Camera");
+            if (button("Fit plant", 137)) {
+                garden.camera = {};
+            }
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!st.plants[st.selected].selection.best());
+            if (button("Frame bloom", 137)) {
+                garden.focus = garden.bloom = true;
+            }
+            ImGui::EndDisabled();
+            ImGui::SetNextItemWidth(-1);
+            ImGui::Combo("##Flower detail", &garden.detail,
+                         "Automatic LOD\0Full geometry\0Reduced geometry\0");
+            section("Overlays");
+            ImGui::Checkbox("Axes", &garden.axes);
+            ImGui::SameLine(139);
+            ImGui::Checkbox("Capsules", &garden.capsules);
+            ImGui::Checkbox("Bend limits", &garden.sectors);
+            ImGui::SameLine(139);
+            ImGui::Checkbox("Grid", &garden.grid);
+            ImGui::Checkbox("Shadow", &garden.shadow);
+            ImGui::SameLine(139);
+            ImGui::Checkbox("1.75 m figure", &garden.reference);
+        }
+        ImGui::EndChild();
+        ImGui::SameLine(330);
+        bool ready = false;
+        if (meadow.enabled) {
+            try {
+                ready = meadow.prepare(st, false);
+            } catch (const std::exception& e) {
+                notice = e.what();
+                meadow.enabled = false;
             }
         }
-        bool changed = false;
-        if (tab == 0) {
-            changed = anatomy(st);
+        if (parts.enabled) {
+            parts.draw(ImGui::GetContentRegionAvail().x, height);
+        } else if (meadow.enabled && !ready) {
+            ImGui::GetWindowDrawList()->AddText(ImGui::GetCursorScreenPos(), ImGui::GetColorU32(mint),
+                                                "Preparing vegetation...");
+            ImGui::Dummy({ImGui::GetContentRegionAvail().x, height});
+        } else if (meadow.enabled) {
+            meadow.draw(st, ImGui::GetContentRegionAvail().x, height);
+        } else {
+            garden.draw(st, ImGui::GetContentRegionAvail().x, height);
         }
-        if (tab == 1) {
-            changed = habitat(st);
-        }
-        if (tab == 2) {
-            inspect(st);
-        }
-        if (changed) {
-            st.rebuild();
-            notice.clear();
-        }
-        section("Camera");
-        if (button("Fit plant", 137)) {
-            garden.camera = {};
-        }
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!st.plants[st.selected].selection.best());
-        if (button("Frame bloom", 137)) {
-            garden.focus = garden.bloom = true;
-        }
-        ImGui::EndDisabled();
-        ImGui::SetNextItemWidth(-1);
-        ImGui::Combo("##Flower detail", &garden.detail, "Automatic LOD\0Full geometry\0Reduced geometry\0");
-        section("Overlays");
-        ImGui::Checkbox("Axes", &garden.axes);
-        ImGui::SameLine(139);
-        ImGui::Checkbox("Capsules", &garden.capsules);
-        ImGui::Checkbox("Bend limits", &garden.sectors);
-        ImGui::SameLine(139);
-        ImGui::Checkbox("Grid", &garden.grid);
-        ImGui::Checkbox("Shadow", &garden.shadow);
-        ImGui::SameLine(139);
-        ImGui::Checkbox("1.75 m figure", &garden.reference);
-    }
-    ImGui::EndChild();
-    ImGui::SameLine(330);
-    bool ready = false;
-    if (meadow.enabled) {
-        try {
-            ready = meadow.prepare(st, false);
-        } catch (const std::exception& e) {
-            notice = e.what();
-            meadow.enabled = false;
-        }
-    }
-    if (parts.enabled) {
-        parts.draw(ImGui::GetContentRegionAvail().x, height);
-    } else if (meadow.enabled && !ready) {
-        ImGui::GetWindowDrawList()->AddText(ImGui::GetCursorScreenPos(), ImGui::GetColorU32(mint),
-                                            "Preparing vegetation...");
-        ImGui::Dummy({ImGui::GetContentRegionAvail().x, height});
-    } else if (meadow.enabled) {
-        meadow.draw(st, ImGui::GetContentRegionAvail().x, height);
-    } else {
-        garden.draw(st, ImGui::GetContentRegionAvail().x, height);
     }
     ImGui::Spacing();
     ImGui::Separator();
@@ -646,7 +675,10 @@ void Workbench::draw(Studio& st, Garden& garden, ImFont* title) {
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(track * .55f);
-    ImGui::SliderFloat("Zoom", meadow.enabled ? &meadow.camera.zoom : &garden.camera.zoom,
+    ImGui::SliderFloat("Zoom",
+                       editor.active    ? &editor.camera.zoom
+                       : meadow.enabled ? &meadow.camera.zoom
+                                        : &garden.camera.zoom,
                        meadow.enabled ? .002f : .1f, meadow.enabled ? 128.f : 512.f, "%.3fx",
                        ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
     float time = float(st.frame.seconds);
@@ -662,7 +694,10 @@ void Workbench::draw(Studio& st, Garden& garden, ImFont* title) {
     }
     ImGui::TextColored(
         subtle, "  %s    /    %s", backend.c_str(),
-        notice.empty()
+        editor.active ? (editor.message.empty()
+                             ? "Pick a part or drag its gold tip. Scroll to zoom. Drag empty space to pan."
+                             : editor.message.c_str())
+        : notice.empty()
             ? meadow.enabled
                   ? "Drag to pan. Scroll to zoom. Hold the right mouse button to bend plants on the ground "
                     "plane."

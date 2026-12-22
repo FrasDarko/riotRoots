@@ -34,7 +34,7 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "strike": {"math"},
     "input": set(),
     "model": {"math"},
-    "procgen/vegetation": {"core", "math"},
+    "procgen/vegetation": {"core", "math", "procgen/construction"},
     "procgen/construction": {"math", "model"},
     "procgen/figures": {"procgen/construction", "math", "model", "motion/rig", "motion/biped", "motion/crawler"},
     "character": {"math", "collision", "model", "motion/rig", "motion/biped", "motion/crawler",

@@ -1,5 +1,6 @@
 #include "internal.hpp"
 #include "prkos/core/localSeed.hpp"
+#include "prkos/procgen/vegetation/assembly.hpp"
 #include "prkos/procgen/vegetation/field.hpp"
 #include <stdexcept>
 
@@ -120,10 +121,46 @@ struct Brush {
         }
     }
 };
-Mesh flowerMesh(const Species& s, const Form& f, bool reduced) {
+Mesh flowerMesh(const Species& s, const Form& f, bool reduced, const Blueprint* input = nullptr,
+                std::vector<Organ>* organs = nullptr, std::vector<Assembly::Floret>* florets = nullptr) {
     Brush b{{}, f, reduced};
+    auto edit = [&](const std::string& id) {
+        if (input) {
+            if (auto i = input->edits.find(id); i != input->edits.end()) {
+                return i->second;
+            }
+        }
+        return Adjustment{};
+    };
+    auto record = [&](std::string id, std::string parent, OrganKind kind, int slot, size_t first,
+                      Vertex anchor, Vertex tip, Rgb pigment, bool visible = true) {
+        if (organs) {
+            organs->push_back({std::move(id), std::move(parent), kind, slot, first, b.mesh.size() - first,
+                               anchor, tip, pigment, visible});
+        }
+    };
+    auto blade = [&](bool petal, int slot, Vec2 reach, Rgb pigment, double width, double curl) {
+        if (!input) {
+            b.blade(reach, pigment, width, curl, petal);
+            return;
+        }
+        const auto id = std::string(petal ? "petal." : "leaf.") + std::to_string(slot);
+        auto e = edit(id);
+        auto head = petal ? edit("head") : Adjustment{};
+        reach = turn(reach, e.angle * degree + head.angle * degree) * (head.length * e.length);
+        pigment = e.pigment.value_or(head.pigment.value_or(pigment));
+        auto first = b.mesh.size();
+        if (e.visible) {
+            b.blade(reach, pigment, width * e.width * head.width, curl, petal);
+        }
+        record(id, petal ? "head" : "stem", petal ? OrganKind::Petal : OrganKind::Leaf, slot, first,
+               b.vertex({}, pigment), b.vertex(reach, pigment, .5, 1), pigment, e.visible);
+    };
     const auto key = genotype(s);
-    b.stem(s.leaf);
+    auto stemColour = edit("stem").pigment.value_or(s.leaf);
+    auto root = b.vertex({}, stemColour);
+    b.stem(stemColour);
+    record("stem", "", OrganKind::Stem, 0, 0, root, b.vertex({}, stemColour), stemColour);
     for (const auto& leaf : f.branches) {
         b.group = leaf.node;
         b.phase = leaf.phase;
@@ -133,10 +170,17 @@ Mesh flowerMesh(const Species& s, const Form& f, bool reduced) {
         const double light = .86 + .28 * (localSeed(key, {u"pigment", leaf.node}) / double(UINT32_MAX));
         const double arch = localSeed(key, {u"arch", leaf.node}) / double(UINT32_MAX);
         // The widest part is below .163 of the length. Leave room for the arch inside the .22 capsule.
-        b.blade(leaf.reach, tint(s.leaf, light), .16, (leaf.node % 2 ? -1 : 1) * (.012 + .043 * arch), false);
+        blade(false, leaf.node, leaf.reach, tint(s.leaf, light), .16,
+              (leaf.node % 2 ? -1 : 1) * (.012 + .043 * arch));
     }
     b.group = 33;
     b.arc = f.arc.back();
+    b.phase = -1;
+    b.start = .8;
+    b.end = .92;
+    auto anchor = b.vertex({}, s.petal);
+    record("head", "stem", OrganKind::Head, 0, b.mesh.size(), anchor, anchor,
+           edit("head").pigment.value_or(s.petal));
     const double r = f.flowerRadius;
     for (int j = 0; j < s.petals; ++j) {
         auto noise = [&](int channel) { return localSeed(key, {u"petal", j, channel}) / double(UINT32_MAX); };
@@ -145,12 +189,14 @@ Mesh flowerMesh(const Species& s, const Form& f, bool reduced) {
         // Let the breeze travel around the head. Neighbouring petals move together with a small lag.
         b.phase = 360 * degree * (j + .35 * noise(5)) / s.petals;
         auto reach = turn({0, r * (.83 + .15 * noise(2))}, (j + .13 * noise(3)) * 360 * degree / s.petals);
-        b.blade(reach, tint(s.petal, .9 + .2 * noise(4)), std::min(.34, 2.4 / s.petals),
-                .015 + .045 * noise(6), true);
+        blade(true, j + 1, reach, tint(s.petal, .9 + .2 * noise(4)), std::min(.34, 2.4 / s.petals),
+              .015 + .045 * noise(6));
     }
     b.phase = -1;
     b.start = .8;
     b.end = .92;
+    const auto centreStart = b.mesh.size();
+    auto centreEdit = edit("centre");
     if (reduced) {
         b.disc({}, r * .31, {1, .84f, .32f}, {.87f, .38f, .07f}, 8);
     } else {
@@ -158,13 +204,75 @@ Mesh flowerMesh(const Species& s, const Form& f, bool reduced) {
         for (int i = 0; i < 38; ++i) {
             double distance = std::sqrt(i / 38.);
             auto centre = turn({0, r * .27 * distance}, i * 137.5 * degree);
+            if (florets) {
+                auto colour = centreEdit.pigment.value_or(Rgb{1, .85f, .28f});
+                auto offset = centre * centreEdit.length;
+                florets->push_back(
+                    {b.vertex(offset, colour),
+                     b.vertex(offset + Vec2{r * (.046 - .017 * distance) * centreEdit.length, 0}, colour)});
+            }
             b.disc(centre, r * (.046 - .017 * distance), {1, .94f, .55f},
                    tint({1, .61f, .09f}, 1.16 - .42 * distance), 5);
         }
     }
+    for (size_t j = centreStart; input && j < b.mesh.size(); ++j) {
+        auto& v = b.mesh[j];
+        v.x *= float(centreEdit.length);
+        v.y *= float(centreEdit.length);
+        if (centreEdit.pigment) {
+            v.colour = tint(*centreEdit.pigment, v.colour[0]);
+        }
+    }
+    record("centre", "head", OrganKind::Centre, 0, centreStart, anchor,
+           b.vertex({0, r * .31 * centreEdit.length}, s.petal, .5, 1),
+           centreEdit.pigment.value_or(Rgb{1, .63f, .1f}));
     return std::move(b.mesh);
 }
 } // namespace
+const Organ* Assembly::find(const std::string& id) const {
+    auto it = std::ranges::find(organs, id, &Organ::id);
+    return it == organs.end() ? nullptr : &*it;
+}
+const Organ* Assembly::pick(Vec2 point, const Pose& pose) const {
+    auto side = [&](Vec2 a, Vec2 b) { return (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x); };
+    for (auto it = organs.rbegin(); it != organs.rend(); ++it) {
+        for (size_t k = it->first; k < it->first + it->count; k += 3) {
+            auto a = deform(mesh[k], pose), b = deform(mesh[k + 1], pose), c = deform(mesh[k + 2], pose);
+            auto x = side(a, b), y = side(b, c), z = side(c, a);
+            if (std::abs(x + y + z) > 1e-14 &&
+                ((x >= 0 && y >= 0 && z >= 0) || (x <= 0 && y <= 0 && z <= 0))) {
+                return &*it;
+            }
+        }
+    }
+    return nullptr;
+}
+Assembly assemble(const Blueprint& input, bool reduced) {
+    validate(input.species);
+    auto selection = resolve(input.species, {});
+    if (!selection.best()) {
+        throw std::invalid_argument("No open-ground form");
+    }
+    Assembly result;
+    result.form = *selection.best();
+    for (const auto& [id, e] : input.edits) {
+        if (!(e.length >= .35 && e.length <= 1.65 && e.width >= .3 && e.width <= 2 &&
+              std::abs(e.angle) <= 180) ||
+            (e.pigment && !std::ranges::all_of(*e.pigment, [](float c) { return c >= 0 && c <= 1; }))) {
+            throw std::invalid_argument("Invalid organ parameters");
+        }
+        if ((id == "stem" || id == "head" || id == "centre") && !e.visible) {
+            throw std::invalid_argument("Required organ hidden");
+        }
+    }
+    result.mesh = flowerMesh(input.species, result.form, reduced, &input, &result.organs, &result.florets);
+    for (const auto& [id, e] : input.edits) {
+        if (!result.find(id)) {
+            throw std::invalid_argument("Missing organ: " + id);
+        }
+    }
+    return result;
+}
 Mesh bake(const Species& s, const Form& f) {
     return flowerMesh(s, f, false);
 }

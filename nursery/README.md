@@ -1,4 +1,4 @@
-# Nursery 0.3
+# Nursery 0.4
 
 Nursery is the desktop workbench for the Prkos vegetation generator. Open the staged seed 241 example
 or use **Open** to pick the purple Aster example or enter a version 4 plant file path. The editor uses the shared toolkit and the engine's plant shaders.
@@ -10,7 +10,7 @@ From the workspace root with the usual [build dependencies](../docs/DEVELOPMENT.
 
 ```sh
 cmake --preset release
-cmake --build --preset release --target nursery nursery_tests nursery_field_tests nursery_field_gpu_tests nursery_construction_tests
+cmake --build --preset release --target nursery nursery_tests nursery_field_tests nursery_field_gpu_tests nursery_construction_tests nursery_assembly_tests
 ctest --preset release -R nursery
 build/release/bin/nursery
 ```
@@ -18,6 +18,30 @@ build/release/bin/nursery
 The build option is `PRKOS_BUILD_NURSERY`. On Windows start `nursery.exe` beside `SDL3.dll` and the
 staged `assets` directory. The Linux executable needs SDL 3.4 or newer. The software renderer works
 without a Vulkan device. Pass `--vulkan` to also allow a software Vulkan driver.
+
+## Assembly
+
+Open the aster and choose **Assembly**, or run
+`build/release/bin/nursery --assembly --open assets/vegetation/aster.plant.json --organ petal.4 --bloom --graph`.
+The assembly starts from the current species on open ground. Switching tabs preserves the draft.
+**Rebuild** replaces it with the current species after confirmation.
+
+- Select a leaf, petal, stem or centre in the tree or on the plant. Drag a gold tip to
+  rotate and resize a leaf or petal. The green dot marks its joint. **Connection graph**
+  shows a clickable path to the parent. Select the flower head to edit the whole ring.
+- **Save as** stores a self-contained `.assembly.json` with species traits, surfaces and
+  local overrides. Use **Open** or `--document path.assembly.json` to restore it.
+  The assembly is a design preview. Field and game exports still use the v4 species.
+- With a GPU, **3D surfaces** uses the Library generators for petals and leaves.
+  Edit their shared surface or tick **Local surface** for only the selected organ.
+  Choose **Surface** to edit the profile, material and modifier order, or **Shape** to
+  return to the organ controls. **Use Library shape**
+  copies the current Library recipe. **Reset surface** restores the default recipe.
+  The Sun slider is a preview setting. Use `--clean` to hide the bindings for a capture.
+- In automatic mode small plants switch to the existing 2D assembly. Software displays
+  the 2D geometry with the same attachments and basic edits. 3D material effects and
+  surface modifiers are visible in 3D only.
+  Use `--assembly-2d` to force the 2D preview or `--modifiers` to open the surface controls.
 
 ## Construction library
 

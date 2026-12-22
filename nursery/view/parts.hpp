@@ -26,6 +26,12 @@ public:
     void open(const std::filesystem::path& source);
     void draw(float width, float height);
     void ensureAssets();
+    prkos::paint::PainterlyRenderer& models() {
+        return *painter;
+    }
+    const build::Tone& textureTone() const {
+        return tone;
+    }
     bool hasGpu() const {
         return device != nullptr;
     }

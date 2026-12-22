@@ -10,8 +10,9 @@ It depends on math and model. The JSON reader is private. The module has no rend
 - [library.hpp](include/prkos/procgen/construction/library.hpp) holds the compiled generators,
   editable parameters and material references. The built-ins are a rounded profile of revolution,
   a loft and an ellipsoid. Length, radius and bend are in metres, twist and crease in degrees.
-  The three width multipliers control a quadratic profile from base to tip. A local compression in
-  depth precedes the twist. A generator returns points in metres along +Y and binds them to joint 0.
+  The three width multipliers control a quadratic profile from base to tip. By default, depth
+  compression precedes twist and bend. Recipes can omit or reorder these modifiers.
+  A generator returns points in metres along +Y and binds them to joint 0.
 
 ```cpp
 namespace c = prkos::construction;

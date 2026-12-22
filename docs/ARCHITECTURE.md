@@ -82,7 +82,7 @@ the table below on every test run.
 | strike | `strike/` | a swept striker against round and capsule targets | math | no |
 | input | `input/` | actions, bindings and device states: nothing reads keys directly | — | no |
 | model | `model/` | skinned 3D models and the GLB loader | math | no |
-| vegetation | `procgen/vegetation/` | flower traits, habitat resolution, geometry and joint animation | core, math | no |
+| vegetation | `procgen/vegetation/` | flower traits, assemblies, habitat resolution, geometry and joint animation | core, math, construction | no |
 | construction | `procgen/construction/` | shared surfaces, materials and projected geometry | math, model | no |
 | figures | `procgen/figures/` | generated character models including the batter, her bat, the Crawler and a seed | construction, math, model, rig, biped, crawler | no |
 | character | `character/` | a body and a skin together: models that follow a pose, skins on disk | math, collision, model, rig, biped, crawler, figures | no |

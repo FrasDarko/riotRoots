@@ -1,5 +1,6 @@
 #include "prkos/core/id.hpp"
 #include "prkos/core/localSeed.hpp"
+#include "prkos/procgen/vegetation/assembly.hpp"
 #include "prkos/procgen/vegetation/field.hpp"
 #include <algorithm>
 #include <fstream>
@@ -193,6 +194,63 @@ static Json traits(const Species& s) {
 }
 void save(const Species& s, const std::filesystem::path& path) {
     write(path, traits(s));
+}
+Blueprint loadAssembly(const std::filesystem::path& path) {
+    std::ifstream file(path);
+    if (!file) {
+        throw std::runtime_error("Cannot read assembly");
+    }
+    const auto data = Json::parse(file);
+    Blueprint r;
+    if (data.contains("schemaVersion")) {
+        r.species = parseSpecies(data);
+    } else {
+        require(data.at("format") == "prkos.assembly" && data.at("version") == 1, "assembly format");
+        r.species = parseSpecies(data.at("species"));
+        if (data.contains("surfaces")) {
+            r.petals = construction::decodeRecipe(data.at("surfaces").at("petals").dump());
+            r.leaves = construction::decodeRecipe(data.at("surfaces").at("leaves").dump());
+        }
+        const auto& edits = data.at("edits");
+        require(edits.is_object() && edits.size() <= 67, "organ edits");
+        for (const auto& [id, v] : edits.items()) {
+            Adjustment e;
+            e.length = v.at("length");
+            e.width = v.at("width");
+            e.angle = v.at("angle");
+            e.visible = v.at("visible");
+            if (v.contains("surface")) {
+                e.surface = construction::decodeRecipe(v.at("surface").dump());
+            }
+            if (v.contains("pigment")) {
+                e.pigment = v.at("pigment").get<Rgb>();
+            }
+            r.edits.emplace(id, e);
+        }
+    }
+    assemble(r);
+    return r;
+}
+void saveAssembly(const Blueprint& input, const std::filesystem::path& path) {
+    assemble(input);
+    Json edits = Json::object();
+    for (const auto& [id, e] : input.edits) {
+        Json v = {{"length", e.length}, {"width", e.width}, {"angle", e.angle}, {"visible", e.visible}};
+        if (e.pigment) {
+            v["pigment"] = *e.pigment;
+        }
+        if (e.surface) {
+            v["surface"] = Json::parse(construction::encodeRecipe(*e.surface));
+        }
+        edits[id] = v;
+    }
+    write(path, {{"format", "prkos.assembly"},
+                 {"version", 1},
+                 {"species", traits(input.species)},
+                 {"edits", edits},
+                 {"surfaces",
+                  {{"petals", Json::parse(construction::encodeRecipe(input.petals))},
+                   {"leaves", Json::parse(construction::encodeRecipe(input.leaves))}}}});
 }
 static Json triangles(const Mesh& mesh) {
     Json vertices = Json::array();
