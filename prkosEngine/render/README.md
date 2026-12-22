@@ -6,6 +6,7 @@ and a camera, and a different game can feed it its own data.
 | Header | Gives you |
 | --- | --- |
 | `prkos/render/painterlyRenderer.hpp` | `prkos::paint::PainterlyRenderer`: draws a level on the SDL GPU device. `Backdrop` is what it draws: the rock, the daylight in its caves, and the buildings set into it (`BuildingVertex`) with what they take of it. `Appearance` sets the level's view and sun or the sky's light (`SkyLight`: a day that passes), the shadows, the lamps (`Lamp`: point lights) and the inspection channel (`View`). |
+| `prkos/render/field.hpp` | `prkos::paint::FieldRenderer` draws a vegetation field into a transparent SDL texture. Upload the immutable geometry, instances and R8 moss mask once per edit. Each frame submits contiguous visible ranges and per-plane uniforms. |
 | `prkos/render/plant.hpp` | `prkos::paint::PlantPreview` draws a static flower mesh into a transparent SDL texture using four animated joints. |
 | `prkos/render/models.hpp` | `prkos::paint::ModelHandle` and `ModelInstance`: any `prkos::model::Model` (a skinned character, a held item, a prop) uploaded once and drawn every frame among the buildings and rock, lit and shadowed as they are (`PainterlyRenderer::uploadModel`, `draw`, `drawModels`) |
 | `prkos/render/buildingVertices.hpp` | `prkos::paint::buildingVertices`: the mesh of the buildings as `Backdrop` takes it, with what has settled on them |
