@@ -21,6 +21,7 @@
 #     strike         a striker swept against round and capsule targets -> math
 #     input          actions, bindings, a player's controls         -> (nothing)
 #     model          3D models as data, read from glTF binary       -> math
+#     vegetation     procedural plants and habitat queries          -> core, math
 #     figures        the prototype's figures as skinned models      -> math, model, rig, biped, crawler
 #     character      models that follow a rig's pose; skins on disk -> math, model, rig, biped, crawler, figures
 #     geometry       metric shapes, curves, camera projection       -> core
@@ -61,6 +62,7 @@ add_subdirectory(motion/profile)
 add_subdirectory(strike)
 add_subdirectory(input)
 add_subdirectory(model)
+add_subdirectory(procgen/vegetation)
 add_subdirectory(procgen/figures)
 add_subdirectory(character)
 add_subdirectory(geometry)
@@ -80,7 +82,7 @@ add_subdirectory(platform)
 add_library(prkos_engine INTERFACE)
 target_link_libraries(prkos_engine INTERFACE
     prkos::core prkos::math prkos::collision prkos::rig prkos::biped prkos::crawler prkos::platformer prkos::animator prkos::ballistics prkos::profile prkos::strike
-    prkos::input prkos::model prkos::figures prkos::character prkos::geometry prkos::sokrat prkos::terrain prkos::terrainPaint
+    prkos::input prkos::model prkos::vegetation prkos::figures prkos::character prkos::geometry prkos::sokrat prkos::terrain prkos::terrainPaint
     prkos::buildings prkos::terrainContact prkos::level prkos::render prkos::runtime prkos::platform prkos::aether)
 add_library(prkos::engine ALIAS prkos_engine)
 
