@@ -144,9 +144,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   the one drawn: floors within 4 cm of it, walls and ceilings without chips to catch on. Buildings are part of
   the level: characters walk on their floors, through their openings and tunnels and over their platforms
   (supports let them pass), and they look as in Foundry, set into the rock with their material and the traces
-  where they meet it (`prkos/runtime/buildingScene.hpp`), in the day's light and the lamps'. A day and a night pass
-  every minute (the sun and the moon go round and light the level, `prkos::paint::SkyLight`), lanterns
-  hang along the ground and the batter carries one.
+  where they meet it (`prkos/runtime/buildingScene.hpp`), in the day's light and the lamps'. Play starts in fixed
+  summer dawn light. The sun and moon move when `--day S` supplies a positive period. Lanterns hang
+  along the ground and the batter carries one.
 - Puppetworks, the character workbench: a Course page (the course edited with the mouse while
   playing, players and who drives what, panels of every tuning, the reaction test), a Rig page (poses,
   gaits, style, joint editor, self tests) and a Curves page (speed, jump and climb graphs with live

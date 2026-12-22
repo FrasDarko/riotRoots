@@ -6,9 +6,9 @@
 /// `play::Session` on the level's ground (`arena::LevelArena`): each frame it is given the keyboard's and
 /// the gamepad's actions, which run it in fixed steps of its own, and `stage::Cast` turns it into model
 /// instances the renderer lights and shadows with the level. The camera follows the character the
-/// keyboard drives, or flies free (V); a click puts that character, and its spawn, where it points. A day
-/// passes over the level as play goes on (DayCycle), lanterns hang along the ground and the batter carries
-/// one (Lanterns).
+/// keyboard drives, or flies free (V); a click puts that character, and its spawn, where it points. The sun
+/// stays low by default. DayCycle can also advance with play. Lanterns hang along the ground and the
+/// batter carries one (Lanterns).
 ///
 /// @code
 ///   seedAndSprocket::Options options = seedAndSprocket::parseOptions(argc, argv);
@@ -145,7 +145,7 @@ private:
     prkos::input::Controls scripted; ///< The demo's script, as source 0.
     prkos::input::ActionScript demoScript;
     double demoSeconds = 0;
-    std::optional<DayCycle> day;           ///< The day passing, unless the level's own sun stands still.
+    std::optional<DayCycle> day;           ///< Fixed or moving sky, absent for authored level lighting.
     prkos::sokrat::LightSteps shadowSteps; ///< When the day's shadows are cast anew.
     double shadowsMovedPx = 0;             ///< How far they moved in this frame when they were.
     std::optional<Lanterns> lanterns;      ///< The lamps, when there are any.

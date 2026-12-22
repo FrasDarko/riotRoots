@@ -170,8 +170,8 @@ Game::Game(const Options& requested)
     look.stepShadowScale = options.features.shadowScale;
     look.nearBuildings = options.features.nearBuildings;
     look.shadowDetail = quality.shadows();
-    if (options.daySeconds > 0) {
-        day.emplace(options.daySeconds, options.dayStart);
+    if (!options.daySeconds || *options.daySeconds > 0) {
+        day.emplace(options.daySeconds.value_or(0), options.dayStart);
     }
     if (options.lamps) {
         lanterns.emplace(levelArena, session.batterCount() > 0

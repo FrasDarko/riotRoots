@@ -30,8 +30,9 @@ You play a batter and a Crawler standing on the level's ground. The camera follo
 drives. Characters start at `--spawn`, otherwise at the start of the level's first walkable line; a click in
 the level moves the start of the one you drive (with F and a click you are anywhere in the level at once).
 
-A day and a night pass every minute (`--day`): the sun rises on the left, crosses the sky and sets on the
-right, then the moon does, and the light, its colour and the sky behind the level follow them. Six
+The game holds the light at summer dawn, around 05:30. The low sun on the left lights the horizon
+under a cooler sky. Use `--day-start F` to hold another hour, `--day S` for a moving day lasting S
+seconds or `--day 0` for the level's authored light. Six
 lanterns hang along the ground around where play starts, and the batter carries one in her left hand
 (`--no-lamps` takes them away). On a weak GPU both are expensive; see `docs/PERFORMANCE.md`.
 

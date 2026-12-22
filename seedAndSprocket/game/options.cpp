@@ -69,9 +69,9 @@ std::string usage() {
            "  --skin ID     the batter's skin (default design-b)\n"
            "  --crawler-skin ID  the Crawlers' skin (default crawler-j)\n"
            "  --demo        a script plays the keyboard's part (a pitch, a swing, a run, a jump)\n"
-           "  --day S       a day and a night last S seconds (default 60); 0 keeps the level's own sun\n"
+           "  --day S       run a day in S seconds (default fixed summer dawn); 0 uses level light\n"
            "  --day-start F start at F of the day: 0 sunrise, .25 noon, .5 sunset, .75 midnight (default "
-           ".1)\n"
+           ".01)\n"
            "  --no-lamps    no lanterns along the ground and none in the batter's hand\n"
            "  --hidden      do not show the window\n"
            "  --sync        wait for the GPU every frame, so that --frames times its work too\n"
@@ -242,7 +242,7 @@ Options parseOptions(int argc, char** argv) {
             options.demo = true;
         } else if (argument == "--day") {
             options.daySeconds = numberAfter("--day", argc, argv, i);
-            if (options.daySeconds < 0) {
+            if (*options.daySeconds < 0) {
                 throw std::invalid_argument("--day needs zero or more seconds");
             }
         } else if (argument == "--day-start") {
