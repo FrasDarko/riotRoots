@@ -14,9 +14,11 @@
 #include "prkos/level/levelDaylight.hpp"
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include "prkos/render/terrainLayer.hpp"
+#include "prkos/runtime/vegetationScene.hpp"
 #include "toolkit/uiContext.hpp"
 #include "ui/fileDialog.hpp"
 #include "view/canvasDrawing.hpp"
+#include <future>
 #include <imgui.h>
 #include <span>
 namespace foundry {
@@ -55,6 +57,16 @@ public:
     };
     /// @brief Choose what is shown. It never changes the level; On by default.
     void showContacts(ContactView view);
+    /// @brief Toggle the local preview. Always starts hidden, including levels planted for play.
+    void showVegetation(bool on);
+    /// @return Whether vegetation is requested for this window.
+    bool vegetationShown() const {
+        return plantsShown;
+    }
+    /// @return Reason the requested field could not be prepared, for unattended captures.
+    const std::string& vegetationError() const {
+        return plantError;
+    }
 
 private:
     enum class Tool { Select, Terrain, Building };
@@ -66,6 +78,21 @@ private:
     SDL_Window* osWindow; ///< Borrowed.
     toolkit::UiContext ui;
     EditSession session;
+    bool plantsShown = false, plantsAnimating = false;
+    std::optional<prkos::paint::VegetationScene> plants;
+    std::future<prkos::paint::VegetationScene> planting;
+    std::unique_ptr<prkos::paint::FieldRenderer> plantRenderer;
+    std::optional<std::uint64_t> plantRevision;
+    std::filesystem::path plantFile;
+    std::string plantError, plantNotice;
+    prkos::LevelVegetation plantDraft;
+    bool markingClearing = false;
+    std::optional<prkos::WorldPoint> clearingStart;
+    void clearingInput(const prkos::Camera& camera, prkos::PixelPoint cursor, bool hovered);
+    double plantClock = 0;
+    void vegetationControls();
+    void updateVegetation(Graphics& graphics);
+    void drawVegetation(Graphics& graphics, const prkos::Camera& camera, const prkos::Viewport& view);
     Tool tool = Tool::Select;
     Kind kind = Kind::None;
     Prompt prompt = Prompt::None;

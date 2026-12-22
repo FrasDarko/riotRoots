@@ -41,6 +41,32 @@ platform cast in one piece and set into a terrain.
 Hover over any button or field to see what it does. When a control is greyed out, its tooltip
 explains what it needs.
 
+## Vegetation
+
+Click **Vegetation** in the top bar or press **P** to preview planting. Each editor window starts
+with this switch off, even for a planted level. Toggling it leaves the document and undo history
+untouched. The preview follows walkable rock after building cuts. Rooms and floors stay bare.
+
+Open the arrow next to **Vegetation** for additional controls.
+
+- **Animate wind** runs only in the preview. Leave it off for a still picture that can be cached.
+- **Show in game** enables planting in Seed & Sprocket after you click **Apply** and save the level.
+  This is independent of the preview switch.
+- Select **Grass**, **Flowers** and **Moss** separately. **Density** controls coverage, **Moisture**
+  affects the moss, **Wind** controls direction and strength and **Seed** varies the distribution.
+- Leave **Library** blank for the bundled flower and Aster. To use your own, export a
+  `.library.json` from [Nursery](../nursery/README.md), place it beside the saved level or in
+  `assets/vegetation` and enter its filename. Keep this file with the level when sharing it.
+- **Clear area...** applies pending settings and starts a rectangle. Drag over the rock to remove
+  plants inside it. Escape or right-click cancels the gesture. Use **Remove last** and **Apply** to
+  restore the last cleared area. Undo and redo work with both settings and rectangles.
+
+Use `--vegetation` to opt in when launching Foundry or making a capture.
+
+```sh
+build/release/bin/foundry --open assets/levels/examples/rock-gallery.json --vegetation
+```
+
 ## Camera
 
 These controls work the same in every tool. They follow the terrain prototype's editor.

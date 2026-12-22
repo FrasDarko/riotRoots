@@ -146,3 +146,19 @@ add_test(NAME foundry.editor.playground COMMAND playground_tool_tests
     "${level_fixtures}/empty.json" "${CMAKE_CURRENT_BINARY_DIR}/playground-tool" "${sample_profile}")
 set_tests_properties(foundry.editor.playground PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
+add_executable(vegetation_tests vegetationTests.cpp)
+target_link_libraries(vegetation_tests PRIVATE foundry_editing prkos::runtime)
+prkos_warnings(vegetation_tests)
+prkos_windows_runtime(vegetation_tests)
+add_test(NAME foundry.editing.vegetation COMMAND vegetation_tests "${assets}" "${CMAKE_CURRENT_BINARY_DIR}/planted.json")
+
+add_executable(vegetation_tool_tests vegetationToolTests.cpp)
+target_link_libraries(vegetation_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
+add_dependencies(vegetation_tool_tests prkos_assets prkos_toolkit_assets)
+prkos_warnings(vegetation_tool_tests)
+prkos_windows_runtime(vegetation_tool_tests)
+add_test(NAME foundry.editor.vegetation COMMAND vegetation_tool_tests
+    "${assets}/levels/examples/rock-gallery.json" "${CMAKE_CURRENT_BINARY_DIR}/vegetation-tool")
+set_tests_properties(foundry.editor.vegetation PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")

@@ -148,6 +148,18 @@ Game::Game(const Options& requested)
         camera.focus({start.x, start.y - lookAboveFeetM}, followWidthM);
         followed = session.controls().driven(0);
     }
+    const auto& planting = world.vegetation();
+    if (planting.inGame && world.terrain() && planting.density > 0 &&
+        (planting.grass || planting.flowers || planting.moss)) {
+        auto assets = prkos::platform::assetRoot();
+        vegetation.emplace(prkos::paint::prepareVegetation(planting, world.terrain()->brief.seed,
+                                                           world.ground(), assets, levelToLoad(requested)));
+        vegetationRenderer =
+            std::make_unique<prkos::paint::FieldRenderer>(graphics.gpu(), graphics.renderer(), assets);
+        vegetationRenderer->upload(vegetation->library, vegetation->field);
+        SDL_Log("Vegetation ready: %zu cells, %zu source blades", vegetation->field.cells.size(),
+                vegetation->field.sourceCount);
+    }
     look.perspective = world.perspective();
     look.keepShadowDepth = options.features.shadowDepth;
     look.stepShadowScale = options.features.shadowScale;
@@ -587,6 +599,15 @@ bool Game::draw(double alpha) {
     prkos::paint::Backdrop level{.rock = terrainLayer.quads(), .daylight = world.daylight()};
     world.buildings().show(level);
     drawn = painter.draw(view, viewport, look, options.synchronize, level, cast.instances());
+    if (vegetation) {
+        vegetation->place(view, viewport, simulatedSeconds);
+        auto* texture = vegetationRenderer->draw(vegetation->field, vegetation->view);
+        const float illumination =
+            look.sky ? std::clamp(.45f * look.sky->ambient + .55f * look.sky->direct, .18f, 1.f) : 1.f;
+        checkSdl(SDL_SetTextureColorModFloat(texture, illumination, illumination, illumination),
+                 "Apply daylight to plants");
+        checkSdl(SDL_RenderTexture(renderer, texture, nullptr, nullptr), "Draw level vegetation");
+    }
     Lanterns::drawGlows(renderer, view, viewport, look.lamps);
     const bool finished = !world.terrain() || terrainLayer.complete();
     // a route's picture shows what was there at that moment, finished or not

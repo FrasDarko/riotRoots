@@ -392,6 +392,11 @@ void EditSession::setBuildingStyle(const prkos::buildings::Style& style, bool am
     }
     edit([&](auto& doc) { doc.buildingStyle = style; }, {}, amend);
 }
+void EditSession::setVegetation(const prkos::LevelVegetation& settings) {
+    if (settings != current.vegetation) {
+        edit([&](auto& doc) { doc.vegetation = settings; });
+    }
+}
 void EditSession::setBuildingMaterial(const prkos::buildings::Material& material, bool amend) {
     if (!material.valid()) {
         throw std::invalid_argument("A building material value is outside its range.");

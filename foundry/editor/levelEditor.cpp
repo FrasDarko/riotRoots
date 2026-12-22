@@ -35,6 +35,8 @@ LevelEditor::LevelEditor(const char* filename, SDL_Window* window, Graphics& gra
     }
 }
 void LevelEditor::cancelGesture() {
+    markingClearing = false;
+    clearingStart.reset();
     dirtyCanvas |= dragging || curveDrag || trail || terrainDraft || roomDraft || openingDraft ||
                    windowDraft || tunnelDraft || tunnelPreview || platformDraft || platformPreview;
     roomDraft.reset();
@@ -364,6 +366,7 @@ void LevelEditor::captureCanvas(Graphics& graphics, prkos::Camera& camera, const
     overlays = diagnostics;
     showGrid = false;
     updateTerrain(graphics);
+    updateVegetation(graphics);
     drawCanvas(graphics, camera, view, 1.f);
     if (trace) {
         SDL_Log("capture draws=%zu vertices=%zu mesh_bytes=%zu texture_bytes=%zu frame_ms=%.4f",
@@ -465,6 +468,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
     buildingsPainted = lit; // in the material renderer's pass, set into the rock
     drawBuildings(renderer, camera, view, false);
     buildingsPainted = false;
+    drawVegetation(graphics, camera, view);
     if (lampOn) {
         // The lamp: a small star where it hangs.
         const auto at = camera.project(lamp.position, view);
