@@ -105,6 +105,23 @@ fade with projected size. Assembly switches to the existing 2D preview below 112
 and returns to 3D at 128 pixels to avoid flicker near the transition.
 The field continues to use its own distant coverage and colour bands.
 
+### Swept leaves and petals
+
+Select **splineSurface** in Library or **Surface type** in Assembly. Expand **Spline surface**
+to insert axis points or edit tangent vectors in units of organ length per segment. Section
+positions run from 0 to 1. They need no corresponding axis point. Choose Flat, V-fold,
+Concave or Convex, then adjust half widths, curvature, fold, twist in degrees, lift, edge curl
+and thickness in units of radius. The axis bends first, sections rotate with the transported
+frame and Lobes and Ruffle modify the contour in their listed order. Old profiles keep their
+original behaviour.
+
+The side camera selects one of five mesh tiers. Midpoint and slope tests target 1, 0.5 or
+0.25 pixels of error with caps of 128 longitudinal and 32 lateral intervals. A single
+double-sided sheet becomes a closed rim above 1.5 estimated pixels of authored thickness
+in the detailed tiers. The thickness texture still controls light transmission.
+Changing pigment parameters reuses the geometry. Only currently used Assembly meshes
+remain resident. The distant projection uses the original simplified silhouette.
+
 ## Compare plants
 
 - Scroll over a view to zoom around the pointer. Drag to pan. **Fit plant** resets the camera.

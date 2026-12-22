@@ -7,6 +7,7 @@
 namespace prkos::construction {
 namespace {
 using Json = nlohmann::json;
+constexpr std::array profiles{"flat", "vFold", "concave", "convex"};
 constexpr std::array venation{"none", "pinnate", "parallel"};
 constexpr std::array channels{"colour", "height", "roughness", "thickness"};
 constexpr std::array masks{"all", "edge", "base", "tip", "center", "veins", "noise"};
@@ -107,6 +108,24 @@ Recipe decodeRecipe(const std::string& data) {
         }
     }
     validateParameters(r);
+    if (obj.contains("spline")) {
+        auto& spline = obj.at("spline");
+        auto vec = [](const Json& j) { return Vec3{j.at(0), j.at(1), j.at(2)}; };
+        for (auto& p : spline.at("axis")) {
+            AxisPoint a{vec(p.at("point"))};
+            if (p.contains("tangent")) {
+                a.tangent = vec(p.at("tangent"));
+            }
+            r.spline.axis.push_back(a);
+        }
+        for (auto& k : spline.at("sections")) {
+            r.spline.sections.push_back({k.at("at"), choice<Profile>(k.at("profile"), profiles),
+                                         k.value("left", 1.), k.value("right", 1.), k.value("curve", 0.),
+                                         k.value("fold", 0.), k.value("twist", 0.), k.value("lift", 0.),
+                                         k.value("curl", 0.), k.value("thickness", 0.)});
+        }
+        validateSpline(r.spline);
+    }
     return r;
 }
 std::string encodeRecipe(const Recipe& r) {
@@ -155,6 +174,31 @@ std::string encodeRecipe(const Recipe& r) {
                                  {"strength", l.strength},
                                  {"reach", l.reach},
                                  {"value", l.value}});
+    }
+    if (!r.spline.axis.empty() || !r.spline.sections.empty()) {
+        validateSpline(r.spline);
+        auto vec = [](Vec3 v) { return Json::array({v.x, v.y, v.z}); };
+        Json axis = Json::array(), sections = Json::array();
+        for (auto& node : r.spline.axis) {
+            Json p{{"point", vec(node.point)}};
+            if (node.tangent) {
+                p["tangent"] = vec(*node.tangent);
+            }
+            axis.push_back(p);
+        }
+        for (auto& k : r.spline.sections) {
+            sections.push_back({{"at", k.at},
+                                {"profile", profiles.at(size_t(k.profile))},
+                                {"left", k.left},
+                                {"right", k.right},
+                                {"curve", k.curve},
+                                {"fold", k.fold},
+                                {"twist", k.twist},
+                                {"lift", k.lift},
+                                {"curl", k.curl},
+                                {"thickness", k.thickness}});
+        }
+        data["spline"] = {{"axis", axis}, {"sections", sections}};
     }
     return data.dump(2);
 }

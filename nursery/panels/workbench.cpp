@@ -225,6 +225,7 @@ void constructionControls(Parts& p) {
     }
     ImGui::SliderFloat("Gradient", &r.gradient, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SliderFloat("Texture", &r.grain, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    splineControls(r);
     pigmentControls(r);
     ImGui::BeginDisabled(p.shown == 3);
     ImGui::SliderFloat("Sun", &p.sun, 0, 1.5, "%.2f", ImGuiSliderFlags_AlwaysClamp);

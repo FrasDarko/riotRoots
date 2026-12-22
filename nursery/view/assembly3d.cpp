@@ -22,8 +22,9 @@ bool hit(const std::vector<build::FlatVertex>& mesh, Vec p) {
     return false;
 }
 } // namespace
-AssemblyEditor::Shape& AssemblyEditor::surface(const build::Recipe& r) {
-    auto i = std::ranges::find(models, r, &Shape::recipe);
+AssemblyEditor::Shape& AssemblyEditor::surface(const build::Recipe& r, int tier) {
+    auto i =
+        std::ranges::find_if(models, [&](const Shape& m) { return m.tier == tier && sameMesh(m.recipe, r); });
     if (i != models.end()) {
         i->used = true;
         return *i;
@@ -34,7 +35,8 @@ AssemblyEditor::Shape& AssemblyEditor::surface(const build::Recipe& r) {
     const bool lobed =
         r.lobes.depth > 0 && std::ranges::find(r.order, build::Modifier::Lobes) != r.order.end();
     auto data = library.library.prepare(r, library.materials, library.textureTone(),
-                                        lobed     ? 32
+                                        tier      ? tier
+                                        : lobed   ? 32
                                         : rippled ? 56
                                                   : 40,
                                         false);
@@ -42,8 +44,11 @@ AssemblyEditor::Shape& AssemblyEditor::surface(const build::Recipe& r) {
     Shape shape;
     shape.used = true;
     shape.recipe = r;
+    shape.tier = tier;
     for (auto* mesh : {&data.full, &data.reduced}) {
         for (const auto& v : mesh->vertices) {
+            shape.overhang =
+                std::max({shape.overhang, -double(v.position[1]), double(v.position[1]) - r.length});
             shape.extent = std::max(shape.extent, std::abs(double(v.position[0])));
         }
     }
@@ -69,6 +74,7 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
     for (auto& m : models) {
         m.used = false;
     }
+    const double detailScale = surfaceSteps.follow(scale);
     triangles = 0;
     std::vector<prkos::paint::ModelInstance> scene;
     std::deque<Matrix> matrices;
@@ -121,12 +127,19 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
         const auto& e = edit(n.id);
         const auto& recipe = e.surface ? *e.surface : petal ? draft.petals : draft.leaves;
         blended |= recipe.layers.opacity < 1;
-        auto& m = surface(recipe);
         const float width = float(e.width * (petal ? edit("head").width : 1));
+        const auto tier = recipe.geometry == "splineSurface"
+                              ? build::splineDetail(lod == 2   ? 128.
+                                                    : lod == 1 ? 3200.
+                                                               : len * detailScale * std::max(1.f, width))
+                              : 0;
+        auto& m = surface(recipe, tier);
         const float dx = float(d.x / recipe.length), dy = float(d.y / recipe.length);
         // The entire profile lies inside this rotated rectangle, even after bending.
-        const auto halfX = w * .5 / scale + std::abs(dy) * width * m.extent;
-        const auto halfY = h * .5 / scale + std::abs(dx) * width * m.extent;
+        const auto halfX =
+            w * .5 / scale + std::abs(dy) * width * m.extent + len / recipe.length * m.overhang;
+        const auto halfY =
+            h * .5 / scale + std::abs(dx) * width * m.extent + len / recipe.length * m.overhang;
         auto middle = origin + d * .5;
         if (std::abs(middle.x - camera.centre.x) > halfX + std::abs(d.x) * .5 ||
             std::abs(middle.y + camera.centre.y) > halfY + std::abs(d.y) * .5) {
@@ -146,7 +159,7 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
             auto v = mouse - origin;
             double factor = recipe.length / (len * len);
             Vec point{(v.x * d.y - v.y * d.x) * factor / width, (v.x * d.x + v.y * d.y) * factor};
-            if (point.y >= 0 && point.y <= recipe.length && hit(m.projected, point)) {
+            if (point.y >= -m.overhang && point.y <= recipe.length + m.overhang && hit(m.projected, point)) {
                 result = &n;
             }
         }
@@ -294,6 +307,17 @@ bool AssemblyEditor::modifiers(const veg::Organ& n, veg::Blueprint& next, veg::A
     changed |= ImGui::SliderFloat("Gradient", &r.gradient, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SetNextItemWidth(-81);
     changed |= ImGui::SliderFloat("Texture", &r.grain, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetNextItemWidth(-81);
+    if (ImGui::BeginCombo("Surface type", r.geometry.c_str())) {
+        for (auto& entry : library.library.entries()) {
+            if (ImGui::Selectable(entry.id.c_str(), entry.id == r.geometry)) {
+                r.geometry = entry.id;
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    changed |= splineControls(r);
     changed |= pigmentControls(r);
     auto slide = [&](const char* name, double& val, double a, double b) {
         ImGui::SetNextItemWidth(-86);

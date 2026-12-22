@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <map>
 #include <numbers>
 #include <stdexcept>
 
@@ -193,6 +194,35 @@ void run(const std::filesystem::path& assets, const std::filesystem::path& outpu
     check(decodeRecipe(encodeRecipe(reverse)) == reverse, "Empty stack round trip");
     reverse.order = {static_cast<Modifier>(42)};
     reject([&] { lib.prepare(reverse, mats); });
+    Recipe swept = recipe;
+    swept.geometry = "splineSurface";
+    swept.spline.axis = {{{}, {Vec3{0, .4, 0}}}, {{.1, .5, .1}}, {{0, 1, .2}}};
+    swept.spline.sections = {
+        {0, Profile::Flat}, {.4, Profile::VFold, .75, 1, .1, .2, 21, .02, .1, .1}, {1, Profile::Convex}};
+    auto cubic = hermite(swept.spline.axis);
+    check(cubic.size() == 2 && cubic.front().derivative(0).y == .4 &&
+              length(cubic.front().derivative(1) - cubic.back().derivative(0)) < 1e-8,
+          "Axis tangents");
+    auto side = transport({1, 0, 0}, {0, 1, 0}, {1, 0, 0});
+    check(std::abs(side.y + 1) < 1e-8, "Transport");
+    auto solid = splineSurface(swept, 1600, .25), sheet = splineSurface(swept, 180, 1);
+    check(solid.closed && !sheet.closed && solid.mesh.points.size() == solid.uv.size() &&
+              sheet.mesh.points.size() < solid.mesh.points.size(),
+          "Thickness LOD");
+    std::map<std::pair<unsigned, unsigned>, int> edges;
+    for (auto face : solid.mesh.triangles) {
+        for (int j = 0; j < 3; ++j) {
+            auto a = face[j], b = face[(j + 1) % 3];
+            check(a != b, "Collapsed triangle");
+            edges[std::minmax(a, b)] += a < b ? 1 : -1;
+        }
+    }
+    for (auto& edge : edges) {
+        check(edge.second == 0, "Open or reversed rim");
+    }
+    check(decodeRecipe(encodeRecipe(swept)) == swept, "Spline round trip");
+    swept.spline.sections[1].at = 0;
+    reject([&] { lib.validate(swept, mats); });
     lib.registerShape("round", [](const Recipe& r, int n) {
         return sphere({0, r.radius, 0}, r.radius, {0, 1, 0}, n, n, rigid(0));
     });

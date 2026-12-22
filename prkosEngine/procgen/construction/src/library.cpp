@@ -1,4 +1,5 @@
 #include "prkos/procgen/construction/library.hpp"
+#include "profile.hpp"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -10,13 +11,13 @@ double lobePhase(const Lobes& lobes, double t, bool right) {
     return (along + .19 * along * (1 - along)) * lobes.count +
            (right ? .5 : -.5) * lobes.offset * std::sin(std::numbers::pi * along);
 }
-namespace {
 constexpr double pi = std::numbers::pi;
 double width(const Recipe& r, double t) {
     // A quadratic Bezier controls the width of an elliptical section.
     const auto& w = r.widths;
     return r.radius * std::lerp(std::lerp(w[0], w[1], t), std::lerp(w[1], w[2], t), t);
 }
+namespace {
 // Incisions need samples along the leaf, not extra points around each cross section.
 int longitudinal(const Recipe& r, int n) {
     if (r.lobes.depth == 0 || std::ranges::find(r.order, Modifier::Lobes) == r.order.end()) {
@@ -49,6 +50,7 @@ Patch ellipsoid(const Recipe& r, int n) {
     }
     return p;
 }
+} // namespace
 void ruffle(Vec3& p, const Recipe& r, double t, bool fine) {
     // Sample the same displacement on both faces. The base is fixed, even for an open loft.
     const auto& d = r.ruffle;
@@ -80,6 +82,14 @@ double lobeWidth(const Lobes& lobes, double t, bool right, bool fine) {
     const double cut = std::sin(pi * (u + (fine ? .21 : .08) * wave));
     const double envelope = .38 + .62 * std::sin(pi * along);
     return 1 - lobes.depth * envelope * cut * cut * (fine ? 1 : .67);
+}
+namespace {
+Sweep sweep(const Recipe& r, int n) {
+    double pixels = n <= 16 ? 200 : n <= 32 ? 400 : n <= 48 ? 800 : n <= 64 ? 1600 : 3200;
+    return splineSurface(r, pixels, n <= 16 ? 1. : n <= 48 ? .5 : .25);
+}
+Patch spline(const Recipe& r, int n) {
+    return sweep(r, n).mesh;
 }
 void deform(Patch& patch, const Recipe& r, int resolution) {
     for (auto& p : patch.points) {
@@ -121,6 +131,15 @@ void deform(Patch& patch, const Recipe& r, int resolution) {
 model::Model build(Generator generate, const Recipe& r, const Material& m, int count) {
     ModelBuilder builder(r.geometry);
     builder.joint("root", -1, {});
+    if (generate == spline) {
+        auto surface = sweep(r, count);
+        builder.add(surface.mesh,
+                    builder.material(m.id, 0xffffff, m.roughness, m.metallic, 0, r.layers.opacity), r.crease,
+                    surface.uv);
+        auto result = builder.finish();
+        result.materials.front().doubleSided = !surface.closed;
+        return result;
+    }
     auto p = generate(r, count);
     std::vector<Vec2> uv;
     if (r.anatomy.type != Venation::None || !r.stack.empty()) {
@@ -164,6 +183,7 @@ std::vector<FlatVertex> flatten(const model::Model& model, const Material& m, co
     struct Face {
         float depth;
         size_t index;
+        bool reverse;
     };
     std::vector<Face> faces;
     auto vertex = [&](size_t k) -> const model::Vertex& { return model.vertices[model.indices[k]]; };
@@ -171,8 +191,9 @@ std::vector<FlatVertex> flatten(const model::Model& model, const Material& m, co
         const auto& a = vertex(i).position;
         const auto& b = vertex(i + 1).position;
         const auto& c = vertex(i + 2).position;
-        if ((b[0] - a[0]) * (c[1] - a[1]) > (c[0] - a[0]) * (b[1] - a[1])) {
-            faces.push_back({a[2] + b[2] + c[2], i});
+        double area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+        if (area > 0 || (area < 0 && model.materials[0].doubleSided)) {
+            faces.push_back({a[2] + b[2] + c[2], i, area < 0});
         }
     }
     std::stable_sort(faces.begin(), faces.end(), [](auto a, auto b) { return a.depth < b.depth; });
@@ -180,9 +201,14 @@ std::vector<FlatVertex> flatten(const model::Model& model, const Material& m, co
     result.reserve(faces.size() * 3);
     for (auto face : faces) {
         for (int j = 0; j < 3; ++j) {
-            const auto& v = vertex(face.index + j);
+            const auto& v = vertex(face.index + (face.reverse ? 2 - j : j));
             auto colour = surfaceColour(m, r, tone, v.uv[0], v.uv[1]);
             auto n = v.normal;
+            if (face.reverse) {
+                for (auto& x : n) {
+                    x = -x;
+                }
+            }
             const float amount = .55f + .55f * std::max(0.f, -.4f * n[0] + .5f * n[1] + .76f * n[2]);
             for (auto& c : colour) {
                 c = std::min(1.f, c * amount);
@@ -201,6 +227,7 @@ Library::Library() {
     registerShape("profile", profile);
     registerShape("loft", sections);
     registerShape("ellipsoid", ellipsoid);
+    registerShape("splineSurface", spline);
 }
 void Library::registerShape(std::string name, Generator buildShape) {
     if (!buildShape || name.empty() || std::ranges::find(shapes, name, &Entry::id) != shapes.end()) {
@@ -216,6 +243,7 @@ void Library::validate(const Recipe& r, std::span<const Material> materials) con
     validateParameters(r);
 }
 void validateParameters(const Recipe& r) {
+    validateSpline(r.spline);
     auto within = [](double x, double lo, double hi) { return lo <= x && x <= hi; };
     const auto& a = r.anatomy;
     if (int(a.type) < 0 || a.type > Venation::Parallel || a.branches < 1 || a.branches > 24 ||

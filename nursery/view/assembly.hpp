@@ -30,7 +30,8 @@ private:
         prkos::paint::ModelHandle full{}, coarse{};
         std::vector<build::FlatVertex> projected;
         size_t fineCount{}, coarseCount{};
-        double extent = 0;
+        double extent = 0, overhang = 0;
+        int tier = 0;
         bool used = false;
     };
     std::vector<Shape> models;
@@ -62,7 +63,8 @@ private:
     size_t stemCount = 0, coreCount = 0, grainCount = 0;
     bool picking = false, centreOverlay = false;
     float sun = .8f;
-    Shape& surface(const build::Recipe& r);
+    prkos::sokrat::ScaleSteps surfaceSteps;
+    Shape& surface(const build::Recipe& r, int tier);
     const veg::Organ* render3D(int w, int h, double scale, const veg::Pose& pose, veg::Vec2 mouse);
     bool modifiers(const veg::Organ& n, veg::Blueprint& next, veg::Adjustment& e);
     std::unique_ptr<prkos::paint::PlantPreview> preview;

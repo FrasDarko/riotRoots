@@ -26,12 +26,7 @@
       "colour": [1, 0.32, 0.25]
     },
     "adaptation": {
-      "variants": [
-        "upright",
-        "left",
-        "right",
-        "low"
-      ],
+      "variants": ["upright", "left", "right", "low"],
       "scales": [1, 0.85, 0.7],
       "optionalNodes": [1, 2, 3, 4, 5, 6, 7, 8, 9],
       "branchScales": [1, 0.75, 0.5, 0],
@@ -46,7 +41,7 @@
       "format": "prkos.construction",
       "version": 1,
       "length": 1,
-      "geometry": "profile",
+      "geometry": "splineSurface",
       "material": "scarlet",
       "radius": 0.307,
       "widths": [0.21, 1.42, 1.6],
@@ -77,13 +72,27 @@
         {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.32, 0, 0]},
         {"channel": "thickness", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.89, 0, 0]},
         {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.33, "value": [0.06, 0, 0]}
-      ]
+      ],
+      "spline": {
+        "axis": [
+          {"point": [0, 0, 0]},
+          {"point": [-0.009, 0.35, 0.056]},
+          {"point": [0.012, 0.73, 0.081]},
+          {"point": [0, 1, 0.01]}
+        ],
+        "sections": [
+          {"at": 0, "profile": "vFold", "fold": 0.13},
+          {"at": 0.5, "profile": "concave", "curve": -0.21, "left": 1.04, "right": 0.96},
+          {"at": 0.86, "profile": "flat", "curve": 0.11, "curl": -0.13, "right": 1.06, "twist": -6},
+          {"at": 1, "profile": "flat", "curve": -0.03, "curl": 0.12}
+        ]
+      }
     },
     "leaves": {
       "format": "prkos.construction",
       "version": 1,
       "length": 1,
-      "geometry": "profile",
+      "geometry": "splineSurface",
       "material": "sage",
       "radius": 0.169,
       "widths": [0.1, 1.14, 1.05],
@@ -127,7 +136,20 @@
         {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
         {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
         {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
-      ]
+      ],
+      "spline": {
+        "axis": [
+          {"point": [0, 0, 0]},
+          {"point": [-0.018, 0.33, 0.041]},
+          {"point": [0.012, 0.69, 0.07]},
+          {"point": [0, 1, 0.031]}
+        ],
+        "sections": [
+          {"at": 0, "profile": "vFold", "left": 0.73, "right": 0.73},
+          {"at": 0.55, "profile": "flat", "fold": 0.15, "left": 1.04, "right": 0.93, "curl": -0.11},
+          {"at": 1, "profile": "convex", "curve": 0.35, "left": 0.82}
+        ]
+      }
     }
   },
   "edits": {
@@ -159,7 +181,7 @@
         "format": "prkos.construction",
         "version": 1,
         "length": 1,
-        "geometry": "profile",
+        "geometry": "splineSurface",
         "material": "scarlet",
         "radius": 0.307,
         "widths": [0.21, 1.42, 1.6],
@@ -190,7 +212,21 @@
           {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.32, 0, 0]},
           {"channel": "thickness", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.89, 0, 0]},
           {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.33, "value": [0.06, 0, 0]}
-        ]
+        ],
+        "spline": {
+          "axis": [
+            {"point": [0, 0, 0]},
+            {"point": [-0.009, 0.35, 0.056]},
+            {"point": [0.012, 0.73, 0.081]},
+            {"point": [0, 1, 0.01]}
+          ],
+          "sections": [
+            {"at": 0, "profile": "vFold", "fold": 0.13},
+            {"at": 0.5, "profile": "concave", "curve": -0.21, "left": 1.04, "right": 0.96},
+            {"at": 0.86, "profile": "flat", "curve": 0.11, "curl": -0.13, "right": 1.06, "twist": -6},
+            {"at": 1, "profile": "flat", "curve": -0.03, "curl": 0.12}
+          ]
+        }
       }
     },
     "petal.3": {
@@ -208,7 +244,7 @@
         "format": "prkos.construction",
         "version": 1,
         "length": 1,
-        "geometry": "profile",
+        "geometry": "splineSurface",
         "material": "scarlet",
         "radius": 0.307,
         "widths": [0.21, 1.42, 1.6],
@@ -239,7 +275,21 @@
           {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.32, 0, 0]},
           {"channel": "thickness", "mask": "base", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.89, 0, 0]},
           {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.33, "value": [0.06, 0, 0]}
-        ]
+        ],
+        "spline": {
+          "axis": [
+            {"point": [0, 0, 0]},
+            {"point": [-0.009, 0.35, 0.056]},
+            {"point": [0.012, 0.73, 0.081]},
+            {"point": [0, 1, 0.01]}
+          ],
+          "sections": [
+            {"at": 0, "profile": "vFold", "fold": 0.13},
+            {"at": 0.5, "profile": "concave", "curve": -0.21, "left": 1.04, "right": 0.96},
+            {"at": 0.86, "profile": "flat", "curve": 0.11, "curl": -0.13, "right": 1.06, "twist": -6},
+            {"at": 1, "profile": "flat", "curve": -0.03, "curl": 0.12}
+          ]
+        }
       }
     },
     "leaf.9": {
@@ -263,7 +313,7 @@
         "format": "prkos.construction",
         "version": 1,
         "length": 1,
-        "geometry": "profile",
+        "geometry": "splineSurface",
         "material": "sage",
         "radius": 0.154,
         "widths": [0.11, 1.05, 0.68],
@@ -307,7 +357,20 @@
           {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
           {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
           {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
-        ]
+        ],
+        "spline": {
+          "axis": [
+            {"point": [0, 0, 0]},
+            {"point": [-0.018, 0.33, 0.041]},
+            {"point": [0.012, 0.69, 0.07]},
+            {"point": [0, 1, 0.031]}
+          ],
+          "sections": [
+            {"at": 0, "profile": "vFold", "left": 0.73, "right": 0.73},
+            {"at": 0.55, "profile": "flat", "fold": 0.15, "left": 1.04, "right": 0.93, "curl": -0.11},
+            {"at": 1, "profile": "convex", "curve": 0.35, "left": 0.82}
+          ]
+        }
       }
     },
     "leaf.6": {
@@ -319,7 +382,7 @@
         "format": "prkos.construction",
         "version": 1,
         "length": 1,
-        "geometry": "profile",
+        "geometry": "splineSurface",
         "material": "sage",
         "radius": 0.154,
         "widths": [0.11, 1.05, 0.68],
@@ -363,7 +426,20 @@
           {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
           {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
           {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
-        ]
+        ],
+        "spline": {
+          "axis": [
+            {"point": [0, 0, 0]},
+            {"point": [-0.018, 0.33, 0.041]},
+            {"point": [0.012, 0.69, 0.07]},
+            {"point": [0, 1, 0.031]}
+          ],
+          "sections": [
+            {"at": 0, "profile": "vFold", "left": 0.73, "right": 0.73},
+            {"at": 0.55, "profile": "flat", "fold": 0.15, "left": 1.04, "right": 0.93, "curl": -0.11},
+            {"at": 1, "profile": "convex", "curve": 0.35, "left": 0.82}
+          ]
+        }
       }
     },
     "stem": {
@@ -389,7 +465,7 @@
         "format": "prkos.construction",
         "version": 1,
         "length": 1,
-        "geometry": "profile",
+        "geometry": "splineSurface",
         "material": "sage",
         "radius": 0.169,
         "widths": [0.1, 1.14, 1.05],
@@ -433,7 +509,20 @@
           {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
           {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
           {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
-        ]
+        ],
+        "spline": {
+          "axis": [
+            {"point": [0, 0, 0]},
+            {"point": [-0.018, 0.33, 0.041]},
+            {"point": [0.012, 0.69, 0.07]},
+            {"point": [0, 1, 0.031]}
+          ],
+          "sections": [
+            {"at": 0, "profile": "vFold", "left": 0.73, "right": 0.73},
+            {"at": 0.55, "profile": "flat", "fold": 0.15, "left": 1.04, "right": 0.93, "curl": -0.11},
+            {"at": 1, "profile": "convex", "curve": 0.35, "left": 0.82}
+          ]
+        }
       }
     },
     "leaf.3": {
@@ -445,7 +534,7 @@
         "format": "prkos.construction",
         "version": 1,
         "length": 1,
-        "geometry": "profile",
+        "geometry": "splineSurface",
         "material": "sage",
         "radius": 0.169,
         "widths": [0.1, 1.14, 1.05],
@@ -489,7 +578,20 @@
           {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
           {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
           {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
-        ]
+        ],
+        "spline": {
+          "axis": [
+            {"point": [0, 0, 0]},
+            {"point": [-0.018, 0.33, 0.041]},
+            {"point": [0.012, 0.69, 0.07]},
+            {"point": [0, 1, 0.031]}
+          ],
+          "sections": [
+            {"at": 0, "profile": "vFold", "left": 0.73, "right": 0.73},
+            {"at": 0.55, "profile": "flat", "fold": 0.15, "left": 1.04, "right": 0.93, "curl": -0.11},
+            {"at": 1, "profile": "convex", "curve": 0.35, "left": 0.82}
+          ]
+        }
       },
       "pigment": [0.68, 0.86, 0.75]
     },
@@ -502,7 +604,7 @@
         "format": "prkos.construction",
         "version": 1,
         "length": 1,
-        "geometry": "profile",
+        "geometry": "splineSurface",
         "material": "sage",
         "radius": 0.169,
         "widths": [0.1, 1.14, 1.05],
@@ -546,7 +648,20 @@
           {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
           {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
           {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
-        ]
+        ],
+        "spline": {
+          "axis": [
+            {"point": [0, 0, 0]},
+            {"point": [-0.018, 0.33, 0.041]},
+            {"point": [0.012, 0.69, 0.07]},
+            {"point": [0, 1, 0.031]}
+          ],
+          "sections": [
+            {"at": 0, "profile": "vFold", "left": 0.73, "right": 0.73},
+            {"at": 0.55, "profile": "flat", "fold": 0.15, "left": 1.04, "right": 0.93, "curl": -0.11},
+            {"at": 1, "profile": "convex", "curve": 0.35, "left": 0.82}
+          ]
+        }
       },
       "pigment": [0.75, 0.93, 0.71]
     },
@@ -559,7 +674,7 @@
         "format": "prkos.construction",
         "version": 1,
         "length": 1,
-        "geometry": "profile",
+        "geometry": "splineSurface",
         "material": "sage",
         "radius": 0.154,
         "widths": [0.11, 1.05, 0.68],
@@ -603,7 +718,20 @@
           {"channel": "thickness", "mask": "all", "blend": "replace", "strength": 1, "reach": 0.5, "value": [0.53, 0, 0]},
           {"channel": "thickness", "mask": "edge", "blend": "replace", "strength": 1, "reach": 0.31, "value": [0.11, 0, 0]},
           {"channel": "thickness", "mask": "veins", "blend": "replace", "strength": 0.83, "reach": 0.85, "value": [0.98, 0, 0]}
-        ]
+        ],
+        "spline": {
+          "axis": [
+            {"point": [0, 0, 0]},
+            {"point": [-0.018, 0.33, 0.041]},
+            {"point": [0.012, 0.69, 0.07]},
+            {"point": [0, 1, 0.031]}
+          ],
+          "sections": [
+            {"at": 0, "profile": "vFold", "left": 0.73, "right": 0.73},
+            {"at": 0.55, "profile": "flat", "fold": 0.15, "left": 1.04, "right": 0.93, "curl": -0.11},
+            {"at": 1, "profile": "convex", "curve": 0.35, "left": 0.82}
+          ]
+        }
       }
     }
   },

@@ -7,7 +7,7 @@
 ///   auto prepared=shapes.prepare(Recipe{},materials);
 /// @endcode
 #pragma once
-#include "prkos/procgen/construction/mesh.hpp"
+#include "prkos/procgen/construction/spline.hpp"
 #include <filesystem>
 
 namespace prkos::construction {
@@ -62,6 +62,7 @@ struct Recipe {
     Lobes lobes{};
     Anatomy anatomy{};
     std::vector<Layer> stack{};
+    SplineSurface spline{};
     bool operator==(const Recipe&) const = default;
 };
 /// Grey detail map shared with a material pack. Empty means an untextured surface.

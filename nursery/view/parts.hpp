@@ -12,6 +12,8 @@
 
 namespace nursery {
 namespace build = prkos::construction;
+bool splineControls(build::Recipe& recipe);
+bool sameMesh(const build::Recipe& a, const build::Recipe& b);
 bool pigmentControls(build::Recipe& recipe);
 bool ruffleControls(build::Ruffle& ruffle);
 bool lobeControls(build::Lobes& lobes);
@@ -52,7 +54,8 @@ public:
     }
 
 private:
-    void prepare();
+    int requestedTier = 0, currentTier = 0;
+    void prepare(int tier);
     SDL_Texture* render(int w, int h, double scale, int lod);
     SDL_GPUDevice* device;
     SDL_Renderer* renderer;
