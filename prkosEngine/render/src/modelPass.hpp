@@ -82,7 +82,7 @@ private:
     struct Surface {
         std::array<SDL_GPUTexture*, 5> maps{};
         std::array<float, 20> constants{};
-        bool blended{}, twoSided{};
+        bool blended{}, twoSided{}, opaque{};
     };
     struct Part {
         std::uint32_t firstIndex{}, indexCount{};
@@ -119,6 +119,7 @@ private:
     SDL_GPUDevice* device;
     /// Colour: one-sided and two-sided, opaque (writing depth) and blended (not writing it).
     std::array<Pipeline, 4> colour;
+    std::array<Pipeline, 2> firstAtDepth;
     Sampler sampler;
     Texture white, whiteLinear, flatNormal; ///< The maps of a material without its own.
     std::map<std::uint32_t, GpuModel> models;

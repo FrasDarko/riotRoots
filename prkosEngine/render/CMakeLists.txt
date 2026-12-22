@@ -53,6 +53,7 @@ function(prkos_compile_shaders target output_dir)
         "field.frag|field.frag|"
         "model.vert|model.vert|"
         "model.frag|model.frag|"
+        "modelOpaque.frag|model.frag|-DOPAQUE_SURFACE=1"
         "modelShadow.frag|modelShadow.frag|"
         "lampModelShadow.frag|modelShadow.frag|-DLAMPS=1"
         "modelSamples.frag|modelSamples.frag|")

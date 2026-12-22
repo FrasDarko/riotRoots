@@ -76,5 +76,7 @@ struct ModelInstance {
     float mapDetail = 1, transmission = 0;
     /// Signed amount of close-range shading from a neighbouring surface, in UV space.
     float contactShade = 0;
+    /// Opaque draws submitted in reverse order keep the first fragment at equal depth.
+    bool firstAtDepth = false;
 };
 } // namespace prkos::paint

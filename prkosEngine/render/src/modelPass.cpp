@@ -117,6 +117,12 @@ ModelPass::ModelPass(SDL_GPUDevice* dev, const std::filesystem::path& shaders, S
                                   twoSided ? SDL_GPU_CULLMODE_NONE : SDL_GPU_CULLMODE_BACK,
                                   SDL_GPU_COMPAREOP_LESS_OR_EQUAL, !blended);
     }
+    const auto opaque = loadShader(dev, shaders / "modelOpaque.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 2);
+    for (size_t k = 0; k < firstAtDepth.size(); ++k) {
+        firstAtDepth[k] =
+            modelPipeline(dev, vertex.get(), opaque.get(), paint, depth,
+                          k ? SDL_GPU_CULLMODE_NONE : SDL_GPU_CULLMODE_BACK, SDL_GPU_COMPAREOP_LESS, true);
+    }
     SDL_GPUSamplerCreateInfo settings{};
     settings.min_filter = settings.mag_filter = SDL_GPU_FILTER_LINEAR;
     settings.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
@@ -292,6 +298,7 @@ void ModelPass::surfaces(const model::Model& m, GpuModel& g) {
                   image(material.occlusionImage, false, whiteLinear.get()),
                   image(material.emissiveImage, true, white.get())};
         const bool masked = material.alphaMode == model::AlphaMode::Mask;
+        s.opaque = material.alphaMode == model::AlphaMode::Opaque;
         s.blended = material.alphaMode == model::AlphaMode::Blend;
         s.twoSided = material.doubleSided;
         const auto& c = material.baseColour;
@@ -434,7 +441,9 @@ void ModelPass::drawColour(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
                 if (s.blended != blendedPass) {
                     continue;
                 }
-                const auto& pipeline = colour[(s.twoSided ? 1 : 0) + (s.blended ? 2 : 0)];
+                const auto& pipeline = instance->firstAtDepth && s.opaque
+                                           ? firstAtDepth[s.twoSided]
+                                           : colour[(s.twoSided ? 1 : 0) + (s.blended ? 2 : 0)];
                 if (pipeline.get() != bound) {
                     SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
                     SDL_BindGPUFragmentSamplers(pass, 5, &light.daylight, 1);

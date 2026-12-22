@@ -127,6 +127,7 @@ void AssemblyEditor::replace(veg::Blueprint next) {
     // visible footprint in each group, independent of geometry or organ tint.
     mapGroups.clear();
     surfaceUses.clear();
+    bool reverse = next.bloom && full.find("centre")->depth >= 0;
     for (size_t i = 0; i < full.organs.size(); ++i) {
         const auto& organ = full.organs[i];
         if (!organ.visible || !blade(organ)) {
@@ -136,6 +137,7 @@ void AssemblyEditor::replace(veg::Blueprint next) {
         const auto& r = e != next.edits.end() && e->second.surface ? *e->second.surface
                         : organ.kind == Kind::Petal                ? next.petals
                                                                    : next.leaves;
+        reverse = reverse && r.layers.opacity == 1;
         auto material = build::mapRecipe(r);
         auto it = std::ranges::find(mapGroups, material, &MapGroup::key);
         surfaceUses.push_back({i, size_t(it - mapGroups.begin())});
@@ -162,6 +164,19 @@ void AssemblyEditor::replace(veg::Blueprint next) {
                 use.neighbour = other.organ;
             }
         }
+    }
+    // The GPU index order is part of the cached geometry. Changing opacity can change that order.
+    if (reverseOpaque != reverse) {
+        if (stem) {
+            library.models().releaseModel(stem);
+            stem = {};
+        }
+        for (const auto& m : models) {
+            library.models().releaseModel(m.full);
+            library.models().releaseModel(m.coarse);
+        }
+        models.clear();
+        reverseOpaque = reverse;
     }
     motion = {};
     plant = std::move(full);

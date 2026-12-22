@@ -45,6 +45,7 @@ private:
         bool used = false;
     };
     std::vector<Shape> models;
+    bool reverseOpaque = false;
     struct MapGroup {
         build::Recipe key;
         double largest = 0;

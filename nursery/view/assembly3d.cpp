@@ -11,6 +11,19 @@ using Matrix = prkos::model::JointMatrix;
 using Handle = prkos::paint::ModelHandle;
 using Kind = veg::OrganKind;
 using Vec = veg::Vec2;
+// Preserve the original last-wins rule inside a folded sheet as well as between organs.
+// Swap triangles, keeping the winding of each one. The upload is shared across all instances.
+void reverseTriangles(prkos::model::Model& mesh) {
+    for (const auto& part : mesh.parts) {
+        auto first = mesh.indices.begin() + part.firstIndex;
+        auto end = first + part.indexCount;
+        for (size_t i = 0; i < part.indexCount / 6; ++i) {
+            end -= 3;
+            std::swap_ranges(first, first + 3, end);
+            first += 3;
+        }
+    }
+}
 bool hit(const std::vector<build::FlatVertex>& mesh, Vec p) {
     auto side = [&](Vec a, Vec b) { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); };
     for (size_t i = 0; i < mesh.size(); i += 3) {
@@ -70,6 +83,10 @@ AssemblyEditor::Shape& AssemblyEditor::surface(const build::Recipe& r, int tier)
         bindBlade(data.full);
         bindBlade(data.reduced);
     }
+    if (reverseOpaque) {
+        reverseTriangles(data.full);
+        reverseTriangles(data.reduced);
+    }
     shape.full = painter.uploadModel(data.full);
     try {
         shape.coarse = painter.uploadModel(data.reduced);
@@ -83,6 +100,9 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
     auto& painter = library.models();
     if (!stem) {
         auto stalk = veg::stemModel();
+        if (reverseOpaque) {
+            reverseTriangles(stalk);
+        }
         stem = painter.uploadModel(stalk);
         stemCount = stalk.triangleCount();
     }
@@ -246,6 +266,15 @@ const veg::Organ* AssemblyEditor::render3D(int w, int h, double scale, const veg
         }
     }
     const auto& centre = *plant.find("centre");
+    // Opaque draws originally resolve equal depths in favour of the last submitted surface.
+    // Reverse the entire batch, including the stalk, and keep the first at equal depth.
+    // The centre retains its original placement and the editor still picks in authored order.
+    if (reverseOpaque) {
+        std::ranges::reverse(scene);
+        for (auto& draw : scene) {
+            draw.firstAtDepth = true;
+        }
+    }
     // The painter submits translucent surfaces after opaque ones. Keep the centre
     // in front of those petals in the same pass, retaining its full opacity.
     const bool recessed = centre.depth < 0;

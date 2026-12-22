@@ -30,12 +30,20 @@ layout(set = 3, binding = 0, std140) uniform Material {
 };
 #include "surfaceLight.glsl"
 #include "lamp.glsl"
+#ifdef OPAQUE_SURFACE
+// The draw has no alpha test. Reject covered fragments before sampling the surface maps.
+layout(early_fragment_tests) in;
+#endif
 void main() {
     vec4 base = baseColour * texture(baseColourMap, uv);
+#ifdef OPAQUE_SURFACE
+    base.a = baseColour.a;
+#else
     base.a = coverage.x > 0. ? base.a : baseColour.a;
     if (base.a < coverage.y) {
         discard;
     }
+#endif
 
     // The normal map in the frame of the interpolated normal and tangent (both in the level's axes, which are
     // right-handed as the model's are, so the bitangent is the glTF one), then turned towards the viewer as

@@ -148,6 +148,17 @@ tilt and height. The seed fixes variation. Local edits still follow the numbered
 so changing a layer count can move an override to the next layer. The small preview uses
 the same petal directions and a simplified centre. The game plant format stays unchanged.
 
+For opaque layered blooms with the centre in front, Assembly submits the stem and
+blade meshes in reverse order. Equal-depth fragments keep the first surface drawn.
+The mesh upload reverses triangle order once, preserving winding and the original
+appearance where a petal folds over itself. Early depth testing can then skip shading
+hidden layers. Translucent assemblies and recessed centres keep their original draw order.
+Selection, material sharing and the 2D preview use the authored order.
+
+To measure a moving flower at close range, run
+`build/release/bin/nursery --document assets/vegetation/rose.assembly.json --organ head --clean --bloom --time 2 --wind 0.74 --benchmark`.
+Add `--growth 1` for the same view with playback paused.
+
 ### Swept leaves and petals
 
 Select **splineSurface** in Library or **Surface type** in Assembly. Expand **Spline surface**
