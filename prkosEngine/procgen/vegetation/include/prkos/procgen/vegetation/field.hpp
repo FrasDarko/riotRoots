@@ -7,7 +7,7 @@
 ///   auto visible = prkos::vegetation::select(field, view);
 /// @endcode
 #pragma once
-#include "prkos/procgen/vegetation/plant.hpp"
+#include "prkos/procgen/vegetation/assembly.hpp"
 #include <map>
 #include <span>
 
@@ -24,6 +24,17 @@ struct Library {
     std::vector<Model> flowers;
     double grassHeight = .30, flexibility = .48;
 };
+/// Prepared rigs are indexed like the projected models in the field library.
+struct Garden {
+    struct Flower {
+        Blueprint recipe;
+        Assembly rig; ///< Both meshes are owned by the matching library entry.
+    };
+    Library library;
+    std::vector<Flower> assemblies;
+};
+/// Prepare one assembly or a bounded manifest of sibling assemblies, once per level edit.
+Garden loadGarden(const std::filesystem::path& path, std::span<const construction::Material> materials);
 /// @brief Resolve each species once. Throws if no open-ground form fits.
 Library makeLibrary(std::span<const Species> species);
 /// @brief Write the versioned model set and both triangle lists.

@@ -160,8 +160,8 @@ Game::Game(const Options& requested)
         vegetation.emplace(prkos::paint::prepareVegetation(planting, world.terrain()->brief.seed,
                                                            world.ground(), assets, levelToLoad(requested)));
         vegetationRenderer =
-            std::make_unique<prkos::paint::FieldRenderer>(graphics.gpu(), graphics.renderer(), assets);
-        vegetationRenderer->upload(vegetation->library, vegetation->field);
+            std::make_unique<prkos::paint::VegetationRenderer>(graphics.gpu(), graphics.renderer(), assets);
+        vegetationRenderer->upload(*vegetation);
         SDL_Log("Vegetation ready: %zu cells, %zu source blades", vegetation->field.cells.size(),
                 vegetation->field.sourceCount);
     }
@@ -606,7 +606,7 @@ bool Game::draw(double alpha) {
     drawn = painter.draw(view, viewport, look, options.synchronize, level, cast.instances());
     if (vegetation) {
         vegetation->place(view, viewport, simulatedSeconds);
-        auto* texture = vegetationRenderer->draw(vegetation->field, vegetation->view);
+        auto* texture = vegetationRenderer->draw(*vegetation, view, viewport);
         const float illumination =
             look.sky ? std::clamp(.45f * look.sky->ambient + .55f * look.sky->direct, .18f, 1.f) : 1.f;
         checkSdl(SDL_SetTextureColorModFloat(texture, illumination, illumination, illumination),

@@ -1,0 +1,11 @@
+{
+  "format": "prkos.garden",
+  "version": 1,
+  "assemblies": [
+    "poppy.assembly.json",
+    "iris.assembly.json",
+    "tulip.assembly.json",
+    "daisy.assembly.json",
+    "rose.assembly.json"
+  ]
+}

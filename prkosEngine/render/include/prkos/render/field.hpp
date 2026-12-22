@@ -24,6 +24,9 @@ public:
     void upload(const vegetation::Library& library, const vegetation::Field& field);
     /// @return Borrowed transparent texture until the next draw.
     SDL_Texture* draw(const vegetation::Field& field, vegetation::View& view);
+    /// Draw an existing selection. Sorted root indices drawn as 3D models skip the flower pass.
+    SDL_Texture* drawSelected(const vegetation::Field& field, const vegetation::View& view,
+                              const vegetation::Visible& visible, std::span<const std::uint32_t> models);
     /// @brief Read the latest draw counters without stalling the GPU.
     const FieldStats& stats() const;
 

@@ -54,13 +54,21 @@ Open the arrow next to **Vegetation** for additional controls.
   This is independent of the preview switch.
 - Select **Grass**, **Flowers** and **Moss** separately. **Density** controls coverage, **Moisture**
   affects the moss, **Wind** controls direction and strength and **Seed** varies the distribution.
-- Leave **Library** blank for the bundled flower and Aster. To use your own, export a
-  `.library.json` from [Nursery](../nursery/README.md), place it beside the saved level or in
-  `assets/vegetation` and enter its filename. Keep this file with the level when sharing it.
+- **Planting** offers Poppy, Iris, Tulip, Daisy, Rose or **Nursery mix** for all five. Selecting a
+  preset enables **Flowers**. **Original flowers** restores the bundled flower and Aster.
+- For a custom planting, enter a filename in **Library**. Save the [Nursery](../nursery/README.md)
+  assembly as `.assembly.json` beside the level or in `assets/vegetation`. A file beside the level
+  takes precedence. Keep it with the level when sharing. Reapply the settings to reload edits.
+  Existing `.library.json` exports still use projected models.
+- A `.garden.json` file combines up to 16 different assembly filenames in its own directory.
+  See the [five-species mix](../assets/vegetation/nursery.garden.json) for the format.
 - **Clear area...** applies pending settings and starts a rectangle. Drag over the rock to remove
   plants inside it. Escape or right-click cancels the gesture. Use **Remove last** and **Apply** to
   restore the last cleared area. Undo and redo work with both settings and rectangles.
 
+Open [Nursery](../assets/levels/examples/nursery.json) and press **P** to see a planted example.
+Zoom in to see individual 3D surfaces on a GPU. At a distance the same roots use 2D projections,
+then a strip of average colour and coverage. The software preview uses simplified projections.
 Use `--vegetation` to opt in when launching Foundry or making a capture.
 
 ```sh

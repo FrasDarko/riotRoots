@@ -76,6 +76,11 @@ For actual terrain, `fitTerrain` samples clearance to the rock and building edge
 A rectangular clearing breaks the grass and moss indices at its boundary and skips roots inside.
 The remaining stations keep their original arc coordinates. Coverage uses seeded half-metre groups.
 
+For a single assembly or a garden manifest, `loadGarden` prepares the two projections and the
+corresponding 3D rigs in the same order. Only visible close roots need a `Motion` state. The level
+renderer enters 3D at 128 projected stem pixels per root and returns to the field below 112 pixels.
+This keeps the selected projection stable while zooming. Baked libraries use the field alone.
+
 Keep one view per camera. Selection visits indexed cells within the view expanded for adult reach.
 The ground, back and front scales are 1, 0.64 and 1.18. Nominal grass heights below 15 pixels use
 strips, from 15 to 80 use tufts and above that use blades. Flower prototypes switch at 80 pixels.

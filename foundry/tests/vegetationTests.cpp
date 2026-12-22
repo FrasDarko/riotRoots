@@ -1,6 +1,7 @@
 #include "editing/editSession.hpp"
 #include "prkos/runtime/vegetationScene.hpp"
 #include <algorithm>
+#include <fstream>
 #include <iostream>
 
 namespace {
@@ -91,6 +92,43 @@ void check(const std::filesystem::path& assets, const std::filesystem::path& pat
             "Variation seed ignored");
     v.library = "missing.library.json";
     rejects([&] { paint::prepareVegetation(v, 37, ground, assets, path); });
+    require(first.assemblies.empty() && second.assemblies.empty(), "Legacy field allocated assembly rigs");
+    v.library = "nursery.garden.json";
+    session.setVegetation(v);
+    session.document().save(path);
+    auto saved = LevelDocument::load(path);
+    require(saved.vegetation == v && session.undo() && session.redo(), "Garden edit round trip");
+    auto garden = paint::prepareVegetation(saved.vegetation, 37, ground, assets, path);
+    require(garden.assemblies.size() == 5 && garden.field.flowerCount > 0, "Missing garden species or roots");
+    auto replay = paint::prepareVegetation(v, 37, ground, assets, path);
+    require(garden.field.roots == replay.field.roots, "Garden placement is not repeatable");
+    for (size_t i = 0; i < garden.assemblies.size(); ++i) {
+        auto& source = garden.assemblies[i];
+        auto& model = garden.library.flowers.at(i);
+        require(model.form == source.rig.form && source.rig.mesh.empty() && !model.far.empty() &&
+                    model.near.size() > model.far.size() && model.species.id == source.recipe.species.id,
+                "Assembly projections lost alignment");
+    }
+    garden.view.scale = .1;
+    vegetation::select(garden.field, garden.view);
+    require(garden.view.coverage[size_t(vegetation::Plane::Ground)], "Garden did not aggregate");
+    v.library = "local.assembly.json";
+    auto local = path.parent_path() / v.library;
+    auto custom = garden.assemblies.front().recipe;
+    custom.edits["petal.1"].visible = false;
+    vegetation::saveAssembly(custom, local);
+    auto single = paint::prepareVegetation(v, 37, ground, assets, path);
+    require(single.assemblies.size() == 1 && !single.assemblies[0].rig.find("petal.1")->visible,
+            "Lost a local Nursery edit");
+    v.library = "bad.garden.json";
+    for (auto invalid : {R"(["../local.assembly.json"])", R"(["local.assembly.json","local.assembly.json"])",
+                         R"([])", R"(["nested.garden.json"])"}) {
+        std::ofstream(path.parent_path() / v.library)
+            << R"({"format":"prkos.garden","version":1,"assemblies":)" << invalid << "}";
+        rejects([&] { paint::prepareVegetation(v, 37, ground, assets, path); });
+    }
+    v.library = "../local.assembly.json";
+    rejects([&] { session.setVegetation(v); });
     Camera camera;
     camera.center = {3, 4};
     Viewport view{400, 200, 800, 400};

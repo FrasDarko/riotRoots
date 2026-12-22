@@ -1,9 +1,13 @@
 /// @file
-/// @brief Assembly-only deformation. Call Motion::advance before requesting the palette for a blade.
+/// @brief Assembly deformation for visible 3D surfaces.
+/// @code
+///   motion.advance(plant, frame, scale);
+///   auto palette = motion.palette(organ, transform, length, pixels);
+/// @endcode
 #pragma once
 #include "prkos/procgen/vegetation/assembly.hpp"
 
-namespace nursery {
+namespace prkos::vegetation {
 namespace veg = prkos::vegetation;
 /// Bind the length coordinate to five controls. Models remain shared between moving organs.
 void bindBlade(prkos::model::Model& model);
@@ -37,4 +41,4 @@ private:
     Spring head{};
     double time = -1, wind = 0, touch = 0, lastScale = 0;
 };
-} // namespace nursery
+} // namespace prkos::vegetation

@@ -247,7 +247,10 @@ inputs. Other controls include `--panel A` through `--panel D`, `--habitat`, `--
 
 Field uses repeatable test contours. To see the same library on actual rock, open a saved level in
 [Foundry](../foundry/GUIDE.md#vegetation), turn on **Vegetation** and enter the exported filename
-in the adjacent menu. Save **Show in game** to use the scene in Seed & Sprocket.
+in the adjacent menu. For close 3D surfaces, save your `.assembly.json` beside the level and
+use that filename directly, or select **Nursery mix** for the [five bundled assemblies](../assets/vegetation/nursery.garden.json).
+Apply **Show in game** and save to use the scene in Seed & Sprocket. See the
+[example level](../assets/levels/examples/nursery.json).
 
 Use `nursery --benchmark` for a hidden 1920 × 1080 editor run with 120 warm-up frames and 600
 measurements at a fixed animation step. The reported wall time includes UI and presentation.

@@ -324,7 +324,8 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
 }
 
 bool LevelEditor::busy() const {
-    return (plantsShown && (planting.valid() || (plants && plantsAnimating))) ||
+    return (plantsShown && (planting.valid() ||
+                            (plants && (plantsAnimating || (plantRenderer && plantRenderer->pending()))))) ||
            (terrainLayer && !terrainLayer->complete()) || terrainPreview.busy() ||
            (contactRevision && contacts.busy());
 }

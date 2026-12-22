@@ -1,10 +1,10 @@
-#include "studio/maps.hpp"
+#include "prkos/procgen/vegetation/mapCache.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <stdexcept>
 
-namespace nursery {
+namespace prkos::vegetation {
 namespace {
 constexpr size_t budget = 32 * 1024 * 1024;
 size_t allocation(const prkos::model::Model& data) {
@@ -124,4 +124,4 @@ MapCache::Binding MapCache::request(const build::Recipe& key, double pixels, boo
     }
     return instance;
 }
-} // namespace nursery
+} // namespace prkos::vegetation

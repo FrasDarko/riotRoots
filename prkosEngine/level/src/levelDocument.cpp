@@ -858,10 +858,14 @@ void LevelDocument::validate() const {
     ensure(v.density >= 0 && v.density <= 1 && v.moisture >= 0 && v.moisture <= 1 && v.wind >= -1 &&
                v.wind <= 1,
            "Vegetation density, moisture or wind outside its range");
-    ensure(v.library.empty() || (v.library.size() <= 255 && v.library.ends_with(".library.json") &&
-                                 v.library.find_first_of("/\\:") == std::string::npos &&
-                                 v.library.find('\0') == std::string::npos),
-           "Use a Nursery .library.json filename beside the level or in assets/vegetation");
+    ensure(v.library.empty() ||
+               (v.library.size() <= 255 &&
+                (v.library.ends_with(".library.json") || v.library.ends_with(".assembly.json") ||
+                 v.library.ends_with(".garden.json")) &&
+                v.library.find_first_of("/\\:") == std::string::npos &&
+                v.library.find('\0') == std::string::npos),
+           "Use a Nursery .assembly.json, .garden.json or .library.json filename beside the level or in "
+           "assets/vegetation");
     for (const auto& b : v.clearings) {
         ensure(std::isfinite(b.left) && std::isfinite(b.right) && std::isfinite(b.top) &&
                    std::isfinite(b.bottom) && b.left < b.right && b.top < b.bottom,

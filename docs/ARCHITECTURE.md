@@ -229,6 +229,10 @@ thread. Species descriptions live in `assets/vegetation`. The engine owns the de
 spatial index, surface sampling and choice of representation.
 Foundry and the game use `runtime/vegetationScene.hpp` for the same planting on walkable rock
 with building cuts. The level stores the planting policy. Preview visibility belongs to Foundry.
+For assembly files, the vegetation generator prepares the rig and two projections once per species.
+The level renderer selects visible roots, skips their projected instances when drawing them in 3D,
+and composites one model batch onto the field texture. The workbench and both level views share
+`render/flowerModel.hpp`, the surface map cache and the organ motion code.
 
 ## Assets
 

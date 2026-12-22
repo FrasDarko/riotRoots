@@ -1,7 +1,7 @@
 #include "prkos/platform/graphicsDevice.hpp"
 #include "prkos/platform/window.hpp"
+#include "prkos/procgen/vegetation/mapCache.hpp"
 #include "prkos/render/painterlyRenderer.hpp"
-#include "studio/maps.hpp"
 #include <array>
 #include <iostream>
 #include <vector>
@@ -25,7 +25,7 @@ int run() {
     prkos::paint::PainterlyRenderer painter(device.gpu(), renderer, assetRoot());
     auto materials = build::loadMaterials(assetRoot() / "materials/surfaces.json");
     build::Tone tone;
-    nursery::MapCache library(
+    prkos::vegetation::MapCache library(
         materials, tone, [&](const auto& m) { return painter.uploadMaps(m).id; },
         [&](std::uint32_t id) { painter.releaseModel({id}); });
     bool wait = false;

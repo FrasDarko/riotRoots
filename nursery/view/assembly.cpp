@@ -110,74 +110,7 @@ void AssemblyEditor::replace(veg::Blueprint next) {
     }
     auto full = veg::assemble(next, false, library.materials);
     auto reduced = veg::assemble(next, true, library.materials);
-    std::optional<CentreKey> key;
-    if (next.centre) {
-        key = CentreKey{*next.centre, next.species.seed, full.find("centre")->pigment};
-    }
-    if (centreKey != key) {
-        for (auto& m : centreMeshes) {
-            if (m.handle) {
-                library.models().releaseModel(m.handle);
-                m = {};
-            }
-        }
-        centreKey = key;
-    }
-    // Group matching materials once per edit. Zoom only changes the largest
-    // visible footprint in each group, independent of geometry or organ tint.
-    mapGroups.clear();
-    surfaceUses.clear();
-    bool reverse = next.bloom && full.find("centre")->depth >= 0;
-    for (size_t i = 0; i < full.organs.size(); ++i) {
-        const auto& organ = full.organs[i];
-        if (!organ.visible || !blade(organ)) {
-            continue;
-        }
-        const auto e = next.edits.find(organ.id);
-        const auto& r = e != next.edits.end() && e->second.surface ? *e->second.surface
-                        : organ.kind == Kind::Petal                ? next.petals
-                                                                   : next.leaves;
-        reverse = reverse && r.layers.opacity == 1;
-        auto material = build::mapRecipe(r);
-        auto it = std::ranges::find(mapGroups, material, &MapGroup::key);
-        surfaceUses.push_back({i, size_t(it - mapGroups.begin())});
-        if (it == mapGroups.end()) {
-            mapGroups.push_back({std::move(material)});
-        }
-    }
-    // Find the closest overlapping petal once after an edit. Per-frame work is linear.
-    for (auto& use : surfaceUses) {
-        const auto& a = full.organs[use.organ];
-        if (a.kind != Kind::Petal || !next.bloom) {
-            continue;
-        }
-        double best = -.4;
-        for (const auto& other : surfaceUses) {
-            const auto& b = full.organs[other.organ];
-            if (b.kind != Kind::Petal || b.depth < a.depth || use.organ == other.organ) {
-                continue;
-            }
-            double x = a.tip.x, y = a.tip.y, u = b.tip.x, v = b.tip.y;
-            double score = (x * u + y * v) / std::max(1e-10, std::hypot(x, y) * std::hypot(u, v));
-            if (score > best) {
-                best = score;
-                use.neighbour = other.organ;
-            }
-        }
-    }
-    // The GPU index order is part of the cached geometry. Changing opacity can change that order.
-    if (reverseOpaque != reverse) {
-        if (stem) {
-            library.models().releaseModel(stem);
-            stem = {};
-        }
-        for (const auto& m : models) {
-            library.models().releaseModel(m.full);
-            library.models().releaseModel(m.coarse);
-        }
-        models.clear();
-        reverseOpaque = reverse;
-    }
+    model3D.prepare(next, full);
     motion = {};
     plant = std::move(full);
     small = std::move(reduced);
@@ -441,7 +374,7 @@ void AssemblyEditor::inspector(float w, float h) {
         if (device) {
             ImGui::Checkbox("3D surfaces", &surfaces);
             if (surfaces) {
-                ImGui::TextColored(dim, "%zu shared shapes", models.size());
+                ImGui::TextColored(dim, "%zu shared shapes", model3D.shapes());
                 ImGui::TextColored(dim, "%zu map sets   %.2f / 32 MiB", library.mapCount(),
                                    library.mapBytes() / 1048576.);
             }
@@ -506,7 +439,7 @@ void AssemblyEditor::canvas(float w, float h, veg::Frame frame) {
     list->AddRectFilledMultiColor(a, z, IM_COL32(23, 43, 44, 255), IM_COL32(23, 43, 44, 255),
                                   IM_COL32(37, 61, 53, 255), IM_COL32(37, 61, 53, 255));
     auto root = at({});
-    selectedTip.reset();
+    model3D.selectedTip.reset();
     bool three = device && surfaces && !(lod == 0 && low);
     picking = ImGui::IsItemHovered() && ImGui::IsMouseReleased(0);
     const veg::Organ* hit = nullptr;
@@ -535,7 +468,7 @@ void AssemblyEditor::canvas(float w, float h, veg::Frame frame) {
         }
     }
     const auto& n = *model.find(selection);
-    auto p = screen(n.anchor), q = selectedTip ? at(*selectedTip) : screen(n.tip);
+    auto p = screen(n.anchor), q = model3D.selectedTip ? at(*model3D.selectedTip) : screen(n.tip);
     bool hover = ImGui::IsItemHovered();
     bool down = ImGui::IsItemActive();
     bool handle = guides && n.visible && blade(n) && std::hypot(q.x - p.x, q.y - p.y) > 8;
@@ -562,7 +495,8 @@ void AssemblyEditor::canvas(float w, float h, veg::Frame frame) {
     std::string info = std::string(three ? "3D surfaces"
                                    : low ? "Reduced 2D"
                                          : "Full 2D") +
-                       "   /   " + std::to_string(three ? triangles : model.mesh.size() / 3) + " triangles";
+                       "   /   " + std::to_string(three ? model3D.triangles : model.mesh.size() / 3) +
+                       " triangles";
     list->AddText({a.x + 18, a.y + 16}, text, info.c_str());
     list->AddText({a.x + 18, z.y - 32}, ImColor(mint),
                   guides ? "Green  /  joint      Gold  /  selected part" : "Bindings hidden");

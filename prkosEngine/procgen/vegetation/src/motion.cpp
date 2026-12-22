@@ -1,8 +1,8 @@
-#include "studio/motion.hpp"
+#include "prkos/procgen/vegetation/motion.hpp"
 #include <algorithm>
 #include <cmath>
 
-namespace nursery {
+namespace prkos::vegetation {
 namespace {
 double smoothRange(double x, double a, double b) {
     const double t = std::clamp((x - a) / (b - a), 0., 1.);
@@ -169,4 +169,4 @@ BladePose Motion::palette(size_t organ, const prkos::model::JointMatrix& base, d
     }
     return result;
 }
-} // namespace nursery
+} // namespace prkos::vegetation

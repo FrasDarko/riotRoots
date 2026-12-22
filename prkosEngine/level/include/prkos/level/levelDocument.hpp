@@ -26,7 +26,7 @@
 
 namespace prkos {
 /// @brief Authored planting policy. The editor's preview switch is always local to its window.
-/// A named Nursery library lives next to the level or in the staged vegetation directory.
+/// A named Nursery assembly, garden or library lives next to the level or in the staged vegetation directory.
 struct LevelVegetation {
     bool inGame = false, grass = true, flowers = true, moss = true;
     std::uint32_t seed = 0; ///< Variation combined with the terrain seed.

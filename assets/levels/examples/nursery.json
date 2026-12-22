@@ -1,0 +1,52 @@
+{
+  "version": 3,
+  "units": "m",
+  "nextObjectId": 2,
+  "terrain": {
+    "seed": 37,
+    "groundY": 3.75,
+    "curves": [
+      {
+        "id": "walk-1",
+        "points": [
+          {
+            "x": 0,
+            "y": 0.5
+          },
+          {
+            "x": 5,
+            "y": 0
+          },
+          {
+            "x": 11,
+            "y": 0
+          },
+          {
+            "x": 17,
+            "y": 0
+          },
+          {
+            "x": 23,
+            "y": 0.5
+          },
+          {
+            "x": 30,
+            "y": 0.75
+          }
+        ]
+      }
+    ],
+    "parameters": {}
+  },
+  "vegetationV1": {
+    "inGame": true,
+    "flowers": true,
+    "grass": true,
+    "moss": true,
+    "density": 1,
+    "moisture": 0.65,
+    "wind": 0.25,
+    "seed": 42,
+    "library": "nursery.garden.json"
+  }
+}

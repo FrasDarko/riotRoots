@@ -195,6 +195,62 @@ static Json traits(const Species& s) {
 void save(const Species& s, const std::filesystem::path& path) {
     write(path, traits(s));
 }
+static std::vector<Blueprint> readGarden(const std::filesystem::path& path) {
+    std::ifstream input(path);
+    if (!input) {
+        throw std::runtime_error("Cannot read garden " + path.string());
+    }
+    auto data = Json::parse(input);
+    const auto& names = data.at("assemblies");
+    require(data.at("format") == "prkos.garden" && data.at("version") == 1 && names.is_array() &&
+                !names.empty() && names.size() <= 16,
+            "garden");
+    std::vector<Blueprint> result;
+    std::set<std::string> seen;
+    for (const auto& item : names) {
+        auto name = item.get<std::string>();
+        require(name.size() <= 255 && name.ends_with(".assembly.json") &&
+                    name.find_first_of("/\\:") == std::string::npos && name.find('\0') == std::string::npos &&
+                    seen.insert(name).second,
+                "garden assembly filename");
+        try {
+            result.push_back(loadAssembly(path.parent_path() / name));
+        } catch (const std::exception& e) {
+            throw std::runtime_error(name + " - " + e.what());
+        }
+    }
+    return result;
+}
+Garden loadGarden(const std::filesystem::path& path, std::span<const construction::Material> materials) {
+    std::vector<Blueprint> recipes;
+    if (path.filename().string().ends_with(".garden.json")) {
+        recipes = readGarden(path);
+    } else {
+        recipes.push_back(loadAssembly(path));
+    }
+    construction::Library shapes;
+    Garden result;
+    for (auto& recipe : recipes) {
+        shapes.validate(recipe.petals, materials);
+        shapes.validate(recipe.leaves, materials);
+        for (const auto& [id, edit] : recipe.edits) {
+            if (edit.surface) {
+                shapes.validate(*edit.surface, materials);
+            }
+        }
+        auto full = assemble(recipe, false, materials);
+        auto reduced = assemble(recipe, true, materials);
+        auto& species = recipe.species;
+        double extent = std::max({species.flowerRadius, species.leafLength * 1.5, species.radius});
+        for (const auto& v : full.mesh) {
+            extent = std::max(extent, std::hypot(double(v.x), double(v.y)));
+        }
+        result.library.flowers.push_back({species, full.form, std::move(full.mesh), std::move(reduced.mesh),
+                                          full.form.arc.back() + extent});
+        result.assemblies.push_back({std::move(recipe), std::move(full)});
+    }
+    return result;
+}
 Blueprint loadAssembly(const std::filesystem::path& path) {
     std::ifstream file(path);
     if (!file) {

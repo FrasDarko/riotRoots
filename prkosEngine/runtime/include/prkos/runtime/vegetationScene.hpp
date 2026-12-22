@@ -2,9 +2,9 @@
 /// @brief Join a level's surviving rock walks to a Nursery library, shared by authoring and play.
 /// @code
 ///   auto plants = prkos::paint::prepareVegetation(doc.vegetation, seed, ground, assets, levelPath);
-///   renderer.upload(plants.library, plants.field);
+///   renderer.upload(plants);
 ///   plants.place(camera, viewport, seconds);
-///   renderer.draw(plants.field, plants.view);
+///   renderer.draw(plants, camera, viewport);
 /// @endcode
 #pragma once
 #include "prkos/geometry/camera.hpp"
@@ -15,11 +15,27 @@
 namespace prkos::paint {
 /// @brief Resident scene. Geometry and instances stay unchanged as the camera moves.
 struct VegetationScene {
+    std::vector<vegetation::Garden::Flower>
+        assemblies; ///< Empty for legacy fields, otherwise indexed like library.flowers.
     vegetation::Library library;
     vegetation::Field field;
     vegetation::View view;
     /// @brief Align the ground plane with the rock in physical pixels.
     void place(const Camera& camera, const Viewport& viewport, double seconds);
+};
+/// Shared level compositor. Call upload once after replacing a scene, then draw after place.
+class VegetationRenderer {
+public:
+    VegetationRenderer(SDL_GPUDevice* gpu, SDL_Renderer* renderer, const std::filesystem::path& assets);
+    ~VegetationRenderer();
+    void upload(const VegetationScene& scene);
+    SDL_Texture* draw(VegetationScene& scene, const Camera& camera, const Viewport& viewport);
+    bool pending() const;
+    size_t closeCount() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl;
 };
 /// @brief Prepare a scene on a worker using the effective rock walks after building cuts.
 /// @throws std::runtime_error if a selected Nursery library is missing or incompatible.

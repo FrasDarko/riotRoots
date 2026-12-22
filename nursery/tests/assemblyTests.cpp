@@ -1,6 +1,6 @@
 #include "prkos/procgen/vegetation/assembly.hpp"
 #include "prkos/procgen/vegetation/assemblyModels.hpp"
-#include "studio/motion.hpp"
+#include "prkos/procgen/vegetation/motion.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -105,7 +105,7 @@ void test(const std::filesystem::path& source, const std::filesystem::path& outp
     auto bloom = assemble(poppy);
     const auto materials =
         prkos::construction::loadMaterials(source.parent_path().parent_path() / "materials/surfaces.json");
-    nursery::Motion motion;
+    prkos::vegetation::Motion motion;
     Frame frame{1, 1.31, .86, .27};
     const prkos::model::JointMatrix base{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
     size_t slot = size_t(bloom.find("leaf.4") - bloom.organs.data());
@@ -115,20 +115,20 @@ void test(const std::filesystem::path& source, const std::filesystem::path& outp
     motion.advance(bloom, frame, 3000);
     check(motion.palette(slot, base, 1, 600) == moved, "Paused spring drift");
     const auto& petalStage = *bloom.find("petal.3");
-    auto before = nursery::develop(petalStage, animate(bloom.form, {.65, 0, 0, 0}));
-    auto bud = nursery::develop(petalStage, animate(bloom.form, {.84, 0, 0, 0}));
-    auto partway = nursery::develop(petalStage, animate(bloom.form, {.92, 0, 0, 0}));
+    auto before = prkos::vegetation::develop(petalStage, animate(bloom.form, {.65, 0, 0, 0}));
+    auto bud = prkos::vegetation::develop(petalStage, animate(bloom.form, {.84, 0, 0, 0}));
+    auto partway = prkos::vegetation::develop(petalStage, animate(bloom.form, {.92, 0, 0, 0}));
     auto mature = animate(bloom.form, {1, .8, .42, 0});
-    auto open = nursery::develop(petalStage, mature);
+    auto open = prkos::vegetation::develop(petalStage, mature);
     check(std::hypot(before.reach.x, before.reach.y) == 0 && bud.reach.y > 0 && bud.open < partway.open &&
               partway.open < open.open,
           "Petal development");
     check(open.reach == deform(petalStage.tip, mature) - deform(petalStage.anchor, mature),
           "Mature pose changed");
     auto posed = moved;
-    nursery::unfurl(posed, open, 1);
+    prkos::vegetation::unfurl(posed, open, 1);
     check(posed == moved, "Unexpected changes after flowering");
-    nursery::unfurl(posed, bud, 1);
+    prkos::vegetation::unfurl(posed, bud, 1);
     check(posed != moved && posed[0][3] == 0 && posed[0][7] == 0 && posed[0][11] == 0, "Bud detached");
     auto farPose = motion.palette(slot, base, 1, 70);
     check(farPose.back() == base, "Distant spring detail");

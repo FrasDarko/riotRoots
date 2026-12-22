@@ -6,6 +6,11 @@ The game. It is built on [Prkos Engine](../prkosEngine/) and plays levels saved 
 For decorative grass, moss and flowers, enable **Show in game** in the
 [Foundry vegetation menu](../foundry/GUIDE.md#vegetation), apply and save. This leaves collision,
 spawns and gameplay unchanged. Existing levels load without planting work.
+The [Nursery example](../assets/levels/examples/nursery.json) uses the five-species mix.
+For a close view of the rose and poppy, run
+`build/release/bin/seed-and-sprocket assets/levels/examples/nursery.json --focus 11.6 -0.5 3`.
+The camera switches between 3D organs, projected flowers and distant coverage.
+The same daylight correction applies to all three views.
 
 ```sh
 build/release/bin/seed-and-sprocket                                          # the example level (assets/levels/examples/rock-gallery.json)

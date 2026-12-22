@@ -177,6 +177,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   zooms around the cursor. A 3 km field tests aggregate bloom coverage with 300,000 grass sources.
   Foundry previews plants on walkable rock with **Vegetation** or **P**, off at startup. Saved
   planting settings and clearings reach Seed & Sprocket when **Show in game** is enabled.
+  Both load saved Nursery assemblies and [mixed gardens](assets/vegetation/nursery.garden.json).
+  The [Nursery level](assets/levels/examples/nursery.json) shows five species. Close roots reuse
+  the workbench's 3D surfaces, wind response and material cache. Distant roots use the field pass.
 
 ## Missing
 

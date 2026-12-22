@@ -1,5 +1,6 @@
 #include "prkos/render/field.hpp"
 #include "gpuResources.hpp"
+#include <algorithm>
 #include <stdexcept>
 
 namespace prkos::paint {
@@ -162,11 +163,14 @@ void FieldRenderer::upload(const veg::Library& library, const veg::Field& field)
     p.source = &field;
 }
 SDL_Texture* FieldRenderer::draw(const veg::Field& field, veg::View& view) {
+    return drawSelected(field, view, veg::select(field, view), {});
+}
+SDL_Texture* FieldRenderer::drawSelected(const veg::Field& field, const veg::View& view,
+                                         const veg::Visible& visible, std::span<const std::uint32_t> models) {
     auto& p = *impl;
     if (p.source != &field) {
         throw std::logic_error("Upload this vegetation field before drawing it");
     }
-    auto visible = veg::select(field, view);
     p.stats = {visible.visited, visible.sources, 0, 0, p.stats.staticBytes};
     p.resize(view.width, view.height);
     auto* cmd = SDL_AcquireGPUCommandBuffer(p.device);
@@ -243,8 +247,21 @@ SDL_Texture* FieldRenderer::draw(const veg::Field& field, veg::View& view) {
                 batches(
                     patches, frame.growth, [&](auto& q) { return q.flowers[j]; },
                     [&](auto r) {
-                        draw(Flower, r, detail ? m.nearCount : m.farCount,
-                             detail ? m.detailed.get() : m.reduced.get());
+                        auto emit = [&](Uint32 end) {
+                            if (end > r.first) {
+                                draw(Flower, {r.first, end - r.first}, detail ? m.nearCount : m.farCount,
+                                     detail ? m.detailed.get() : m.reduced.get());
+                            }
+                        };
+                        const auto last = r.first + r.count;
+                        if (!models.empty()) {
+                            for (auto it = std::ranges::lower_bound(models, r.first);
+                                 it != models.end() && *it < last; ++it) {
+                                emit(*it);
+                                r.first = *it + 1;
+                            }
+                        }
+                        emit(last);
                     });
             }
         }

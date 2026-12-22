@@ -3,8 +3,8 @@
 namespace prkos::paint {
 namespace {
 namespace veg = vegetation;
-veg::Library readPlants(const std::filesystem::path& assets, const std::filesystem::path& level,
-                        const std::string& name) {
+veg::Library readPlants(VegetationScene& scene, const std::filesystem::path& assets,
+                        const std::filesystem::path& level, const std::string& name) {
     auto folder = assets / "vegetation";
     if (name.empty()) {
         return veg::makeLibrary(
@@ -13,7 +13,12 @@ veg::Library readPlants(const std::filesystem::path& assets, const std::filesyst
     auto local = level.parent_path() / name;
     auto path = !level.empty() && std::filesystem::exists(local) ? local : folder / name;
     try {
-        return veg::loadLibrary(path);
+        if (name.ends_with(".library.json")) {
+            return veg::loadLibrary(path);
+        }
+        auto garden = veg::loadGarden(path, construction::loadMaterials(assets / "materials/surfaces.json"));
+        scene.assemblies = std::move(garden.assemblies);
+        return std::move(garden.library);
     } catch (const std::exception& e) {
         throw std::runtime_error("Nursery " + name + " - " + e.what());
     }
@@ -30,7 +35,7 @@ VegetationScene prepareVegetation(const LevelVegetation& settings, std::uint32_t
                                   const BuiltGround& ground, const std::filesystem::path& assets,
                                   const std::filesystem::path& levelFile) {
     VegetationScene scene;
-    scene.library = readPlants(assets, levelFile, settings.library);
+    scene.library = readPlants(scene, assets, levelFile, settings.library);
     std::vector<veg::Surface> supports;
     for (size_t i = 0; i < ground.rockWalkCount; ++i) {
         auto& path = ground.walks.at(i);

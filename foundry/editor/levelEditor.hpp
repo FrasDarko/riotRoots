@@ -81,7 +81,7 @@ private:
     bool plantsShown = false, plantsAnimating = false;
     std::optional<prkos::paint::VegetationScene> plants;
     std::future<prkos::paint::VegetationScene> planting;
-    std::unique_ptr<prkos::paint::FieldRenderer> plantRenderer;
+    std::unique_ptr<prkos::paint::VegetationRenderer> plantRenderer;
     std::optional<std::uint64_t> plantRevision;
     std::filesystem::path plantFile;
     std::string plantError, plantNotice;

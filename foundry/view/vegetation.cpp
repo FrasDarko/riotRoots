@@ -34,7 +34,18 @@ void drawPlantOverlay(SDL_Renderer* renderer, prkos::paint::VegetationScene& sce
                        {.36f, .51f, .18f, .72f * amount});
             });
         }
-        if (view.flowers) {
+        if (view.flowers && view.coverage[size_t(patch->plane)]) {
+            // Match the field shader without deforming every flower on a software canvas.
+            const double height = std::max(1.65 / view.scale, field.grassHeight * 1.8);
+            for (unsigned k = 0; k < patch->cover.count; ++k) {
+                const auto& band = field.bands[patch->cover.first + k];
+                const auto& c = band.pigment;
+                veg::Vec2 a{band.x0, band.y0}, b{band.x1, band.y1}, up{0, -height};
+                for (auto p : {a, b, b + up, b + up, a + up, a}) {
+                    vertex(p, {c[0], c[1], c[2], 1});
+                }
+            }
+        } else if (view.flowers) {
             for (size_t m = 0; m < patch->flowers.size(); ++m) {
                 auto& model = scene.library.flowers[m];
                 auto range = patch->flowers[m];

@@ -77,8 +77,29 @@ void LevelEditor::vegetationControls() {
     slider("Moisture", settings.moisture, 0);
     slider("Wind", settings.wind, -1);
     ImGui::InputScalar("Seed", ImGuiDataType_U32, &settings.seed);
+    constexpr std::pair<const char*, const char*> choices[] = {
+        {"Original flowers", ""},         {"Nursery mix", "nursery.garden.json"},
+        {"Poppy", "poppy.assembly.json"}, {"Iris", "iris.assembly.json"},
+        {"Tulip", "tulip.assembly.json"}, {"Daisy", "daisy.assembly.json"},
+        {"Rose", "rose.assembly.json"}};
+    const char* current = "Custom file";
+    for (auto [label, name] : choices) {
+        if (settings.library == name) {
+            current = label;
+        }
+    }
+    if (ImGui::BeginCombo("Planting", current)) {
+        for (auto [label, name] : choices) {
+            if (ImGui::Selectable(label, settings.library == name)) {
+                settings.library = name;
+                settings.flowers = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
     ImGui::InputTextWithHint("Library", "Bundled flowers", &settings.library);
-    tip("Enter a Nursery .library.json filename beside the level or in assets/vegetation. Leave blank for "
+    tip("Enter a .assembly.json, .garden.json or .library.json file beside the level or in "
+        "assets/vegetation. Leave blank for "
         "bundled species.");
     ImGui::PopItemWidth();
     ImGui::TextDisabled("%zu clearings", settings.clearings.size());
@@ -171,10 +192,10 @@ void LevelEditor::updateVegetation(Graphics& graphics) {
                 plants.emplace(std::move(next));
                 if (auto* gpu = graphics.gpuDevice()) {
                     if (!plantRenderer) {
-                        plantRenderer = std::make_unique<prkos::paint::FieldRenderer>(
+                        plantRenderer = std::make_unique<prkos::paint::VegetationRenderer>(
                             gpu, graphics.drawTarget(), prkos::platform::assetRoot());
                     }
-                    plantRenderer->upload(plants->library, plants->field);
+                    plantRenderer->upload(*plants);
                 }
             }
         } catch (const std::exception& e) {
@@ -205,6 +226,9 @@ void LevelEditor::updateVegetation(Graphics& graphics) {
             return prkos::paint::prepareVegetation(settings, seed, ground, assets, level);
         });
     }
+    if (plantRenderer && plantRenderer->pending() && plants) {
+        dirtyCanvas = true;
+    }
     if (plantsAnimating && plants) {
         plantClock += ImGui::GetIO().DeltaTime;
         dirtyCanvas = true;
@@ -218,7 +242,7 @@ void LevelEditor::drawVegetation(Graphics& graphics, const prkos::Camera& camera
     }
     plants->place(camera, view, plantClock);
     if (plantRenderer) {
-        auto* texture = plantRenderer->draw(plants->field, plants->view);
+        auto* texture = plantRenderer->draw(*plants, camera, view);
         checkSdl(SDL_RenderTexture(graphics.drawTarget(), texture, nullptr, nullptr), "Draw vegetation");
     } else {
         drawPlantOverlay(graphics.drawTarget(), *plants);

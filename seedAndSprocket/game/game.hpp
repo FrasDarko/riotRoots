@@ -129,7 +129,7 @@ private:
     prkos::paint::TerrainLayer terrainLayer;
     World world;
     std::optional<prkos::paint::VegetationScene> vegetation;
-    std::unique_ptr<prkos::paint::FieldRenderer> vegetationRenderer;
+    std::unique_ptr<prkos::paint::VegetationRenderer> vegetationRenderer;
     prkos::platform::InputDevices inputDevices;
     arena::LevelArena levelArena; ///< The level's ground and where characters start.
     play::SeedBehaviours behaviours;
