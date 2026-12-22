@@ -29,7 +29,7 @@ public:
     /// @brief Claim the borrowed window for hardware rendering, or for the software fallback.
     /// @pre The window and its VideoSession outlive this object.
     /// @throws std::runtime_error when neither backend can be created.
-    explicit GraphicsDevice(SDL_Window* window);
+    explicit GraphicsDevice(SDL_Window* window, bool allowSoftwareVulkan = false);
     /// @return Borrowed 2D compositor. Never null.
     SDL_Renderer* renderer() const {
         return compositor.get();

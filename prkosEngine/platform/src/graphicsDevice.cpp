@@ -1,7 +1,7 @@
 #include "prkos/platform/graphicsDevice.hpp"
 
 namespace prkos::platform {
-GraphicsDevice::GraphicsDevice(SDL_Window* window) {
+GraphicsDevice::GraphicsDevice(SDL_Window* window, bool allowSoftwareVulkan) {
     // Hardware mode requires a real Vulkan adapter and precompiled SPIR-V. Select software only
     // when device acquisition fails, so errors after acquisition remain visible.
     const auto options = SDL_CreateProperties();
@@ -9,7 +9,8 @@ GraphicsDevice::GraphicsDevice(SDL_Window* window) {
     const bool configured =
         SDL_SetBooleanProperty(options, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true) &&
         SDL_SetBooleanProperty(options,
-                               SDL_PROP_GPU_DEVICE_CREATE_VULKAN_REQUIRE_HARDWARE_ACCELERATION_BOOLEAN, true);
+                               SDL_PROP_GPU_DEVICE_CREATE_VULKAN_REQUIRE_HARDWARE_ACCELERATION_BOOLEAN,
+                               !allowSoftwareVulkan);
     if (configured) {
         device.reset(SDL_CreateGPUDeviceWithProperties(options));
     }

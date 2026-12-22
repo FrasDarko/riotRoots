@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 4,
+  "speciesId": "nursery.test.flower",
+  "traitsVersion": 1,
+  "genomeSeed": 241,
+  "stem": {
+    "heightM": 1.20,
+    "maxArcM": 1.45,
+    "radiusM": 0.02,
+    "minScale": 0.70
+  },
+  "leaves": { "arrangement": "alternate", "nodes": 6 },
+  "flower": { "petals": 9, "required": true },
+  "adaptation": {
+    "variants": ["upright", "left", "right", "low"],
+    "scales": [1.0, 0.85, 0.70],
+    "optionalNodes": [1, 2, 3, 4, 5, 6],
+    "branchScales": [1.0, 0.75, 0.50, 0.0],
+    "maxWindDeg": 30,
+    "clearanceM": 0.02,
+    "lightOpt": 0.75,
+    "moistureOpt": 0.60
+  }
+}

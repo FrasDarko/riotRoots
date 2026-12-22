@@ -34,6 +34,7 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "strike": {"math"},
     "input": set(),
     "model": {"math"},
+    "procgen/vegetation": {"core", "math"},
     "procgen/figures": {"math", "model", "motion/rig", "motion/biped", "motion/crawler"},
     "character": {"math", "collision", "model", "motion/rig", "motion/biped", "motion/crawler",
                   "procgen/figures"},
@@ -47,7 +48,7 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "procgen/playground": {"core", "geometry", "motion/profile", "procgen/buildings"},
     "level": {"core", "geometry", "motion/profile", "procgen/terrain", "procgen/buildings",
               "procgen/playground"},
-    "render": {"core", "math", "model", "geometry", "sokrat", "aether", "procgen/terrain", "procgen/terrainPaint",
+    "render": {"procgen/vegetation", "core", "math", "model", "geometry", "sokrat", "aether", "procgen/terrain", "procgen/terrainPaint",
                "procgen/buildings", "procgen/terrainContact"},
     "runtime": {"core", "geometry", "sokrat", "procgen/terrain", "procgen/terrainPaint", "procgen/buildings",
                 "procgen/terrainContact", "level", "render"},
@@ -101,6 +102,14 @@ MICHELSON_MORLEY_FOLDERS: dict[str, set[str]] = {
     "view": {"studio"},
     "panels": {"studio", "view", "app"},
     "app": {"studio", "view", "panels"},
+    "tests": {"studio"},
+}
+
+NURSERY_FOLDERS: dict[str, set[str]] = {
+    "studio": set(),
+    "view": {"studio"},
+    "panels": {"studio", "view"},
+    "app": {"studio", "panels", "view"},
     "tests": {"studio"},
 }
 
@@ -197,13 +206,13 @@ def check_application(root: Path, name: str, folders: dict[str, set[str]] | None
                     and not include.startswith(("toolkit/", "play/", "puppetMaster/", "stage/")):
                 problems.append(f"{where}:{number}: puppetworks includes only its folders, the toolkit, the play, "
                                 "PuppetMaster and stage libraries and the engine")
-            if name == "michelsonMorley" and own == "studio" and (
+            if name in ("michelsonMorley", "nursery") and own == "studio" and (
                     include.startswith("SDL3/") or include.startswith("imgui") or target in ("render", "platform")
                     or (include.startswith("toolkit/") and include not in TOOLKIT_HEADLESS)):
-                problems.append(f"{where}:{number}: michelsonMorley/studio must stay headless (no SDL, no ImGui)")
-            if name == "michelsonMorley" and not system and target is None and folders \
+                problems.append(f"{where}:{number}: {name}/studio must stay headless (no SDL, no ImGui)")
+            if name in ("michelsonMorley", "nursery") and not system and target is None and folders \
                     and include.split("/")[0] not in folders and not include.startswith("toolkit/"):
-                problems.append(f"{where}:{number}: michelsonMorley includes only its folders, the toolkit and the "
+                problems.append(f"{where}:{number}: {name} includes only its folders, the toolkit and the "
                                 "engine")
             if name == "foundry" and own == "editing" and (
                     include.startswith("SDL3/") or include.startswith("imgui")):
@@ -246,13 +255,14 @@ def main() -> int:
     check_toolkit(root, problems)
     check_application(root, "puppetworks", PUPPETWORKS_FOLDERS, problems)
     check_application(root, "michelsonMorley", MICHELSON_MORLEY_FOLDERS, problems)
+    check_application(root, "nursery", NURSERY_FOLDERS, problems)
     for problem in problems:
         print(problem)
     if problems:
         print(f"\n{len(problems)} layering violation(s). The rules are at the top of tools/checkLayers.py.")
         return 1
-    print(f"Layering holds: {len(ENGINE_MODULES)} engine modules, foundry, seedAndSprocket, toolkit, puppetworks "
-          "and michelsonMorley.")
+    print(f"Layering holds: {len(ENGINE_MODULES)} engine modules, foundry, seedAndSprocket, toolkit, puppetworks, "
+          "michelsonMorley and nursery.")
     return 0
 
 

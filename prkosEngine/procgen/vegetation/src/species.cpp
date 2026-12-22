@@ -1,0 +1,229 @@
+#include "prkos/core/id.hpp"
+#include "prkos/core/localSeed.hpp"
+#include "prkos/procgen/vegetation/plant.hpp"
+#include <algorithm>
+#include <fstream>
+#include <nlohmann/json.hpp>
+#include <set>
+#include <stdexcept>
+
+namespace prkos::vegetation {
+namespace {
+using Json = nlohmann::json;
+void require(bool ok, const std::string& field) {
+    if (!ok) {
+        throw std::runtime_error("Invalid plant field " + field);
+    }
+}
+int integer(const Json& value, const char* field, int maximum = 2147483647) {
+    require(value.is_number_integer() && value >= 0 && value <= maximum, field);
+    return value.get<int>();
+}
+void write(const std::filesystem::path& path, const Json& data) {
+    // Refuse to truncate an unrelated file next to the destination.
+    auto temp = path;
+    temp += ".tmp";
+    if (std::filesystem::exists(temp) || std::filesystem::is_symlink(temp)) {
+        throw std::runtime_error("Temporary file in use " + temp.string());
+    }
+    const auto text = data.dump(2);
+    std::ofstream out(temp);
+    out << text << '\n';
+    out.close();
+    std::error_code error;
+    if (out) {
+        std::filesystem::rename(temp, path, error);
+        if (!error) {
+            return;
+        }
+    }
+    std::error_code ignored;
+    std::filesystem::remove(temp, ignored);
+    throw std::runtime_error("Cannot write " + path.string() + (error ? " - " + error.message() : ""));
+}
+} // namespace
+const char* name(Shape shape) {
+    constexpr const char* names[] = {"upright", "left", "right", "low"};
+    return names[int(shape)];
+}
+std::uint32_t genotype(const Species& s) {
+    return localSeed(s.seed, {idFromText(s.id), s.traitsVersion});
+}
+void validate(const Species& s) {
+    require(!s.id.empty() && s.id.size() <= 256, "speciesId");
+    require(s.traitsVersion > 0, "traitsVersion");
+    require(s.height >= .1 && s.height <= 10, "stem.heightM");
+    require(s.maxArc >= s.height && s.maxArc <= 20, "stem.maxArcM");
+    require(s.radius > 0 && s.radius <= s.height * .1, "stem.radiusM");
+    require(s.minScale > 0 && s.minScale <= 1, "stem.minScale");
+    require(s.nodes >= 1 && s.nodes <= 32, "leaves.nodes");
+    require(s.nodes == 32 || !(s.optional >> s.nodes), "adaptation.optionalNodes");
+    require(s.petals >= 3 && s.petals <= 32, "flower.petals");
+    require(s.leafLength > 0 && s.leafLength <= 2, "leaves.lengthM");
+    require(s.flowerRadius > 0 && s.flowerRadius <= 1, "flower.radiusM");
+    require(s.curvature >= 0 && s.curvature <= 2, "stem.curvature");
+    require(s.maxWindDeg >= 0 && s.maxWindDeg <= 60, "adaptation.maxWindDeg");
+    require(s.margin >= 0 && s.margin <= .2, "adaptation.clearanceM");
+    require(s.lightOpt > .1 && s.lightOpt < 1, "adaptation.lightOpt");
+    require(s.moistureOpt > .1 && s.moistureOpt < 1, "adaptation.moistureOpt");
+    for (auto rgb : {s.leaf, s.petal}) {
+        for (float c : rgb) {
+            require(c >= 0 && c <= 1, "colour");
+        }
+    }
+    require(!s.variants.empty() && s.variants.size() <= 4 &&
+                std::set<Shape>(s.variants.begin(), s.variants.end()).size() == s.variants.size(),
+            "adaptation.variants");
+    for (auto v : s.variants) {
+        require(int(v) >= 0 && int(v) < 4, "adaptation.variants");
+    }
+    auto scales = [](const auto& values, double lo, const char* field) {
+        require(!values.empty() && values.size() <= 16 && values.front() == 1, field);
+        double previous = 2;
+        for (double value : values) {
+            require(value >= lo && value < previous, field);
+            previous = value;
+        }
+    };
+    scales(s.scales, s.minScale, "adaptation.scales");
+    scales(s.branchScales, 0, "adaptation.branchScales");
+}
+Species load(const std::filesystem::path& path) {
+    try {
+        std::ifstream input(path);
+        if (!input) {
+            throw std::runtime_error("Cannot read species");
+        }
+        auto data = Json::parse(input);
+        require(integer(data.at("schemaVersion"), "schemaVersion") == 4, "schemaVersion");
+        Species s;
+        s.id = data.at("speciesId").get<std::string>();
+        s.traitsVersion = integer(data.at("traitsVersion"), "traitsVersion");
+        const auto& seed = data.at("genomeSeed");
+        require(seed.is_number_integer() && seed >= 0 && seed <= UINT32_MAX, "genomeSeed");
+        s.seed = seed.get<std::uint32_t>();
+        const auto& stem = data.at("stem");
+        s.height = stem.at("heightM");
+        s.maxArc = stem.at("maxArcM");
+        s.radius = stem.at("radiusM");
+        s.minScale = stem.at("minScale");
+        s.curvature = stem.value("curvature", 1.);
+        const auto& leaves = data.at("leaves");
+        require(leaves.at("arrangement") == "alternate", "leaves.arrangement");
+        s.nodes = integer(leaves.at("nodes"), "leaves.nodes", 32);
+        s.leafLength = leaves.value("lengthM", s.leafLength);
+        s.leaf = leaves.value("colour", s.leaf);
+        const auto& flower = data.at("flower");
+        require(flower.at("required") == true, "flower.required");
+        s.petals = integer(flower.at("petals"), "flower.petals", 32);
+        s.flowerRadius = flower.value("radiusM", s.flowerRadius);
+        s.petal = flower.value("colour", s.petal);
+        const auto& a = data.at("adaptation");
+        s.variants.clear();
+        require(a.at("variants").is_array(), "adaptation.variants");
+        for (const auto& v : a.at("variants")) {
+            bool found = false;
+            for (auto shape : {Shape::Upright, Shape::Left, Shape::Right, Shape::Low}) {
+                if (v == name(shape)) {
+                    s.variants.push_back(shape);
+                    found = true;
+                }
+            }
+            require(found, "adaptation.variants " + v.dump());
+        }
+        s.scales = a.at("scales").get<std::vector<double>>();
+        s.branchScales = a.at("branchScales").get<std::vector<double>>();
+        s.optional = 0;
+        require(a.at("optionalNodes").is_array(), "adaptation.optionalNodes");
+        for (const auto& n : a.at("optionalNodes")) {
+            const int node = integer(n, "adaptation.optionalNodes", s.nodes);
+            require(node > 0, "adaptation.optionalNodes");
+            auto bit = 1u << (node - 1);
+            require(!(s.optional & bit), "adaptation.optionalNodes (duplicate)");
+            s.optional |= bit;
+        }
+        s.maxWindDeg = a.at("maxWindDeg");
+        s.margin = a.at("clearanceM");
+        s.lightOpt = a.at("lightOpt");
+        s.moistureOpt = a.at("moistureOpt");
+        validate(s);
+        return s;
+    } catch (const std::exception& e) {
+        throw std::runtime_error(path.string() + " - " + e.what());
+    }
+}
+void save(const Species& s, const std::filesystem::path& path) {
+    validate(s);
+    Json variants = Json::array(), nodes = Json::array();
+    for (auto shape : s.variants) {
+        variants.push_back(name(shape));
+    }
+    for (int i = 0; i < s.nodes; ++i) {
+        if (s.optional & (1u << i)) {
+            nodes.push_back(i + 1);
+        }
+    }
+    write(
+        path,
+        {{"schemaVersion", 4},
+         {"speciesId", s.id},
+         {"traitsVersion", s.traitsVersion},
+         {"genomeSeed", s.seed},
+         {"stem",
+          {{"heightM", s.height},
+           {"maxArcM", s.maxArc},
+           {"radiusM", s.radius},
+           {"minScale", s.minScale},
+           {"curvature", s.curvature}}},
+         {"leaves",
+          {{"arrangement", "alternate"}, {"nodes", s.nodes}, {"lengthM", s.leafLength}, {"colour", s.leaf}}},
+         {"flower",
+          {{"required", true}, {"petals", s.petals}, {"radiusM", s.flowerRadius}, {"colour", s.petal}}},
+         {"adaptation",
+          {{"variants", variants},
+           {"optionalNodes", nodes},
+           {"scales", s.scales},
+           {"branchScales", s.branchScales},
+           {"maxWindDeg", s.maxWindDeg},
+           {"clearanceM", s.margin},
+           {"lightOpt", s.lightOpt},
+           {"moistureOpt", s.moistureOpt}}}});
+}
+void exportForm(const Species& s, const Form& f, const Mesh& mesh, const std::filesystem::path& path) {
+    validate(s);
+    Json axis = Json::array(), branches = Json::array(), vertices = Json::array();
+    for (size_t i = 0; i < f.axis.size(); ++i) {
+        axis.push_back({f.axis[i].x, f.axis[i].y, f.arc[i]});
+    }
+    for (const auto& b : f.branches) {
+        branches.push_back({{"node", b.node},
+                            {"scale", b.scale},
+                            {"turnRad", b.turn},
+                            {"arcM", b.arc},
+                            {"reachM", {b.reach.x, b.reach.y}},
+                            {"phase", b.phase}});
+    }
+    for (const auto& v : mesh) {
+        vertices.push_back(
+            {v.arc, v.segment, v.x, v.y, v.start, v.end, v.phase, v.group, v.colour, v.normal, v.uv});
+    }
+    write(path, {{"format", "prkos.flower"},
+                 {"version", 1},
+                 {"generator", generatorVersion},
+                 {"speciesId", s.id},
+                 {"genomeSeed", s.seed},
+                 {"genotypeKey", genotype(s)},
+                 {"traitsVersion", s.traitsVersion},
+                 {"meshId", f.meshId},
+                 {"variant", name(f.shape)},
+                 {"scale", f.scale},
+                 {"axisXYArcM", axis},
+                 {"up", "+Y"},
+                 {"bendRad", {f.left, f.right}},
+                 {"stemRadiusM", f.radius},
+                 {"flowerRadiusM", f.flowerRadius},
+                 {"branches", branches},
+                 {"layout", "arcM segment dx dy start end phase group rgb normal uv"},
+                 {"triangles", vertices}});
+}
+} // namespace prkos::vegetation

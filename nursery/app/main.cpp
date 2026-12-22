@@ -1,0 +1,192 @@
+#include "panels/workbench.hpp"
+#include "prkos/platform/graphicsDevice.hpp"
+#include "prkos/platform/window.hpp"
+#include "prkos/sokrat/samples.hpp"
+#include "toolkit/uiContext.hpp"
+#include <cmath>
+#include <iostream>
+#include <set>
+#include <string_view>
+
+namespace {
+struct Options {
+    std::filesystem::path source, output, capture;
+    bool benchmark = false, vulkan = false, axes = false, limits = false, focus = false;
+    int tab = 0;
+};
+Options parse(nursery::Studio& studio, int argc, char** argv) {
+    Options o;
+    o.source = prkos::platform::assetRoot() / "vegetation/flower.plant.json";
+    for (int i = 1; i < argc; ++i) {
+        std::string option = argv[i];
+        auto value = [&]() {
+            if (++i >= argc) {
+                throw std::runtime_error("Missing value for " + option);
+            }
+            return std::string(argv[i]);
+        };
+        auto number = [&](double low, double high) {
+            auto text = value();
+            size_t parsed = 0;
+            double x = std::stod(text, &parsed);
+            if (parsed != text.size() || !std::isfinite(x) || x < low || x > high) {
+                throw std::runtime_error("Invalid " + option);
+            }
+            return x;
+        };
+        if (option == "--capture") {
+            o.capture = value();
+        } else if (option == "--open") {
+            o.source = value();
+        } else if (option == "--export") {
+            o.output = value();
+        } else if (option == "--benchmark") {
+            o.benchmark = true;
+        } else if (option == "--vulkan") {
+            o.vulkan = true;
+        } else if (option == "--axes") {
+            o.axes = true;
+        } else if (option == "--limits") {
+            o.limits = true;
+        } else if (option == "--focus") {
+            o.focus = true;
+        } else if (option == "--panel") {
+            auto letter = value();
+            if (letter.size() != 1 || letter[0] < 'A' || letter[0] > 'D') {
+                throw std::runtime_error("Expected panel A to D");
+            }
+            studio.selected = letter[0] - 'A';
+        } else if (option == "--inspect") {
+            o.tab = 2;
+        } else if (option == "--habitat") {
+            o.tab = 1;
+        } else if (option == "--growth") {
+            studio.frame.growth = number(0, 1);
+            studio.paused = true;
+        } else if (option == "--time") {
+            studio.frame.seconds = number(0, 3600);
+        } else if (option == "--wind") {
+            studio.frame.wind = number(-1, 1);
+        } else if (option == "--touch") {
+            studio.frame.contact = number(-60, 60) * nursery::veg::degree;
+        } else if (option == "--depth") {
+            studio.depth = number(-.4, .4);
+        } else if (option == "--forms") {
+            studio.mode = nursery::Mode::Forms;
+        } else if (option == "--variants") {
+            studio.mode = nursery::Mode::Seeds;
+        } else {
+            throw std::runtime_error("Unknown option " + option);
+        }
+    }
+    if (o.benchmark && (!o.capture.empty() || !o.output.empty())) {
+        throw std::runtime_error("Run --benchmark separately from capture and export");
+    }
+    return o;
+}
+int run(nursery::Studio& studio, const Options& options) {
+    using namespace prkos::platform;
+    VideoSession video;
+    Window window({.title = "Nursery 0.1",
+                   .width = options.benchmark ? 1920 : 1440,
+                   .height = options.benchmark ? 1080 : 900,
+                   .minimumWidth = 1024,
+                   .minimumHeight = 650,
+                   .hidden = options.benchmark || !options.capture.empty()});
+    GraphicsDevice graphics(window.handle(), options.vulkan);
+    auto* renderer = graphics.renderer();
+    toolkit::UiContext ui(window.handle(), renderer);
+    nursery::Garden garden(graphics.gpu(), renderer, assetRoot());
+    garden.axes = options.axes;
+    garden.sectors = options.limits;
+    garden.focus = options.focus;
+    nursery::Workbench bench;
+    bench.backend = graphics.backendName();
+    bench.source = options.source;
+    bench.examples = assetRoot() / "vegetation";
+    bench.tab = options.tab;
+    prkos::sokrat::Samples samples(600);
+    if (options.benchmark) {
+        SDL_SetRenderVSync(renderer, 0);
+        std::set<std::uint32_t> meshes;
+        size_t bytes = 0;
+        for (const auto& p : studio.plants) {
+            if (auto* f = p.selection.best()) {
+                meshes.insert(f->meshId);
+            }
+            bytes += p.mesh.size() * sizeof(nursery::veg::Vertex);
+        }
+        std::cout << "Distinct meshes " << meshes.size() << ", static mesh bytes " << bytes
+                  << ", vertex bytes " << sizeof(nursery::veg::Vertex) << "\n";
+    }
+    Uint64 previous = SDL_GetTicksNS();
+    for (std::uint64_t n = 0;; ++n) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+                return 0;
+            }
+            ui.process(e);
+        }
+        auto view = window.viewport();
+        auto now = SDL_GetTicksNS();
+        if (options.capture.empty()) {
+            studio.advance(options.benchmark ? 1. / 60. : (now - previous) * 1e-9);
+        }
+        previous = now;
+        if (!drawable(view) || window.minimized()) {
+            SDL_Delay(50);
+            continue;
+        }
+        ui.begin(float(view.pixelHeight) / view.windowHeight, SDL_GetWindowDisplayScale(window.handle()));
+        SDL_SetRenderDrawColor(renderer, 17, 26, 27, 255);
+        SDL_RenderClear(renderer);
+        bench.draw(studio, garden, ui.title());
+        ui.finish();
+        if (!options.capture.empty() && n >= 2) {
+            SdlOwner<SDL_Surface, SDL_DestroySurface> surface(SDL_RenderReadPixels(renderer, nullptr));
+            checkSdl(surface && SDL_SavePNG(surface.get(), options.capture.string().c_str()),
+                     "Save Nursery capture");
+            std::cout << graphics.backendName() << " - " << options.capture << '\n';
+            return 0;
+        }
+        checkSdl(SDL_RenderPresent(renderer), "Present Nursery");
+        const double elapsed = (SDL_GetTicksNS() - now) * 1e-6;
+        if (options.benchmark) {
+            if (n >= 120) {
+                samples.add(elapsed);
+            }
+            if (samples.count() == 600) {
+                std::cout << graphics.backendName() << " " << view.pixelWidth << "x" << view.pixelHeight
+                          << " 600 editor frames including present (ms), median " << samples.percentile(.5)
+                          << ", p95 " << samples.percentile(.95) << ", p99 " << samples.percentile(.99)
+                          << ", max " << samples.largest() << "\n";
+                return 0;
+            }
+        } else if (elapsed < 16) {
+            SDL_Delay(Uint32(16 - elapsed));
+        }
+    }
+}
+} // namespace
+int main(int argc, char** argv) {
+    try {
+        nursery::Studio studio;
+        const auto options = parse(studio, argc, argv);
+        const auto start = SDL_GetTicksNS();
+        studio.open(options.source);
+        if (options.benchmark) {
+            std::cout << "Load and resolve four panels (ms) " << (SDL_GetTicksNS() - start) * 1e-6 << "\n";
+        }
+        if (!options.output.empty()) {
+            studio.exportSelected(options.output);
+            if (options.capture.empty()) {
+                return 0;
+            }
+        }
+        return run(studio, options);
+    } catch (const std::exception& e) {
+        std::cerr << "Nursery: " << e.what() << '\n';
+        return 1;
+    }
+}

@@ -4,8 +4,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
 
 ## Works
 
-- The workspace builds as five products — Prkos Engine, Foundry, Seed & Sprocket, Puppetworks,
-  MichelsonMorley — on Linux and cross-compiles for Windows x64.
+- The workspace builds as six products — Prkos Engine, Foundry, Seed & Sprocket, Puppetworks,
+  MichelsonMorley, Nursery — on Linux and cross-compiles for Windows x64.
 - `cmake --workflow --preset check` configures, builds and runs every test.
 - Rock terrain comes from the generator in `prkosEngine/procgen/terrain`, painted by
   `prkosEngine/procgen/terrainPaint`. It began as a port of the `terrainGen` JavaScript prototype and
@@ -164,7 +164,13 @@ One page: what works, what is in progress, what is missing. Update it when that 
   scenes of its own; `michelson-morley --gpu-report <folder>` writes a performance page of both renderers.
   Its acceptance scenarios run head-less on its own scenes (`michelsonMorley/tests/acceptanceTests.cpp`).
 
+- [Nursery 0.1](nursery/README.md) edits an alternating-leaf flower and previews the same genotype
+  in four habitats. It saves species, exports a selected form and previews growth, wind, contact and
+  the two bend limits on the GPU or in software.
+
 ## Missing
+
+- Nursery uses test habitats. Its plants are not yet placed in Foundry or loaded by the game.
 
 - Aether is not in the game yet: no level, character or renderer of the game creates its effects, so
   MichelsonMorley cannot be compared with the game, SOKRAT gives it no budget, and its 3D shadows have
