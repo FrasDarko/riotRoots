@@ -25,6 +25,17 @@
 #include <vector>
 
 namespace prkos {
+/// @brief Authored planting policy. The editor's preview switch is always local to its window.
+/// A named Nursery library lives next to the level or in the staged vegetation directory.
+struct LevelVegetation {
+    bool inGame = false, grass = true, flowers = true, moss = true;
+    std::uint32_t seed = 0; ///< Variation combined with the terrain seed.
+    double density = .85, moisture = .65, wind = .4;
+    std::string library;           ///< Empty selects the bundled species.
+    std::vector<Bounds> clearings; ///< World-space rectangles in which no roots are allowed.
+    bool operator==(const LevelVegetation&) const = default;
+};
+
 /// @brief A level as authored. Value-owned: no selection, camera, derived shape or command history is needed
 /// to make the level again.
 struct LevelDocument {
@@ -37,6 +48,7 @@ struct LevelDocument {
     /// How the level is seen: the view angle and the sun of the rock and the buildings alike. Saved as
     /// `view` when it differs from the default.
     Perspective perspective{};
+    LevelVegetation vegetation{}; ///< Omitted when unchanged. No derived plants or view state.
     /// Rooms of the buildings, each cast in one piece with what it touches (prkos/procgen/buildings), as
     /// drawn, with their windows; saved with `buildingStyle`, `buildingOpenings`, `buildingTunnels` and
     /// `buildingPlatforms` as `buildingsV1`.

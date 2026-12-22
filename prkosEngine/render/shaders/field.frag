@@ -18,6 +18,17 @@ float noise(vec2 p){
 void main(){
     float arc=surface.x, v=surface.y;
     vec3 c=pigment;
+    if(settings.y==5.){
+        // A thin translucent coating on the existing rock. Never replace the cliff with nursery soil.
+        float page=surface.z+floor(arc/8.), n=settings.w/128.;
+        vec2 tile=vec2(mod(page,n),floor(page/n));
+        vec2 uv=vec2(fract(arc/8.),min(1.,v/.25));
+        float amount=texture(moss,(tile*128.+.5+uv*127.)/settings.w).r*surface.w;
+        float grain=noise(vec2(arc,v)*63.);
+        float coverage=smoothstep(.04,.48,amount*(.63+.8*grain))*(1.-smoothstep(.10,.22,v));
+        result=vec4(mix(vec3(.12,.23,.09),vec3(.59,.68,.23),amount*grain),coverage*.8);
+        return;
+    }
     if(settings.y==0.){
         vec2 p=vec2(arc,v);
         float grain=noise(p*72.);

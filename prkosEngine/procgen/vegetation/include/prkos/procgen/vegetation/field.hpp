@@ -41,6 +41,8 @@ inline constexpr int cellMetres = 8, maskSide = 128;
 struct Knot {
     Vec2 position;
     double clearance = 20;
+    double depth = .22;    ///< Thickness available for moss on existing rock.
+    bool plantNext = true; ///< False keeps the following arc interval bare without renumbering roots.
 };
 /// @brief One uninterrupted left-to-right polyline. Give separated spans distinct surface IDs.
 struct Surface {
@@ -49,7 +51,15 @@ struct Surface {
     std::vector<Knot> knots;
     double moisture = .75;
     bool flowers = true;
+    double density = 1; ///< Proportion of the surface to plant, in seeded half-metre patches.
 };
+/// @brief A solid boundary or the corners of a rectangular clearing, in metres.
+struct Segment {
+    Vec2 a, b;
+};
+/// @brief Refine terrain supports against nearby rock and building edges. Keep the original arc through gaps.
+void fitTerrain(std::span<Surface> supports, std::span<const Segment> edges,
+                std::span<const Segment> clearings);
 /// @brief Fixed GPU layout shared by instances and strip vertices.
 struct Root {
     float x{}, y{}, height{}, phase{};
@@ -59,7 +69,7 @@ struct Root {
 /// @brief Row 0 is shared with the soil, row -1 closes the soil below the strip.
 struct SectionVertex {
     Root root;
-    float row{}, firstPage{};
+    float row{}, firstPage{}, depth{};
 };
 /// @brief Contiguous range of static indices or instances.
 struct Range {
@@ -107,6 +117,7 @@ struct View {
     std::array<Contact, 4> contacts{};
     Grass grass = Grass::Automatic;
     bool flowers = true, moss = true, soil = true, layers = true, grassEnabled = true;
+    bool mossOverlay = false; ///< Blend just the moss into an existing terrain instead of painting soil.
     std::array<Grass, 3> previous{};
     std::array<std::vector<bool>, 3> detailed;
 };

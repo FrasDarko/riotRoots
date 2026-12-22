@@ -12,7 +12,7 @@ struct Placement {
     Float4 limits;
 };
 static_assert(sizeof(Placement) == 192);
-enum Material { Soil, Blade, Tuft, Strip, Flower };
+enum Material { Soil, Blade, Tuft, Strip, Flower, Moss };
 struct Prototype {
     Placement pose{};
     Buffer detailed, reduced;
@@ -27,16 +27,16 @@ Pipeline makePipeline(SDL_GPUDevice* device, const std::filesystem::path& path, 
                              SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
     auto fragment = loadShader(device, path / "field.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
     using veg::Vertex;
-    static_assert(sizeof(veg::Root) == 32 && sizeof(veg::SectionVertex) == 40);
+    static_assert(sizeof(veg::Root) == 32 && sizeof(veg::SectionVertex) == 44);
     SDL_GPUVertexBufferDescription layouts[] = {
-        {0, section ? 40u : 32u, section ? SDL_GPU_VERTEXINPUTRATE_VERTEX : SDL_GPU_VERTEXINPUTRATE_INSTANCE,
+        {0, section ? 44u : 32u, section ? SDL_GPU_VERTEXINPUTRATE_VERTEX : SDL_GPU_VERTEXINPUTRATE_INSTANCE,
          0},
         {1, sizeof(Vertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0}};
     SDL_GPUVertexAttribute fields[] = {
         {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0},
         {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 16},
         {2, section ? 0u : 1u,
-         section ? SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2 : SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
+         section ? SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3 : SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
          section ? 32u : 0u},
         {3, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(Vertex, start)},
         {4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(Vertex, colour)},
@@ -197,7 +197,7 @@ SDL_Texture* FieldRenderer::draw(const veg::Field& field, veg::View& view) {
         }
         auto draw = [&](Material material, veg::Range range, Uint32 count = 0,
                         SDL_GPUBuffer* model = nullptr) {
-            bool indexed = material == Soil || material == Strip;
+            bool indexed = material == Soil || material == Strip || material == Moss;
             data.style[1] = float(material);
             SDL_BindGPUGraphicsPipeline(pass, indexed ? p.sections.get()
                                               : model ? p.flowers.get()
@@ -221,6 +221,9 @@ SDL_Texture* FieldRenderer::draw(const veg::Field& field, veg::View& view) {
         };
         if (view.soil) {
             batches(patches, 2., [](auto& q) { return q.soil; }, [&](auto r) { draw(Soil, r); });
+        }
+        if (!view.soil && view.mossOverlay && view.moss) {
+            batches(patches, frame.growth, [](auto& q) { return q.soil; }, [&](auto r) { draw(Moss, r); });
         }
         if (view.flowers) {
             for (size_t j = 0; j < p.models.size(); ++j) {

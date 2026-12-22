@@ -56,6 +56,10 @@ Variation uses the seed, owner, surface and plane. The arc coordinate runs conti
 128 × 128 R8 texels per 8 m of arc with identical boundary samples. Each field fits at most 4,096
 pages. The reference scene keeps all three grass representations resident for instant comparison.
 
+For actual terrain, `fitTerrain` samples clearance to the rock and building edges above each knot.
+A rectangular clearing breaks the grass and moss indices at its boundary and skips roots inside.
+The remaining stations keep their original arc coordinates. Coverage uses seeded half-metre groups.
+
 Keep one view per camera. Selection visits indexed cells within the view expanded for adult reach.
 The ground, back and front scales are 1, 0.64 and 1.18. Nominal grass heights below 15 pixels use
 strips, from 15 to 80 use tufts and above that use blades. Flower prototypes switch at 80 pixels.

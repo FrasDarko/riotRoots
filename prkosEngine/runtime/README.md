@@ -1,11 +1,12 @@
 # runtime
 
-The meeting point of the `level` and `render` layers: it turns the buildings of a level into what the
+The meeting point of the `level` and `render` layers: it turns buildings and vegetation into what the
 renderer draws. It is the only module that knows about both, which keeps the renderer usable for data that
 does not come from a level file.
 
 | Header | Gives you |
 | --- | --- |
+| `prkos/runtime/vegetationScene.hpp` | `prepareVegetation` loads a Nursery library, binds planting to the remaining rock walks of `BuiltGround` and fits it under the level's solid edges. `VegetationScene::place` follows a camera in metres. |
 | `prkos/runtime/buildingScene.hpp` | `prkos::paint::prepareBuildingScene`: the buildings of a level (`prkos::castBuildings`) as the renderer draws them: their triangles in front of the rock and behind it, what they take of the rock, their material and what they leave on the rock |
 
 Depends on: `prkos::level`, `prkos::render`, `prkos::terrainContact`. Target: `prkos::runtime`. The umbrella target
