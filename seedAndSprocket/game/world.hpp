@@ -37,6 +37,10 @@ public:
     const std::shared_ptr<const prkos::LevelTerrain>& terrain() const {
         return generatedTerrain;
     }
+    /// @return The saved planting policy. Preview visibility never enters a level file.
+    const prkos::LevelVegetation& vegetation() const {
+        return document.vegetation;
+    }
     /// @return The ground as characters meet it: the terrain's rock less what the buildings set into it take,
     /// with the buildings as cast and their floors.
     const prkos::BuiltGround& ground() const {

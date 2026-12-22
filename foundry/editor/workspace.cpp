@@ -222,6 +222,10 @@ void LevelEditor::shortcuts(prkos::Camera& camera, bool hovered) {
         return;
     }
     const auto& io = ImGui::GetIO();
+    if (!io.KeyCtrl && !io.KeyAlt && !io.KeySuper && ImGui::IsKeyPressed(ImGuiKey_P, false)) {
+        showVegetation(!plantsShown);
+        return;
+    }
     if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) {
         action(SDLK_F2, camera, io.KeyShift);
         return;
@@ -355,7 +359,8 @@ void LevelEditor::dialogs(prkos::Camera& camera, Graphics& graphics) {
             "the pointer; horizontal scroll pans sideways; + and - zoom around the centre. F or Home fits "
             "the "
             "level, 1:1 shows the rock at its painted resolution. Click or drag in the minimap to move the "
-            "view. Tab moves focus between controls and shows help; Space activates them.");
+            "view. P toggles the vegetation preview. Tab moves focus between controls and shows help; Space "
+            "activates them.");
         ImGui::TextWrapped("Undo requires an earlier edit. Redo requires an undone edit. Material and light "
                            "options require a GPU. A file path is required to confirm its dialog.");
         ImGui::PopTextWrapPos();
@@ -606,6 +611,7 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
             action(SDLK_Y, camera);
         }
     }
+    vegetationControls();
     ImGui::SameLine(0, 14 * u);
     const auto filename = file.empty() ? std::string("Untitled level") : file.filename().string();
     const float end = io.DisplaySize.x - 120 * u;
@@ -732,7 +738,10 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
     if (button("Inspector", "Show or hide authored properties and display options.")) {
         inspector = !inspector;
     }
-    ImGui::TextDisabled("%s", toolHint());
+    ImGui::TextDisabled(
+        "%s", markingClearing
+                  ? "Vegetation   |   Drag a rectangle to clear plants. Right-click or Esc to cancel."
+                  : toolHint());
     const auto avail = ImGui::GetContentRegionAvail();
     const float sidebar = inspector ? std::min(300 * u, avail.x * .40f) : 0;
     const float width = std::max(1.f, avail.x - sidebar - (inspector ? ImGui::GetStyle().ItemSpacing.x : 0));
@@ -769,7 +778,11 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
                                          {pos.x + width, pos.y + height});
     const bool overMinimap = minimap(graphics, camera, pos.x, pos.y, width, height);
     try {
-        canvasInput(camera, cursor, scale, hovered && !overMinimap);
+        if (markingClearing) {
+            clearingInput(camera, cursor, hovered && !overMinimap);
+        } else {
+            canvasInput(camera, cursor, scale, hovered && !overMinimap);
+        }
         shortcuts(camera, hovered);
     } catch (const std::exception& ex) {
         cancelGesture();
@@ -808,6 +821,7 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
     }
     ImGui::TextUnformatted(message.c_str());
     dialogs(camera, graphics);
+    updateVegetation(graphics);
     paintCanvas(graphics, camera, scale);
     // ImGui composites text at the current font density. Cache only visible label positions
     // with the canvas so a tooltip refresh never revisits the buildings.

@@ -167,10 +167,12 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - [Nursery 0.2](nursery/README.md) edits flowers in four habitats and exports a shared vegetation
   library. Field previews three depth planes with instanced flowers, grass and surface moss.
   A 100 m reference scene compares blades, tufts and deformable strips on the GPU.
+  Foundry previews plants on walkable rock with **Vegetation** or **P**, off at startup. Saved
+  planting settings and clearings reach Seed & Sprocket when **Show in game** is enabled.
 
 ## Missing
 
-- Nursery uses test habitats. Its plants are not yet placed in Foundry or loaded by the game.
+- Vegetation is decorative. Crawler activation and persistent plant interactions are still missing.
 
 - Aether is not in the game yet: no level, character or renderer of the game creates its effects, so
   MichelsonMorley cannot be compared with the game, SOKRAT gives it no budget, and its 3D shadows have

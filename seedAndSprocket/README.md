@@ -3,6 +3,10 @@
 The game. It is built on [Prkos Engine](../prkosEngine/) and plays levels saved by
 [Foundry](../foundry/); it contains only what is specific to *this* game.
 
+For decorative grass, moss and flowers, enable **Show in game** in the
+[Foundry vegetation menu](../foundry/GUIDE.md#vegetation), apply and save. This leaves collision,
+spawns and gameplay unchanged. Existing levels load without planting work.
+
 ```sh
 build/release/bin/seed-and-sprocket                                          # the example level (assets/levels/examples/rock-gallery.json)
 build/release/bin/seed-and-sprocket path/to/level.json                       # any level saved from Foundry

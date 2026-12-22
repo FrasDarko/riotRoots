@@ -16,6 +16,7 @@ foundry/
               Playground dialog has chosen and what would come of it)
   editor/     LevelEditor, the workspace: one file per concern
                 workspace.cpp     layout, toolbar, canvas input, shortcuts, dialogs
+                vegetation.cpp    preview toggle, planting policy, clearing gestures and worker
                 navigation.cpp    camera controls, fitting, the minimap
                 terrainTool.cpp   the Terrain tool and the inspector's Terrain tab
                 rockLook.cpp      its Rock look section and the mask views of the rock
@@ -72,6 +73,14 @@ no file and no history. The layout is the engine's (`prkos::playground`), and th
 level is complete before the session takes it, so a failure leaves the document and its history as they were;
 `EditSession::replace(level, false)` then counts it as unsaved work. The dialog's preview is the layout without
 rock, made again only when a choice or the profile changes.
+
+### Planting
+
+The preview switch starts off. While hidden, the editor schedules no planting work and owns no
+plant renderer. When shown, a worker prepares a `VegetationScene` from a copy of the published
+ground and planting policy. The video thread discards stale results, uploads the scene and draws
+it between materials and guides. Camera changes reuse the scene. The still preview retains the
+canvas cache. Wind animation is optional. The software backend draws simplified strips and flowers.
 
 ## Adding a tool
 

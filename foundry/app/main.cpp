@@ -26,7 +26,8 @@ struct CaptureView {
     prkos::paint::Appearance appearance;
     prkos::paint::Detail detail = prkos::paint::Detail::Full;
     prkos::WorldPoint center{};
-    double widthM{};    ///< Positive after `--focus`; zero captures the interactive frame.
+    double widthM{}; ///< Positive after `--focus`; zero captures the interactive frame.
+    bool vegetation{};
     bool diagnostics{}; ///< With the editor's guides.
 };
 
@@ -42,6 +43,7 @@ int run(const char* capturePath, bool trace, const char* filename, const Capture
     prkos::Camera camera;
     foundry::LevelEditor editor(filename, window.get(), graphics);
     editor.showContacts(contacts);
+    editor.showVegetation(captureView.vegetation);
     bool running = true;
     int settleFrames = 2;
     while (running) {
@@ -59,6 +61,9 @@ int run(const char* capturePath, bool trace, const char* filename, const Capture
             }
             if (editor.closing()) {
                 break;
+            }
+            if (capturePath && !editor.vegetationError().empty()) {
+                throw std::runtime_error(editor.vegetationError());
             }
             if (capturePath && !editor.busy()) {
                 foundry::SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(
@@ -180,6 +185,8 @@ int main(int argc, char** argv) {
                 return 2;
             }
             contacts = static_cast<foundry::LevelEditor::ContactView>(it - names.begin());
+        } else if (option == "--vegetation") {
+            captureView.vegetation = true;
         } else if (option == "--hidden") {
             hidden = true; // with --capture: render and save a frame without showing a window
         } else {
@@ -188,7 +195,7 @@ int main(int argc, char** argv) {
                        "[--channel lit|silhouette|albedo|uv|normal|grayscale] "
                        "[--lamp x y] [--detail quarter|half|full] "
                        "[--trace] [--contacts off|on|joints] "
-                       "[--capture image.png] [--hidden]\n",
+                       "[--vegetation] [--capture image.png] [--hidden]\n",
                        stderr);
             return 2;
         }

@@ -3,7 +3,7 @@
 layout(location=0) in vec4 root;
 layout(location=1) in vec4 support;
 #ifdef SECTION
-layout(location=2) in vec2 section;
+layout(location=2) in vec3 section;
 #endif
 #ifdef FLOWER
 layout(location=2) in vec4 socket;
@@ -81,9 +81,10 @@ void main(){
 #ifdef SECTION
     row=section.x;
     surface.z=section.y;
-    if(style.y==0.) {
+    if(style.y==0. || style.y==5.) {
         // Extend the support to the bottom of the view. Fragment depth is in metres.
         float depth=row<0.?max(0.,camera.y+1./camera.w-p.y+.05):0.;
+        if(style.y==5.) depth=row<0.?section.z:0.;
         surface.y=depth;
         p.y+=depth;
         pigment=vec3(1.);

@@ -84,6 +84,8 @@ public:
     /// @param amend As for setBuildingWindows().
     /// @throws std::invalid_argument when a value is outside its range (prkos::buildings::Style::valid).
     void setBuildingStyle(const prkos::buildings::Style& style, bool amend = false);
+    /// @brief Change the planting policy as one undoable edit without recasting terrain.
+    void setVegetation(const prkos::LevelVegetation& settings);
     /// @brief Change what the level's buildings are cast from: only how they look, so nothing is cast again.
     /// @param amend As for setBuildingWindows().
     /// @throws std::invalid_argument when a value is outside its range (prkos::buildings::Material::valid).

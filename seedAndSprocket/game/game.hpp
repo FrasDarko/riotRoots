@@ -30,6 +30,7 @@
 #include "prkos/platform/inputDevices.hpp"
 #include "prkos/platform/window.hpp"
 #include "prkos/render/terrainLayer.hpp"
+#include "prkos/runtime/vegetationScene.hpp"
 #include "prkos/sokrat/lightSteps.hpp"
 #include "stage/cast.hpp"
 #include "view/freeCamera.hpp"
@@ -127,6 +128,8 @@ private:
     prkos::paint::PainterlyRenderer painter;
     prkos::paint::TerrainLayer terrainLayer;
     World world;
+    std::optional<prkos::paint::VegetationScene> vegetation;
+    std::unique_ptr<prkos::paint::FieldRenderer> vegetationRenderer;
     prkos::platform::InputDevices inputDevices;
     arena::LevelArena levelArena; ///< The level's ground and where characters start.
     play::SeedBehaviours behaviours;

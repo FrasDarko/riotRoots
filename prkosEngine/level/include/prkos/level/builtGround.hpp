@@ -34,6 +34,8 @@ public:
     /// line's identifier, the later pieces with "#2", "#3", ... after it); then the buildings' floors,
     /// building by building. Each with strictly increasing x.
     std::vector<Path> walks;
+    /// Walks before this index are the surviving rock. The rest are cast building floors.
+    std::size_t rockWalkCount{};
     /// What the buildings take of the rock, all of them (solid on the right, non-zero winding).
     std::vector<Ring> taken;
     /// The terrain's solid regions, as given: solid where `taken` does not take them.

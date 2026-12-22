@@ -30,8 +30,8 @@ struct Path {
     Path(const Surface& s, std::uint32_t base, int first) : surface(s), page(first) {
         auto key = [](std::uint64_t id) { return mix(std::uint32_t(id) ^ mix(std::uint32_t(id >> 32))); };
         seed = mix(base ^ key(s.owner)) ^ key(s.id) ^ mix(int(s.plane));
-        if (s.knots.size() < 2 || !(s.moisture >= 0 && s.moisture <= 1) || int(s.plane) < 0 ||
-            int(s.plane) > 2) {
+        if (s.knots.size() < 2 || !(s.density >= 0 && s.density <= 1) ||
+            !(s.moisture >= 0 && s.moisture <= 1) || int(s.plane) < 0 || int(s.plane) > 2) {
             throw std::invalid_argument("Invalid vegetation surface");
         }
         for (size_t i = 0; i < s.knots.size(); ++i) {
@@ -110,9 +110,9 @@ void populate(std::vector<Batch>& batches, Field& field, const Library& library,
     auto& surface = path.surface;
     auto& vertices = field.sections;
     const auto height = library.grassHeight;
-    auto addSection = [&](Root root) {
+    auto addSection = [&](Root root, double depth) {
         for (float row : {0.f, .5f, 1.f, -1.f}) {
-            vertices.push_back({root, row, float(path.page)});
+            vertices.push_back({root, row, float(path.page), float(depth)});
         }
         return std::uint32_t(vertices.size() - 4);
     };
@@ -121,7 +121,7 @@ void populate(std::vector<Batch>& batches, Field& field, const Library& library,
     for (size_t i = 0; i < path.tangent.size(); ++i) {
         bool split = i == 0 || path.corner(i);
         if (split) {
-            last = addSection(path.root(i, path.arc[i], height));
+            last = addSection(path.root(i, path.arc[i], height), surface.knots[i].depth);
         }
         auto a = surface.knots[i].position, b = surface.knots[i + 1].position;
         const double length = path.arc[i + 1] - path.arc[i];
@@ -143,6 +143,11 @@ void populate(std::vector<Batch>& batches, Field& field, const Library& library,
         for (double k = step; k < length; k += step) {
             cuts.push_back(k);
         }
+        if (surface.density < 1) {
+            for (double s = (std::floor(path.arc[i] * 2) + 1) * .5; s < path.arc[i + 1]; s += .5) {
+                cuts.push_back(s - path.arc[i]);
+            }
+        }
         cuts.push_back(length);
         std::sort(cuts.begin(), cuts.end());
         double begin = path.arc[i];
@@ -151,7 +156,18 @@ void populate(std::vector<Batch>& batches, Field& field, const Library& library,
             if (end - begin < 1e-8) {
                 continue;
             }
-            auto centre = path.root(i, (begin + end) * .5, height);
+            double middle = (begin + end) * .5;
+            auto next =
+                addSection(path.root(i, end, height),
+                           std::lerp(surface.knots[i].depth, surface.knots[i + 1].depth, cut / length));
+            if (!surface.knots[i].plantNext ||
+                (surface.density < 1 &&
+                 random01(path.seed ^ 0xad2131u, int(middle * 2)) >= surface.density)) {
+                last = next;
+                begin = end;
+                continue;
+            }
+            auto centre = path.root(i, middle, height);
             int x = cell(centre.x), y = cell(centre.y);
             if (split || batches.size() == start || batches.back().patch.column != x ||
                 batches.back().patch.row != y) {
@@ -169,7 +185,6 @@ void populate(std::vector<Batch>& batches, Field& field, const Library& library,
             }
             auto& batch = batches.back();
             batch.patch.end = end;
-            auto next = addSection(path.root(i, end, height));
             auto connect = [&](std::vector<std::uint32_t>& dest, int from, int to) {
                 dest.insert(dest.end(),
                             {last + from, next + from, next + to, last + from, next + to, last + to});
@@ -338,7 +353,8 @@ Visible select(const Field& field, View& view) {
                     }
                     ++visible.visited;
                     bool active = view.frame.growth > patch.activation;
-                    if (!view.soil && (!active || (!view.grassEnabled && !view.flowers))) {
+                    if (!view.soil && (!active || (!view.grassEnabled && !view.flowers &&
+                                                   !(view.moss && view.mossOverlay)))) {
                         continue;
                     }
                     visible.patches[i].push_back(&patch);

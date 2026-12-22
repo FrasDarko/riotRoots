@@ -226,6 +226,8 @@ in `render` and the shared toolkit. Its `studio` keeps four headless experiments
 parameters. The field view sends immutable inputs to a worker and uploads the result on the video
 thread. Species descriptions live in `assets/vegetation`. The engine owns the derived library format,
 spatial index, surface sampling and choice of representation.
+Foundry and the game use `runtime/vegetationScene.hpp` for the same planting on walkable rock
+with building cuts. The level stores the planting policy. Preview visibility belongs to Foundry.
 
 ## Assets
 

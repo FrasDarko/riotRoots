@@ -76,8 +76,9 @@ The export command can run without a display. PNG captures use a hidden window a
 inputs. Other controls include `--panel A` through `--panel D`, `--habitat`, `--depth` in metres,
 `--wind` from -1 to 1 and `--touch` in degrees from -60 to 60.
 
-Field uses repeatable test contours. Foundry placement, gameplay, population streaming and live
-sampling of level terrain are outside this version.
+Field uses repeatable test contours. To see the same library on actual rock, open a saved level in
+[Foundry](../foundry/GUIDE.md#vegetation), turn on **Vegetation** and enter the exported filename
+in the adjacent menu. Save **Show in game** to use the scene in Seed & Sprocket.
 
 Use `nursery --benchmark` for a hidden 1920 × 1080 editor run with 120 warm-up frames and 600
 measurements at a fixed animation step. The reported wall time includes UI and presentation. GPU

@@ -707,6 +707,17 @@ void buildingsFrom(const Json& record, std::vector<buildings::Room>& rooms, buil
         }
     }
 }
+Json plantingJson(const LevelVegetation& plants) {
+    Json clearings = Json::array();
+    for (const auto& b : plants.clearings) {
+        clearings.push_back({b.left, b.right, b.top, b.bottom});
+    }
+    return Json{{"inGame", plants.inGame},     {"grass", plants.grass}, {"flowers", plants.flowers},
+                {"moss", plants.moss},         {"seed", plants.seed},   {"density", plants.density},
+                {"moisture", plants.moisture}, {"wind", plants.wind},   {"library", plants.library},
+                {"clearings", clearings}};
+}
+
 /// @return What this version writes of a level but the allocation cursor. The parts that say nothing are
 /// there too, empty, until what the file said in them is put back (keepUnknown) and tidy() takes them out;
 /// a terrain that is missing was removed.
@@ -718,6 +729,7 @@ Json written(const LevelDocument& doc) {
     if (doc.perspective != Perspective{}) {
         saved["view"] = {{"rise", doc.perspective.rise}, {"sunDeg", doc.perspective.sunDeg}};
     }
+    saved["vegetationV1"] = plantingJson(doc.vegetation);
     saved["buildingsV1"] = buildingsJson(doc.buildingRooms, doc.buildingStyle, doc.buildingOpenings,
                                          doc.buildingTunnels, doc.buildingPlatforms);
     saved["buildingsV1"]["material"] = buildingMaterialJson(doc.buildingMaterial);
@@ -768,6 +780,17 @@ void keepUnknown(Json& saved, const Json& original, const Json& understood) {
 }
 /// @brief Take the parts that say nothing out of a level about to be saved.
 void tidy(Json& saved) {
+    // Drop an unmodified block, keeping any future properties that keepUnknown put back.
+    auto& planting = saved.at("vegetationV1");
+    const auto defaults = plantingJson({});
+    for (auto& [key, value] : defaults.items()) {
+        if (planting.at(key) == value) {
+            planting.erase(key);
+        }
+    }
+    if (planting.empty()) {
+        saved.erase("vegetationV1");
+    }
     auto& buildings = saved["buildingsV1"];
     for (const auto* part : {"style", "material"}) {
         if (buildings.at(part).empty()) {
@@ -831,6 +854,19 @@ Id LevelDocument::allocateId(std::string_view prefix) {
     }
 }
 void LevelDocument::validate() const {
+    const auto& v = vegetation;
+    ensure(v.density >= 0 && v.density <= 1 && v.moisture >= 0 && v.moisture <= 1 && v.wind >= -1 &&
+               v.wind <= 1,
+           "Vegetation density, moisture or wind outside its range");
+    ensure(v.library.empty() || (v.library.size() <= 255 && v.library.ends_with(".library.json") &&
+                                 v.library.find_first_of("/\\:") == std::string::npos &&
+                                 v.library.find('\0') == std::string::npos),
+           "Use a Nursery .library.json filename beside the level or in assets/vegetation");
+    for (const auto& b : v.clearings) {
+        ensure(std::isfinite(b.left) && std::isfinite(b.right) && std::isfinite(b.top) &&
+                   std::isfinite(b.bottom) && b.left < b.right && b.top < b.bottom,
+               "Invalid vegetation clearing");
+    }
     std::set<Id> ids;
     if (terrain) {
         terrain->validate();
@@ -900,6 +936,33 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         doc.perspective.sunDeg = view.value("sunDeg", doc.perspective.sunDeg);
         ensure(doc.perspective.valid(), "The view's rise or sun angle is outside its range");
     }
+    if (raw.contains("vegetationV1")) {
+        const auto& record = raw.at("vegetationV1");
+        ensure(record.is_object(), "vegetationV1 must be an object");
+        auto& v = doc.vegetation;
+        v.inGame = record.value("inGame", v.inGame);
+        v.grass = record.value("grass", v.grass);
+        v.flowers = record.value("flowers", v.flowers);
+        v.moss = record.value("moss", v.moss);
+        if (record.contains("seed")) {
+            v.seed = seedValue(record.at("seed"));
+        }
+        v.density = record.value("density", v.density);
+        v.moisture = record.value("moisture", v.moisture);
+        v.wind = record.value("wind", v.wind);
+        v.library = record.value("library", v.library);
+        if (record.contains("clearings")) {
+            for (const auto& b : array(record, "clearings")) {
+                ensure(b.is_array() && b.size() == 4, "Expected vegetation clearing bounds");
+                v.clearings.push_back({b[0], b[1], b[2], b[3]});
+            }
+        }
+        std::ranges::move(unknownFields(record,
+                                        {"inGame", "grass", "flowers", "moss", "seed", "density", "moisture",
+                                         "wind", "library", "clearings"},
+                                        "vegetationV1."),
+                          std::back_inserter(doc.preservedFields));
+    }
     if (raw.contains("buildingsV1")) {
         const auto& record = raw.at("buildingsV1");
         buildingsFrom(record, doc.buildingRooms, doc.buildingStyle, doc.buildingOpenings, doc.buildingTunnels,
@@ -923,7 +986,7 @@ LevelDocument LevelDocument::parse(std::string_view json) {
     }
     // `generation` was the header of earlier files: names of generators, no objects.
     std::ranges::move(unknownFields(raw, {"version", "units", "generation", "nextObjectId", "view", "terrain",
-                                          "buildingsV1"}),
+                                          "buildingsV1", "vegetationV1"}),
                       std::back_inserter(doc.preservedFields));
     std::ranges::sort(doc.preservedFields);
     doc.validate();

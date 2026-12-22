@@ -78,6 +78,7 @@ BuiltGround::BuiltGround(const GroundSurvey& terrain, std::span<const buildings:
             walks.push_back({std::move(id), std::move(piece)});
         }
     }
+    rockWalkCount = walks.size();
     for (const auto& building : buildings) {
         walks.insert(walks.end(), building.floors.begin(), building.floors.end());
     }
