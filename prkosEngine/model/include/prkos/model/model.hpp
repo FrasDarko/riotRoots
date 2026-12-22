@@ -77,12 +77,23 @@ struct Part {
     int material = -1; ///< Index into `Model::materials`; -1 draws a plain grey surface.
 };
 
+/// @brief A joint rotation relative to its bind orientation, timed in fractions of the chosen clip range.
+struct RotationKey {
+    double phase;
+    math::Quat rotation;
+};
+
 /// @brief A joint: something part of the mesh follows.
 struct Joint {
     std::string name;
     int parent = -1;   ///< Index of the joint it hangs from, or -1.
     math::Affine bind; ///< Its frame in model space as modelled.
     math::Affine inverseBind;
+    std::vector<RotationKey> rotations{}; ///< Empty unless the caller selected an animation on load.
+
+    /// @brief Interpolate in local axes. Holds the end poses outside the keys and returns identity without
+    /// keys.
+    math::Quat rotationAt(double phase) const;
 };
 
 /// @brief One matrix per joint as the renderer takes it: three rows of four, row-major.

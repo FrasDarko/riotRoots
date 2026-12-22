@@ -242,7 +242,69 @@ Material readMaterial(const Json& doc, const Json& m) {
     return out;
 }
 
-Model build(const Json& doc, std::span<const std::uint8_t> bin, std::string name) {
+// A rig can drive an authored turn by sampling a range of its keys in either direction.
+// Keep the keys on both sides of the interval so its ends need not coincide with keyframes.
+void readRotations(const Json& doc, const Reader& reader, const std::vector<int>& jointOfNode,
+                   const RotationRange& clip, Model& model) {
+    const double duration = clip.toSeconds - clip.fromSeconds;
+    if (!(clip.fromSeconds >= 0 && duration > 0 && std::isfinite(duration))) {
+        fail("invalid time range for animation " + clip.name);
+    }
+    const auto& animations = doc.at("animations");
+    const auto animation = std::find_if(animations.begin(), animations.end(),
+                                        [&](const Json& a) { return a.value("name", "") == clip.name; });
+    if (animation == animations.end()) {
+        fail("no animation named " + clip.name);
+    }
+    double last = -1;
+    for (const auto& channel : animation->at("channels")) {
+        const auto& target = channel.at("target");
+        if (target.at("path") != "rotation" || !target.contains("node")) {
+            continue;
+        }
+        const auto node = target.at("node").get<std::size_t>();
+        if (node >= jointOfNode.size()) {
+            fail("rotation in " + clip.name + " names a missing node");
+        }
+        if (jointOfNode[node] < 0) {
+            continue;
+        }
+        auto& joint = model.joints[static_cast<std::size_t>(jointOfNode[node])];
+        const auto& sampler = animation->at("samplers").at(channel.at("sampler").get<std::size_t>());
+        if (!joint.rotations.empty() || sampler.value("interpolation", "LINEAR") != "LINEAR") {
+            fail("expected one LINEAR rotation track for " + joint.name);
+        }
+        const auto times = reader.numbers(sampler.at("input").get<int>(), 1, false);
+        const auto keys = reader.numbers(sampler.at("output").get<int>(), 4, true);
+        if (times.empty() || keys.size() != times.size() * 4) {
+            fail("rotation key count mismatch for " + joint.name);
+        }
+        // glTF keys replace the node's local rotation. The skin already contains the bind
+        // orientation, so apply only the difference to the joint in its own axes.
+        const auto rest = doc.at("nodes").at(node).value("rotation", std::array<double, 4>{0, 0, 0, 1});
+        const auto undo = math::conjugate(math::normalized(math::Quat{rest[0], rest[1], rest[2], rest[3]}));
+        joint.rotations.reserve(times.size());
+        double previous = -1;
+        for (std::size_t k = 0; k < times.size(); ++k) {
+            const auto t = times[k];
+            const auto i = 4 * k;
+            const math::Quat q{keys[i], keys[i + 1], keys[i + 2], keys[i + 3]};
+            const double lengthSquared = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+            if (!std::isfinite(t) || t < 0 || t <= previous || !std::isfinite(lengthSquared) ||
+                lengthSquared < 1e-12) {
+                fail("invalid rotation key for " + joint.name);
+            }
+            joint.rotations.push_back({(t - clip.fromSeconds) / duration, undo * math::normalized(q)});
+            previous = t;
+        }
+        last = std::max(last, times.back());
+    }
+    if (last + 1e-6 < clip.toSeconds) {
+        fail("joint rotations do not cover the requested range of " + clip.name);
+    }
+}
+
+Model build(const Json& doc, std::span<const std::uint8_t> bin, std::string name, const RotationRange& clip) {
     if (doc.contains("extensionsRequired") && !doc.at("extensionsRequired").empty()) {
         fail("the file requires the extension " + doc.at("extensionsRequired").at(0).get<std::string>());
     }
@@ -327,6 +389,9 @@ Model build(const Json& doc, std::span<const std::uint8_t> bin, std::string name
             }
             model.joints.push_back(std::move(joint));
         }
+    }
+    if (!clip.name.empty()) {
+        readRotations(doc, reader, jointOfNode, clip, model);
     }
     // The joint a node that is not skinned follows: the nearest joint above it, or `root`.
     int rootJoint = -1;
@@ -529,7 +594,7 @@ Model build(const Json& doc, std::span<const std::uint8_t> bin, std::string name
 
 } // namespace
 
-Model parseGlb(std::span<const std::uint8_t> bytes, std::string name) {
+Model parseGlb(std::span<const std::uint8_t> bytes, std::string name, const RotationRange& clip) {
     if (bytes.size() < 20 || u32(bytes, 0) != 0x46546C67) {
         fail("not a binary glTF file");
     }
@@ -557,21 +622,21 @@ Model parseGlb(std::span<const std::uint8_t> bytes, std::string name) {
     }
     try {
         const Json doc = Json::parse(json.begin(), json.end());
-        return build(doc, binary, std::move(name));
+        return build(doc, binary, std::move(name), clip);
     } catch (const Json::exception& error) {
         fail(std::string("the file's description is malformed: ") + error.what());
     }
 }
 
-Model loadGlb(const std::filesystem::path& file) {
+Model loadGlb(const std::filesystem::path& file, const RotationRange& clip) {
     std::ifstream in(file, std::ios::binary);
     if (!in) {
         throw std::runtime_error("glb: cannot open " + file.string());
     }
     const std::vector<char> raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     try {
-        return parseGlb({reinterpret_cast<const std::uint8_t*>(raw.data()), raw.size()},
-                        file.stem().string());
+        return parseGlb({reinterpret_cast<const std::uint8_t*>(raw.data()), raw.size()}, file.stem().string(),
+                        clip);
     } catch (const std::runtime_error& error) {
         throw std::runtime_error(file.string() + ": " + error.what());
     }

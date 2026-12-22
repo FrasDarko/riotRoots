@@ -127,6 +127,14 @@ std::vector<std::uint8_t> testFile() {
         {{"name", "mirror"}, {"mesh", 2}, {"scale", {-1, 1, 1}}, {"translation", {5, 0, 0}}},
     });
     doc["skins"] = Json::array({{{"joints", {1, 2}}, {"inverseBindMatrices", aInverse}}});
+    // Two seconds for half a turn. Only the middle second is sampled by the test.
+    const int times = b.accessor(std::vector<float>{0, 2}, 5126, "SCALAR", 1);
+    const int rotations = b.accessor(std::vector<float>{0, 0, 0, 1, 0, 0, 1, 0}, 5126, "VEC4", 4);
+    doc["animations"] = Json::array({
+        {{"name", "turn"},
+         {"samplers", Json::array({{{"input", times}, {"output", rotations}}})},
+         {"channels", Json::array({{{"sampler", 0}, {"target", {{"node", 2}, {"path", "rotation"}}}}})}},
+    });
     doc["meshes"] = Json::array({
         {{"name", "strip"},
          {"primitives", Json::array({{{"attributes",
@@ -182,6 +190,24 @@ int main(int argc, char** argv) try {
     require(m.joints[1].parent == 0 && m.joints[0].parent == -1 && near(m.joints[1].bind.t, {0, 1, 0}),
             "joints know their parent and where they were modelled");
     require(m.findJoint("upper") == 1 && m.findJoint("elbow") == -1, "joints are found by name");
+    require(m.joints[1].rotations.empty(), "loading a mesh alone skips animations");
+    const auto turn = parseGlb(file, "strip", {"turn", .5, 1.5});
+    const auto& upper = turn.joints[1];
+    const auto aim = [&](double phase) { return prkos::math::rotate(upper.rotationAt(phase), {1, 0, 0}); };
+    const double diagonal = std::sqrt(.5);
+    require(near(aim(0), {diagonal, diagonal, 0}) && near(aim(.5), {0, 1, 0}) &&
+                near(aim(1), {-diagonal, diagonal, 0}),
+            "a range may start and end between rotation keys");
+    for (const RotationRange& bad :
+         {RotationRange{"missing", 0, 1}, RotationRange{"turn", 1, 1}, RotationRange{"turn", 1, 3}}) {
+        bool refused = false;
+        try {
+            parseGlb(file, "strip", bad);
+        } catch (const std::runtime_error&) {
+            refused = true;
+        }
+        require(refused, "invalid clip or time range must be diagnosed");
+    }
     require(std::abs(m.vertices[2].weights[0] - 128.0 / 255) < 1e-6 &&
                 std::abs(m.vertices[2].weights[0] + m.vertices[2].weights[1] - 1) < 1e-6 &&
                 m.vertices[2].joints[1] == 1,

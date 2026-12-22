@@ -68,5 +68,7 @@ struct ModelInstance {
     std::span<const model::JointMatrix> palette;
     /// Multiplies the base colour (linear) and its alpha: 1 leaves the model as it is.
     std::array<float, 4> tint{1, 1, 1, 1};
+    /// Intensity of directional glass emission. Zero keeps the material's ordinary glTF emission.
+    float glassGlow = 0;
 };
 } // namespace prkos::paint
