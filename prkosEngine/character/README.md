@@ -72,8 +72,14 @@ their tips on Y = 0, the big lens lit. Its joints are named after what moves the
 table): `body`; per leg (`LF`, `RF`, `LH`, `RH`) `hip_`, `femur_`, `tibia_`, `foot_` and the claws
 `clawFore_`, `clawAft_`, `clawMid_`; the gears and rings of `figures::crawlerSpinners`, turned by the gait's
 clock about their pivots; `heart`, scaled by the core's glow; `lidFront` and `lidRear`, turned away as each
-eye lights up. A model made by hand with these names works as well; a joint of another name follows the one
-above it.
+eye lights up. Any other joint follows the one above it.
+
+An authored Crawler can add a `facing` entry to `skin.json` with `clip`, `fromSeconds` and `toSeconds`.
+The skin samples the clip's joint rotations as `facingDeg` goes from 0 to −180 degrees. Only auxiliary
+joints use these keys. J's two arms and their paired drive gears sample that stroke with the
+offset from `Pose::gaze`. Each arm swings about its root. The lamp levels itself at the gimbal
+while the sleeve travels along the piston. The rig continues to place the body, legs and claws. The optional
+`pulseEmission` flag lets the stage apply the core's pulse to emissive glass on the model.
 
 Items (`assets/items/<item>/skins/<skin>/`) are models with their origin where the item starts and
 their +Y along it; `itemPose` lays one along the attachment of the hand that holds it.

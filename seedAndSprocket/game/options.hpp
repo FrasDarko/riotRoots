@@ -86,6 +86,7 @@ struct Options {
     int batters = 1;               ///< Batters in the session (the first is driven by the keyboard).
     int crawlers = 1;              ///< Crawlers in the session.
     std::string skin = "design-b"; ///< The batter's skin (a folder of assets/characters/batter/skins).
+    std::string crawlerSkin = "crawler-j"; ///< Folder under assets/characters/crawler/skins.
     bool demo = false; ///< A script plays the first source instead of the keys, at 60 frames a second.
     /// How long a day lasts, seconds of play (DayCycle); zero: the level's own sun, standing still.
     double daySeconds = 60;

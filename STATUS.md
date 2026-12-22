@@ -130,8 +130,11 @@ One page: what works, what is in progress, what is missing. Update it when that 
   not throw the pelvis back; and a pose that leaves the body, or jumps against it, is brought back to it.
 - Characters are 3D models that follow the rig. A skin is a folder
   (`assets/characters/<character>/skins/<skin>`) that holds a GLB or names a generator; the batter has
-  three (`design-b`, `protagonistica-b`, the generated `prototype`), and the Crawler, the bat and
-  the seed are generated (`procgen/figures`). Models are drawn in the level's light and cast and
+  three (`design-b`, `protagonistica-b`, the generated `prototype`). The Crawler defaults to `crawler-j`,
+  whose weathered enamel and brass share three embedded material maps. Its eyes glance around, tap
+  together and follow the predicted path. Springs and sliding pistons build on the GLB's keyed turn. The generated Crawler remains
+  available with `--crawler-skin prototype`. The bat and seed come from `procgen/figures`.
+  Models are drawn in the level's light and cast and
   take the sun's and the lamps' shadows.
 - The rules of play are a headless library (`seedAndSprocket/play`): any number of batters and
   Crawlers, each driven by a control source through input actions (keyboard, gamepad); seed kinds as

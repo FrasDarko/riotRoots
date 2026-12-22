@@ -25,6 +25,15 @@ SkinInfo readSkinInfo(const std::filesystem::path& folder) {
         info.label = doc.value("label", info.id);
         info.generator = doc.value("generator", std::string{});
         info.model = doc.value("model", info.generator.empty() ? info.model : std::string{});
+        if (doc.contains("facing")) {
+            const auto& turn = doc.at("facing");
+            info.facing = {turn.at("clip").get<std::string>(), turn.at("fromSeconds").get<double>(),
+                           turn.at("toSeconds").get<double>()};
+            if (info.facing.name.empty() || !info.generator.empty()) {
+                throw std::runtime_error("skin: " + file.string() + " needs a GLB and a named facing clip");
+            }
+        }
+        info.pulseEmission = doc.value("pulseEmission", false);
         if (doc.contains("bones")) {
             info.jointOfBone = doc.at("bones").get<std::map<std::string, std::string>>();
         }

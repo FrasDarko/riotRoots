@@ -1078,11 +1078,16 @@ int crawlerRule(const std::filesystem::path& assets) {
             bot.place(sides, {wall - sign * 420, 559});
             bot.fixedStep(0, {}, sides, settings, tuning.batter.model, tuning.batter.projection);
             std::array<int, 3> cruising{};
+            bool floorToWall = false, wallToCeiling = false;
             double previous = 0;
             for (int i = 0; i < 960 && cruising[2] < 90; ++i) {
                 const auto before = bot.state.centre;
                 bot.fixedStep(tick, drive, sides, settings, tuning.batter.model, tuning.batter.projection);
                 const auto& pose = bot.pose();
+                const double tilt = sign * pose.pitchRad;
+                const auto& eye = pose.gaze.eyes[0];
+                floorToWall |= std::abs(tilt) < .40 && eye.pitch > .23;
+                wallToCeiling |= std::abs(tilt - 1.57) < .40 && eye.pitch > .23;
                 const Vec2 p = bot.state.centre;
                 const Vec2 velocity = (p - before) * (1.0 / tick);
                 const double speed = prkos::math::length(velocity);
@@ -1107,6 +1112,7 @@ int crawlerRule(const std::filesystem::path& assets) {
             }
             r.require(*std::min_element(cruising.begin(), cruising.end()) >= 30,
                       "full-speed gallop on floor, wall and ceiling with the same held key");
+            r.require(floorToWall && wallToCeiling, "the eyes lead the body into both bends");
             bot.fixedStep(tick, {.jumpPressed = true}, sides, settings, tuning.batter.model,
                           tuning.batter.projection);
             r.require(bot.pose().attached, "a jump alone does not break the ceiling grip");

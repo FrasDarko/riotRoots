@@ -15,6 +15,8 @@
 /// | the gears and rings of `figures::crawlerSpinners` | the body, turned about their pivots by the clock |
 /// | `heart` | the body, scaled about its pivot by the core's glow |
 /// | `lidFront`, `lidRear` | the body, turned about its -z through their pivots as the eyes light up |
+/// | `stalk.L`, `lamp.L`, `pupil.L` and their right counterparts | the geared turn and the gaze |
+/// | other joints with facing keys | their parent, rotated locally at the rig's current facing angle |
 ///
 /// Legs are `LF`, `RF`, `LH`, `RH` (`crawler::legName`). A pivot is where the joint's bind frame puts its
 /// origin. A joint of another name follows the joint above it, so a model made by hand (a GLB with these
@@ -59,10 +61,16 @@ public:
     /// @brief The palette for a pose of the rig this skin was bound to.
     void pose(const crawler::Pose& pose, SkinPose& out) const;
 
+    /// @brief Core intensity relative to rest, including the idle pulse and the boost from running.
+    double intensity(const crawler::Pose& pose) const;
+
 private:
     /// What moves a joint.
     enum class Role { Body, Hip, Femur, Tibia, Foot, ClawFore, ClawAft, ClawMid, Spin, Heart, Lid, Follow };
+    enum class Optic { None, Linkage, Stalk, Lamp, Pupil, Wheel, Pinion };
     struct Link {
+        Optic optic = Optic::None;
+        std::size_t eye = 0;
         Role role = Role::Follow;
         int leg = 0;
         int parent = -1;
@@ -87,6 +95,17 @@ private:
     std::shared_ptr<const model::Model> model_;
     crawler::Rig rig_;
     figures::CoreGlow glow_;
+    struct Antenna {
+        int base = -1;
+        int elbow = -1;
+        int piston = -1;
+        int gimbal = -1;
+        int sleeve = -1;
+        int lamp = -1;
+        int pupil = -1;
+    };
+    void articulate(const Antenna& arm, const crawler::EyePose& eye) const;
+    std::array<Antenna, 2> antennae_;
     std::vector<Link> links_;
     std::vector<int> order_;   ///< Joints, parents first.
     math::Affine modelToRest_; ///< The model's space to the world's at the neutral stance (units).

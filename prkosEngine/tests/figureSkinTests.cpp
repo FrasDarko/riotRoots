@@ -1,15 +1,15 @@
-// Generated skins on the move (prkos/character with prkos/procgen/figures): the prototype skins on disk name
-// generators, and their models follow the engine's motion as the loaded ones do.
+// Generated and authored skins on the move with the engine's rigs.
 //
-// - batter: the generated batter in her bind pose stands as modelled; standing, in a frame of her walk, in
-// her
-//   swing and crouched every bone's joint is on its solved bone, her soles reach the ground, and her surface
+// - batter: the generated batter in her bind pose stands as modelled. Standing, walking, swinging
+//   and crouched, every bone's joint is on its solved bone, her soles reach the ground, and her surface
 //   stays in one piece (no edge stretched open at a bent joint); her bat lies along its attachment.
 // - crawler: the generated Crawler stands as modelled in the rig's neutral stance; walked a second over a
 //   floor, each leg's joints are on the pose's, each standing foot's claws reach its contact, and the gears
 //   turn with the clock (a meshing one by the ratio of the teeth).
 //
-//     figure_skin_tests <assets> batter|crawler
+// - crawler-j: a GLB supplies the lamps' and gears' turns while the rig still places the legs.
+//
+//     figure_skin_tests <assets> batter|crawler|crawler-j
 #include "figurePoses.hpp"
 
 #include "prkos/character/bipedSkin.hpp"
@@ -237,6 +237,146 @@ void crawlerSkin(const std::filesystem::path& assets) {
                 model->triangleCount(), model->joints.size(), pose.gearTurns, standing);
 }
 
+void crawlerJ(const std::filesystem::path& assets) {
+    const auto rig = crawler::build({});
+    const auto info = character::readSkinInfo(assets / "characters/crawler/skins/crawler-j");
+    const auto mesh = std::make_shared<const model::Model>(character::skinModel(info, {.crawler = &rig}));
+    const character::CrawlerSkin skin(mesh, rig);
+    require(info.pulseEmission, "the glass follows the core pulse");
+    require(mesh->images.size() == 3, "the skin embeds its colour, normal and packed surface maps");
+    for (const auto& image : mesh->images) {
+        require(image.width == 2048 && image.height == 2048, "the three PNG maps have the expected size");
+    }
+    const auto mapped = std::count_if(mesh->materials.begin(), mesh->materials.end(), [](const auto& m) {
+        return m.baseColourImage >= 0 && m.normalImage >= 0 && m.metallicRoughnessImage >= 0 &&
+               m.occlusionImage == m.metallicRoughnessImage;
+    });
+    require(mapped == 8, "all eight painted or metal surfaces use the three maps");
+    const auto prototype = figures::crawlerModel(rig);
+    for (const auto& j : prototype.joints) {
+        const auto& file = joint(*mesh, j.name);
+        require(math::length(file.bind.t - j.bind.t) < 1e-6, j.name + " matches the rig's pivot");
+    }
+
+    auto pose = crawler::neutralPose(rig);
+    character::SkinPose placed;
+    skin.pose(pose, placed);
+    const auto initial = placed.palette;
+    const auto at = [&](const std::string& id, Vec3 point) {
+        return placedAt(placed.palette.at(static_cast<std::size_t>(mesh->findJoint(id))), point);
+    };
+    const auto direction = [&](const std::string& id, Vec3 v) { return at(id, v) - at(id, {}); };
+    const Vec3 front{0, 0, 1};
+    const Vec3 up{0, 1, 0};
+    for (const double phase : {0., .25, .5, .75, 1., .61, .24, 0.}) {
+        pose.facingDeg = -180 * phase;
+        skin.pose(pose, placed);
+        for (const auto& j : prototype.joints) {
+            if (j.name == "body" || j.name.find('_') != std::string::npos) {
+                const int index = mesh->findJoint(j.name);
+                require(placed.palette.at(index) == initial.at(index),
+                        "turning leaves " + j.name + " in place");
+            }
+        }
+        for (const std::string side : {"L", "R"}) {
+            const auto stalk = "stalk." + side;
+            const auto lamp = "lamp." + side;
+            const auto tip = joint(*mesh, "gimbal." + side).bind.t;
+            require(math::length(at(stalk, tip) - at(lamp, tip)) < 1e-5, "lamp stays on the stalk");
+            require(math::length(direction(lamp, up) - worldOfModel(up)) < 1e-5, "visor stays upright");
+            if (phase == 0 || phase == .5 || phase == 1) {
+                const auto aim = math::rotate(math::rotY(-std::numbers::pi * phase), front);
+                require(math::length(direction(lamp, front) - worldOfModel(aim)) < 1e-5,
+                        "lamp faces right, through the viewer, then left");
+            }
+            const std::string pair = side == "L" ? "H" : "F";
+            const auto angle = [&](const std::string& part) {
+                const Vec3 v = direction(part + pair, front);
+                return std::atan2(v.y, v.x);
+            };
+            const double wheel = angle("wheel_");
+            require(std::abs(wheel * 28 + angle("pinion_") * 18) < 1e-4, "gear teeth stay in phase");
+            if (phase == 1) {
+                require(std::abs(wheel + 99 * std::numbers::pi / 180) < 1e-5, "full 99 degree stroke");
+            }
+            require(math::length(direction("wheel_" + pair, front) - direction(stalk, front)) < 1e-5,
+                    "each drive follows its own stalk");
+        }
+        if (phase == .25) {
+            require(direction("lamp.L", front).z < -.6 && std::abs(direction("lamp.R", front).z) < 1e-5,
+                    "one lamp leads the other");
+        }
+    }
+    // Observe the actual fixed-step controller and the transforms on the skinned mesh together.
+    figurePoses::Floor floor;
+    crawler::State state;
+    crawler::place(state, 100, -rig.rideHeightCm * .25);
+    crawler::StepInput input{.level = floor, .dtSeconds = 1.0 / 120};
+    bool camera = false, away = false, split = false, contact = false, recoil = false;
+    bool windUp = false;
+    double lowest = 1, highest = -1, widest = 0;
+    const auto left = joint(*mesh, "lamp.L").bind.t;
+    const auto right = joint(*mesh, "lamp.R").bind.t;
+    for (int tick = 0; tick < 40 * 120; ++tick) {
+        const auto& current = crawler::step(rig, state, input);
+        skin.pose(current, placed);
+        const auto a = direction("pupil.L", front);
+        const auto b = direction("pupil.R", front);
+        camera |= a.z < -.97 && b.z < -.97;
+        away |= a.z > .85 && b.z > .85;
+        split |= a.x < -.6 && b.x > .6;
+        for (const std::string side : {"L", "R"}) {
+            const auto tip = joint(*mesh, "gimbal." + side).bind.t;
+            const auto end = at("gimbal." + side, tip);
+            require(math::length(end - at("lamp." + side, tip)) < 1e-5,
+                    "the swivelling lamp stays on its gimbal");
+            const auto elbow = "elbow." + side;
+            const auto hinge = joint(*mesh, elbow).bind.t;
+            require(math::length(at("base." + side, hinge) - at(elbow, hinge)) < 1e-5,
+                    "the lower link stays joined to the elbow");
+            const auto piston = "piston." + side;
+            const auto pin = joint(*mesh, piston).bind.t;
+            require(math::length(at(elbow, pin) - at(piston, pin)) < 1e-5 &&
+                        math::length(at("sleeve." + side, tip) - end) < 1e-5,
+                    "the bent arm closes at both ends");
+            const double length = math::length(end - at(piston, joint(*mesh, piston).bind.t));
+            require(length > .10 && length < .172, "the piston stays engaged during extension");
+            if (tick > 120 && side == "L") {
+                highest = std::max(highest, end.y);
+                lowest = std::min(lowest, end.y);
+            }
+        }
+        const auto gap = at("lamp.L", left) - at("lamp.R", right);
+        const double separation = math::length(gap);
+        widest = std::max(widest, std::abs(gap.x));
+        require(separation > .17, "the eyes do not pass through each other");
+        windUp |= current.gaze.tap < -1.75 && std::abs(gap.x) > .55;
+        contact |= windUp && current.gaze.tap > .98 && std::abs(separation - .19) < .005;
+        recoil |= contact && current.gaze.tap < -.25 && current.gaze.tap > -.5 && separation > .32;
+    }
+    require(camera && away && split, "the gaze visits the viewer, looks away and splits");
+    std::printf("  crawler-j: %.1f cm vertical travel, %.1f cm maximum spread\n", 100 * (highest - lowest),
+                100 * widest);
+    require(highest - lowest > .17 && widest > .57, "a wide fold lowers the eyes at rest");
+    require(contact && recoil, "the two brims meet in depth and spring apart");
+    auto copy = state;
+    for (int tick = 0; tick < 360; ++tick) {
+        const auto& a = crawler::step(rig, state, input);
+        const auto& b = crawler::step(rig, copy, input);
+        require(a.gaze.eyes[0].yaw == b.gaze.eyes[0].yaw && a.gaze.eyes[1].lean == b.gaze.eyes[1].lean,
+                "a copied state repeats its glances");
+    }
+    pose = figurePoses::crawled(rig, 1., 100);
+    skin.pose(pose, placed);
+    for (std::size_t i = 0; i < crawler::legCount; ++i) {
+        const auto name = std::string("tibia_") + crawler::legName(i);
+        const auto knee = placed.originM + at(name, joint(*mesh, name).bind.t);
+        require(math::length(knee - pose.legs[i].knee * .04) < 1e-5, "walking places " + name);
+    }
+    const auto idle = skin.intensity(crawler::neutralPose(rig));
+    require(skin.intensity(pose) > idle, "the core brightens while running");
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -245,11 +385,13 @@ int main(int argc, char** argv) try {
         batter(argv[1]);
     } else if (group == "crawler") {
         crawlerSkin(argv[1]);
+    } else if (group == "crawler-j") {
+        crawlerJ(argv[1]);
     } else {
-        std::fprintf(stderr, "usage: figure_skin_tests <assets> batter|crawler\n");
+        std::fprintf(stderr, "usage: figure_skin_tests <assets> batter|crawler|crawler-j\n");
         return 2;
     }
-    std::printf("engine.character.%s-prototype: passed\n", group.c_str());
+    std::printf("engine.character.%s%s: passed\n", group.c_str(), group == "crawler-j" ? "" : "-prototype");
     return 0;
 } catch (const std::exception& error) {
     std::fprintf(stderr, "engine.character figures FAILED: %s\n", error.what());

@@ -25,6 +25,8 @@
 ///   prkos::model::Model model = ch::skinModel(chosen, {.body = &body});   // read or generated
 /// @endcode
 #pragma once
+#include "prkos/model/gltf.hpp"
+
 #include <filesystem>
 #include <map>
 #include <string>
@@ -42,6 +44,8 @@ struct SkinInfo {
     std::map<std::string, std::string> jointOfBone; ///< Bone id to the model's joint name.
     std::vector<std::string> hide;                  ///< Patterns of the names of parts left out of the model.
     std::map<std::string, std::string> items;       ///< Item to the id of its skin that goes with this one.
+    model::RotationRange facing{}; ///< The turn from facing forward to facing backward in a Crawler GLB.
+    bool pulseEmission = false;    ///< Light the Crawler's emissive glass with its core pulse.
 
     std::filesystem::path modelFile() const {
         return folder / model;

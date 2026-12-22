@@ -57,6 +57,24 @@ struct WayPoint {
 /// The most points a way holds: where the body is and `WayTuning::steps` (at most 48) ahead.
 inline constexpr std::size_t maxWayPoints = 49;
 
+/// @brief Offsets from the model's keyed turn. Angles in radians, in the body's frame.
+struct EyePose {
+    double lean = 0;      ///< Stalk swing toward the +x end.
+    double yaw = 0;       ///< Lamp swivel about the body's up.
+    double pitch = 0;     ///< Lamp tilt toward the body's up.
+    double shoulder = 0;  ///< First link rotation relative to the driven hub.
+    double elbow = 0;     ///< Second link rotation relative to the first.
+    double extension = 0; ///< Requested piston travel beyond the keyed position, metres.
+    double pupil = 0;     ///< Extra swivel of the aperture in the glass.
+};
+
+/// @brief The two linkages share a drive but can aim independently.
+struct Gaze {
+    double turnOffset = 0;       ///< Added to the facing's 0..1 travel through a reversal.
+    double tap = 0;              ///< Negative on wind-up and recoil, 1 at contact.
+    std::array<EyePose, 2> eyes; ///< Left and right as seen facing the camera.
+};
+
 /// @brief The whole machine at one instant.
 struct Pose {
     math::Vec3 position; ///< The body's centre as drawn: with its springs, dips and shifts.
@@ -66,6 +84,7 @@ struct Pose {
     double gearTurns = 0; ///< The clockwork's clock, in gait cycles, signed by the way it goes.
     double gearRate = 0;  ///< Its rate, cycles per second.
     double timeSeconds = 0;
+    Gaze gaze;
     std::array<LegPose, legCount> legs;
     GaitParams gait;
     bool air = false;     ///< Jumping or falling without support.

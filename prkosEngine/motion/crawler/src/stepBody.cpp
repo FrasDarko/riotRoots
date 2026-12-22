@@ -485,7 +485,7 @@ void Stepper::settleBody() {
         st_.inertia =
             math::springStep(st_.inertia, target, body_.inertOmega * springRate_, body_.inertZeta, dt_);
     }
-    // The way it faces (degrees; through the viewer): the eyes at the body's ends cross-fade by it.
+    // The skin uses this angle to turn the lamps or cross-fade between the two ends of the body.
     const double faceTarget = st_.direction < 0 ? -180 : 0;
     st_.facing = math::springStep(st_.facing, faceTarget, body_.faceOmega, 1, dt_);
     if (std::abs(st_.facing.x - faceTarget) < 0.05 && std::abs(st_.facing.v) < 0.5) {

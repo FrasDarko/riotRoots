@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "character": "crawler",
+  "label": "Crawler J",
+  "model": "model.glb",
+  "facing": {
+    "clip": "Crawler Look",
+    "fromSeconds": 0.25,
+    "toSeconds": 1.75
+  },
+  "pulseEmission": true
+}

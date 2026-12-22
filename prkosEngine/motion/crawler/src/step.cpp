@@ -44,6 +44,7 @@ void resetState(const Rig& rig, State& st, const StepInput& input) {
     st.swayAlong = {};
     st.swayDepth = {};
     st.facing = {st.direction < 0 ? -180.0 : 0.0, 0};
+    resetGaze(st);
     st.offSupportSeconds = 0;
     st.air = false;
     st.phase = 0;
@@ -235,6 +236,7 @@ void Stepper::solveLegs() {
     for (std::size_t k = 0; k < pose.wayCount; ++k) {
         pose.way[k] = {way_.points[k].centre, way_.points[k].roll};
     }
+    aimEyes();
     st_.hasPose = true;
 }
 

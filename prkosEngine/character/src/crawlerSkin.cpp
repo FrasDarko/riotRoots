@@ -72,6 +72,24 @@ CrawlerSkin::CrawlerSkin(std::shared_ptr<const model::Model> model, const crawle
         link.parent = joint.parent;
         link.pivot = joint.bind.t;
         const std::string& name = joint.name;
+        // Each closed linkage must sample one instant of the clip, including its drive gears.
+        if (name.ends_with(".L") || name.ends_with(".R")) {
+            link.eye = name.back() == 'L' ? 0 : 1;
+            const auto part = name.substr(0, name.size() - 2);
+            if (part == "stalk") {
+                link.optic = Optic::Stalk;
+            } else if (part == "lamp" && joint.parent >= 0) {
+                link.optic = Optic::Lamp;
+            } else if (part == "pupil") {
+                link.optic = Optic::Pupil;
+            } else if (part == "base" || part == "elbow" || part == "piston" || part == "gimbal" ||
+                       part == "sleeve") {
+                link.optic = Optic::Linkage;
+            }
+        } else if (name == "wheel_H" || name == "wheel_F" || name == "pinion_H" || name == "pinion_F") {
+            link.eye = name.back() == 'H' ? 0 : 1;
+            link.optic = name.starts_with("wheel") ? Optic::Wheel : Optic::Pinion;
+        }
         if (name == "body") {
             link.role = Role::Body;
         } else if (name == "heart") {
@@ -95,6 +113,13 @@ CrawlerSkin::CrawlerSkin(std::shared_ptr<const model::Model> model, const crawle
                 }
             }
         }
+    }
+    for (std::size_t i = 0; i < antennae_.size(); ++i) {
+        const std::string side = i == 0 ? ".L" : ".R";
+        antennae_[i] = {m.findJoint("base" + side),   m.findJoint("elbow" + side),
+                        m.findJoint("piston" + side), m.findJoint("gimbal" + side),
+                        m.findJoint("sleeve" + side), m.findJoint("lamp" + side),
+                        m.findJoint("pupil" + side)};
     }
     // Parents before their children, whatever order the file lists them in.
     std::vector<bool> done(links_.size(), false);
@@ -167,6 +192,52 @@ Affine CrawlerSkin::moved(const Frame& from, const Frame& to) {
            Affine::translation(from.origin * -1);
 }
 
+void CrawlerSkin::articulate(const Antenna& arm, const crawler::EyePose& eye) const {
+    if (arm.base < 0 || arm.elbow < 0 || arm.piston < 0 || arm.gimbal < 0 || arm.sleeve < 0 ||
+        (eye.shoulder == 0 && eye.elbow == 0 && eye.extension == 0)) {
+        return;
+    }
+    const auto frame = [&](int index) -> Affine& { return placed_[static_cast<std::size_t>(index)]; };
+    const auto pivot = [&](int index) {
+        return frame(index).point(links_[static_cast<std::size_t>(index)].pivot);
+    };
+    // These are the already keyed joints, in the tilted plane of this antenna. Turn the
+    // two rigid links in sequence. The wrist folds back so the piston still points up.
+    const Vec3 hinge = unitOr(frame(arm.base).x, {0, 0, 1});
+    const auto bend = [&](int index, double angle) {
+        return about(pivot(index), Affine::rotation(math::axisAngle(hinge, angle)));
+    };
+    const Affine lower = bend(arm.base, eye.shoulder);
+    const Affine upper = lower * bend(arm.elbow, eye.elbow);
+    const Affine wrist = upper * bend(arm.piston, -eye.elbow - .51 * eye.shoulder);
+    const Vec3 tip = pivot(arm.gimbal);
+    const Vec3 axis = wrist.direction(tip - pivot(arm.piston));
+    const double length = math::length(axis);
+    if (length < 1e-6) {
+        return;
+    }
+    // Leave clearance at the stop and at least 5 mm of overlap between J's 100 mm
+    // rod and its 72 mm sleeve throughout the turn.
+    const double travel = std::clamp(length + eye.extension, .102, .167) - length;
+    const Vec3 slide = axis * (travel / length);
+    frame(arm.base) = lower * frame(arm.base);
+    frame(arm.elbow) = upper * frame(arm.elbow);
+    frame(arm.piston) = wrist * frame(arm.piston);
+    frame(arm.sleeve) = Affine::translation(slide) * wrist * frame(arm.sleeve);
+    // Translate the levelled head with the sleeve, preserving its independent gaze.
+    const Vec3 delta = wrist.point(tip) + slide - tip;
+    for (const int index : {arm.gimbal, arm.lamp, arm.pupil}) {
+        if (index >= 0) {
+            frame(index).t = frame(index).t + delta;
+        }
+    }
+}
+
+double CrawlerSkin::intensity(const crawler::Pose& pose) const {
+    return 1 + glow_.pulseDepth * std::sin(2 * pi * glow_.pulseHz * pose.timeSeconds) +
+           glow_.run * std::clamp(std::abs(pose.gearRate) / glow_.runCyclesPerSecond, 0.0, 1.0);
+}
+
 void CrawlerSkin::pose(const crawler::Pose& pose, SkinPose& out) const {
     out.originM = pose.position * (1 / unitsPerMetre);
     // Each part's move in the world, then to metres from the origin: after the model's own place at rest.
@@ -180,9 +251,10 @@ void CrawlerSkin::pose(const crawler::Pose& pose, SkinPose& out) const {
     // The clock's turns and the eyes' light: the big lens lit going toward the +x end, the small lamp the
     // other way, cross-faded as it turns (here: each lid turned away from its lit eye).
     const double lit = (1 + std::cos(pose.facingDeg * pi / 180)) / 2;
-    const double glow = 1 + glow_.pulseDepth * std::sin(2 * pi * glow_.pulseHz * pose.timeSeconds) +
-                        glow_.run * std::clamp(std::abs(pose.gearRate) / glow_.runCyclesPerSecond, 0.0, 1.0);
+    const double glow = intensity(pose);
+    const double facing = std::clamp(-pose.facingDeg / 180.0, 0.0, 1.0);
 
+    const double turn = std::clamp(facing + pose.gaze.turnOffset, 0.0, 1.0);
     for (const int j : order_) {
         const Link& link = links_[static_cast<std::size_t>(j)];
         Affine& placed = placed_[static_cast<std::size_t>(j)];
@@ -226,10 +298,48 @@ void CrawlerSkin::pose(const crawler::Pose& pose, SkinPose& out) const {
         case Role::Lid:
             placed = body * about(link.pivot, Affine::rotation(math::axisAngle({1, 0, 0}, pi * (1 - lit))));
             break;
-        case Role::Follow:
+        case Role::Follow: {
             placed = link.parent >= 0 ? placed_[static_cast<std::size_t>(link.parent)] : body;
+            // Only auxiliary joints may take keys. The rig always owns the body and feet.
+            // Sampling by angle keeps a reversal continuous even halfway through a turn.
+            const auto& joint = model_->joints[static_cast<std::size_t>(j)];
+            const auto& eye = pose.gaze.eyes[link.eye];
+            const double side = link.eye == 0 ? 1 : -1;
+            // On J's centre key the two 35 cm arms sit 21 degrees off vertical, in separate
+            // planes. Bring their 19 cm brims together in both width and depth, then recoil.
+            const double swing = eye.lean + side * pose.gaze.tap * (5.5 * pi / 180);
+            if (link.optic == Optic::Stalk || link.optic == Optic::Lamp) {
+                const auto arm =
+                    math::rotZ(side * std::max(pose.gaze.tap, -.38) * (19.5 * pi / 180)) * math::rotX(swing);
+                if (link.optic == Optic::Stalk) {
+                    placed = placed * about(link.pivot, Affine::rotation(arm));
+                } else {
+                    // Level the lamp at the gimbal. Its sibling sleeve stays with the piston.
+                    const auto tip = links_[static_cast<std::size_t>(link.parent)].pivot;
+                    placed = placed * about(tip, Affine::rotation(math::conjugate(arm)));
+                }
+            }
+            if (!joint.rotations.empty()) {
+                const double phase = link.optic == Optic::None ? facing : turn;
+                placed = placed * joint.bind * Affine::rotation(joint.rotationAt(phase)) * joint.inverseBind;
+            }
+            if (link.optic == Optic::Lamp) {
+                const auto tilt = math::rotY(eye.yaw) * math::rotX(-eye.pitch);
+                const auto tip = links_[static_cast<std::size_t>(link.parent)].pivot;
+                placed = placed * about(tip, Affine::rotation(tilt));
+            } else if (link.optic == Optic::Pupil) {
+                placed = placed * about(link.pivot, Affine::rotation(math::rotY(eye.pupil)));
+            } else if (link.optic == Optic::Wheel || link.optic == Optic::Pinion) {
+                const double ratio = link.optic == Optic::Wheel ? 1 : -28.0 / 18;
+                placed = placed * about(link.pivot, Affine::rotation(math::rotX(swing * ratio)));
+            }
             break;
         }
+        }
+    }
+    // Both ends are now known, even when the file lists the sleeve before the piston.
+    for (std::size_t i = 0; i < antennae_.size(); ++i) {
+        articulate(antennae_[i], pose.gaze.eyes[i]);
     }
     out.palette.resize(placed_.size());
     for (std::size_t j = 0; j < placed_.size(); ++j) {

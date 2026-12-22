@@ -116,11 +116,16 @@ void Machines::dress(const prkos::crawler::Pose& pose, Placement& out) {
     if (!ready()) {
         return;
     }
-    const Outfit& o = outfits_[std::size_t(chosen_)];
+    const auto index = std::size_t(chosen_);
+    const Outfit& o = outfits_[index];
     ch::SkinPose& p = out.poses[0];
     o.skin->pose(pose, p);
-    out.drawn[0] = {
-        .model = o.handle, .origin = {p.originM.x, p.originM.y}, .depthM = p.originM.z, .palette = p.palette};
+    out.drawn[0] = {.model = o.handle,
+                    .origin = {p.originM.x, p.originM.y},
+                    .depthM = p.originM.z,
+                    .palette = p.palette,
+                    .glassGlow =
+                        infos_[index].pulseEmission ? static_cast<float>(o.skin->intensity(pose)) : 0.f};
     out.count = 1;
 }
 

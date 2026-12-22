@@ -39,7 +39,7 @@ std::string usage() {
            "[--capture file.png] [--hidden] [--size W H] [--shadow-detail quarter|half|full] "
            "[--target-fps F] [--least-detail D] [--least-shadow-detail D] [--spawn x y] "
            "[--crawler-spawn x y] [--batters N] [--crawlers N] "
-           "[--skin id] "
+           "[--skin id] [--crawler-skin id] "
            "[--demo] [--day S] [--day-start F] [--no-lamps] [--sync] [--route name] [--report file.csv] "
            "[--require-cover] [--rock-memory M] "
            "[--shadow-step P] [--hand-over W] [--without part,...] [--play-log file.csv] [--version] "
@@ -67,6 +67,7 @@ std::string usage() {
            "  --batters N   batters in the session (default 1); the second is driven by the first gamepad\n"
            "  --crawlers N  Crawlers in the session (default 1)\n"
            "  --skin ID     the batter's skin (default design-b)\n"
+           "  --crawler-skin ID  the Crawlers' skin (default crawler-j)\n"
            "  --demo        a script plays the keyboard's part (a pitch, a swing, a run, a jump)\n"
            "  --day S       a day and a night last S seconds (default 60); 0 keeps the level's own sun\n"
            "  --day-start F start at F of the day: 0 sunrise, .25 noon, .5 sunset, .75 midnight (default "
@@ -231,11 +232,12 @@ Options parseOptions(int argc, char** argv) {
             options.batters = countAfter("--batters", argc, argv, i);
         } else if (argument == "--crawlers") {
             options.crawlers = countAfter("--crawlers", argc, argv, i);
-        } else if (argument == "--skin") {
+        } else if (argument == "--skin" || argument == "--crawler-skin") {
             if (i + 1 >= argc) {
-                throw std::invalid_argument("--skin needs a skin's name");
+                throw std::invalid_argument(std::string(argument) + " needs a skin's name");
             }
-            options.skin = argv[++i];
+            auto& skin = argument == "--skin" ? options.skin : options.crawlerSkin;
+            skin = argv[++i];
         } else if (argument == "--demo") {
             options.demo = true;
         } else if (argument == "--day") {
