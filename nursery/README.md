@@ -281,9 +281,10 @@ sets its opacity. **Turf mix** moves from scattered leaves on ochre earth to den
 opens bare patches between roots. **Humus** deepens the soil under each crown and **Contact
 shadow** darkens the points where the blades meet it.
 
-Use **Ground fade** for the transition width relative to the painted edge, then adjust
-**Edge breakup** for a more irregular outline. **Tile size** sets the scale of the painted
-detail in metres. **Detail contrast**, **Soil** and **Moss** adjust the finish. These edits
+Raise **Ground fade** to soften the transition from the painted edge to bare ground.
+**Edge breakup** varies that transition with the turf. The cover fades to zero around the
+bed's perimeter and stays continuous across page seams. **Tile size** sets the scale of the
+painted detail in metres. **Detail contrast**, **Soil** and **Moss** adjust the finish. These edits
 are live. Switch to **Grass** to edit the brush, silhouette, blades and wind.
 
 **Ochre meadow** starts at 0.79 m. Each profile uses the same overlapping crowns. Roots

@@ -10,7 +10,7 @@ layout(set=3,binding=0,std140) uniform Profile {
     vec4 light; // daylight, humus, contact shadow, detail contrast
     vec4 soil; // linear tint, mix of flattened litter and dense turf
     vec4 cover; // low growth, soil exposure, edge fade, breakup
-    vec4 tile; // size in metres, two offsets from the style seed
+    vec4 tile; // size in metres, two offsets from the style seed, full bed length
 };
 layout(location=0) in vec4 uv;
 layout(location=1) in vec4 info;
@@ -32,9 +32,8 @@ float field(vec2 p){
 }
 // Mirror each quadrant separately. Choose the mip before wrapping so a
 // reflection or tile boundary cannot introduce a line of blurred texels.
-vec3 material(vec2 p,vec2 quadrant,vec3 average){
-    float width=max(length(dFdx(p)),length(dFdy(p)));
-    float level=clamp(log2(max(1.,768.*width)),0.,9.);
+vec3 material(vec2 p,vec2 quadrant,vec3 average,float texels){
+    float level=clamp(log2(max(1.,texels)),0.,9.);
     float guard=.5*exp2(ceil(level))/1024.;
     vec2 local=1.-abs(2.*fract(.5*p)-1.);
     vec2 coord=.5*(quadrant+clamp(local,guard,1.-guard));
@@ -48,24 +47,39 @@ vec4 ground(vec4 maskPixel){
     vec2 p=pos/tile.x+tile.yz;
     vec2 bend=vec2(field(p*2.7),field(p*2.1+7.))-.5;
     p+=.095*bend;
-    vec3 sand=material(p*.83,vec2(0,0),vec3(.85,.49,.175));
-    vec3 humus=material(p.yx+.39,vec2(1,0),vec3(.062,.016,.007));
-    vec3 litter=material(p*1.14+.7,vec2(0,1),vec3(.43,.21,.041));
+    // All five maps rotate or scale the same warped coordinates. Measure
+    // the footprint once, before discarding the parts between brush strokes.
+    float texels=768.*max(length(dFdx(p)),length(dFdy(p)));
+    if(maskPixel.r<=0.)discard;
+    vec3 sand=material(p*.83,vec2(0,0),vec3(.85,.49,.175),texels*.83);
+    vec3 humus=material(p.yx+.39,vec2(1,0),vec3(.062,.016,.007),texels);
+    vec3 litter=material(p*1.14+.7,vec2(0,1),vec3(.43,.21,.041),texels*1.14);
     // Let a second, oblique group of fans cross reflected edges. A narrow
     // blend keeps the individual brush strokes legible in the interior.
     vec3 meanTurf=vec3(.099,.217,.015);
-    vec3 turf=material(p,vec2(1,1),meanTurf);
+    vec3 turf=material(p,vec2(1,1),meanTurf,texels);
     vec2 other=mat2(.76,.38,-.38,.76)*p+.41;
-    vec3 crossTurf=material(other,vec2(1,1),meanTurf);
     vec2 border=abs(fract(p)-.5);
     float join=smoothstep(.28,.49,max(border.x,border.y)+.11*bend.y);
-    turf=mix(turf,crossTurf,join);
+    if(join>0.){
+        vec3 crossTurf=material(other,vec2(1,1),meanTurf,texels*length(vec2(.76,.38)));
+        turf=mix(turf,crossTurf,join);
+    }
     float canopy=maskPixel.b;
     float contact=maskPixel.a;
-    float edge=min(maskPixel.g,smoothstep(0.,.14,min(info.w,1.-info.w)));
+    // At a clipped bed boundary the mask still samples half a covered texel.
+    // Fade to zero at the actual ends and across the projected front/back,
+    // using the whole bed so an internal page boundary stays invisible.
+    float ends=smoothstep(0.,.28,min(info.x,tile.w-info.x));
+    float sides=smoothstep(0.,.27,min(info.w,1.-info.w));
+    float edge=min(maskPixel.g,ends*sides);
     float patchiness=field(pos*vec2(4.,6.)+tile.yz);
     float variation=.75*(patchiness-.5)+.55*bend.x+.95*(turf.g-.21);
-    float feather=smoothstep(-.25,cover.z,edge+cover.w*variation*(1.-edge));
+    // The mask already holds a smooth ramp. Change its slope and break up
+    // the transition with the local turf, keeping both endpoints fixed.
+    float t=edge/mix(cover.z,1.,edge);
+    float breakup=cover.w*clamp(2.8*variation,-1.,1.);
+    float feather=t+breakup*t*(1.-t);
     float shade=clamp(.35*canopy+.60*contact,0.,1.);
     vec3 earth=soil.rgb*sand/vec3(.85,.49,.175);
     earth=mix(earth,humus,light.y*clamp(.46*feather+.82*canopy,0.,1.));
@@ -88,7 +102,6 @@ void main(){
     float handedness=sign(dFdx(uv.x));
     if(info.y<0.){
         result=ground(alpha);
-        if(alpha.x<=0.)discard;
         if(debugView.x>0.)result=vec4(vec3(debugView.x>1.?alpha.y:alpha.x),1.);
     }else{
         bool blade=info.z>=0.;
@@ -123,9 +136,13 @@ void main(){
         }
         vec3 c=tone<.55?mix(root.rgb,middle.rgb,tone/.55):mix(middle.rgb,tip.rgb,(tone-.55)/.45);
         c*=vec3(1.+.20*warmth,1.+.035*warmth,1.-.19*warmth);
-        float fibre=field(vec2(info.x*19.,info.w*13.));
-        float low=1.-smoothstep(.0,.13+.14*fibre,uv.y);
-        c=mix(c*relief,moss.rgb*(.61+.28*fibre),low);
+        c*=relief;
+        // The root blend vanishes above its longest possible reach.
+        if(uv.y<.27){
+            float fibre=field(vec2(info.x*19.,info.w*13.));
+            float low=1.-smoothstep(.0,.13+.14*fibre,uv.y);
+            c=mix(c,moss.rgb*(.61+.28*fibre),low);
+        }
         result=vec4(encode(c*(1.+tip.w*uv.w)),coverage);
     }
     result.rgb*=light.x;

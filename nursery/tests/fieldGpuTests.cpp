@@ -159,6 +159,30 @@ void patchGpu(GraphicsDevice& device) {
     p.style.soilColor = grass::Style{}.soilColor;
     check(floor() == painted && p.mask.revision == revision && renderer.stats().uploads == 0,
           "Restoring ground cover changed the patch");
+    // A filled rectangle ends one metre beyond the 8 m page seam. At 320 px/m
+    // its right edge is x=832 and its projected depth covers about y=109..309.
+    p = {};
+    p.surface.line = {{0, 0}, {9, 0}};
+    p.surface.halfSpan = .3125;
+    auto bed = grass::stamp(1, {}, 0, 0);
+    bed.polygon = true;
+    bed.path = {{0, 0}, {9, 0}, {9, 1.5}, {0, 1.5}};
+    p.bed.strokes.push_back(bed);
+    for (bool fine : {false, true}) {
+        p.bed.fine = fine;
+        p.rebuild();
+        renderer.update(0, o, true, false);
+        auto base = floor();
+        auto alpha = [&](int x, int y) { return base[(y * view.width + x) * 4 + 3]; };
+        check(alpha(831, 210) < 8 && alpha(512, 308) < 8 && alpha(512, 110) < 8,
+              "Ground cover ends in a visible hard line");
+        check(alpha(511, 210) > 235 && alpha(512, 210) > 235, "Ground fades at an internal page seam");
+        p.style.edgeBreakup = 0;
+        base = floor();
+        check(alpha(816, 210) > 5 && alpha(816, 210) < 125 && alpha(800, 210) > alpha(816, 210),
+              "Ground cover lacks a gradual transition into the bed");
+        p.style.edgeBreakup = grass::Style{}.edgeBreakup;
+    }
     view.base = false;
     check(floor() == blank, "Ground cover ignored base switch");
     // At the same screen X and ground Y, only the row on the walk should
