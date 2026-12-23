@@ -19,6 +19,7 @@
 #include "play/battingHelp.hpp"
 #include "play/controls.hpp"
 #include "play/course.hpp"
+#include "play/passing.hpp"
 #include "play/sliders.hpp"
 #include "prkos/motion/animator/bipedAnimator.hpp"
 #include "prkos/motion/biped/body.hpp"
@@ -48,12 +49,15 @@ struct SwingSettings {
 };
 std::span<const Slider<SwingSettings>> swingSettingsSliders();
 
+/// @return The game's contact poses, shared by the animation, prediction and hit tests.
+prkos::biped::SwingTuning battingSwing();
+
 /// @brief The tunings every batter of a session shares; the animators borrow them, so they must outlive
 /// the session. A tool changes them live.
 struct BatterTuning {
-    prkos::platformer::Model model;  ///< The body's physics.
-    prkos::biped::Tuning motion;     ///< The generators.
-    prkos::biped::SwingTuning swing; ///< The swing's own numbers.
+    prkos::platformer::Model model; ///< The body's physics.
+    prkos::biped::Tuning motion;    ///< The generators.
+    prkos::biped::SwingTuning swing = battingSwing();
     prkos::biped::StyleTuning style;
     prkos::biped::LookTuning look;
     SwingSettings swingSettings;
@@ -107,6 +111,12 @@ public:
     }
     /// The last frame's pose and events; null before the first frame.
     const prkos::animator::Frame* frame = nullptr;
+    PassingDepth depth; ///< Visual separation from the other character.
+    /// Apply running turns and passing footfalls after locomotion.
+    void poseForPlay(const prkos::biped::SolveOptions& options);
+    const prkos::biped::Solved& drawnPose() const {
+        return playPose_ ? *playPose_ : frame->solved;
+    }
     prkos::math::Vec2 spawn{};
 
     /// Drawn this frame: the body between its last two fixed steps.
@@ -131,8 +141,20 @@ public:
     BattingHelp help;
     bool pendingJump = false; // an edge asked for in a frame that had no step yet
     bool pendingAerial = false;
+    /// Crawler to hop over on a change of control, from the request through the landing.
+    std::optional<int> crossing;
 
 private:
+    struct RunSwing {
+        static constexpr double seconds = .30;
+        bool leap = false;
+        bool launched = false;
+    };
+    bool leapNext_ = false;
+    std::optional<RunSwing> runSwing_;
+    std::optional<prkos::biped::Solved> playPose_;
+    void poseForPass(const prkos::biped::SolveOptions& options);
+    void poseForTurn(double progress, const prkos::biped::SolveOptions& options);
     const prkos::biped::Body* rig_;
     const BatterTuning* tuning_;
     std::unique_ptr<prkos::animator::BipedAnimator> animator_;

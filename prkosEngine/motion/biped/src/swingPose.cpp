@@ -1,5 +1,5 @@
-// The swing drawn on top of a pose: the weight, the turns, the arms holding the handle, the legs back on the
-// generator's ankles. Ported from the prototype's src/actor/swing.js (pose).
+// Batting over a moving pose. The arms solve for the planned strike, while a standing
+// batter loads on her rear foot, steps into the pitch and pivots through the finish.
 #include "prkos/motion/biped/swing.hpp"
 
 #include "prkos/math/easing.hpp"
@@ -27,34 +27,66 @@ Vec3 turnedAxis(const rig::AttachmentSpec& item, double deg) {
     return {c * d.x - s * d.y, s * d.x + c * d.y, d.z};
 }
 
-// Keep the load behind the shoulder and carry the finish across the body. The barrel
-// opens in the picture as it sweeps down. Both accents are flat at the edges of the
-// hitting arc, where the pose must agree with swingPlanBat, including its velocity.
-SwingQuantities accent(const SwingTuning& tuning, const SwingState& st, double level) {
-    SwingQuantities q = *st.Q;
-    const double strength = std::clamp(level, 0.0, 1.0);
-    // Chops can make contact up to 60 degrees before the aim.
+// Exaggerate the gather and the wrap on either side of the hitting arc. The arc itself
+// belongs to swingPlanBat, including the velocity at both ends.
+SwingQuantities baseballSwing(const SwingTuning& tuning, const SwingState& st, double style,
+                              double standing) {
+    // At release use the strike's equivalent, unwrapped angles even before
+    // the first time step. A buffered swing can start on the next turn.
+    SwingQuantities q = st.phase == SwingPhase::Strike && st.t == 0 ? st.strike.L : *st.Q;
     const double angle = q.b - st.contactB;
-    const double back = strength * math::smoothstep((tuning.active[0] - angle) / 52);
-    const double through = strength * math::smoothstep((angle - tuning.active[1]) / 48);
-    const double forward = 1 - math::smoothstep(std::abs(st.frame - tuning.aim.fwd) / 48);
-    q.sh += 4 * (through - back);
-    q.dr += 5 * back + 2 * through;
-    // Both arms are close to full reach in the two-handed load. Keep the
-    // shoulders on their fitted path there and let the legs take the weight.
-    const double coil = back * (1 - math::smoothstep(st.c / std::max(0.01, tuning.two[0])));
-    q.pel += 9 * (through - coil);
-    q.ch += 16 * (through - coil);
-    q.fl += 6 * (coil - through);
-    // At the same barrel angle the wind-up passes high, the downswing passes low.
+    // A buffered wind can approach the load by continuing past the finish
+    // through +180 degrees. Its wrapped angle represents the same load.
+    const double reload = st.phase == SwingPhase::Wind && angle > 20 ? math::smoothstep(st.k) : 0;
+    const double load = style * math::smoothstep((tuning.active[0] - angle + 360 * reload) / 54);
+    const double wrap = style * math::smoothstep((angle - tuning.active[1]) / 48) * (1 - reload);
+    const double level = 1 - math::smoothstep(std::abs(st.frame - tuning.aim.fwd) / 55);
+    const double oneHand = 1 - math::smoothstep(st.c / std::max(.01, tuning.two[0]));
+
+    // Sit over the rear leg, then drive the hips through before the shoulders.
+    q.sh += 9 * (wrap - load);
+    q.dr += 10 * load + 6 * wrap;
+    q.pel += 12 * (wrap - oneHand * load);
+    q.ch += 21 * (wrap - oneHand * load);
+    q.fl += 6 * oneHand * load - 8 * wrap;
+
+    // Show the barrel over the rear shoulder, lag the wrists behind the handle on
+    // the way down and finish with the barrel reaching back over the lead shoulder.
     const double drop = math::smoothstep((q.a + 67) / 52);
-    q.eb += forward * (12 * coil - 24 * drop * back * st.tw + 7 * through);
+    const double turn = math::smoothstep((q.e + 36) / 28);
+    q.b += level * ((52 + 46 * turn) * wrap - 12 * oneHand * load);
+    q.eb += level * ((14 * oneHand - 32 * drop * st.tw) * load - (24 + 47 * turn) * wrap);
+
+    // The wrists tip the barrel twice to each rock of the hips. Carry the phase
+    // through release, then coil back against the stride before the hands lead.
+    const double forwardGrip = math::smoothstep(-tuning.extensionGrip / 35);
+    const double ready =
+        standing * level * load * (.25 + .75 * forwardGrip) * math::smoothstep((st.c - .38) / .48);
+    if (ready > 0) {
+        const double t = st.windSeconds + st.t;
+        const double beat = 5.2 * t;
+        const double rock = std::sin(beat);
+        const double waggle = std::sin(2 * beat + .42 * rock);
+        const double approach = st.phase == SwingPhase::Strike ? (st.t - st.strike.D) / st.strike.Tc : 0;
+        const double coil = math::hump(approach, .28, .58);
+        const double idle = 1 - math::smoothstep(approach / .36);
+        const double pull = ready * (1 - math::smoothstep((approach - .14) / .32));
+        q.sh -= ready * (5 + 2.8 * rock * idle + 7 * coil);
+        q.dr += ready * (3 + 2.3 * std::cos(beat) * idle + 4 * coil);
+        q.pel -= pull * (8 + 4 * rock * idle);
+        q.ch -= pull * (20 + 7 * rock * idle + 10 * coil);
+        q.fl -= pull * (13 + 3 * rock * idle);
+        q.a -= pull * (12 + 6 * std::cos(beat) * idle + 13 * coil);
+        q.e += pull * (26 + 5 * rock * idle + 6 * coil);
+        q.b -= pull * (18 + 10 * rock * idle + 22 * coil);
+        q.eb += pull * (31 * waggle * idle - 8 - 28 * coil);
+    }
     return q;
 }
 
 } // namespace
 
-Pose swingPose(const Body& body, const Tuning& tuning, const SwingTuning& K, SwingState& st, const Pose& base,
+Pose swingPose(const Body& body, const Tuning& tuning, const SwingTuning& K, SwingState& st, const Pose& gait,
                const SwingPoseInput& inp) {
     const rig::Skeleton& skeleton = body.skeleton();
     const double S = body.unitsPerCm();
@@ -66,9 +98,10 @@ Pose swingPose(const Body& body, const Tuning& tuning, const SwingTuning& K, Swi
     st.movK = !st.movK ? (inp.moving ? 1.0 : 0.0) : *st.movK + ((inp.moving ? 1.0 : 0.0) - *st.movK) * ek;
     if (!(st.w > 1e-4) || !st.Q) {
         // (out: the body's frame alone, when asked - for the strike a tap would make, strikePlan / planBat)
+        st.stride = 0;
         st.drawn.reset();
         if (inp.wantFrame) {
-            const Solved rb = solve(body, base, inp.solve);
+            const Solved rb = solve(body, gait, inp.solve);
             st.bodyFrame = SwingFrame{math::lerp(rb.bones[UpperarmR].start, rb.bones[UpperarmL].start, 0.5),
                                       rb.worldRotation,
                                       S,
@@ -77,13 +110,31 @@ Pose swingPose(const Body& body, const Tuning& tuning, const SwingTuning& K, Swi
         } else {
             st.bodyFrame.reset();
         }
-        return base;
+        return gait;
     }
     const double w = st.w;
-    const SwingQuantities Qc = accent(K, st, inp.styleLevel);
+    const double level = std::clamp(inp.styleLevel, 0.0, 1.0);
+    // Give the default style most of the stride. Limit the extreme to the reach
+    // of both wrists during the late turn of the barrel.
+    const double style = .74 * level * (2 - level);
     const SwingPlane P = swingPlane(K, st.frame);
     const double airK = *st.airK;
     const double standK = (1 - airK) * (1 - *st.movK);
+    const SwingQuantities Qc = baseballSwing(K, st, style, standK);
+    // A sprinter's counter-rotating shoulders can pull the supporting hand
+    // out of reach. Carry the running feet under a steady batting torso.
+    const double brace = math::smoothstep(-K.extensionGrip / 35) * (1 - standK) * math::smoothstep(2 * w);
+    Pose base = gait;
+    if (brace > 1e-4) {
+        const auto stand = namedPose("stand");
+        for (const Bone id : {Pelvis, Spine1, Spine2, Spine3, Neck, Head}) {
+            const Quat from =
+                gait.hasRotation(id) ? gait.rotations[id] : rig::paramsToQuat(body.bone(id), gait.joints[id]);
+            base.setRotation(id, math::slerp(from, rig::paramsToQuat(body.bone(id), stand[id]), brace));
+        }
+        base.spin *= 1 - brace;
+        base.tilt *= 1 - brace;
+    }
     const Solved rb = solve(body, base, inp.solve);
     const Quat Rh = rb.worldRotation;
     const auto M = [&](Vec3 v) { return math::rotate(Rh, v); };
@@ -100,7 +151,24 @@ Pose swingPose(const Body& body, const Tuning& tuning, const SwingTuning& K, Swi
     // solution blended into the base's by w joint by joint, so the way in and out is a blend of two
     // reachable poses.
     const Vec3 shift1 = M({Qc.sh, -Qc.dr, 0}) * (S * standK);
-    const double dP = Qc.pel;
+    const double stance = standK * style;
+    const double power = math::smoothstep(st.c / .85);
+    // The wind-up lives above two planted boots. Time the entire step to the
+    // approach, after any wait for the pitch, without delaying contact.
+    double gather = 0;
+    if (st.phase == SwingPhase::Wind) {
+        st.stride = std::max(0.0, st.stride - dt / std::max(.01, K.coil));
+    } else if (st.phase == SwingPhase::Strike) {
+        const double step = (st.t - st.strike.D) / (.80 * st.strike.Tc);
+        gather = math::hump(step, .43, .57) * (.44 + .56 * power);
+        st.stride = math::smoothstep((step - .15) / .85);
+    }
+    const double drive = st.stride;
+    // A wide forward swing needs extra bend at the knees. Lower the hips,
+    // keeping the hands on their planned path and the high reach of overhead hits.
+    const double forwardSwing = 1 - math::smoothstep(std::abs(st.frame - K.aim.fwd) / 45);
+    const double sink = forwardSwing * stance * (3 + 9 * power) * math::smoothstep((drive - .75) * 4);
+    const double dP = Qc.pel - forwardSwing * stance * .95 * std::max(0., Qc.pel - 34);
     const double sep = 30 * std::tanh((Qc.ch - dP) / 30);
     const double look = -0.8 * Qc.ch;
     const double pitch = -0.45 * (st.frame - K.aim.fwd) - 0.5 * Qc.fl;
@@ -120,6 +188,7 @@ Pose swingPose(const Body& body, const Tuning& tuning, const SwingTuning& K, Swi
         addJ(Neck, {0.4 * pitch, 0, 0.3 * look});
         addJ(Head, {0.6 * pitch, 0, 0.7 * look});
         o.root = base.root + shift1 * k;
+        o.root.y += S * sink * k;
         return o;
     };
     Pose sp = bodyAt(w);
@@ -142,40 +211,80 @@ Pose swingPose(const Body& body, const Tuning& tuning, const SwingTuning& K, Swi
             sp1.spin = base.spin + spin;
         }
     }
-    // Keep the generator's footfalls in motion. Standing, take a small step with the
-    // second hand's arrival, then roll the back foot around its planted toe.
+    // Lift the lead knee first, then reach and plant before the turn on the rear toe.
+    // Running and airborne feet keep their own targets.
     if (airK < 1) {
+        Solved moving;
+        if (brace > 1e-4) {
+            moving = solve(body, gait, inp.solve);
+        }
+        const Solved& feet = brace > 1e-4 ? moving : rb;
         const Solved r1 = solve(body, sp, inp.solve);
-        const double stance = standK * inp.styleLevel;
-        const double step = st.tw * w;
-        const double push =
-            stance * step *
+        const double pivot =
             math::smoothstep((Qc.b - st.contactB - K.active[0]) / std::max(1.0, K.active[1] - K.active[0]));
+        const double stride = math::smoothstep(w);
+        // Set the rear foot, then open the lead foot. Once set, the stance
+        // width is independent of charge. Reverse the transfer on recovery.
+        const bool returning = st.phase == SwingPhase::Off;
+        const double enter = (st.windSeconds + st.t) / .145;
+        const double backStep = returning ? std::min(enter, 2 * st.z - 1) : enter;
+        const double frontStep = returning ? std::min(enter - 1, 2 * st.z) : enter - 1;
+        const double back = math::minimumJerk(backStep);
+        const double front = math::minimumJerk(frontStep);
+        const double backLift = (returning ? 13 : 3.8) * math::bell(backStep);
+        const double frontLift = (returning ? 16 : 3.6) * math::bell(frontStep);
         for (const Side s : sides) {
             const Bone thigh = sided(ThighR, s);
             const Bone shank = sided(ShankR, s);
             const Bone foot = sided(FootR, s);
-            Vec3 A = rb.bones[static_cast<std::size_t>(shank)].end;
-            Quat footTurn = rb.bones[static_cast<std::size_t>(foot)].rotation;
+            Vec3 A = feet.bones[static_cast<std::size_t>(shank)].end;
+            Quat footTurn = feet.bones[static_cast<std::size_t>(foot)].rotation;
             if (s == Side::Left) {
-                A = A + M({17 * math::smoothstep(step), 5 * math::bell(step), 0}) * (S * stance);
-            } else if (push > 0) {
-                const Vec3 toe = rb.points[TipR];
-                const Quat roll = math::rotZ(-16 * push * swingDegToRad);
+                const double set = (20 + 14 * forwardSwing) * front;
+                const double reach = 24 + 8 * power + 28 * forwardSwing;
+                const double step = math::lerp(set, returning ? front * reach : reach, drive);
+                A = A + M({step, 56 * gather * stride + frontLift, 0}) * (S * stance);
+                footTurn = footTurn * math::rotZ(-17 * gather * stride * stance * swingDegToRad);
+            } else {
+                const Vec3 toe = feet.points[TipR];
+                const Quat roll = math::rotZ(-40 * pivot * drive * stride * stance * swingDegToRad);
                 const Quat turned = footTurn * roll;
-                A = toe + math::rotate(turned * math::conjugate(footTurn), A - toe);
+                A = toe + math::rotate(turned * math::conjugate(footTurn), A - toe) +
+                    M({-(27 + 6 * forwardSwing) * back, backLift, 0}) * (S * stance);
                 footTurn = turned;
             }
-            const Vec3 H = rb.bones[static_cast<std::size_t>(thigh)].start;
-            const Vec3 Kn = rb.bones[static_cast<std::size_t>(thigh)].end;
+            const Vec3 H = feet.bones[static_cast<std::size_t>(thigh)].start;
+            const Vec3 Kn = feet.bones[static_cast<std::size_t>(thigh)].end;
             const Vec3 ax = math::normalized(A - H);
             const Vec3 kv = Kn - H;
             const Vec3 pv = kv - ax * math::dot(kv, ax);
             const Vec3 forward = M({1, 0, 0});
             const Vec3 bend = math::length(pv) > 1e-6 ? math::normalized(pv) : forward;
             // A knee carried from the base can be behind the new hip-ankle line.
-            const Vec3 pole = math::lerp(bend, forward, math::smoothstep(stance * step * 3));
-            const rig::LimbRotations ik = rig::twoBone(skeleton, r1, thigh, shank, A, pole, 1);
+            const Vec3 knee = M({1, 0, s == Side::Right ? .35 - .2 * pivot : .55 * gather});
+            const double plantedLeg = s == Side::Left ? front : back;
+            const Vec3 pole =
+                math::lerp(bend, knee, math::smoothstep(stance * std::max(stride, plantedLeg) * 4));
+            auto ik = rig::twoBone(skeleton, r1, thigh, shank, A, pole, 1);
+            if (s == Side::Right && (stance > 0 || brace > 0) && inp.solve.limits) {
+                // A bent knee can demand more ankle flexion than the boot allows.
+                // Lift the ankle by the toe's resulting penetration and solve again.
+                const Quat lower = r1.bones[Pelvis].rotation * ik.upper * ik.lower;
+                const Quat local = math::conjugate(lower) * footTurn;
+                const Vec3 tip = math::rotate(math::conjugate(feet.bones[foot].rotation),
+                                              feet.points[TipR] - feet.bones[shank].end);
+                const Vec3 miss = math::rotate(lower * rig::clampQuat(body.bone(foot), local), tip) -
+                                  math::rotate(footTurn, tip);
+                const double planted = math::smoothstep(stance * back * 3);
+                const Vec3 correction{miss.x * planted,
+                                      std::max(0., miss.y) *
+                                          math::smoothstep(std::max(stance, brace) * stride * 3),
+                                      miss.z * planted};
+                if (math::length(correction) > .01 * S) {
+                    A = A - correction;
+                    ik = rig::twoBone(skeleton, r1, thigh, shank, A, pole, 1);
+                }
+            }
             const Quat qT = ik.upper;
             const Quat qS = ik.lower;
             const Quat Rsh = r1.bones[Pelvis].rotation * qT * qS;
@@ -216,9 +325,14 @@ Pose swingPose(const Body& body, const Tuning& tuning, const SwingTuning& K, Swi
     st.planPending = false;
     const int held = body.heldIndex(Side::Right);
     const rig::AttachmentSpec& pd = *body.held(Side::Right);
-    const Vec3 hA = turnedAxis(pd, K.grip);
+    // A long forward reach needs the handle turned further in the fingers.
+    // Guide the rear elbow out as the arms extend through contact.
+    const double grip = K.grip + K.extensionGrip * forwardSwing;
+    const Vec3 hA = turnedAxis(pd, grip);
     const SwingArmMemory pr = st.prev;
-    const Vec3 poleR = M({-0.3, -1, 0.6});
+    const double reach =
+        math::smoothstep(-K.extensionGrip / 35) * forwardSwing * math::smoothstep((Qc.r - 47) / 11);
+    const Vec3 poleR = M({-0.3, -1 + 1.65 * reach, 0.6 + .5 * reach});
     const Vec3 poleL = M({-0.3, -1, -0.6});
     const Vec3 gL = mirrored(pd.grip, Side::Left);
     // (a frame longer than 1/120 s: solved first for the targets on the way from the last frame's - the grip
@@ -318,7 +432,7 @@ Pose swingPose(const Body& body, const Tuning& tuning, const SwingTuning& K, Swi
     // the grip back from a sprint's turn in the fingers and into the finger grip as the swing comes in; the
     // left fingers round the handle
     out.attachmentDirection[static_cast<std::size_t>(held)] =
-        turnedAxis(pd, tuning.gait.batLow.regrip * (inp.gripK * (1 - w)) + K.grip * w);
+        turnedAxis(pd, tuning.gait.batLow.regrip * (inp.gripK * (1 - w)) + grip * w);
     const double curlR = base.curl[0] ? *base.curl[0] : 1;
     const double curlL = base.curl[1] ? *base.curl[1] : 1;
     out.curl[0] = curlR;

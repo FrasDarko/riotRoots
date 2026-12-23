@@ -80,6 +80,8 @@ struct Intent {
     bool crouch = false;
     /// The front aerial was asked for since the last step (an edge). Starts its buffer.
     bool aerialPressed = false;
+    /// Optional grounded hop this tick, in world units. Carry horizontal speed when moving.
+    double hopHeight = 0;
 };
 
 /// @brief The part of a level the body may be in.

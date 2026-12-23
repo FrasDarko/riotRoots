@@ -173,6 +173,7 @@ struct SwingTuning {
     /// deviation [D]. Without it the bat could never point along the arm (the wrist's deviation -30..20
     /// deg): no extension through the ball, no contact in front of the body.
     double grip = -50;
+    double extensionGrip = 0; ///< Extra turn in the fingers (deg) for a long forward reach.
     SwingKeys keys;
     /// The aim (deg) each family is for.
     struct FamilyAim {

@@ -190,8 +190,127 @@ void playersCase(Rules& r, int players, int active, bool crawler) {
               at + ": the character driven");
 }
 
+// The same pair can pass either way. The switch is a short hop over the same patch
+// of ground, including when a press arrives between simulation ticks.
+void passingCase(Rules& r, int hz) {
+    Course course = flatCourse();
+    course.spawns.batters = {{300, 559}, {700, 559}};
+    course.spawns.crawlers = {{302, 559}, {850, 559}};
+    const CourseMap map(course);
+    const Arena arena = map.arena();
+    const SessionTuning tuning;
+    const Kinds kinds;
+    Session s(arena, tuning, kinds.kinds, kinds.behaviours, {2, 2, 2});
+    const Batter& b = s.batter(0);
+    const auto depth = [&] { return b.depth.drawn(b.blend.alpha); };
+    const auto machine = [&] { return s.crawler(0).drawnDepthM(); };
+    Inputs in(s.actions(), 2);
+    const auto step = [&](double seconds, int change = -1) {
+        s.step(seconds, in.frame(0, [&](int, int source, auto& v) {
+            value(v, s.actions().switchCharacter) = source == change ? 1 : 0;
+        }));
+    };
+    const double dt = 1.0 / hz;
+    step(.05);
+    const double first = depth();
+    r.require(first < 0 && machine() > 0, "active batter comes forward");
+    bool rightUp = false, leftUp = false, firstPair = false, secondPair = false;
+    const auto& c = s.crawler(0);
+    for (int i = 0; i < hz / 3; ++i) {
+        step(dt);
+        const auto& bones = b.drawnPose().bones;
+        const auto& base = b.frame->solved.bones;
+        const auto lifted = [&](int leg, int support, double anchored) {
+            const auto travel =
+                bones[support].end.z - base[support].end.z + (depth() - anchored) * unitsPerMetre;
+            return bones[leg].end.y < base[leg].end.y - 2 &&
+                   std::abs(bones[support].end.y - base[support].end.y) < .5 && std::abs(travel) < .5;
+        };
+        rightUp |= lifted(prkos::biped::ShankR, prkos::biped::ShankL, 0);
+        leftUp |= lifted(prkos::biped::ShankL, prkos::biped::ShankR, -.46);
+        const auto& legs = c.drawnPose().legs;
+        const auto up = [&](int leg) { return legs[leg].foot.y < c.pose().legs[leg].foot.y - 2; };
+        firstPair |= up(0) && up(3) && !up(1) && !up(2);
+        secondPair |= !up(0) && !up(3) && up(1) && up(2);
+    }
+    r.require(rightUp && leftUp, "batter alternates lifted and planted feet");
+    r.require(firstPair && secondPair, "Crawler lifts one diagonal pair at a time");
+    const double front = depth();
+    r.require(front < first && machine() == -front, "both ease into opposite depths");
+    const double x = b.body.position.x;
+    for (int direction : {-1, 1}) {
+        step(0, 0);
+        r.require(depth() == -direction * front, "the switch itself does not teleport either model");
+        bool tucked = false;
+        int takeoffs = 0;
+        for (int i = 0; i < hz; ++i) {
+            const bool grounded = b.body.onGround;
+            step(dt);
+            takeoffs += grounded && !b.body.onGround;
+            const auto& pose = b.drawnPose();
+            const auto hip = pose.bones[prkos::biped::Pelvis].start;
+            r.require(b.frame->move != prkos::animator::Move::Cartwheel &&
+                          pose.points[prkos::biped::HeadCentre].y < hip.y,
+                      "stay upright through the switch");
+            tucked |= b.frame->move == prkos::animator::Move::Air &&
+                      pose.bones[prkos::biped::ShankR].start.y < hip.y + 3 &&
+                      pose.bones[prkos::biped::ShankL].start.y < hip.y + 3;
+            r.require(b.body.position.x == x && !b.frame->restarted, "hop stays above the same ground");
+            r.require(std::abs(depth() + machine()) < 1e-10, "cross together in flight");
+            r.require(s.batter(1).depth.drawn(1) == 0 && s.crawler(1).drawnDepthM() == 0,
+                      "the other player is unaffected");
+        }
+        r.require(tucked && takeoffs == 1 && b.body.onGround, "one tucked hop on a change either way");
+        r.require(depth() == direction * front, "the new player lands in front");
+    }
+    step(dt, 1);
+    r.require(s.batter(1).body.onGround, "no hop on a distant switch");
+    s.moveSpawn({CharacterKind::Crawler, 0}, {600, 559});
+    step(.05);
+    r.require(front < depth() && depth() < 0, "return starts gradually");
+    for (int i = 0; i < hz / 3; ++i) {
+        step(dt);
+    }
+    r.require(depth() == 0 && machine() == 0, "back on the walk plane when apart");
+}
+
+void interruptedPass(Rules& r, bool ceiling) {
+    Course course = flatCourse();
+    course.spawns.batters = {{300, 559}};
+    course.spawns.crawlers = {{302, 559}};
+    if (ceiling) {
+        course.polygons.push_back({{200, 470}, {400, 470}, {400, 495}, {200, 495}});
+    }
+    const CourseMap map(course);
+    const Arena arena = map.arena();
+    const SessionTuning tuning;
+    const Kinds kinds;
+    Session s(arena, tuning, kinds.kinds, kinds.behaviours);
+    Inputs in(s.actions(), 1);
+    const Batter& batter = s.batter(0);
+    int takeoffs = 0;
+    for (int i = 0; i < 80; ++i) {
+        const bool grounded = batter.body.onGround;
+        s.step(FRAME, in.frame(i, [&](int frame, int, auto& v) {
+            // Reverse the switch while airborne. A ceiling prevents even the first launch.
+            value(v, s.actions().switchCharacter) = frame == 15 || (!ceiling && frame == 25) ? 1 : 0;
+        }));
+        takeoffs += grounded && !batter.body.onGround;
+    }
+    r.require(takeoffs == (ceiling ? 0 : 1) && batter.body.onGround,
+              "switch respects overhead clearance and a hop already in progress");
+    const double depth = batter.depth.drawn(batter.blend.alpha);
+    r.require((ceiling ? depth > 0 : depth < 0) && depth == -s.crawler(0).drawnDepthM(),
+              "the last driver ends up in front");
+}
+
 int playersRule() {
     Rules r;
+    interruptedPass(r, true);
+    interruptedPass(r, false);
+    for (int hz : {30, 60, 120, 144}) {
+        passingCase(r, hz);
+    }
     for (int n = 1; n <= 3; ++n) {
         for (int a = 0; a < n; ++a) {
             playersCase(r, n, a, false);
@@ -424,8 +543,196 @@ int kindsRule(const std::filesystem::path& assets) {
 }
 
 // ------------------------------------------------------------------------------------------- strikeables
+// Check the actual rig and the hitting part of the predicted barrel at game speed.
+void baseballCase(Rules& r, int hz) {
+    namespace biped = prkos::biped;
+    Course course = flatCourse();
+    course.spawns.batters = {{300, 559}};
+    const CourseMap map(course);
+    const Arena arena = map.arena();
+    const SessionTuning tuning;
+    const Kinds kinds;
+    Session s(arena, tuning, kinds.kinds, kinds.behaviours);
+    Inputs in(s.actions(), 1);
+    const Batter& b = s.batter(0);
+    const auto& swing = tuning.batter.swing;
+    const double scale = b.rig().unitsPerCm();
+    const int release = hz * 3 + hz / 5;
+    double lowTip = 1000;
+    double highTip = 0;
+    double rear = 1000;
+    double front = 0;
+    bool rearStep = false;
+    bool leadStep = false;
+    prkos::math::Vec3 lastTip;
+    double back = 0;
+    int contacts = 0;
+    for (int i = 0; i < release + hz; ++i) {
+        s.step(1.0 / hz, in.frame(i, [&](int frame, int, auto& v) {
+            value(v, s.actions().swing) = frame >= hz / 2 && frame < release ? 1 : 0;
+        }));
+        const auto& state = b.animator().swingState();
+        const auto& pose = b.frame->solved;
+        if (i == release) {
+            back = b.frame->pose.root.x;
+        }
+        if (contacts && state.phase == biped::SwingPhase::Off) {
+            const double right = (560 - pose.points[biped::TipR].y) / scale;
+            const double left = (560 - pose.points[biped::TipL].y) / scale;
+            r.require(std::min(right, left) > -3 && std::min(right, left) < 3,
+                      "recovery keeps one foot on the floor");
+            rearStep |= right > 4;
+            leadStep |= rearStep && left > 4;
+        }
+        if (state.w < 1 || state.tw < 1) {
+            continue;
+        }
+        const auto bat = *biped::swingBat(b.rig(), swing, pose);
+        if (state.c == 1 && i <= release) {
+            const double tip = (560 - bat.tip.y) / scale;
+            lowTip = std::min(lowTip, tip);
+            highTip = std::max(highTip, tip);
+            rear = std::min(rear, b.frame->pose.root.x);
+            front = std::max(front, b.frame->pose.root.x);
+            r.require(!state.active && !b.frame->swingContact, "loaded bat stays out of play");
+            for (const auto toe : {biped::TipL, biped::TipR}) {
+                r.require(std::abs(560 - pose.points[toe].y) < 3 * scale, "ready stance stays grounded");
+            }
+            if (i == release) {
+                r.require(prkos::math::length(bat.tip - lastTip) * hz < 650 * scale,
+                          "release continues from the current waggle");
+            }
+        }
+        lastTip = bat.tip;
+        const auto& hand = pose.bones[biped::HandL];
+        const auto local = biped::mirrored(b.rig().held(biped::Side::Right)->grip, biped::Side::Left);
+        const auto grip = hand.start + prkos::math::rotate(hand.rotation, local) * scale;
+        r.require(prkos::math::length(grip - (bat.grip - bat.dir * (swing.gap * scale))) < 1.5 * scale,
+                  "both hands stay on the bat");
+        if (state.active) {
+            const auto plan = biped::swingPlanBat(b.rig(), swing, state.strike, state.t, *state.bodyFrame);
+            r.require(prkos::math::length(plan.cop - bat.cop) < 2 * scale, "bat follows the hit test");
+        }
+        if (b.frame->swingContact) {
+            ++contacts;
+            const auto hips = b.frame->pose.root;
+            r.require(hips.x - back > 18 * scale, "weight shifts from the rear foot");
+            r.require(bat.grip.x - hips.x > 36 * scale && bat.tip.x - hips.x > 96 * scale,
+                      "hands and barrel reach in front of the body");
+            // Contact falls between frames. By the next sample the follow-through
+            // can already be lifting the barrel, especially at 30 Hz.
+            const auto& strike = state.strike;
+            const auto contact =
+                biped::swingPlanBat(b.rig(), swing, strike, strike.D + strike.Tc, *state.bodyFrame);
+            r.require(bat.cop.y < 560 - 105 * scale && std::abs(contact.b.y - contact.knob.y) < 5 * scale,
+                      "forward swing stays level above the belt");
+        }
+    }
+    r.require(contacts == 1, "one two-handed strike");
+    r.require(lowTip > 170 && highTip - lowTip > 20, "raised barrel moves while waiting");
+    r.require(front - rear > 2 * scale, "weight shifts with the ready motion");
+    r.require(rearStep && leadStep, "return to idle takes two steps");
+}
+
+void runningSwingCase(Rules& r, int hz, bool left) {
+    Course course = flatCourse();
+    course.spawns.batters = {{1600, 559}};
+    const CourseMap map(course);
+    const Arena arena = map.arena();
+    const SessionTuning tuning;
+    const Kinds kinds;
+    Session s(arena, tuning, kinds.kinds, kinds.behaviours);
+    Inputs in(s.actions(), 1);
+    const auto& b = s.batter(0);
+    const auto& a = s.actions();
+    // Two full swings, then a tap. Walking between them cannot consume a turn.
+    for (int n = 0; n < 4; ++n) {
+        const bool walk = n == 1;
+        const int length = hz * 3 / 2;
+        int contacts = 0;
+        int supports = 0;
+        double rise = 0;
+        double rotation = 0;
+        for (int i = 0; i < length; ++i) {
+            s.step(1.0 / hz, in.frame(i, [&](int f, int, auto& v) {
+                value(v, left ? a.left : a.right) = 1;
+                value(v, a.walk) = walk ? 1 : 0;
+                value(v, a.swing) = f >= hz / 5 && f < (n == 3 ? hz / 3 : hz * 5 / 6) ? 1 : 0;
+            }));
+            const auto& swing = b.animator().swingState();
+            const double turn = b.drawnPose().yawDeg - b.frame->solved.yawDeg;
+            rotation = std::max(rotation, turn);
+            if (!walk && swing.phase == prkos::biped::SwingPhase::Strike && b.body.onGround) {
+                namespace bp = prkos::biped;
+                for (auto side : bp::sides) {
+                    const auto* step = b.animator().gaitFoot(side);
+                    if (!step) {
+                        continue;
+                    }
+                    const auto toe = b.drawnPose().points[bp::sided(bp::TipR, side)];
+                    const double scale = b.rig().unitsPerCm();
+                    if (!step->stance) {
+                        if (step->swingU < .04) {
+                            r.require((560 - toe.y) > 2 * scale, "toe lifts as the boot leaves its print");
+                        }
+                        continue;
+                    }
+                    const double lift = (step->footprint.y - toe.y) / scale;
+                    r.require(lift > -2, "turning boot stays above the floor");
+                    if (lift < 2) {
+                        const double planted = step->footprint.x + b.body.facing * 26.3 * scale;
+                        r.require(std::abs(toe.x - planted) < scale, "turn slid off the planted toe");
+                        supports += turn > 0 ? 1 : 0;
+                    }
+                }
+            }
+            if (swing.phase == prkos::biped::SwingPhase::Strike) {
+                rise = std::max(rise, 560 - b.body.position.y);
+            }
+            if (swing.active || swing.phase == prkos::biped::SwingPhase::Wind) {
+                r.require(turn == 0, "running turn stays between wind-up and active arc");
+            }
+            if (!walk && swing.active) {
+                namespace bp = prkos::biped;
+                const auto& pose = b.drawnPose();
+                const double scale = b.rig().unitsPerCm();
+                const auto& k = tuning.batter.swing;
+                const auto bat = *bp::swingBat(b.rig(), k, pose);
+                const auto plan = bp::swingPlanBat(b.rig(), k, swing.strike, swing.t, *swing.bodyFrame);
+                r.require(prkos::math::length(plan.cop - bat.cop) < 2 * scale,
+                          "running contact follows the plan");
+                if (swing.tw == 1) {
+                    const auto& hand = pose.bones[bp::HandL];
+                    const auto grip = bp::mirrored(b.rig().held(bp::Side::Right)->grip, bp::Side::Left);
+                    const auto actual = hand.start + prkos::math::rotate(hand.rotation, grip) * scale;
+                    r.require(prkos::math::length(actual - (bat.grip - bat.dir * (k.gap * scale))) <
+                                  1.5 * scale,
+                              "running strike keeps both hands on the handle");
+                }
+            }
+            if (b.frame->swingContact) {
+                ++contacts;
+                r.require(b.body.onGround, "land before the running hit");
+            }
+        }
+        r.require(contacts == 1, "one contact per running swing");
+        r.require(walk || supports >= 2, "turn has a supporting step");
+        r.require(walk ? rotation == 0 : rotation > 335, "turn only while running");
+        r.require(n == 2 ? rise > 7 : rise < 1, "running swings alternate pivot, leap, pivot at " +
+                                                    std::to_string(hz) + " Hz, step " + std::to_string(n));
+    }
+}
+
 int strikeablesRule() {
     Rules r;
+    for (int hz : {30, 60, 120, 144}) {
+        baseballCase(r, hz);
+        runningSwingCase(r, hz, hz == 30 || hz == 120);
+    }
+    // At 24 Hz the first contact can be well into the stance. At 165 Hz
+    // a frame can still catch the last push on the toe after landing.
+    runningSwingCase(r, 24, false);
+    runningSwingCase(r, 165, true);
     Course course = flatCourse();
     course.spawns.batters = {{400, 559}};
     course.spawns.seeds = {{{1500, 540}, "pod"}};

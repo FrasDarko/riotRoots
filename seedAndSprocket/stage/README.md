@@ -14,7 +14,8 @@ rules it shows are `play/`'s.
 `Cast::dress` writes into storage it keeps, so nothing is allocated per frame once the session has reached
 its size; the instances borrow the palettes until the next `dress`. The arena's unit (0, 0) lies at
 `originM` in the level; feet at unit (x, y) are drawn at `originM + (x, y) / 25` in the gameplay plane
-(depth 0), where the level's walkable line is, so they stand on the drawn ground. Without a GPU (a null
+(depth 0), where the level's walkable line is. During a pass, `dress` adds the interpolated depth
+to the Crawler and to the batter with her bat. Without a GPU (a null
 painter) nothing is uploaded and nothing is drawn.
 
 ```cpp

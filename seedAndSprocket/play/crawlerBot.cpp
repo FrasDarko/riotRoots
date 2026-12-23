@@ -72,6 +72,7 @@ void CrawlerBot::rebuild(const Dimensions& d) {
 }
 
 void CrawlerBot::place(const Arena& arena, Vec2 at) {
+    depth = {};
     const double crW = rig_.widthCm * 0.25;
     const double crRide = rig_.rideHeightCm * 0.25;
     const double x = prkos::math::clamp(at.x, crW / 2, arena.width - crW / 2);
@@ -137,6 +138,7 @@ void CrawlerBot::interpolate(double alpha) {
     using prkos::math::lerp;
     const auto& a = previous_;
     const auto& b = state.pose;
+    drawnDepthM_ = depth.drawn(alpha);
     drawn_ = b;
     drawn_.position = lerp(a.position, b.position, alpha);
     drawn_.seat = lerp(a.seat, b.seat, alpha);
@@ -169,6 +171,9 @@ void CrawlerBot::interpolate(double alpha) {
         const double end = std::atan2(to.contactNormal.y, to.contactNormal.x);
         const double angle = start + alpha * prkos::math::wrapPi(end - start);
         leg.contactNormal = {std::cos(angle), std::sin(angle)};
+    }
+    if (depth.stepping() && !drawn_.air) {
+        poseForPass(alpha);
     }
 }
 

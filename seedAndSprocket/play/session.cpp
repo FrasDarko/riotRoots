@@ -253,6 +253,15 @@ void Session::animateBatter(int index, double dt, double a) {
         return prkos::animator::SwingAim{b.meet.aimDeg, b.meet.delaySeconds};
     };
     prkos::animator::Overlay ov;
+    // Keep the same shoulder leading a right-handed swing in either
+    // direction. The usual turn toward the camera reverses that shoulder
+    // when facing left, pulling the lower hand off the handle.
+    if (b.body.facing < 0) {
+        const double turn = 1 - 2 * b.animator().swingState().w;
+        ov.cheat.pelvis *= turn;
+        ov.cheat.chest *= turn;
+        ov.cheat.head *= turn;
+    }
     ov.projection = T.batter.projection;
     ov.styleLevel = T.batter.styleLevel;
     ov.swing = si;
@@ -274,6 +283,7 @@ void Session::animateBatter(int index, double dt, double a) {
         b.body, b.blend,      T.batter.model, arena_->solid, dt, b.intent.move, arena_->solidCellsPerUnit,
         ov,     b.intent.walk};
     b.frame = &b.animator().update(in);
+    b.poseForPlay({.cheat = ov.cheat});
     bool struckNow = false;
     for (const biped::SwingEvent& e : b.frame->swingEvents) {
         if (e.kind == biped::SwingEvent::Kind::Strike) {
@@ -382,6 +392,9 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
         // A change of character, by the switch or by a tool between two frames: nothing pressed for the one
         // or the other before it counts after it, and the player who comes ends a companion's own decisions.
         if (who != drivenBefore_[s]) {
+            if (who && drivenBefore_[s]) {
+                changePlaces(*drivenBefore_[s], *who);
+            }
             for (const auto& changed : {drivenBefore_[s], who}) {
                 if (changed && has(*changed) && commandSource(*changed) == CommandSource::Player) {
                     dropPresses(*changed);
@@ -450,6 +463,7 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
             stepCrawler(c, STEP);
             crawlerButtons_[c].jumpPressed = false;
         }
+        stepDepth();
         seeds_.step(STEP, *arena_, events_);
         accumulator_ = std::max(0.0, accumulator_ - STEP);
         ++stepCount_;

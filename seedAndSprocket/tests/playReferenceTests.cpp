@@ -354,6 +354,8 @@ void sessionRun(reference::Check& check, const Json& run, int& hits, int& predic
         arena.spawns.crawlers = {reference::vec2(run["crawler"])};
     }
     SessionTuning tuning;
+    // The recorded pitch windows and seed trajectories use the prototype's contact keys.
+    tuning.batter.swing = prkos::biped::SwingTuning{};
     tuning.timing = timingOf(run["timing"]);
     const SeedBehaviours behaviours;
     SeedKinds kinds(behaviours);

@@ -20,6 +20,17 @@ std::span<const Slider<SwingSettings>> swingSettingsSliders() {
     return swingSliderTable;
 }
 
+prkos::biped::SwingTuning battingSwing() {
+    prkos::biped::SwingTuning swing;
+    // Reach through the pitch with the hips already turned. The barrel
+    // elevation levels it against the downward angle of the forward aim.
+    swing.keys.H.con1 = {23, 55, -10, 0, 15, 20, 32, 8, 6, 0, 2, -38, -22};
+    swing.keys.H.con2 = {9, 62, -5, 0, 16, 36, 29, 7, 15, 1, 2, -38, -22};
+    swing.keys.H.fin2 = {106, 28, 12, 90, 56, 74, 108, -7, 14, 4, -6, -34, -20};
+    swing.extensionGrip = -44;
+    return swing;
+}
+
 Batter::Batter(const prkos::biped::Body& rig, const BatterTuning& tuning, const Arena& arena, Vec2 at)
     : spawn(at), rig_(&rig), tuning_(&tuning),
       animator_(std::make_unique<prkos::animator::BipedAnimator>(
@@ -29,6 +40,11 @@ Batter::Batter(const prkos::biped::Body& rig, const BatterTuning& tuning, const 
 
 void Batter::place(const Arena& arena, Vec2 at) {
     // (the prototype's place and settleP: in the level, at rest, drawn where it is)
+    depth = {};
+    crossing.reset();
+    playPose_.reset();
+    runSwing_.reset();
+    leapNext_ = false;
     prkos::platformer::place(body, tuning_->model.params, levelOf(arena), at);
     blend.previousPosition = body.position;
     blend.previousVelocity = body.velocity;
@@ -70,6 +86,10 @@ prkos::biped::SwingInput Batter::swingInput(const CharacterButtons& b, const Tim
     in.chargeSeconds = S.chargeSeconds;
     in.speed = S.speed;
     in.waitSeconds = std::max(timing.waitSeconds, timing.waitMaxSeconds);
+    const int move = int(b.right) - int(b.left);
+    if (!crossing && body.onGround && !b.walk && move * body.velocity.x > tuning_->model.params.walkSpeed) {
+        in.setupSeconds = RunSwing::seconds;
+    }
     return in;
 }
 
@@ -83,7 +103,25 @@ void Batter::fixedStep(const prkos::platformer::Intent& in, const prkos::platfor
     prkos::platformer::Intent once = in;
     once.jumpPressed = pendingJump;
     once.aerialPressed = pendingAerial;
+    if (crossing) {
+        once.hopHeight = PassingDepth::hopMetres * unitsPerMetre;
+        once.jumpHeld = true;
+        once.move = 0;
+    } else if (runSwing_ && runSwing_->leap && !runSwing_->launched) {
+        // Push off once, after the first crossover step. The ordinary collision
+        // solver handles a low ceiling and the landing.
+        const auto& swing = animator().swingState();
+        if (swing.t >= swing.strike.D - RunSwing::seconds + .05) {
+            runSwing_->launched = true;
+            if (body.onGround && !pendingJump) {
+                once.hopHeight = .44 * unitsPerMetre;
+            }
+        }
+    }
     prkos::platformer::step(body, dt, once, level, tuning_->model, walkCycle);
+    if (body.onGround) {
+        crossing.reset();
+    }
     pendingJump = pendingAerial = false; // an edge counts once
     // (fell out of the level: back at its spawn)
     if (body.position.y > arena.height + 60) {

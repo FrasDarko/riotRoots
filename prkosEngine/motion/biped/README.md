@@ -75,8 +75,14 @@ landing `landing` once, then `gaitStart` (or the idle) with `landAt`'s absorptio
 
 Use `StyleTuning::actionLevel(slider)` for the `styleLevel` of `GaitInput`, `SlopeInput` and
 `SwingPoseInput`. The gait folds the recovering knee and the climb carries it into the first step.
-The swing shifts weight and opens the stance when standing. Its extra coil and follow-through fade
-to zero at the edges of the active arc, measured relative to the contact angle for the current aim.
+The standing swing keeps both boots grounded through the wind-up and any wait for a pitch.
+The hips rock while the wrists tip the barrel twice per weight shift. The held clock carries
+over into the strike so releasing midway through a cycle preserves the current pose.
+On release the batter lifts the lead knee, plants that foot before contact and pivots on the rear toe.
+A tap takes a smaller step than a full swing. The coil and the wrap around the shoulder fade to zero at the edges of the
+active arc. The contact keys set the reach and the barrel angle for both pose and prediction.
+An optional `SwingInput::setupSeconds` reserves time for a step or turn before the approach.
+The strike plan includes it in `D` alongside any additional wait for the pitch.
 
 What several generators share lives in `src/` (namespace `prkos::biped::detail`):
 

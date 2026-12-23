@@ -166,17 +166,23 @@ void findWall(Body& p, const Frame& f) {
 // where the character can stand.
 void startJump(Body& p, const Frame& f) {
     const Params& PL = f.PL;
+    const bool hop = f.intent.hopHeight > 0 && p.onGround && !p.climb && !p.slide && p.inputLockSeconds <= 0;
     const bool grounded = p.onGround || p.coyoteSeconds > 0;
-    if (p.jumpBufferSeconds > 0 && p.crouching && grounded &&
+    if ((hop || p.jumpBufferSeconds > 0) && p.crouching && grounded &&
         !boxHits(f.solid, p.position, PL.width, PL.height)) {
         p.crouching = false;
     }
-    if (!(p.jumpBufferSeconds > 0) || (p.crouching && grounded)) {
+    if ((!hop && !(p.jumpBufferSeconds > 0)) || (p.crouching && grounded)) {
         return;
     }
     if (grounded) {
-        p.jump = f.model.jumpCurves.start(JumpKind::Jump);
-        p.velocity.y = 0;
+        if (hop) {
+            p.jump.reset();
+            p.velocity = {f.inp == 0 ? 0. : p.velocity.x, -std::sqrt(2 * PL.gravity * f.intent.hopHeight)};
+        } else {
+            p.jump = f.model.jumpCurves.start(JumpKind::Jump);
+            p.velocity.y = 0;
+        }
         p.jumpsMade = 1;
         p.jumpBufferSeconds = 0;
         p.coyoteSeconds = 0;

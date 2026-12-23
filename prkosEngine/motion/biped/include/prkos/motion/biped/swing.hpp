@@ -4,7 +4,7 @@
 /// @details The generators (idle, gait, air) move the body; this layer swings the held thing on top of
 /// their pose - after the style layer, whose springs (4-7 Hz) would drag a 0.2 s swing behind them. It owns
 /// the trunk's turn, the arms, the head's aim and, on the ground, the pelvis's turn (the legs reach the
-/// generator's ankles again by IK); its weight `w` fades it in and out, so nothing snaps. The thing is the
+/// planted feet or the standing stride by IK). Its weight `w` fades it in and out. The thing is the
 /// attachment of the right hand (`Body::heldIndex(Side::Right)`); the numbers are the bat's (a batter's,
 /// measured), so a lighter or heavier thing swings the same.
 ///
@@ -119,6 +119,7 @@ struct SwingInput {
     /// s the strike a release starts waits at its load first: the caller's timing (up to `waitSeconds`).
     double delaySeconds = 0;
     std::optional<double> waitSeconds{}; ///< The most `delaySeconds` counts; unset: `SwingTuning::wait`.
+    double setupSeconds = 0; ///< Time for a preparatory step or turn, in addition to the pitch wait.
 };
 
 /// @brief A strike: its keys (from the load `L`, to contact `C`, to the finish `F`), its times and speed
@@ -197,9 +198,10 @@ struct SwingState {
     double tw = 0;    ///< The left hand's share on the handle, 0..1.
     double aim = -15; ///< The aim followed by a spring while winding up (deg).
     double aimV = 0;
-    double t = 0;      ///< s into the wind-up or the strike.
-    bool held = false; ///< The key as of the last frame.
-    double buf = 0;    ///< s a press is remembered for (a press during a strike starts the next wind-up).
+    double t = 0;           ///< s into the wind-up or the strike.
+    double windSeconds = 0; ///< Held time at release, to carry the ready motion through the transition.
+    bool held = false;      ///< The key as of the last frame.
+    double buf = 0; ///< s a press is remembered for (a press during a strike starts the next wind-up).
     std::optional<SwingQuantities> Q{}; ///< The quantities now; unset until the first wind-up.
     SwingQuantities Q0{};               ///< The quantities the wind-up started from.
     double frame = -15;                 ///< The aim the quantities are in (deg).
@@ -211,6 +213,7 @@ struct SwingState {
     double tOut = 0;               ///< s the overlay takes out (0: `SwingTuning::cancel`).
     std::optional<double> airK{};  ///< The share in the air, followed over 0.1 s.
     std::optional<double> movK{};  ///< The share moving, likewise.
+    double stride = 0; ///< Progress of the lead foot from gathered to planted, held through recovery.
     SwingArmMemory prev{};
     std::optional<SwingFrame> bodyFrame{}; ///< The body's frame as of the last `swingPose`.
     std::optional<SwingDrawn> drawn{};     ///< What the last `swingPose` drew; unset when it drew nothing.
@@ -241,8 +244,8 @@ struct SwingPoseInput {
 };
 
 /// @brief The base pose with the swing on top: the weight, the pelvis's and the trunk's turn, the head's
-/// aim, the arms holding the handle (the left free, or on it by the two-hand share), the legs back on the
-/// generator's ankles, the grip turned. Returns `base` unchanged while the overlay's weight is 0.
+/// aim, the arms holding the handle (the left free, or on it by the two-hand share), the stride and toe
+/// pivot when standing, the grip turned. Returns `base` unchanged while the overlay's weight is 0.
 /// @pre The right hand holds something (`Body::held(Side::Right)`).
 Pose swingPose(const Body& body, const Tuning& tuning, const SwingTuning& swing, SwingState& state,
                const Pose& base, const SwingPoseInput& input);

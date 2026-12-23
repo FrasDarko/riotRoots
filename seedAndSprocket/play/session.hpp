@@ -241,6 +241,9 @@ private:
     void askPrograms();
     /// @brief The character back at its spawn.
     void toSpawn(CharacterRef who);
+    bool overlap(const Batter& b, const CrawlerBot& c) const;
+    void changePlaces(CharacterRef before, CharacterRef after);
+    void stepDepth();
     void animateBatter(int index, double dt, double alpha);
     MeetWorld meetWorld(const Batter& b) const;
 

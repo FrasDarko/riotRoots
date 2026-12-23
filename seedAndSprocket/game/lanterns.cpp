@@ -43,9 +43,10 @@ void Lanterns::gather(const play::Session& session, int carrier, const stage::Ca
     const int shown = cast.batterInstance(carrier);
     if (shown >= 0 && session.batter(carrier).frame) {
         // the middle of her left hand, in the session's units, drawn rise x its depth higher
-        const auto& hand = session.batter(carrier).frame->solved.bones[prkos::biped::HandL];
+        const auto& batter = session.batter(carrier);
+        const auto& hand = batter.drawnPose().bones[prkos::biped::HandL];
         const prkos::math::Vec3 middle = (hand.start + hand.end) * .5;
-        const double depthM = middle.z / play::unitsPerMetre;
+        const double depthM = middle.z / play::unitsPerMetre + batter.depth.drawn(batter.blend.alpha);
         out.push_back({.position = {originM.x + middle.x / play::unitsPerMetre,
                                     originM.y + middle.y / play::unitsPerMetre - rise * depthM + belowHandM},
                        .reachM = carriedReachM,

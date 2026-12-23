@@ -25,13 +25,22 @@ void Cast::dress(const play::Session& session, prkos::WorldPoint originM, const 
             const play::Batter& batter = session.batter(i);
             if (batter.frame) {
                 batterInstances_[static_cast<std::size_t>(i)] = static_cast<int>(used_);
-                wardrobe_.dress(batter.rig(), batter.frame->solved, true, next());
+                Placement& placement = next();
+                wardrobe_.dress(batter.rig(), batter.drawnPose(), true, placement);
+                for (std::size_t part = 0; part < placement.count; ++part) {
+                    placement.drawn[part].depthM += batter.depth.drawn(batter.blend.alpha);
+                }
             }
         }
     }
     if (show.crawlers) {
         for (int i = 0; i < session.crawlerCount(); ++i) {
-            machines_.dress(session.crawler(i).drawnPose(), next());
+            Placement& placement = next();
+            const auto& crawler = session.crawler(i);
+            machines_.dress(crawler.drawnPose(), placement);
+            if (placement.count) {
+                placement.drawn[0].depthM += crawler.drawnDepthM();
+            }
         }
     }
     // The palettes of the seeds, one joint each: the pod turned by its spin about the axis away from the

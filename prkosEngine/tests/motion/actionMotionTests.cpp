@@ -180,8 +180,9 @@ struct Stroke {
     math::Vec3 planned{};
 };
 
-Stroke strike(double style, int hz, bool tap) {
+Stroke strike(double style, int hz, bool tap, double wait = 0) {
     Scene scene(style, 300);
+    scene.overlay.swing.delaySeconds = wait;
     const double scale = scene.body.unitsPerCm();
     const int press = hz / 2;
     const int release = press + (tap ? static_cast<int>(std::round(0.05 * hz)) : hz * 5 / 6);
@@ -191,6 +192,10 @@ Stroke strike(double style, int hz, bool tap) {
     double hit = 0;
     math::Vec3 last;
     Stroke result;
+    bool wrapped = false;
+    double peakHeel = 0;
+    bool plantedBeforeContact = false;
+    const bool fullStride = !tap && style >= .5;
     for (int i = 0; i < release + hz; ++i) {
         const auto& f = scene.step(hz, 0, false, i >= press && i < release);
         const auto& st = scene.actor.swingState();
@@ -198,8 +203,25 @@ Stroke strike(double style, int hz, bool tap) {
         const double speed = math::length(bat.tip - last) * hz / (100 * scale);
         last = bat.tip;
         if (i == release) {
-            result.width = (f.solved.points[biped::TipL].x - f.solved.points[biped::TipR].x) / scale;
             result.hip = f.pose.root.y / scale;
+            result.width = (f.solved.points[biped::TipL].x - f.solved.points[biped::TipR].x) / scale;
+        }
+        const auto height = [&](auto point) { return (560 - f.solved.points[point].y) / scale; };
+        if (style >= .5 && i >= press &&
+            (i <= release || (st.phase == biped::SwingPhase::Strike && st.t <= st.strike.D))) {
+            require(std::abs(height(biped::TipL)) < 3 && std::abs(height(biped::TipR)) < 3 &&
+                        height(biped::HeelL) < 4,
+                    run + " feet left the ground during the load");
+        }
+        if (i > release && !result.contact && !f.swingContact) {
+            peakHeel = std::max(peakHeel, height(biped::HeelL));
+            if (peakHeel > 18 && std::abs(height(biped::TipL)) < 4 && height(biped::HeelL) < 4) {
+                plantedBeforeContact = true;
+            }
+        }
+        if (fullStride && result.contact && st.w > .98 && bat.tip.x < f.pose.root.x - 25 * scale &&
+            bat.tip.y < f.solved.points[biped::HeadCentre].y) {
+            wrapped = true;
         }
         if (i >= release && !result.contact) {
             const auto v = bat.tip - bat.knob;
@@ -229,8 +251,19 @@ Stroke strike(double style, int hz, bool tap) {
         if (f.swingContact) {
             require(result.contact == 0 && f.swingContact->twoHanded != tap, "unexpected contact");
             result.contact = i;
+            if (style >= .5) {
+                require(peakHeel > (tap ? 5 : 18), run + " no knee lift after release");
+            }
+            if (fullStride) {
+                require(plantedBeforeContact, run + " stride landed late");
+                const auto lead = f.solved.points[biped::TipL];
+                const auto back = f.solved.points[biped::TipR];
+                require(lead.x - back.x > 36 * scale && std::abs(lead.y - 560) < 4 * scale,
+                        run + " lead foot was not planted across a wide stance");
+            }
         }
     }
+    require(!fullStride || wrapped, run + " barrel did not wrap behind the shoulder");
     require(result.contact > release && scene.actor.swingState().w == 0, "unfinished swing");
     require(hit > approach, run + " barrel speed peaked before the strike");
     return result;
@@ -295,6 +328,8 @@ int main() {
                         action.width < cartoon.width,
                     "style did not deepen and widen the load");
             if (hz == 60) {
+                const Stroke delayed = strike(.5, hz, false, .2);
+                require(delayed.contact == action.contact + 12, "step changed the wait for the pitch");
                 require(cartoon.barrel > measured.barrel + 10, "bat disappeared into the silhouette");
             }
             require(strike(0, hz, true).contact == strike(1, hz, true).contact, "tap timing changed");

@@ -209,6 +209,10 @@ Move BipedAnimator::move() const {
     return state_->mode;
 }
 
+const biped::GaitFoot* BipedAnimator::gaitFoot(biped::Side side) const {
+    return move() == Move::Gait ? &state_->gait.feet[biped::index(side)] : nullptr;
+}
+
 const biped::SwingState& BipedAnimator::swingState() const {
     return state_->swing;
 }

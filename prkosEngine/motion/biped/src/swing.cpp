@@ -246,6 +246,7 @@ SwingEvents swingUpdate(const SwingTuning& P, SwingState& st, const SwingInput& 
         }
         st.phase = SwingPhase::Wind;
         st.t = 0;
+        st.windSeconds = 0;
         st.c = 0;
         st.k = 0;
         st.buf = 0;
@@ -254,7 +255,9 @@ SwingEvents swingUpdate(const SwingTuning& P, SwingState& st, const SwingInput& 
     if (st.phase == SwingPhase::Wind) {
         st.t += dt;
         st.c = std::min(1.0, st.c + dt / chT);
-        st.k = std::min(1.0, st.k + dt / P.coil);
+        // Tuck the bat in before a moving turn, including on a quick second tap.
+        const double coil = inp.setupSeconds > 0 ? std::min(P.coil, .12) : P.coil;
+        st.k = std::min(1.0, st.k + dt / coil);
         const double twT = smoothstep((st.c - P.two[0]) / (P.two[1] - P.two[0]));
         st.tw += clamp(twT - st.tw, -dt / P.twoT, dt / P.twoT);
         st.frame = st.aim;
@@ -265,9 +268,10 @@ SwingEvents swingUpdate(const SwingTuning& P, SwingState& st, const SwingInput& 
             st.strike = *swingStrikePlan(P, st, spd);
             st.contactB = st.strike.C.b;
             const double wait = inp.waitSeconds ? *inp.waitSeconds : P.wait;
-            st.strike.D = clamp(inp.delaySeconds, 0, wait);
+            st.strike.D = std::max(0., inp.setupSeconds) + clamp(inp.delaySeconds, 0, wait);
             st.planPending = true;
             st.phase = SwingPhase::Strike;
+            st.windSeconds = st.t;
             st.t = 0;
             st.spin0 = st.strike.L.b;
             SwingEvent e;
@@ -291,7 +295,7 @@ SwingEvents swingUpdate(const SwingTuning& P, SwingState& st, const SwingInput& 
             ev.add(e);
         }
         st.Q = swingStrikeAt(P, sp, st.t);
-        st.active = st.Q->b - sp.C.b >= P.active[0] && st.Q->b - sp.C.b <= P.active[1];
+        st.active = st.t >= sp.D && st.Q->b - sp.C.b >= P.active[0] && st.Q->b - sp.C.b <= P.active[1];
         if (st.t >= tC + sp.Tf) {
             st.phase = SwingPhase::Off;
             st.active = false;
@@ -375,7 +379,7 @@ SwingBatPlan swingPlanBat(const Body& body, const SwingTuning& swing, const Stri
             math::madd(G, d, swing.cop * S),
             knob,
             d,
-            db >= swing.active[0] && db <= swing.active[1]};
+            tSeconds >= plan.D && db >= swing.active[0] && db <= swing.active[1]};
 }
 
 void swingGroundPlan(const Body& body, const SwingTuning& swing, StrikePlan& st, const SwingFrame& fr,

@@ -197,6 +197,10 @@ public:
     /// @return The current generator.
     Move move() const;
 
+    /// @return The distance-driven foot and its support point for a gait overlay.
+    /// Null outside the gait. Borrowed until the next update.
+    const biped::GaitFoot* gaitFoot(biped::Side side) const;
+
     /// @return The swing's state as the last `update` left it: its phase, weight, strike plan and the body's
     /// frame (`SwingState::bodyFrame`), for a game that plans or tests the strike itself
     /// (`biped::swingPlanBat`).

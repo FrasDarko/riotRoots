@@ -20,6 +20,7 @@
 #pragma once
 #include "play/controls.hpp"
 #include "play/course.hpp"
+#include "play/passing.hpp"
 #include "play/sliders.hpp"
 #include "prkos/math/oblique.hpp"
 #include "prkos/motion/crawler/crawler.hpp"
@@ -101,6 +102,10 @@ public:
                    const prkos::math::ObliqueProjection& projection);
     /// @brief Blend the last two ticks for the camera and the skin only.
     void interpolate(double alpha);
+    /// @return The visual depth offset of the entire machine, including its feet.
+    double drawnDepthM() const {
+        return drawnDepthM_;
+    }
     const prkos::crawler::Pose& drawnPose() const {
         return drawn_;
     }
@@ -112,9 +117,12 @@ public:
         return state.pose;
     }
     prkos::crawler::State state{};
+    PassingDepth depth; ///< Visual separation from the other character.
     prkos::math::Vec2 spawn{130, 559};
 
 private:
+    void poseForPass(double alpha);
+    double drawnDepthM_ = 0;
     prkos::crawler::Pose previous_;
     prkos::crawler::Pose drawn_;
     prkos::crawler::Dimensions dimensions_;
