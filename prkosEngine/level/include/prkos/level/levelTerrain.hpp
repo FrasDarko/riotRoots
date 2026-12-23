@@ -242,6 +242,10 @@ struct TerrainBrief {
     std::map<Id, std::map<std::string, double>> curveParameters;
     /// How the rock looks: Legacy for a terrain that was authored before OchreV1.
     TerrainLook look;
+    /// Render settings are excluded from pieceBrief, collision and the survey.
+    terrain::Finish finish{};
+    /// The original block stays in LevelDocument::source for a future reader.
+    bool unsupportedFinish{};
     bool operator==(const TerrainBrief&) const = default;
 
     /// @return The authored value of a parameter, or the generator's default.

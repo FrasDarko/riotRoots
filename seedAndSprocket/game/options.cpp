@@ -36,7 +36,8 @@ std::string featureNames() {
 std::string usage() {
     return "usage: seed-and-sprocket [level.json] [--detail quarter|half|full] [--focus x y widthM] "
            "[--frames N] "
-           "[--capture file.png] [--hidden] [--size W H] [--shadow-detail quarter|half|full] "
+           "[--capture file.png] [--capture-every seconds] [--hidden] [--size W H] [--shadow-detail "
+           "quarter|half|full] "
            "[--target-fps F] [--least-detail D] [--least-shadow-detail D] [--spawn x y] "
            "[--crawler-spawn x y] [--batters N] [--crawlers N] "
            "[--skin id] [--crawler-skin id] "
@@ -49,6 +50,8 @@ std::string usage() {
            "  --frames N    stop after N frames and print frame timings (no frame limit; play is held\n"
            "                to 120 frames a second)\n"
            "  --capture F   with --frames or --route: save the last frame as a PNG picture\n"
+           "  --capture-every S  with --route and --capture: write a numbered PNG every S seconds,\n"
+           "                starting at --capture-at or zero. Do not use for timing.\n"
            "  --capture-at S  with --route and --capture: the frame after S seconds instead\n"
            "  --detail D    paint the rock at a quarter, half or the full (default) resolution of the\n"
            "                screen\n"
@@ -284,6 +287,8 @@ Options parseOptions(int argc, char** argv) {
             }
         } else if (argument == "--without") {
             leaveOut(textAfter("--without", "a part's name", argc, argv, i), options.features);
+        } else if (argument == "--capture-every") {
+            options.captureEvery = numberAfter("--capture-every", argc, argv, i);
         } else if (argument == "--capture-at") {
             options.captureAt = numberAfter("--capture-at", argc, argv, i);
         } else if (argument == "--capture") {
@@ -302,6 +307,11 @@ Options parseOptions(int argc, char** argv) {
     }
     if (options.batters == 0 && options.crawlers == 0) {
         throw std::invalid_argument("--batters 0 --crawlers 0: nobody plays");
+    }
+    if (options.captureEvery && (options.capture.empty() || options.route.empty() ||
+                                 !(*options.captureEvery > 0) || !options.report.empty())) {
+        throw std::invalid_argument(
+            "--capture-every requires a positive interval, --capture and --route, without --report");
     }
     if (!options.capture.empty() && options.frames == 0 && options.route.empty()) {
         throw std::invalid_argument(

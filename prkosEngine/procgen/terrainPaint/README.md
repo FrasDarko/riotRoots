@@ -247,3 +247,49 @@ again, its masks as surfaces and the same openings at every scale; `terrain_ochr
 bytes in tiles); `terrain_ochre_peel_tests` (test `engine.terrain.ochre-peel`) the peeled rock (its profile, how
 much is bare, what a light, a palette, a seed and the tiles change); `terrain_paint_probe` paints a description or a golden case to a PNG
 (`--help` lists the options, `--ochre` builds a golden case again in the OchreV1 look).
+
+## Optional terrain detail
+
+A level may store `terrain.terrainDetail` version 1. Its controls, input limits and units are shared
+by the inspector and the level codec through `terrain/finishControls.hpp`. The identifiers and
+parameters of the old rock look retain their meaning. Unknown versions stay in the document while
+the painter shows the base rock. The level passes the finish and world origin to the assembled scene
+after generating the solids. Surface IDs come from the walk curves.
+
+The worker preparing a scene makes immutable plate charts and channels before painting any tiles.
+The unfolded plate uses distance along the front lip and signed distance from the fold. A stroke has
+one owner and continuation on both faces. Cells for the stones use a deterministic priority and a
+neighbour exclusion radius. The rock uses level coordinates in metres with positive Y down. A
+positive dip makes beds rise to the right. Extra spalls on the body use the union, distance and bevel path of
+the existing peels. On exposed ribs, `bedRelief.cpp` uses each boundary as a local frame for
+clipped spalls and tapering lenses. Two joint directions cut across the planes. The same
+procedural samples drive both relief and pigment. The drainage pass keeps two rows of flux, propagates only to lower rock, and
+indexes surviving paths in half-metre bins. An oversized grid or chart disables the affected pass
+and sets the limit flag in the inspector.
+
+The preparation key covers structural inputs. Material-only edits reuse the shared plan when
+possible. The renderer still replaces the affected generation of tiles. Its request ID protects
+publication, and the placement of an unchanged scene can move without generating another plan.
+Coverage, upload order, texture budgets and eviction use the existing terrain layer. An enabled
+finish has an 8 percent zoom band around the existing discrete resolution thresholds. Quality
+limits the finest features represented in a tile without changing the tile format.
+
+The geometry pass clips projected triangle strips against the rasterized prism owners. The same
+sections supply visible depth and the shadow lattice. Their spacing is fixed in metres. Only the
+fronts of exposed gallery ribs participate. Cave interiors, hole floors and deep walls keep their
+original profiles. The plate lip follows long planes between dominant fractures. The top and
+front intersect the same bevel. Chords replace shallow undulations of the lower outline within
+the inset budget. Thin cracks leave the adjacent planes intact. The front, sides and back share
+one cut outline in the painter's copy. Oblique cuts shape the face between the shoulder and
+the underside. A thin overlap needs a lower support with the same nonzero walk identifier.
+The shoulder retreats near contact maps, sampled at fixed positions on the original face.
+The source prisms used by collision and construction stay unchanged.
+
+The paint step combines colour, slopes, occlusion and bounded retreat in the existing surface.
+Legacy uses the brightness channel of its material rule. OchreV1 computes albedo in linear
+light and stores it in sRGB. With exposed bed fill enabled, material alpha interpolates
+between bed, ordinary rock and walk plate. The shared rim factor goes into the shading block.
+The fragment shader softens direct light steps and the distant sun shadow on those beds.
+The CPU picture uses the same fill. Local occlusion and cave light remain separate. The depth grid shows the projected depth field of the prisms. The engine draws
+textured quads, with no separate triangle mesh or per-feature draw. There are no new GPU maps.
+Temporary preview overrides never enter the level. See the terrain section of the Foundry guide.

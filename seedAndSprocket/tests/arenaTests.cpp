@@ -29,6 +29,7 @@
 #include "prkos/motion/platformer/step.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -313,6 +314,47 @@ void level(const fs::path& assets, const std::vector<std::string>& names) {
     }
 }
 
+// Replay the same button stream through two independently generated levels. Also compare the
+// complete walks and their partition, which are what the planting and ground-cover queries read.
+void detailReplay(const LoadedLevel& original, const play::SeedKinds& kinds,
+                  const play::SeedBehaviours& behaviours) {
+    auto document = original.document;
+    document.terrain->finish.enabled = !document.terrain->finish.enabled;
+    const LoadedLevel edited(std::move(document));
+    require(edited.ground->walks == original.ground->walks &&
+                edited.ground->rockWalkCount == original.ground->rockWalkCount &&
+                original.ground->rockWalkCount > 0,
+            "detail moved a planting surface");
+    const auto run = [&](const LoadedLevel& level) {
+        const arena::LevelArena arena(*level.ground, level.bounds);
+        play::SessionTuning tuning;
+        play::Session game(arena.arena(), tuning, kinds, behaviours,
+                           {.batters = 1, .crawlers = 1, .sources = 0, .experiment = true});
+        play::CharacterButtons keys;
+        for (auto kind : {play::CharacterKind::Batter, play::CharacterKind::Crawler}) {
+            game.commandBy({kind, 0}, play::CommandSource::Test, [&](const auto&) { return keys; });
+        }
+        bool jumped = false, landed = false;
+        std::vector<std::array<double, 5>> samples;
+        for (int tick = 0; tick < 480; tick++) {
+            keys.right = tick >= 90 && tick < 240;
+            keys.jumpPressed = tick == 125;
+            keys.jumpHeld = tick >= 125 && tick < 148;
+            game.step(1. / 120, {});
+            const auto& player = game.batter(0).body;
+            const auto crawler = game.crawler(0).drawnPose().position;
+            jumped |= tick >= 125 && !player.onGround;
+            landed |= jumped && player.onGround;
+            samples.push_back(
+                {player.position.x, player.position.y, crawler.x, crawler.y, player.onGround ? 1. : 0.});
+        }
+        require(landed && samples.front()[2] != samples.back()[2],
+                "the replay includes landing and Crawler motion");
+        return samples;
+    };
+    require(run(original) == run(edited), "terrain detail changed a step of play");
+}
+
 void session(const fs::path& assets, const std::string& name) {
     const LoadedLevel loaded(assets / "levels/examples" / (name + ".json"));
     const arena::LevelArena arena(*loaded.ground, loaded.bounds);
@@ -347,6 +389,7 @@ void session(const fs::path& assets, const std::string& name) {
                 ", " + std::to_string(arena.arena().spawns.batters[0].y) + ", arena " +
                 std::to_string(arena.arena().width) + " x " + std::to_string(arena.arena().height) + ")");
     require(session.batter(0).drawnPosition.x != startX, name + ": she moved when asked to");
+    detailReplay(loaded, kinds, behaviours);
     std::printf("  session on %s: she stood, then ran from x %.0f to %.0f units, y while standing between "
                 "%.1f and %.1f\n",
                 name.c_str(), startX, session.batter(0).drawnPosition.x, highest, lowest);

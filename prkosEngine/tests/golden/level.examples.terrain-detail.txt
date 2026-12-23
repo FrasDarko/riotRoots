@@ -1,0 +1,10 @@
+document count=18 hash=749d1aa6473e7f23
+terrain count=700 hash=fdf9349cf662bcb5
+terrain-ground count=35 hash=33dd89ae4f01d65d
+buildings count=8 hash=0cf5b94f6d3f779a
+building-supports count=6 hash=87956e0cc1ec1185
+building-windows count=0 hash=19f694925cc17b85
+built-ground count=58 hash=27490a192479c6f7
+building-mesh count=1526325 hash=1996f889d22dbcd9
+building-cut count=1953576 hash=82cb5a64d1b024f9
+building-contact count=92 hash=c8f9b75f6f860edf

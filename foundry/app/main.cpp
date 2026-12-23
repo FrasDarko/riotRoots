@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <optional>
 #include <string_view>
 
 namespace {
@@ -28,6 +29,7 @@ struct CaptureView {
     prkos::WorldPoint center{};
     double widthM{}; ///< Positive after `--focus`; zero captures the interactive frame.
     bool vegetation{};
+    std::optional<prkos::terrain::paint::MaskView> rockMask{};
     bool diagnostics{}; ///< With the editor's guides.
 };
 
@@ -43,6 +45,7 @@ int run(const char* capturePath, bool trace, const char* filename, const Capture
     prkos::Camera camera;
     foundry::LevelEditor editor(filename, window.get(), graphics);
     editor.showContacts(contacts);
+    editor.showRockMask(captureView.rockMask);
     editor.showVegetation(captureView.vegetation);
     bool running = true;
     int settleFrames = 2;
@@ -127,6 +130,15 @@ int main(int argc, char** argv) {
             capture = argv[++i];
         } else if (option == "--open" && i + 1 < argc) {
             filename = argv[++i];
+        } else if (option == "--rock-mask" && i + 1 < argc) {
+            using Mask = prkos::terrain::paint::MaskView;
+            constexpr std::array<std::string_view, 7> names{"regions",   "hardness", "cracks", "runoff",
+                                                            "intensity", "grid",     "lod"};
+            const auto it = std::ranges::find(names, argv[++i]);
+            if (it == names.end()) {
+                return 2;
+            }
+            captureView.rockMask = Mask(int(Mask::Regions) + int(it - names.begin()));
         } else if (option == "--channel" && i + 1 < argc) {
             const std::array<std::string_view, 6> names{"lit", "silhouette", "albedo",
                                                         "uv",  "normal",     "grayscale"};
@@ -190,13 +202,14 @@ int main(int argc, char** argv) {
         } else if (option == "--hidden") {
             hidden = true; // with --capture: render and save a frame without showing a window
         } else {
-            std::fputs("Usage: foundry [--open level.json] [--focus x y widthM] "
-                       "[--view clean|diagnostic] "
-                       "[--channel lit|silhouette|albedo|uv|normal|grayscale] "
-                       "[--lamp x y] [--detail quarter|half|full] "
-                       "[--trace] [--contacts off|on|joints] "
-                       "[--vegetation] [--capture image.png] [--hidden]\n",
-                       stderr);
+            std::fputs(
+                "Usage: foundry [--open level.json] [--focus x y widthM] "
+                "[--view clean|diagnostic] [--rock-mask regions|hardness|cracks|runoff|intensity|grid|lod] "
+                "[--channel lit|silhouette|albedo|uv|normal|grayscale] "
+                "[--lamp x y] [--detail quarter|half|full] "
+                "[--trace] [--contacts off|on|joints] "
+                "[--vegetation] [--capture image.png] [--hidden]\n",
+                stderr);
             return 2;
         }
     }

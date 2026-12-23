@@ -4,6 +4,7 @@
 // happen and listed in README.md.
 #include "painterContact.hpp"
 #include "painterInternal.hpp"
+#include "surfaceGeometry.hpp"
 
 #include "prkos/procgen/terrain/core.hpp"
 
@@ -280,6 +281,13 @@ void paintMask(const ochre::Look& look, const Data& d, MaskView view, const ochr
         return;
     }
     case MaskView::Normal: // (written where the normal and the albedo are known)
+    case MaskView::Regions:
+    case MaskView::Hardness:
+    case MaskView::Fractures:
+    case MaskView::Runoff:
+    case MaskView::FinishIntensity:
+    case MaskView::DepthGrid:
+    case MaskView::TileLevel:
     case MaskView::Albedo:
         return;
     }
@@ -392,6 +400,13 @@ ShadowRay shadowRay(const std::array<double, 3>& light, const Projection& projec
     return {{sdx / sl, sdy / sl, lz / sl}, BIAS, REACH};
 }
 
+// The light scattered by exposed sandstone softens the distant cast shadow.
+static double bedFill(const Data& d) {
+    return d.ochre && d.plan && d.finish.paintsRock() && d.finish.strata.enabled
+               ? .602 * d.finish.strength * d.finish.rockStrength.value_or(1)
+               : 0.;
+}
+
 Shading shading(const PreparedScene& prepared) {
     Shading s;
     const Data* data = prepared.data();
@@ -422,6 +437,8 @@ Shading shading(const PreparedScene& prepared) {
     s.toonSoft = d.toonSoft;
     s.material = d.material;
     s.ochre = d.ochre.has_value();
+    s.bedFill = bedFill(d);
+    s.rockRim = d.ochre ? toByte(255 * d.ochre->params().highlights) / 255. : 0;
     s.shadows = shadowRay(d.light, d.proj);
     s.nearest = d.zMin - d.reliefMax;
     s.zMin = d.zMin;
@@ -447,9 +464,9 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
     Buffers& b = context.buffers();
     const Material* MAT = view.mode == Mode::Material ? d.material : nullptr;
     // the OchreV1 look: its pigment instead of a material, or one of its masks (Mode::Mask)
-    const bool maskView = d.ochre && view.mode == Mode::Mask;
+    const bool maskView = view.mode == Mode::Mask && (d.ochre || (d.plan && view.mask >= MaskView::Regions));
     const ochre::Look* OC = d.ochre && (view.mode == Mode::Material || maskView) ? &*d.ochre : nullptr;
-    const bool lateMask = maskView && (view.mask == MaskView::Normal || view.mask == MaskView::Albedo);
+    const bool lateMask = maskView && view.mask >= MaskView::Normal;
     const int cw = std::max(1, static_cast<int>(jsm::round(view.worldWidth * S)));
     const int ch = std::max(1, static_cast<int>(jsm::round(view.worldHeight * S)));
     const size_t outSize = static_cast<size_t>(cw) * static_cast<size_t>(ch) * 4;
@@ -487,6 +504,10 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
     b.cover.reset(cw, ch);
     rasterise(d, b, Target{b.gb.data(), fw, fh, b.ax.data(), b.ay.data()}, S, fox, foy, &b.cover, mr, mr);
 
+    const ContactTile contacts(OC ? view.contact : nullptr, d, b, S, ox, oy, cw, ch);
+    if (view.mode != Mode::Parts)
+        sculpt(d, Target{b.gb.data(), fw, fh, b.ax.data(), b.ay.data()}, S, fox, foy, contacts);
+
     // shadow rays: screen motion per unit along the light; the ray depth decreases by lz per unit
     const double lx = d.light[0], ly = d.light[1], lz = d.light[2], ppx = d.proj.px, ppy = d.proj.py;
     double sdx = lx - ppx * lz, sdy = ly + ppy * lz;
@@ -503,6 +524,7 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
     // border, differently in every tile.
     // (without cast shadows the light's side needs no more margin than the others)
     const bool cast = picture && view.shadows;
+    const double scatter = OC ? bedFill(d) : 0;
     const double Ss = std::min(S, 2.0), M = cast ? REACH : 0, m = std::max({12.0, std::ceil(Rmax) + 4, 34.0});
     const double mDrip = MAT && MAT->dripAmount != 0 ? std::ceil(1.7 * MAT->dripLen) + 2 : 0;
     const double mx0 = std::max(sdx < -0.05 ? M : m, m), mx1 = std::max(sdx > 0.05 ? M : m, m),
@@ -514,6 +536,8 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
     const size_t NL = LL.size(), slw = static_cast<size_t>(lw);
     b.lo.assign(NL, Pixel{0, 0});
     rasterise(d, b, Target{b.lo.data(), lw, lh, nullptr, nullptr}, Ss, lox, loy, nullptr, 0, 0);
+    if (view.mode != Mode::Parts)
+        sculpt(d, Target{b.lo.data(), lw, lh, nullptr, nullptr}, Ss, lox, loy, contacts);
     const float NaN = std::numeric_limits<float>::quiet_NaN();
     b.zf.resize(NL);
     for (size_t i = 0; i < NL; i++) {
@@ -558,7 +582,7 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
         walkDistance(d, b, S, fox, foy, fw, fh);
     }
     const size_t ew = static_cast<size_t>(b.erosionLattice.w);
-    const bool peeling = d.peels && (OC || view.mode == Mode::Clay); // (its relief also in clay)
+    const bool peeling = d.peels && (OC || d.plan || view.mode == Mode::Clay); // (its relief also in clay)
     if (peeling) {
         peelField(d, b, S, fox, foy, fw, fh);
     }
@@ -802,7 +826,6 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                                       1};
     const double reliefScale = d.style.reliefScale;
     // what the buildings set into the rock left on it (an OchreV1 scene); nothing far from them
-    const ContactTile contacts(OC ? view.contact : nullptr, d, b, S, ox, oy, cw, ch);
     for (int y = 0; y < ch; y++) {
         const double wyp = oy + (y + 0.5) / S, fy = (wyp - loy) * Ss - 0.5;
         for (int x = 0; x < cw; x++) {
@@ -864,6 +887,43 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             const int matKind = kind == scene::KIND.DEEP ? scene::KIND.RECESS : kind;
             double nx = F.wall ? b.ax[j] : F.normal[0], ny = F.wall ? b.ay[j] : F.normal[1], nz = F.normal[2];
             const double ny0 = ny;
+            const bool reliefSurface =
+                d.plan && !broken && !loose && F.slot == 0 && view.mode != Mode::Parts && zFace > F.frontZ;
+            const bool cutTop =
+                d.plan && F.wall && ny0 < -.35 && (kind == scene::KIND.CAP || kind == scene::KIND.CAP_LOW) &&
+                d.finish.paintsPlate() &&
+                (d.finish.edge.enabled || d.finish.cracks.enabled || d.finish.fragments.enabled) && !loose &&
+                !broken && view.mode != Mode::Parts && ppy > .06;
+            double reliefOcclusion = 0;
+            if (reliefSurface || cutTop) {
+                const auto delta = [&](size_t neighbour) {
+                    if (b.gb[neighbour].face != b.gb[j].face)
+                        return 0.;
+                    return (b.gb[neighbour].z - zFace) * S;
+                };
+                const double gx = .5 * (delta(j + 1) - delta(j - 1)),
+                             gy = .5 * (delta(j + sfw) - delta(j - sfw));
+                if (cutTop) {
+                    if (gy < -.2 && b.gb[j + sfw].face == b.gb[j].face &&
+                        b.gb[j - sfw].face == b.gb[j].face && b.gb[j + 1].face == b.gb[j].face &&
+                        b.gb[j - 1].face == b.gb[j].face) {
+                        nx = gx;
+                        ny = gy;
+                        nz = 1 - ppx * gx + ppy * gy;
+                        const double norm = std::sqrt(nx * nx + ny * ny + nz * nz);
+                        nx /= norm;
+                        ny /= norm;
+                        nz /= norm;
+                    }
+                } else {
+                    // Only opposing slopes in a concave fold occlude ambient light.
+                    const double curvature = -(delta(j + 1) + delta(j - 1) + delta(j + sfw) + delta(j - sfw));
+                    reliefOcclusion = .47 * core::smoothstep(.06, 1.1, curvature);
+                    const double den = std::max(.25, 1 - ppx * gx + ppy * gy);
+                    nx += core::clamp(gx / den, -4., 4.) * nz;
+                    ny += core::clamp(gy / den, -4., 4.) * nz;
+                }
+            }
             if (code > 0 && b.dist[j] < code && !loose) { // the relief: n ~ (-dh/dx, -dh/dy, 1)
                 const double g = reliefSlope(
                     b.dist[j], code, std::min(static_cast<double>(code), RELIEF_HEIGHT) * reliefScale);
@@ -876,14 +936,19 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             double shV = 1, shS = 0;
             const bool volumeFace = code > 0 && d.volumeKind[static_cast<size_t>(kind)];
             if (volumeFace && !loose) { // the volume: front faces (relief code > 0) of a kind with a volume
-                if (SHG) {              // the shingles of that front face (step 2c)
+                if (SHG) {
                     shingleAt(b.shingles[kind], *SHG, wxp * rca + wyp * rsa, -wxp * rsa + wyp * rca, slu, slv,
                               lz, shg);
                     const double gx = shg[0] * rca - shg[1] * rsa, gy = shg[0] * rsa + shg[1] * rca;
-                    nx -= gx * nz;
-                    ny -= gy * nz;
-                    shV = shg[2];
-                    shS = shg[3];
+                    const bool layered =
+                        d.plan && d.finish.strata.enabled && d.finish.paintsRock() &&
+                        ((kind == scene::KIND.BODY && F.slot == 0) || exposedRib(d, F, wxp, wyp));
+                    const double original =
+                        layered ? 1 - .84 * d.finish.strength * d.finish.rockStrength.value_or(1) : 1;
+                    nx -= original * gx * nz;
+                    ny -= original * gy * nz;
+                    shV = core::lerp(1., shg[2], original);
+                    shS = shg[3] * original;
                 }
                 const KindField& vk = b.volume[kind];
                 if (vk.used) {
@@ -945,8 +1010,44 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                     ny -= gv * nz;
                 }
             }
+            const bool spall =
+                peeling && F.peels && b.peelPatch[j] && d.peels->patches[b.peelPatch[j] - 1].spall;
+            if (spall && (traces.any() || loose || broken)) {
+                bare = {};
+            }
             nx -= bare.slopeX * nz;
             ny -= bare.slopeY * nz;
+            const double walkFade = walking ? ochre::alongWalk(b.walkDist[j] / visual::unitsPerMetre) : 1;
+            const double exposure =
+                F.worn && OC && fresh == 0 ? tapValue(b.erosion, tapOf(b.erosionLattice, wxp, wyp), ew) : 0;
+            FinishSample finish;
+            if (d.plan && !loose && !broken && !traces.any() && view.mode != Mode::Parts) {
+                const double rel = F.slot == 0 ? 0 : zc - F.frontZ;
+                finish =
+                    finishAt(d, F, wxp - ppx * rel, wyp + ppy * rel, rel, b.dist[j] / visual::unitsPerMetre,
+                             -ny0, 1 / (S * visual::unitsPerMetre), exposure, walkFade);
+                if (spall) {
+                    const double k = bare.relief.cut;
+                    finish.tone = finish.tone * (1 - k) + k * (.12 + .36 * d.finish.spalling.tone);
+                    finish.mix *= 1 - k;
+                }
+                if (F.wall) {
+                    const double tx = nx;
+                    nx -= ny * finish.dx;
+                    ny += tx * finish.dx;
+                    nz -= finish.dy;
+                } else {
+                    nx += finish.dx * nz;
+                    ny += finish.dy * nz;
+                }
+                hAO *= 1 - std::max(reliefOcclusion, finish.occlusion);
+                if (!OC) {
+                    // Legacy materials store a brightness multiplier and look up colour on the GPU.
+                    const double tint =
+                        .2126 * finish.tint[0] + .7152 * finish.tint[1] + .0722 * finish.tint[2];
+                    shV *= core::lerp(1 + finish.tone, .6 + 1.35 * tint, finish.mix);
+                }
+            }
             const double nl0 = std::sqrt(nx * nx + ny * ny + nz * nz), nl = nl0 != 0 ? nl0 : 1;
             nx /= nl;
             ny /= nl;
@@ -981,10 +1082,13 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                     hSk *= caveSky;
                 }
             }
-            const double s = std::max(open ? 1 - caveSun
-                                           : std::max({shS, static_cast<double>(sampled(b.shs)),
-                                                       hdShade * hSk, 1 - caveSun}),
-                                      1 - sky),
+            const bool daylightBed =
+                scatter > 0 && !broken && !loose && !traces.any() && exposedRib(d, F, wxp, wyp);
+            const double castScale = daylightBed ? 1 - scatter : 1;
+            const double s = std::max(
+                             open ? 1 - caveSun
+                                  : std::max({shS, castScale * sampled(b.shs), hdShade * hSk, 1 - caveSun}),
+                             1 - sky),
                          oc = (open ? 1 : static_cast<double>(sampled(b.ao))) * hAO * caveSky * sky;
             const double tn = F.tone;
             double alpha = a / static_cast<double>(full);
@@ -1024,13 +1128,7 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                                         ? b.dist[j] / visual::unitsPerMetre
                                         : 1e9;
                 // the visual erosion of the body's front face: its strength here, 0 on the walk lines
-                double erosion = 0;
-                if (F.worn && fresh == 0) {
-                    erosion = tapValue(b.erosion, tapOf(b.erosionLattice, wxp, wyp), ew);
-                    if (walking) {
-                        erosion *= ochre::alongWalk(b.walkDist[j] / visual::unitsPerMetre);
-                    }
-                }
+                const double erosion = exposure * walkFade;
                 const bool worn = traces.any() || fresh > 0;
                 ochre::Masks mk = OC->masks(rx, ry, edge, part, detail, bare.relief, erosion);
                 if (worn && !walk) {
@@ -1087,11 +1185,98 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                     hHz = 0; // (a blind cavity is opaque: only a see-through opening shows what is behind)
                 }
             }
+            if (d.plan && !broken && !loose && !traces.any()) {
+                if (finish.retreat > 0) {
+                    const double cap = std::max(0., std::min(.12, .2 * F.thicknessM)) * visual::unitsPerMetre;
+                    wornZ = std::min(wornZ + finish.retreat * visual::unitsPerMetre, std::max(wornZ, cap));
+                }
+                if (OC) {
+                    const auto& f = d.finish;
+                    if (daylightBed) {
+                        const double blend = f.strength * f.rockStrength.value_or(1);
+                        const auto& palette = OC->palette();
+                        for (size_t channel = 0; channel < 3; channel++) {
+                            const double exposed = core::lerp(palette[PaletteRole::Body][channel],
+                                                              palette[PaletteRole::Light][channel], .43);
+                            alb[channel] = core::lerp(alb[channel], exposed, .67 * blend);
+                        }
+                        alb[0] *= 1 + .24 * blend;
+                        alb[1] *= 1 - .091 * blend;
+                        alb[2] *= 1 - .19 * blend;
+                        const double fill = (.84 + .364 * shS) * (1 + .26 * (1 - oc));
+                        shV *= core::lerp(1., fill * (1 + .43 * std::max(0., finish.tone - .38)), blend);
+                    }
+                    if (f.paintsPlate() && f.layers.enabled &&
+                        (kind == scene::KIND.CAP || kind == scene::KIND.CAP_LOW)) {
+                        const double blend = f.strength * f.plateStrength.value_or(1);
+                        const bool lower = kind == scene::KIND.CAP_LOW;
+                        if (lower)
+                            shV *= 1 + .11 * blend;
+                        else if (F.slot == 0) {
+                            // Carry highlights beyond the albedo's red limit in
+                            // the lighting factor to keep a warm bevel.
+                            shV *= 1 + .36 * std::max(0., finish.tone);
+                        }
+                        alb[0] *= 1 + (lower ? .325 : .016) * blend;
+                        alb[1] *= 1 - (lower ? .181 : .175) * blend;
+                        alb[2] *= 1 - (lower ? .41 : .321) * blend;
+                    }
+                    for (size_t channel = 0; channel < 3; channel++) {
+                        alb[channel] = core::clamp(
+                            core::lerp(alb[channel] * (1 + finish.tone), finish.tint[channel], finish.mix),
+                            0., 1.);
+                    }
+                }
+            }
             if (lateMask) { // the views of what the light falls on
                 const std::array<double, 3> n{nx, ny, nz};
                 for (size_t c = 0; c < 3; c++) {
                     maskColour[c] = view.mask == MaskView::Normal ? toByte((0.5 + 0.5 * n[c]) * 255)
                                                                   : ochre::toByte(alb[c]);
+                }
+                if (view.mask >= MaskView::Regions) {
+                    const bool plate = kind == scene::KIND.CAP || kind == scene::KIND.CAP_LOW;
+                    const bool protectedFace =
+                        broken || loose || traces.any() ||
+                        (!plate &&
+                         (F.slot != 0 || (kind != scene::KIND.BODY && !exposedRib(d, F, wxp, wyp))));
+                    const double edge = b.dist[j] < 1.2 / S ? 1 : 0;
+                    const auto grid = [&](double v) { return std::abs(v - 6 * jsm::round(v / 6)) < .55 / S; };
+                    const double amount = std::max({std::abs(finish.tone) * 2, finish.mix, finish.retreat * 9,
+                                                    std::abs(finish.dx), std::abs(finish.dy),
+                                                    reliefSurface ? (zFace - F.frontZ) * .4 : 0.,
+                                                    spall ? bare.relief.cut : 0.});
+                    const auto rgb = [&](double r, double g, double blue) {
+                        maskColour = {toByte(255 * r), toByte(255 * g), toByte(255 * blue)};
+                    };
+                    if (view.mask == MaskView::Regions) {
+                        if (protectedFace) {
+                            rgb(.62, .13, .09);
+                        } else if (plate) {
+                            rgb(.4 + finish.guard, F.wall ? .95 : .63, .18);
+                        } else {
+                            rgb(finish.guard, .48, .65);
+                        }
+                    } else if (view.mask == MaskView::Hardness) {
+                        rgb(finish.hardness, finish.hardness, finish.hardness);
+                    } else if (view.mask == MaskView::Fractures) {
+                        rgb(.09 + finish.crack * 2, .065 + finish.crack * 1.6, .04 + finish.crack);
+                    } else if (view.mask == MaskView::Runoff) {
+                        rgb(.04, .08 + finish.flow, .11 + finish.flow * 2);
+                    } else if (view.mask == MaskView::FinishIntensity) {
+                        rgb(amount, amount, amount);
+                    } else if (view.mask == MaskView::DepthGrid) {
+                        const double lines = grid(wxp) || grid(wyp - wornZ * ppy) ? .6 : .08;
+                        rgb(edge + lines * .46, edge + lines, edge + lines * .88);
+                    } else {
+                        const bool border = x == 0 || y == 0 || x == cw - 1 || y == ch - 1;
+                        const double level = core::clamp((std::log2(S) + 3) / 6, 0., 1.);
+                        if (border) {
+                            rgb(.94, .88, .62);
+                        } else {
+                            rgb(level, .45, 1 - level);
+                        }
+                    }
                 }
                 if (picture) {
                     std::uint8_t* o = picture->rgba.data() + pixel * 4;
@@ -1160,7 +1345,8 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                     sm[0] = ochre::toByte(alb[0]);
                     sm[1] = ochre::toByte(alb[1]);
                     sm[2] = ochre::toByte(alb[2]);
-                    sm[3] = toByte(rimK * 255);
+                    const bool walk = !lying && (kind == scene::KIND.CAP || kind == scene::KIND.CAP_LOW);
+                    sm[3] = scatter > 0 ? (daylightBed ? 0 : walk ? 255 : 128) : toByte(rimK * 255);
                     alpha *= 1 - hHz;
                 } else if (MAT) {
                     const ColourTerms t =
@@ -1184,7 +1370,7 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             }
             double dl = std::max(0.0, nx * lx + ny * ly + nz * lz);
             if (tnS != 0) {
-                dl = toon(dl);
+                dl = daylightBed ? core::lerp(toon(dl), dl, scatter) : toon(dl);
             }
             const double bv = bnc != 0 && ny > 0 ? bnc * ny * oc : 0;
             double rv = 0;

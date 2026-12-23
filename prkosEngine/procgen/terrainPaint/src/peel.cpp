@@ -167,12 +167,38 @@ struct Shape {
     double L, W;
     std::uint32_t seed;
 
+    // A convex polygon in the normalised frame of an authored spall. Its ordered half planes
+    // clip an elongated stone without any self intersections. Ordinary losses keep their old shape.
+    unsigned sides{};
+    static const auto& directions() {
+        static const auto normals = [] {
+            std::array<std::array<std::array<double, 2>, 9>, 5> table{};
+            for (unsigned n = 5; n <= 9; n++) {
+                for (unsigned i = 0; i < n; i++) {
+                    const double angle = 2 * jsm::PI * i / n;
+                    table[n - 5][i] = {2 * jsm::cos(angle), 2 * jsm::sin(angle)};
+                }
+            }
+            return table;
+        }();
+        return normals;
+    }
+
     /// Negative inside, 0 on the outline. Not a distance.
     double at(double px, double py) const {
         const double dx = px - x, dy = py - y;
         const double a = (dx * ex + dy * ey) / L, b = (dy * ex - dx * ey) / W;
         if (std::abs(a) > 0.7 || std::abs(b) > 1) {
             return 1;
+        }
+        if (sides) {
+            double value = -2;
+            for (unsigned i = 0; i < sides; i++) {
+                const auto& p = directions()[sides - 5][i];
+                const double r = .74 + .24 * visual::U(seed, int(i), 0, 843);
+                value = std::max(value, a * p[0] + b * p[1] - r);
+            }
+            return value;
         }
         const double u = 2 * a;
         const double v = 2 * b + 0.26 * (2 * N(seed, 3 * a, 0, Channels::bend) - 1) + 0.18 * u;
@@ -203,6 +229,7 @@ struct Loss {
     std::vector<Shape> islands;
     std::array<double, 4> box{}; ///< Metres.
 
+    bool spall{};
     bool inside(double x, double y) const {
         if (x < box[0] || x > box[2] || y < box[1] || y > box[3]) {
             return false;
@@ -227,13 +254,14 @@ double stepFor(const Loss& loss) {
 
 /// The loss of one accepted candidate, then its crumbs.
 void shape(int kind, std::uint32_t classSeed, std::int32_t cx, std::int32_t cy, double x, double y,
-           double degrees, std::vector<Loss>& out) {
+           double degrees, std::vector<Loss>& out, const Finish::Spalling* spall) {
     const Kind& K = KINDS[static_cast<std::size_t>(kind)];
     const auto R = [&](std::uint32_t k) { return visual::U(classSeed, cx, cy, k); };
     const std::uint32_t seed =
         mix32(mix32(classSeed ^ static_cast<std::uint32_t>(cx)) ^ static_cast<std::uint32_t>(cy));
     const double r = R(Channels::length);
-    const double L = lerp(K.lengthM[0], K.lengthM[1], r * r), W = L / lerp(1.5, 5, R(Channels::aspect));
+    const auto& lengths = spall ? spall->diameterM : K.lengthM;
+    const double L = lerp(lengths[0], lengths[1], r * r), W = L / lerp(1.5, 5, R(Channels::aspect));
     const auto loss = [&](const Shape& body, int as, double depth) {
         const double width = body.W;
         Loss l{as,
@@ -250,6 +278,16 @@ void shape(int kind, std::uint32_t classSeed, std::int32_t cx, std::int32_t cy, 
     };
     const Shape body{x, y, jsm::cos(radians(degrees)), jsm::sin(radians(degrees)), L, W, seed};
     Loss main = loss(body, kind, lerp(K.depthM[0], K.depthM[1], R(Channels::depth)));
+    if (spall) {
+        main.spall = true;
+        main.parts.front().sides = 5 + seed % 5;
+        main.depthM = lerp(spall->depthM[0], spall->depthM[1], R(Channels::depth));
+        main.sharpM = W * .5 * spall->bevel;
+        main.softM = 1.5 * main.sharpM;
+        main.bound();
+        out.push_back(std::move(main));
+        return;
+    }
     // one random number of the i-th detail
     const auto Q = [&](std::uint32_t i, std::uint32_t k) { return visual::U(mix32(seed ^ i), cx, cy, k); };
     const auto place = [&](double a, double b) {
@@ -320,12 +358,20 @@ std::vector<Loss> lossesOf(const Input& in, const Site& site, std::array<int, KI
         return all;
     }
     const std::uint32_t siteSeed = mix32(mix32(in.worldSeed ^ 0x50454C32u) ^ site.key);
-    const double limit = in.gain * in.amount / amountOfGain;
+    const bool spalls = in.finish && site.key == 1 && in.finish->spalling.density > 0;
     const double x0 = in.frame.xM(box[0]), x1 = in.frame.xM(box[2]), y0 = in.frame.yM(box[1]),
                  y1 = in.frame.yM(box[3]);
-    for (int kind = 0; kind < static_cast<int>(KINDS.size()); kind++) {
-        const double cell = KINDS[static_cast<std::size_t>(kind)].cellM;
-        const std::uint32_t seed = mix32(siteSeed ^ static_cast<std::uint32_t>(kind + 1));
+    for (int pass = 0; pass < int(KINDS.size()) + int(spalls); pass++) {
+        const bool extra = pass == int(KINDS.size());
+        const int kind = extra ? 1 : pass;
+        const double cell = extra ? .62 : KINDS[static_cast<size_t>(kind)].cellM;
+        const double limit = extra ? in.finish->spalling.density : in.gain * in.amount / amountOfGain;
+        if (limit <= 0) {
+            continue;
+        }
+        const std::uint32_t seed =
+            extra ? mix32(in.finish->seed ^ unsigned(in.finish->spalling.seed) ^ 0x335342u)
+                  : mix32(siteSeed ^ static_cast<std::uint32_t>(kind + 1));
         const int cx0 = static_cast<int>(std::floor(x0 / cell)),
                   cx1 = static_cast<int>(std::floor(x1 / cell));
         const int cy0 = static_cast<int>(std::floor(y0 / cell)),
@@ -367,11 +413,23 @@ std::vector<Loss> lossesOf(const Input& in, const Site& site, std::array<int, KI
                     at.hardness = visual::hardAt(in.noiseSeed, layered ? bed.bedHardness : 0.5, xm, ym);
                     const Crack crack = site.crack ? site.crack(x, y) : Crack{};
                     at.crackM = crack.distanceM;
+                    if (extra && in.geology) {
+                        if (std::min(at.holeM, at.plateM) < .085) {
+                            continue;
+                        }
+                        const auto [hard, boundary, tip] = in.geology(xm, ym);
+                        at.crackM = std::min(at.crackM, tip);
+                        at.hardness = hard;
+                        at.bedM = boundary;
+                    }
                     if (draw >= clamp(limit * likelihood(at) * cluster, 0, 1)) {
                         continue;
                     }
                     // along the layer, turned a third of the way to a crack right beside it
-                    const double slope = radians(layered ? bed.slopeDeg : 0);
+                    const double slope =
+                        radians(extra && in.finish->strata.enabled ? -in.finish->strata.dipDeg
+                                : layered                          ? bed.slopeDeg
+                                                                   : 0);
                     double ex = jsm::cos(slope), ey = jsm::sin(slope);
                     if (crack.distanceM < 0.08) {
                         const double sign = ex * crack.along[0] + ey * crack.along[1] < 0 ? -1 : 1;
@@ -381,7 +439,8 @@ std::vector<Loss> lossesOf(const Input& in, const Site& site, std::array<int, KI
                     const double degrees = jsm::atan2(ey, ex) * 180 / jsm::PI +
                                            lerp(-20, 20, visual::U(seed, cx, cy, Channels::turn));
                     Row& out = found[static_cast<std::size_t>(row)];
-                    shape(kind, seed, cx, cy, xm, ym, degrees, out.losses);
+                    shape(kind, seed, cx, cy, xm, ym, degrees, out.losses,
+                          extra ? &in.finish->spalling : nullptr);
                     out.kept++;
                 }
             }
@@ -525,6 +584,7 @@ Traced traceGroup(const std::vector<const Loss*>& group, const Site& site, const
         Patch p;
         p.site = site.key;
         p.kind = deepest->kind;
+        p.spall = deepest->spall;
         p.depthM = deepest->depthM;
         p.widthM = deepest->parts.front().W;
         p.sharpM = std::max(0.001, deepest->sharpM);
@@ -578,7 +638,7 @@ double likelihood(const Surroundings& at) {
 
 Field grow(const Input& input, std::span<const Site> sites) {
     Field field;
-    if (!(input.amount > 0) || !(input.gain > 0) || !input.bedding) {
+    if ((!(input.amount > 0) && !input.finish) || !(input.gain > 0) || !input.bedding) {
         return field;
     }
     for (const Site& site : sites) {

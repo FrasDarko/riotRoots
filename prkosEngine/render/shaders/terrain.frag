@@ -33,12 +33,12 @@ layout(set = 3, binding = 1, std140) uniform Shading { // prkos::paint::TerrainS
     vec4 light;   // Ambient, diffuse, shadow, bounce.
     vec4 sky;     // The sky's share of the ambient, its rim, the rim's power, toon steps.
     vec4 hole;    // Sky through a hole, its upward bias, the ambient it takes, the turn to its colour.
-    vec4 misc;    // Hole walls' grey, toon softness, 1 with a material (2: OchreV1, 3: its mask), cavity amount.
+    vec4 misc;    // Hole walls' grey, toon softness, 1 with a material (2: OchreV1, 3: its mask), cavity amount or rock rim.
     vec4 bounceColour, skyColour, holeColour; // Luma 1.
     vec4 red, gold, stainTint, cavityTint, satDust; // The material's colour rule.
     vec4 stainFade; // From, to; z: the ramp's domain (VMAX).
     vec4 shadowRay; // The shadows the rock casts (shadowMarch.frag); here unused.
-    vec4 depths;    // The nearest depth, the depth of the surface's zero, the shadow's reach.
+    vec4 depths;    // The nearest depth, the depth of the surface's zero, the shadow's reach, exposed bed fill.
     vec4 ramp[192]; // The material's ramp: 256 colours (0..255), r g b one after another.
 };
 layout(set = 3, binding = 2, std140) uniform Cut { // terrainCut.glsl
@@ -89,10 +89,20 @@ void main() {
     vec4 lampCast;
     latticeShadows(castShadow, lampShadow, latticeDepth, lattice, latticeSize.xy, positionM, z,
                    latticeSize.z != 0., sunCast, lampCast);
+    float scatter = 0.;
+    if (misc.z == 2. && depths.w > 0.) {
+        // Surface::material.a interpolates from exposed bed to rock to walk plate.
+        // Reduce only the distant cast. Local self-shadow, cave light and AO remain in l.
+        float bed = max(0., 1. - m.w * (255. / 128.));
+        float plate = max(0., (m.w * 255. - 128.) / 127.);
+        scatter = depths.w * bed;
+        sunCast *= 1. - scatter;
+        m.w = mix(misc.w, 1., plate);
+    }
     float shade = max(l.y, sunCast);
     float dl = max(dot(n, sun.xyz), 0.);
     if (sky.w != 0.) {
-        dl = toon(dl);
+        dl = mix(toon(dl), dl, scatter);
     }
     float bv = n.y > 0. ? light.w * n.y * oc : 0.;
     float rv = 0.;

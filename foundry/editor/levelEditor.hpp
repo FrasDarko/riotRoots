@@ -57,6 +57,11 @@ public:
     };
     /// @brief Choose what is shown. It never changes the level; On by default.
     void showContacts(ContactView view);
+    /// Set a temporary diagnostic view for a clean command-line capture.
+    void showRockMask(std::optional<prkos::terrain::paint::MaskView> mask) {
+        rockMask = mask;
+        dirtyCanvas = true;
+    }
     /// @brief Toggle the local preview. Always starts hidden, including levels planted for play.
     void showVegetation(bool on);
     /// @return Whether vegetation is requested for this window.
@@ -248,6 +253,13 @@ private:
     std::optional<prkos::terrain::paint::MaskView> rockMask;
     const char* lookEdit{}; ///< The edit of the Rock look section in terrainDraft, until it is committed.
     /// @brief The Rock look section of the Terrain tab (rockLook.cpp).
+    void inspectFinish(const prkos::TerrainBrief& shown);
+    std::optional<prkos::terrain::Finish> finishPreview(const prkos::LevelTerrain* terrain) const;
+    std::optional<prkos::terrain::Finish> quickFinish, shownFinish;
+    prkos::terrain::Process soloFinish{prkos::terrain::Process::Count};
+    bool originalRock{}, editingFinish{};
+    double lastFinishPreview{};
+    prkos::paint::TerrainLayerStats rockStats{};
     void inspectRockLook(const prkos::TerrainBrief& shown);
     /// @brief Paint the rock as rockMask, where the rock has masks.
     void maskRock();

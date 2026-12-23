@@ -1,4 +1,5 @@
 #include "prkos/level/levelDocument.hpp"
+#include "finishJson.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -165,6 +166,14 @@ TerrainBrief terrainFromJson(const Json& value) {
     if (value.contains("look")) {
         brief.look = lookFromJson(value.at("look"));
     }
+    if (value.contains("terrainDetail")) {
+        const auto& block = value.at("terrainDetail");
+        ensure(block.is_object() && block.at("version").is_number_integer(), "Invalid terrainDetail.version");
+        brief.unsupportedFinish = block.at("version") != 1;
+        if (!brief.unsupportedFinish) {
+            brief.finish = readFinish(block);
+        }
+    }
     return brief;
 }
 Json terrainToJson(const TerrainBrief& brief) {
@@ -193,6 +202,9 @@ Json terrainToJson(const TerrainBrief& brief) {
              {"groundY", brief.groundY},
              {"curves", std::move(curves)},
              {"parameters", std::move(parameters)}};
+    if (!brief.unsupportedFinish && brief.finish != terrain::Finish{}) {
+        out["terrainDetail"] = saveFinish(brief.finish);
+    }
     if (brief.look.isOchre()) {
         out["look"] = lookToJson(brief.look);
     }
@@ -982,9 +994,14 @@ LevelDocument LevelDocument::parse(std::string_view json) {
     if (raw.contains("terrain")) {
         const auto& record = raw.at("terrain");
         doc.terrain = terrainFromJson(record);
-        std::ranges::move(
-            unknownFields(record, {"seed", "groundY", "curves", "parameters", "look"}, "terrain."),
-            std::back_inserter(doc.preservedFields));
+        if (doc.terrain->unsupportedFinish) {
+            doc.preservedFields.emplace_back(
+                "terrain.terrainDetail (unsupported version, showing base rock)");
+        }
+        std::ranges::move(unknownFields(record,
+                                        {"seed", "groundY", "curves", "parameters", "look", "terrainDetail"},
+                                        "terrain."),
+                          std::back_inserter(doc.preservedFields));
     } else {
         doc.terrain = terrainFromRetiredWalks(raw);
     }

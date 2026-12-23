@@ -16,6 +16,10 @@ public:
     /// @param pixelsPerUnit The tile's scale; ox, oy its corner, w, h its size in pixels.
     ContactTile(const contact::Layer* layer, const PreparedScene::Data& data, PaintContext::Buffers& buffers,
                 double pixelsPerUnit, double ox, double oy, int w, int h);
+    /// Neighbourhood queries can reach beyond the current tile.
+    bool hasLayer() const {
+        return layer && !layer->blocks.empty();
+    }
     /// Whether any face of the tile has a map, whether anything loose lies in it.
     bool faces() const {
         return anyFace;

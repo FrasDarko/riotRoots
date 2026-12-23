@@ -40,6 +40,16 @@ constexpr int terrainTileLevel(double screen, Detail detail) {
     }
     return level;
 }
+/// Keep a finished tile through small zoom oscillations around the boundary between two levels.
+constexpr int heldTerrainTileLevel(double screen, Detail detail, std::optional<int> previous) {
+    constexpr double margin = 1.08;
+    const int level = terrainTileLevel(screen, detail);
+    if (previous && ((level > *previous && terrainTileLevel(screen / margin, detail) <= *previous) ||
+                     (level < *previous && terrainTileLevel(screen * margin, detail) >= *previous))) {
+        return *previous;
+    }
+    return level;
+}
 /// A terrain tile: so many pixels square, and so many bytes of textures (a surface's three maps, no mips).
 inline constexpr int terrainTilePixels = 256;
 inline constexpr std::size_t terrainTileBytes = std::size_t{terrainTilePixels} * terrainTilePixels * 16;

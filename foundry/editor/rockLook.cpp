@@ -50,8 +50,15 @@ constexpr MaskText maskTexts[] = {
     {"Peel height", "Grey: level. Darker: deeper, black at 4 cm. Lighter: an edge that lifts."},
     {"Normals", "Where the surface faces. Red: right. Green: down. Blue: towards the viewer."},
     {"Albedo", "The colours of the rock without any light."},
+    {"Surface regions", "Green plates and blue rock. Red marks protected material and pink marks edges."},
+    {"Hardness", "Light areas resist erosion."},
+    {"Fracture graph", "Crack coverage across the top and the front."},
+    {"Runoff paths", "Brighter channels carry more water."},
+    {"Detail intensity", "Combined change in colour, depth and slope."},
+    {"Depth grid", "Quarter-metre grid on the painted depth. White marks face edges."},
+    {"Tile LOD", "Fine tiles are redder. Pale lines mark their boundaries."},
 };
-static_assert(std::size(maskTexts) == size_t(MaskView::Albedo) + 1);
+static_assert(std::size(maskTexts) == size_t(MaskView::TileLevel) + 1);
 
 std::string capitalised(std::string_view name) {
     std::string text(name);
@@ -189,7 +196,9 @@ void LevelEditor::inspectRockLook(const prkos::TerrainBrief& shown) {
 
 void LevelEditor::maskRock() {
     const auto& terrain = session.terrain();
-    const bool masks = terrain && terrain->scene.visual.version == prkos::terrain::ochreVisualVersion;
+    const bool masks = terrain && !originalRock &&
+                       (terrain->scene.visual.version == prkos::terrain::ochreVisualVersion ||
+                        (rockMask && *rockMask >= MaskView::Regions && terrain->scene.finish.active()));
     const auto mask = masks ? rockMask : std::nullopt;
     terrainLayer->setMask(mask);
 }

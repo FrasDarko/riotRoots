@@ -117,6 +117,7 @@ sokrat::Cells cellsOf(const TileKey& key) {
 
 /// One terrain as the workers paint it. Immutable once published.
 struct Generation {
+    std::optional<terrain::Finish> preview;
     int id{};
     std::shared_ptr<const terrain::scene::Scene> scene;
     tp::PreparedScene prepared;
@@ -233,6 +234,8 @@ struct TerrainLayer::Impl {
     std::shared_ptr<const terrain::scene::Scene> pendingScene;
     std::shared_ptr<const terrain::contact::Layer> pendingContact;
     TerrainPlacement pendingPlacement;
+    std::optional<terrain::Finish> pendingPreview;
+    std::stop_source preparation;
     int pendingId = 0;
     bool pendingClear = false;
     std::shared_ptr<const Generation> current;
@@ -245,6 +248,7 @@ struct TerrainLayer::Impl {
 
     // ---- render thread only
     Detail detail = Detail::Full;
+    std::optional<int> finishLevel;
     int mask = noMask; ///< What tiles are painted as (TileKey::mask).
     int nextId = 1;
     int shownId = 0;                   ///< The id of the last show(); 0 before the first.
@@ -319,6 +323,8 @@ struct TerrainLayer::Impl {
                 const auto contact = std::move(pendingContact);
                 const TerrainPlacement placement = pendingPlacement;
                 const int id = pendingId;
+                const auto preview = pendingPreview;
+                const auto token = preparation.get_token();
                 pendingScene.reset();
                 pendingContact.reset();
                 pendingClear = false;
@@ -327,10 +333,12 @@ struct TerrainLayer::Impl {
                     current.reset();
                     continue;
                 }
-                if (current && current->scene == scene && current->placement == placement) {
+                if (current && current->scene == scene && current->preview == preview &&
+                    current->placement.unitsPerMetre == placement.unitsPerMetre) {
                     // the same rock: only what the buildings leave on it may have changed
                     auto next = std::make_shared<Generation>(*current);
                     next->id = id;
+                    next->placement = placement;
                     next->contact = contact;
                     next->follow(*current);
                     current = std::move(next);
@@ -353,8 +361,25 @@ struct TerrainLayer::Impl {
                 generation->id = generation->sceneId = id;
                 generation->scene = scene;
                 generation->contact = contact;
-                generation->prepared = tp::prepare(*scene, materialValue ? &*materialValue : nullptr,
-                                                   before ? &before->prepared : nullptr);
+                generation->preview = preview;
+                const auto prepare = [&](const terrain::Finish* finish) {
+                    return tp::prepare(*scene, materialValue ? &*materialValue : nullptr,
+                                       before ? &before->prepared : nullptr, finish, token);
+                };
+                try {
+                    generation->prepared = prepare(preview ? &*preview : nullptr);
+                } catch (const std::exception& error) {
+                    if (!(preview ? *preview : scene->finish).active()) {
+                        throw;
+                    }
+                    SDL_Log("Terrain detail unavailable, using base rock: %s", error.what());
+                    const terrain::Finish base{};
+                    generation->prepared = prepare(&base);
+                }
+                if (token.stop_requested()) {
+                    lock.lock();
+                    continue;
+                }
                 generation->shading =
                     std::make_shared<const TerrainShading>(terrainShading(generation->prepared));
                 generation->maskShading =
@@ -363,7 +388,7 @@ struct TerrainLayer::Impl {
                 generation->width = scene->world.width;
                 generation->height = scene->world.height;
                 lock.lock();
-                if (id > (current ? current->id : 0) && !pendingScene) {
+                if (id == pendingId && !stopping) {
                     current = std::move(generation);
                 }
                 continue;
@@ -906,8 +931,11 @@ TerrainShading terrainShading(const terrain::paint::PreparedScene& prepared, boo
     put(3, k.holeSky, k.holeUp, k.holeAmbient, k.holeCool);
     // misc.z: 1 with the material's colour rule, 2 for the albedo of the OchreV1 look and 3 for its masks, 0
     // in Clay
-    const double rule = k.ochre ? (mask ? 3 : 2) : k.material && !mask ? 1 : 0;
-    put(4, k.holeGrey, k.toonSoft, rule, k.material ? k.material->cavityAmount : 0);
+    const double rule = mask && (k.ochre || tp::finishStats(prepared).key) ? 3
+                        : k.ochre                                          ? 2
+                        : k.material && !mask                              ? 1
+                                                                           : 0;
+    put(4, k.holeGrey, k.toonSoft, rule, k.ochre ? k.rockRim : k.material ? k.material->cavityAmount : 0);
     colour(5, k.bounceColour);
     colour(6, k.skyColour);
     colour(7, k.holeColour);
@@ -922,7 +950,7 @@ TerrainShading terrainShading(const terrain::paint::PreparedScene& prepared, boo
                     shading.block.begin() + TerrainShading::rows * 4);
     }
     put(14, k.shadows.step[0], k.shadows.step[1], k.shadows.step[2], k.shadows.bias);
-    put(15, k.nearest, k.zMin, k.shadows.reach, 0);
+    put(15, k.nearest, k.zMin, k.shadows.reach, k.bedFill);
     return shading;
 }
 
@@ -953,15 +981,20 @@ TerrainLayer::~TerrainLayer() {
     {
         std::lock_guard lock(impl->mutex);
         impl->stopping = true;
+        impl->preparation.request_stop();
     }
     impl->wake.notify_all();
     impl->workers.clear(); // joins
 }
 
 void TerrainLayer::show(std::shared_ptr<const terrain::scene::Scene> scene, TerrainPlacement placement,
-                        std::shared_ptr<const terrain::contact::Layer> contact) {
+                        std::shared_ptr<const terrain::contact::Layer> contact,
+                        std::optional<terrain::Finish> preview) {
     {
         std::lock_guard lock(impl->mutex);
+        impl->preparation.request_stop();
+        impl->preparation = std::stop_source{};
+        impl->pendingPreview = preview;
         impl->pendingScene = std::move(scene);
         impl->pendingContact = std::move(contact);
         impl->pendingClear = !impl->pendingScene;
@@ -1468,6 +1501,7 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
     std::array<double, 4> seenCells{}; // the view in cells (cellsSeen)
     double cellPixels = 0;             // how wide a cell is on the screen
     if (g) {
+        stats.finish = tp::finishStats(g->prepared);
         m.keepResident(*g);
         seenCells = cellsSeen(*g, camera, viewport);
         cellPixels = cellUnits / g->placement.unitsPerMetre * camera.pixelsPerMeter(viewport);
@@ -1475,6 +1509,12 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
             m.lastUpdate ? std::chrono::duration<double>(start - *m.lastUpdate).count() : 0;
         m.speed.follow(seenCells, sinceLast);
         TileDemand own = m.demandOf(*g, camera, viewport, m.speed.speed(), sun);
+        if (stats.finish.key) {
+            own.level = heldTerrainTileLevel(own.pixelsPerUnit, own.detail, m.finishLevel);
+            m.finishLevel = own.level;
+        } else {
+            m.finishLevel.reset();
+        }
         m.led = !way.empty();
         if (m.led) {
             own.view.speed = {}; // (what it needs now; the rest follows from the way)

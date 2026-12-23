@@ -187,6 +187,8 @@ void LevelEditor::dropTerrainDraft() {
     terrainPreview.cancel();
     pendingTerrain = nullptr;
     lookEdit = nullptr;
+    editingFinish = false;
+    quickFinish.reset();
     dirtyCanvas = true;
 }
 
@@ -270,7 +272,10 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
     const auto layer =
         traces && traces->terrain == terrain && traces->contact ? traces->contact->layer : nullptr;
     const auto same = [](const auto& a, const auto& b) { return a == b || (a && b && *a == *b); };
-    if (terrainLayer && !waits && (terrain.get() != shownTerrain || !same(layer, shownLayer))) {
+    const auto finish = finishPreview(terrain.get());
+    if (terrainLayer && !waits &&
+        (terrain.get() != shownTerrain || !same(layer, shownLayer) || finish != shownFinish)) {
+        shownFinish = finish;
         shownTerrain = terrain.get();
         shownLayer = layer;
         std::shared_ptr<const prkos::terrain::scene::Scene> picture;
@@ -281,7 +286,7 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
             placement.unitsPerMetre = prkos::terrainUnitsPerMetre;
             placement.frontZ = terrain->frontZ;
         }
-        terrainLayer->show(std::move(picture), placement, layer);
+        terrainLayer->show(std::move(picture), placement, layer, finish);
         dirtyCanvas = true;
     }
     if (pendingTerrain && session.currentRevision() != pendingRevision) {
@@ -466,9 +471,10 @@ void LevelEditor::drawTerrain(SDL_Renderer* renderer, const prkos::Camera& camer
     }
     if (lit && terrainLayer) {
         maskRock();
-        terrainLayer->setDetail(detail);
+        terrainLayer->setDetail(quickFinish ? prkos::paint::Detail::Quarter : detail);
         // also without terrain, so that it reports itself complete
-        rockUploads += terrainLayer->prepare(camera, view).uploaded;
+        rockStats = terrainLayer->prepare(camera, view);
+        rockUploads += rockStats.uploaded;
         terrainPrepared = true;
     } else if (const auto& terrain = session.terrain(); !lit && terrain) {
         color(renderer, previewRock);
@@ -738,6 +744,7 @@ void LevelEditor::inspectTerrain() {
     }
 
     inspectRockLook(shown);
+    inspectFinish(shown);
 
     section("GROUND");
     ImGui::TextWrapped(

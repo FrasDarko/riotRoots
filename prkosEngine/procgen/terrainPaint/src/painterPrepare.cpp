@@ -2,6 +2,7 @@
 // `rasterize()` of src/render/gbuffer.js: which faces a prism has, which wall edges are visible, the
 // gradients of depth and normal across a wall, the rings whose edges round a front face.
 #include "painterInternal.hpp"
+#include "surfaceGeometry.hpp"
 
 #include "prkos/procgen/terrain/core.hpp"
 
@@ -51,6 +52,8 @@ std::uint32_t addFace(Data& d, const scene::Prism& p, int slot, int code,
     const bool wall = slot == FaceInfo::wallSlot;
     FaceInfo f;
     f.prism = p.id;
+    f.owner = static_cast<std::uint32_t>(d.prisms.size());
+    f.thicknessM = p.depth / visual::unitsPerMetre;
     f.slot = slot;
     f.kind = static_cast<std::uint8_t>(std::clamp(p.kind, 0, 7));
     f.code = static_cast<std::uint8_t>(code);
@@ -225,11 +228,13 @@ PreparedScene::PreparedScene(PreparedScene&&) noexcept = default;
 PreparedScene& PreparedScene::operator=(const PreparedScene&) = default;
 PreparedScene& PreparedScene::operator=(PreparedScene&&) noexcept = default;
 
-PreparedScene prepare(const scene::Scene& scene, const Material* material, const PreparedScene* previous) {
+PreparedScene prepare(const scene::Scene& scene, const Material* material, const PreparedScene* previous,
+                      const Finish* preview, std::stop_token stop) {
     auto data = std::make_shared<Data>();
     Data& d = *data;
     // (the OchreV1 look has a pigment of its own: no material, and the light colours stay the scene's)
     const bool ochre = scene.visual.version == ochreVisualVersion;
+    d.finish = preview ? *preview : scene.finish;
     d.material = ochre ? nullptr : material;
     material = d.material;
     d.proj = scene.proj;
@@ -269,7 +274,12 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material, const
 
     d.faces.push_back(FaceInfo{}); // 0 = no face
     const double px = d.proj.px, py = d.proj.py;
-    for (const scene::Prism& p : scene.prisms) {
+    if (d.finish.active()) {
+        prepareFinish(d, scene, previous ? previous->data() : nullptr, stop);
+    }
+    for (const scene::Prism& source : scene.prisms) {
+        scene::Prism clipped;
+        const auto& p = cutPlate(d, d.prisms.size(), source, clipped) ? clipped : source;
         PreparedPrism out;
         out.bbox = p.bbox;
         const int rc = reliefCode(p.relief);
@@ -308,7 +318,7 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material, const
         out.quadEnd = static_cast<std::uint32_t>(d.quads.size());
         // front face (OchreV1: rock can peel off the body, the plates on it and the galleries' back wall)
         const std::uint32_t front = addFace(d, p, 0, rc, p.normal);
-        if (ochre && rc > 0) {
+        if ((ochre || (d.finish.active() && d.finish.spalling.enabled)) && rc > 0) {
             d.faces[front].peels = p.kind == scene::KIND.BODY     ? FaceInfo::bodyPeels
                                    : p.kind == scene::KIND.RECESS ? FaceInfo::galleryPeels
                                                                   : 0;
@@ -342,8 +352,8 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material, const
             for (const Ring& r : p.front) {
                 bounds.push_back(r.size() > 200 ? core::simplifyRing(r, 0.4) : r);
             }
-            DistanceShape shape =
-                addDistanceShape(d, bounds, ochre ? std::max<double>(rc, EXPOSURE_REACH) : rc, 0, 0);
+            DistanceShape shape = addDistanceShape(
+                d, bounds, (ochre || d.finish.active()) ? std::max<double>(rc, EXPOSURE_REACH) : rc, 0, 0);
             shape.face = front;
             d.relief.push_back(shape);
         }
@@ -396,12 +406,18 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material, const
     if (ochre) {
         d.bedding = scene.bedding;
         d.ochre.emplace(scene.visual, scene.noiseSeed, d.bedding, scene.colours);
-        preparePeels(d, scene, previous ? previous->data() : nullptr);
+
         for (const Polyline& line : scene.walk) {
             for (size_t i = 0; i + 3 < line.size(); i += 2) {
                 d.walk.push_back({line[i], line[i + 1], line[i + 2], line[i + 3]});
             }
         }
+    }
+    if (!stop.stop_requested() && (ochre || (d.plan && d.finish.spalling.enabled))) {
+        preparePeels(d, scene, previous ? previous->data() : nullptr);
+    }
+    if (d.plan && d.finish.runoff.enabled && !stop.stop_requested()) {
+        planRunoff(d, scene, previous ? previous->data() : nullptr, stop);
     }
     return PreparedScene(std::move(data));
 }

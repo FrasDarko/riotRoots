@@ -127,6 +127,46 @@ void run(EditorDriver& d) {
                 "so are the palette, the reset and the slider");
     d.undo(1);
     requireThat(d.save().at("terrain") == opened, "and the switch, which brings the opened level back");
+
+    const auto [enableX, enableY] = find(d, "Terrain detail");
+    d.click(enableX, enableY);
+    const auto enabled = d.save().at("terrain");
+    requireThat(enabled.at("terrainDetail").at("enabled") == true, "details work on a legacy level");
+    const auto [veinsX, veinsY] = find(d, "B6  Mineral veins");
+    if (std::getenv("PRKOS_CAPTURE_TERRAIN_TOOLS")) {
+        d.editor->draw(*d.graphics, d.camera, d.viewport(), 1);
+        auto* panel = SDL_RenderReadPixels(d.graphics->drawTarget(), nullptr);
+        requireThat(panel &&
+                        SDL_SavePNG(panel, (d.level.parent_path() / "detail-inspector.png").string().c_str()),
+                    "the inspector is readable");
+        SDL_DestroySurface(panel);
+        SDL_RenderPresent(d.graphics->drawTarget());
+        d.editor->presented(1, false);
+    }
+    d.click(veinsX, veinsY);
+    requireThat(!d.save().at("terrain").at("terrainDetail").at("rock").at("veins").at("enabled").get<bool>(),
+                "a single checkbox edits its process");
+    d.undo(1);
+    const auto [strengthX, strengthY] = find(d, "Overall strength");
+    const auto start = SDL_GetTicksNS();
+    d.drag(strengthX, strengthY, strengthX - 40, strengthY);
+    const auto released = SDL_GetTicksNS();
+    const auto authored = d.save().at("terrain");
+    std::printf("Terrain detail drag %.2f ms, save and settle %.2f ms\n", double(released - start) / 1e6,
+                double(SDL_GetTicksNS() - released) / 1e6);
+    requireThat(authored.at("terrainDetail").at("strength") < 1 &&
+                    authored.at("terrainDetail").at("quality") == "balanced",
+                "a gesture saves the author value and keeps the full profile");
+    const auto [compareX, compareY] = find(d, "Compare original");
+    d.click(compareX, compareY);
+    requireThat(d.save().at("terrain") == authored, "comparison is private to the editor");
+    d.click(compareX, compareY);
+    d.undo(1);
+    requireThat(d.save().at("terrain") == enabled, "one undo restores the entire drag");
+    d.press(SDLK_Y, SDL_SCANCODE_Y);
+    requireThat(d.save().at("terrain") == authored, "redo restores the final strength");
+    d.undo(2);
+    requireThat(d.save().at("terrain") == opened, "undo leaves no new block on a legacy level");
 }
 
 /// Run `body` on another editor, opened on `level` in the window of `d`. An editor expects to be the only one

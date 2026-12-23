@@ -45,6 +45,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <vector>
 
 namespace prkos::terrain::paint {
@@ -73,10 +74,17 @@ enum class MaskView : std::uint8_t {
     /// The class of the peeled rock: crumbling, local, delamination (MASK_COLOURS 1..3); MASK_ROCK on rock
     /// that could peel, black elsewhere.
     PeelKind,
-    PeelDistance, ///< Grey: the signed distance to the outline of peeled rock, 0.1 m to either side.
-    PeelHeight,   ///< Grey: its height, 0.5 + height / 0.08 m (darker: deeper).
-    Normal,       ///< The normal the light falls on: 0.5 + n / 2, y down, z towards the viewer.
-    Albedo        ///< The albedo in sRGB, without light.
+    PeelDistance,    ///< Grey: the signed distance to the outline of peeled rock, 0.1 m to either side.
+    PeelHeight,      ///< Grey: its height, 0.5 + height / 0.08 m (darker: deeper).
+    Normal,          ///< The normal the light falls on: 0.5 + n / 2, y down, z towards the viewer.
+    Albedo,          ///< The albedo in sRGB, without light.
+    Regions,         ///< Front ownership and protected areas.
+    Hardness,        ///< Hardness before differential erosion.
+    Fractures,       ///< Width-filtered cracks.
+    Runoff,          ///< Downhill channels.
+    FinishIntensity, ///< Combined disturbance from depth, slopes and colour.
+    DepthGrid,       ///< Metric grid on the decorated depth. White lines show face boundaries.
+    TileLevel        ///< Tile resolution and boundaries.
 };
 /// @brief The fixed colours of the mask views (0..255): the four zones, then the four classes of opening.
 /// Rock outside any opening is MASK_ROCK in the views of the openings.
@@ -149,8 +157,9 @@ struct Surface {
     /// RGBA8, the colour rule's terms (ColourTerms; zero for Clay): warmth (255 = 1), stain (255 = 1),
     /// saturation (128 = 1) and the plate's tone (128 + 254 * tone). OchreV1 (Shading::ochre): the albedo
     /// in sRGB, the plate's tone in it, and the share of the rim light the face keeps (255 = all of it;
-    /// VisualParamsV2::highlights on the rock, all of it on the walk plates). Mode::Mask of such a scene: the
-    /// colour of the mask, to be shown as it is, and 255.
+    /// VisualParamsV2::highlights on the rock, all of it on the walk plates). With Shading::bedFill > 0 the
+    /// last byte interpolates between exposed bed (0), ordinary rock (128) and walk plate (255). The common
+    /// rock rim moves to Shading::rockRim. Mode::Mask holds the colour of the mask and 255.
     std::vector<std::uint8_t> material;
 };
 
@@ -188,7 +197,8 @@ struct Shading {
     /// are nearer than `nearest` (the scene's nearest depth, less the relief).
     ShadowRay shadows{};
     double nearest{};
-    double zMin{}; ///< The depth of a Surface's zero.
+    double zMin{};               ///< The depth of a Surface's zero.
+    double bedFill{}, rockRim{}; ///< OchreV1 diffuse fill on exposed beds and the rock's sky rim.
 };
 /// @brief Time spent in the steps of the last tile, in milliseconds.
 struct PaintStats {
@@ -227,7 +237,15 @@ private:
 /// @param previous The scene this one replaces, or null. When only colours or the light have changed, the
 /// peeled rock of the OchreV1 look is taken over from it instead of being traced again.
 PreparedScene prepare(const scene::Scene& scene, const Material* material,
-                      const PreparedScene* previous = nullptr);
+                      const PreparedScene* previous = nullptr, const Finish* preview = nullptr,
+                      std::stop_token stop = {});
+/// CPU plans retained alongside the existing tile cache. No extra GPU allocation.
+struct FinishStats {
+    std::uint64_t key{};
+    std::size_t bytes{}, charts{}, cracks{}, stones{}, channels{};
+    bool reused{}, limited{};
+};
+FinishStats finishStats(const PreparedScene& scene);
 
 /// @brief What the peeled rock of a prepared scene (OchreV1, peel.hpp) took.
 struct PeelStats {

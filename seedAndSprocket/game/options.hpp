@@ -67,6 +67,8 @@ struct Options {
     /// With a route: save the frame after so many simulated seconds instead. That frame takes longer than it
     /// does in play, so a route that takes a picture measures nothing.
     std::optional<double> captureAt;
+    /// Record a numbered PNG sequence during a route for visual inspection only.
+    std::optional<double> captureEvery;
     int width = 1280, height = 720;                           ///< The window's, in the units of the desktop.
     prkos::paint::Detail detail = prkos::paint::Detail::Full; ///< How finely images are made.
     prkos::paint::Detail shadowDetail = prkos::paint::Detail::Full; ///< And the sun's and the lamps' shadows.

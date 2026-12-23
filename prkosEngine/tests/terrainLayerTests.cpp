@@ -741,6 +741,46 @@ void run(SDL_GPUDevice* device, const std::string& assets) {
         stats = until(layer, close, "nothing", [&](const auto&) { return layer.complete(); });
         require(layer.quads().empty(), "Something is shown of a level that was taken away");
     }
+    { // Repeated visits, superseded previews, presentation-only motion and a malformed preview.
+        Painter painter;
+        TerrainLayer layer(device, assets, 3, painter.painter());
+        const Released released{painter};
+        layer.setPolicy({.resident = true, .showEarlier = false, .foresee = false, .trace = true});
+        const auto level = scene();
+        terrain::Finish finish;
+        finish.enabled = true;
+        const auto ready = [&] {
+            return until(layer, close, "the final detail revision", [&](const auto&) {
+                return layer.complete() && layer.covered() && layer.pace().open == 0;
+            });
+        };
+        layer.show(level, placement, nullptr, finish);
+        const auto expected = ready();
+        require(expected.finish.key != 0, "the surface plan is missing");
+        auto moved = placement;
+        moved.origin.x += .1;
+        const size_t painted = layer.pace().finished;
+        layer.show(level, moved, nullptr, finish);
+        require(ready().finish.key == expected.finish.key && layer.pace().finished == painted,
+                "placement repainted an unchanged surface");
+        for (int i = 1; i <= 20; i++) {
+            layer.show(nullptr, placement);
+            until(layer, close, "leave the zone", [&](const auto&) { return layer.complete(); });
+            for (unsigned seed : {11u, 27u, 417u}) {
+                finish.seed = seed;
+                layer.show(level, placement, nullptr, finish);
+            }
+            const auto stats = ready();
+            require(stats.finish.key == expected.finish.key &&
+                        stats.memory.resident == expected.memory.resident &&
+                        stats.memory.needed == expected.memory.needed &&
+                        stats.memory.surfaces <= (48 + 6) * terrainTileBytes && stats.coverage.outdated == 0,
+                    "superseded detail data survives leaving the level");
+        }
+        finish.runoff.stepM = 0;
+        layer.show(level, placement, nullptr, finish);
+        require(!ready().finish.key && !layer.quads().empty(), "invalid detail has no base fallback");
+    }
     { // no room for the whole terrain
         Painter painter;
         TerrainLayer layer(device, assets, 2, painter.painter());

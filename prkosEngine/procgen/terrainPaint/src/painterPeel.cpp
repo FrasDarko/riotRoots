@@ -1,6 +1,7 @@
 // The peeled rock of a scene (peel.hpp) for the painter: the surfaces it grows on, and which patch every
 // pixel of a tile lies in or beside.
 #include "painterInternal.hpp"
+#include "surfaceFinish.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -64,12 +65,50 @@ void preparePeels(Data& d, const scene::Scene& scene, const Data* previous) {
     if (!gallery.within.empty()) {
         sites.push_back(std::move(gallery));
     }
-    const peel::Input input{.worldSeed = scene.worldSeed,
-                            .noiseSeed = scene.noiseSeed,
-                            .amount = scene.visual.params.peel,
-                            .bedding = &d.bedding,
-                            .frame = {scene.visual.originM[0], scene.visual.originM[1]}};
-    if (!(input.amount > 0)) {
+    peel::Input input{.worldSeed = scene.worldSeed,
+                      .noiseSeed = scene.noiseSeed,
+                      .amount = scene.visual.params.peel,
+                      .bedding = &d.bedding,
+                      .frame = {scene.visual.originM[0], scene.visual.originM[1]}};
+    if (!d.ochre) {
+        input.amount = 0;
+    }
+    std::vector<std::array<double, 2>> tips;
+    if (d.plan && d.finish.spalling.enabled && d.finish.rockStrength.value_or(1) > 0) {
+        input.finish = &d.finish;
+        input.frame = d.plan->frame;
+        // Only the fractures that reach the lower rim can seed a loss on the rock below.
+        for (const auto& plate : d.plan->plates) {
+            for (const auto& stroke : plate.cracks) {
+                for (const double t : {0., 1.}) {
+                    const double s = stroke.x + t * stroke.dx, v = stroke.y + t * stroke.dy;
+                    const auto rim = std::ranges::lower_bound(plate.rim, s, {}, &RimPoint::s);
+                    if (s < 0 || rim == plate.rim.end() || v < 0 || v + .08 < rim->bottom - rim->top) {
+                        continue;
+                    }
+                    tips.push_back(
+                        {input.frame.originXM + plate.left + plate.step * (rim - plate.rim.begin()),
+                         input.frame.originYM + rim->bottom});
+                }
+            }
+        }
+        std::ranges::sort(tips);
+        input.geology = [&](double x, double y) {
+            const auto g = geologyAt(d.finish, d.plan->dip, x, y);
+            double tip = 1e9;
+            for (auto it = std::ranges::lower_bound(tips, x - .2, {}, [](const auto& p) { return p[0]; });
+                 it != tips.end() && (*it)[0] < x + .2; it++) {
+                tip = std::min(tip, std::hypot((*it)[0] - x, (*it)[1] - y));
+            }
+            const auto& wear = d.finish.erosion;
+            const double loss =
+                wear.enabled ? std::min(wear.limitM, wear.intensityM * jsm::pow(1 - g.hard, 1.4)) : 0;
+            return std::array{std::max(0., g.hard - 1.6 * loss),
+                              d.finish.strata.enabled ? std::abs(g.boundary) : 1e9, tip};
+        };
+        cracks ^= d.finishStats.key;
+    }
+    if (!(input.amount > 0) && !input.finish) {
         return;
     }
     d.peelsKey = peel::key(input, sites, cracks);
@@ -180,6 +219,14 @@ PeelPixel peelPixel(const Data& d, const PaintContext::Buffers& b, size_t j, dou
         out.relief.height += rough.height * out.relief.cut;
         gx += rough.slopeX * out.relief.cut;
         gy += rough.slopeY * out.relief.cut;
+    }
+    if (patch.spall) {
+        const double scale = d.finish.strength * d.finish.rockStrength.value_or(1);
+        gx *= scale;
+        gy *= scale;
+        out.relief.cut *= scale;
+        out.relief.height *= scale;
+        out.relief.lip *= scale;
     }
     const double g = std::sqrt(gx * gx + gy * gy), k = g > peel::maxSlope ? peel::maxSlope / g : 1;
     out.slopeX = gx * k;

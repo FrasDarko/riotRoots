@@ -180,6 +180,9 @@ Game::Game(const Options& requested)
                                                                 session.crawler(0).drawnPose().position.y}));
     }
     if (const auto& terrain = world.terrain()) {
+        if (terrain->brief.unsupportedFinish) {
+            SDL_Log("Unknown terrainDetail version. Showing base rock.");
+        }
         // the layer keeps the terrain alive through an aliasing pointer to its scene
         const prkos::paint::TerrainPlacement placement{.origin = {terrain->extent.left, terrain->extent.top},
                                                        .unitsPerMetre = prkos::terrainUnitsPerMetre,
@@ -232,11 +235,17 @@ bool Game::coverGround() {
         }
         if (const auto viewport = window.viewport(); prkos::platform::drawable(viewport)) {
             takeLight(camera.interpolated(1), viewport);
-            terrainLayer.prepare(camera.interpolated(1), viewport, look.shadowRay);
+            rock = terrainLayer.prepare(camera.interpolated(1), viewport, look.shadowRay);
         }
         const auto kept = terrainLayer.resident();
         const bool settled = kept.tiles > 0 && kept.ready + kept.failed == kept.tiles;
         if (terrainLayer.covered() || settled || kept.doesNotFit) {
+            if (const auto& stats = rock.finish; stats.key) {
+                SDL_Log(
+                    "Terrain detail: %zu plates, %zu fractures, %zu stones, %zu flow segments, %zu bytes%s",
+                    stats.charts, stats.cracks, stats.stones, stats.channels, stats.bytes,
+                    stats.limited ? " (limited)" : "");
+            }
             SDL_Log(
                 "Coarse rock ready in %.1f ms: %zu of %zu tiles at %.0f pixels per metre, at most %.1f MiB",
                 elapsedMs(), kept.ready, kept.tiles,
@@ -617,14 +626,23 @@ bool Game::draw(double alpha) {
     const bool finished = !world.terrain() || terrainLayer.complete();
     // a route's picture shows what was there at that moment, finished or not
     const bool wanted =
-        route ? !captured && simulatedSeconds >= options.captureAt.value_or(route->seconds())
-              : finished && options.frames > 0 && static_cast<int>(frameMs.size()) + 1 >= options.frames;
+        route
+            ? options.captureEvery
+                  ? simulatedSeconds >= options.captureAt.value_or(0) + captureNumber * *options.captureEvery
+                  : !captured && simulatedSeconds >= options.captureAt.value_or(route->seconds())
+            : finished && options.frames > 0 && static_cast<int>(frameMs.size()) + 1 >= options.frames;
     if (wanted && !options.capture.empty()) {
         captured = true;
         prkos::platform::SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(
             SDL_RenderReadPixels(renderer, nullptr));
         checkSdl(pixels != nullptr, "Read frame for capture");
-        checkSdl(SDL_SavePNG(pixels.get(), options.capture.string().c_str()), "Save capture");
+        auto path = options.capture;
+        if (options.captureEvery) {
+            char suffix[32];
+            std::snprintf(suffix, sizeof suffix, "-%04d.png", captureNumber++);
+            path.replace_filename(path.stem().string() + suffix);
+        }
+        checkSdl(SDL_SavePNG(pixels.get(), path.string().c_str()), "Save capture");
     }
     if (frameRate.shown && options.frames == 0 &&
         !route) { // a measurement's frames and captures stay as they were

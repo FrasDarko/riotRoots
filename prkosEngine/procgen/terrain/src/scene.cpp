@@ -478,6 +478,9 @@ Scene build(const Description& terrain, const Options& opts) {
         rings.insert(rings.end(), p.holes.begin(), p.holes.end());
         const bool added = add(PLATE_KIND[p.kind], p.z, p.depth, std::move(rings), std::nullopt, p.normal,
                                p.topY, p.relief, std::nullopt, {}, p.sortZ, p.shear);
+        if (added && p.surf >= 0 && static_cast<size_t>(p.surf) < terrain.visual.surfaceIds.size()) {
+            prisms.back().surfaceId = terrain.visual.surfaceIds[static_cast<size_t>(p.surf)];
+        }
         const double ta = TONE[p.kind] * toneK;
         if (truthy(ta) && added) {
             prisms.back().tone = jsm::round(toneOf(p) * ta * 1000) / 1000;

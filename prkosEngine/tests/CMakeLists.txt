@@ -51,6 +51,9 @@ prkos_engine_test_program(platform_tests platformTests.cpp LIBS prkos::buildings
 prkos_engine_test_program(window_tests windowTests.cpp LIBS prkos::buildings)
 prkos_engine_test_program(terrain_cut_tests terrainCutTests.cpp LIBS prkos::level)
 prkos_engine_test_program(terrain_contact_tests terrainContactTests.cpp INTERNAL LIBS prkos::level prkos::render)
+prkos_engine_test_program(terrain_finish_tests terrainFinishTests.cpp INTERNAL
+    LIBS prkos::level prkos::render nlohmann_json::nlohmann_json Threads::Threads)
+add_test(NAME engine.terrain.finish COMMAND terrain_finish_tests)
 prkos_engine_test_program(level_terrain_tests levelTerrainTests.cpp LIBS prkos::level Threads::Threads)
 prkos_engine_test_program(level_daylight_tests levelDaylightTests.cpp LIBS prkos::level)
 prkos_engine_test_program(level_buildings_tests levelBuildingsTests.cpp LIBS prkos::level)

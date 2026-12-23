@@ -166,6 +166,7 @@ private:
     prkos::paint::TerrainLayerStats rock; ///< Of the last drawn frame.
     prkos::paint::RenderStats drawn;      ///< Of drawing that frame.
     std::optional<Route> route;           ///< What leads the camera instead of the player.
+    int captureNumber{};                  ///< Next frame of an optional route sequence.
     bool captured = false;                ///< The route's picture is saved.
     RunReport routeReport{double(options.width) * options.height,
                           targetFrameMs}; ///< The frames of the route.

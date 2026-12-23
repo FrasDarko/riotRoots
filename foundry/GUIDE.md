@@ -388,6 +388,70 @@ when you let go.
 Rock generation runs on a background thread, and so does painting, tile by tile. The editor never
 waits for either. Until the new tiles are painted, the previous picture stays on screen.
 
+#### Terrain detail
+
+Open **File → Examples → Terrain detail**. Press **T** and scroll below **Rock look**. **Terrain detail**
+enables the finish on this terrain. Levels without this section keep their previous appearance. The
+walking lines, collision, planting ground and the shape used to cast buildings stay the same.
+
+**Detail seed** changes the decorative pattern independently of the shape seed. **Quality** chooses a
+filtering scale of 32, 64 or 128 samples per metre. The actual texture resolution also depends on zoom,
+the display detail setting and the tile budget. **Overall strength** at zero returns to the original
+surface. Under **Material strengths**, clear an inheritance box to multiply the effect on that material.
+
+Use the checkbox at the left of each row to enable a process. Expand the row for its main controls and
+**Advanced** for the remaining values. Distances are in metres and the dip angle is in degrees.
+
+| Walking plate | What to look for |
+| --- | --- |
+| A1 Edge erosion | Long planar edges interrupted where fractures reach the lip |
+| A2 Thin layers | Tapered sheets on the narrow face below the lip |
+| A3 Fractures | Branched lines continuing from the top around the fold |
+| A4 Embedded stones | Spaced polygonal inclusions in three size ranges |
+| A5 Sediment | Warm, softer patches in sheltered pits and around stones |
+
+| Rock | What to look for |
+| --- | --- |
+| B1 Sedimentary beds | Sloping ledges across the body and exposed ribs, continuous across tiles |
+| B2 Differential erosion | Softer material wearing back from exposed areas |
+| B3 Spalling | Fresh interiors with a bevel, joined to the existing peeling |
+| B4 Runoff | Channels that merge and fade on the way down to an opening |
+| B5 Inclusions | Hard or soft elongated patches aligned with the beds |
+| B6 Mineral veins | Broken, narrow streaks in one of five palettes |
+
+On a broad plate, **Shoulder depth** sets how far the sloping face cuts into the upper stone.
+The local thickness limits the cut. Where the same walk has a lower plate, **A2** can carry a
+thin flake over it. Only major fractures remove material from the outline. On exposed ribs,
+**B1** supplies the bedding planes and cross joints. **B3** and **B5** have separate seed offsets
+for the spalls and lenses. Changing those offsets preserves the dip and spacing of the beds.
+Use this view from the repository root to inspect the sandstone next to the inset room.
+
+```sh
+build/release/bin/foundry --open assets/levels/examples/terrain-detail.json --focus 43.15 1.72 15.5 --detail full --view clean
+```
+
+**Solo** shows the effect of just that row. **All** leaves solo mode. **Compare original** temporarily
+hides the finish. **Tile diagnostics** shows the regions, hardness, fractures, channels, intensity, depth
+grid or tile level. **Reset preview** clears those views. These choices do not change the file. The
+temporary preview during a slider drag uses quarter resolution. Release for the full result. One **Ctrl+Z**
+undoes the drag and **Ctrl+Shift+Z** restores it.
+
+Use **Save As** to save a copy. The game reads the same JSON directly. It reconstructs the final surface
+from the saved settings, even if a temporary preview was on screen. For the example, use the commands
+below from the repository root. The two widths account for the game's 16 by 10 reference view at this
+window size. Use the same path for both commands when checking an edited copy.
+
+```sh
+level=assets/levels/examples/terrain-detail.json
+build/release/bin/foundry --open "$level" --focus 42 -17 14 --capture build/editor.png
+build/release/bin/seed-and-sprocket "$level" --size 1200 720 --focus 42 -17 13.44 --day 0 --no-lamps --frames 60 --sync --capture build/game.png
+build/release/bin/seed-and-sprocket "$level" --size 960 540 --focus 42 -17 14 --day 0 --no-lamps --route turn20 --require-cover --report build/turn.csv
+```
+
+For a diagnostic capture, add `--rock-mask regions`, `hardness`, `cracks`, `runoff`, `intensity`, `grid`
+or `lod` to the Foundry command. For a numbered sequence of the camera trip, replace `--report build/turn.csv`
+with `--capture build/turn.png --capture-every 0.1`. Reading back pictures affects frame times.
+
 ### View
 
 The **View** section at the top of the **Display** tab sets how the whole level is seen, rock and

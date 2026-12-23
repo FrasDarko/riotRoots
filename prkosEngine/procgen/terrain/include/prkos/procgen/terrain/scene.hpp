@@ -37,6 +37,7 @@
 /// @endcode
 #pragma once
 #include "prkos/procgen/terrain/description.hpp"
+#include "prkos/procgen/terrain/finish.hpp"
 #include "prkos/procgen/terrain/palette.hpp"
 #include "prkos/procgen/terrain/visualField.hpp"
 
@@ -307,6 +308,8 @@ struct Floor {
 
 /// @brief One prism of the scene.
 struct Prism {
+    /// Source curve of a cap. Only used for stable decorative seeds.
+    std::uint64_t surfaceId{};
     int id{};       ///< Index in the order the prisms were created (before sorting): a stable identity.
     int kind{};     ///< One of KIND.
     double z{};     ///< Depth of the front face.
@@ -457,6 +460,9 @@ struct Scene {
     /// OchreV1: the walk lines (Walkable::lines), where the visual erosion of the body's front face is 0.
     /// Empty in Legacy.
     std::vector<Polyline> walk;
+    /// Optional render-only finish in the assembled level frame, including on Legacy rock.
+    Finish finish{};
+    visual::WorldFrame finishFrame{};
 };
 
 /// @brief Options of scene::build. Every member starts at the reference's default.

@@ -201,6 +201,7 @@ struct TerrainWaypoint {
 
 /// @brief What the last prepare() did.
 struct TerrainLayerStats {
+    terrain::paint::FinishStats finish{}; ///< Optional surface preparation for the displayed generation.
     size_t visible{};           ///< Tiles that cover the view at the chosen resolution, with those that cast
                                 ///< shadows into it.
     size_t missing{};           ///< Of those, still being painted (others stand in for those in view).
@@ -292,8 +293,10 @@ public:
     /// are painted.
     /// @param scene The scene to paint; null shows nothing.
     /// @param contact What buildings leave on this scene, or null: nothing.
+    /// @param preview Optional unsaved material override for the editor.
     void show(std::shared_ptr<const terrain::scene::Scene> scene, TerrainPlacement placement,
-              std::shared_ptr<const terrain::contact::Layer> contact = nullptr);
+              std::shared_ptr<const terrain::contact::Layer> contact = nullptr,
+              std::optional<terrain::Finish> preview = std::nullopt);
     /// @brief Keep and show tiles by this policy from the next prepare() on. Switching its trace on starts a
     /// new one.
     void setPolicy(const TerrainPolicy& policy);

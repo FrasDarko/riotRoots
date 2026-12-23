@@ -18,6 +18,8 @@ inline constexpr double CAVITY_EDGE_REACH = 0.24 * visual::unitsPerMetre;
 /// What a pixel of the G-buffer is: the face that owns it. The reference packs this into the bytes of its
 /// Z target (kind * 40 + 4 + relief code ...); here a pixel stores the index of its face.
 struct FaceInfo {
+    std::uint32_t owner{}; ///< Prepared prism slot for local surface charts.
+    double thicknessM{};
     std::uint8_t kind{}; ///< scene KIND.
     std::uint8_t code{}; ///< Relief code: 0 = wall, floor or back face, > 0 = front face (or terrace), its
                          ///< rounding radius in whole world units (1..33).
@@ -100,7 +102,13 @@ struct PreparedVolume {
     std::array<double, 4> bbox{};
 };
 
+struct FinishPlan;
+struct Drainage;
 struct PreparedScene::Data {
+    Finish finish{};
+    std::shared_ptr<const FinishPlan> plan;
+    FinishStats finishStats{};
+    std::shared_ptr<const Drainage> drainage;
     const Material* material{};
     // the light and the style of the scene (see prkos::terrain::scene::Scene)
     Projection proj;

@@ -372,6 +372,7 @@ void TerrainBrief::setCurveParameter(const Id& curve, std::string_view name, dou
 }
 
 void TerrainBrief::validate() const {
+    finish.validate();
     const auto fail = [](const std::string& what) { throw std::invalid_argument("terrain: " + what); };
     if (!isResolvableCoordinate(groundY)) {
         fail("the ground line must be a finite coordinate");
@@ -531,6 +532,10 @@ std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief& brief, T
     lighting.look = brief.look.params;
     lighting.colours = brief.look.colours;
     T.scene = terrain::scene::build(T.description, lighting);
+    if (!brief.unsupportedFinish) {
+        T.scene.finish = brief.finish;
+        T.scene.finishFrame = {extent.left, extent.top};
+    }
     // The walkable plates' fronts differ by a unit or two: the middle one. Without any, where the rock's
     // own convention puts them, just in front of the body.
     std::vector<double> fronts;

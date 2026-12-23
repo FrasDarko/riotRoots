@@ -29,6 +29,7 @@
 /// @endcode
 #pragma once
 #include "prkos/procgen/terrain/core.hpp"
+#include "prkos/procgen/terrain/finish.hpp"
 #include "prkos/procgen/terrain/visual.hpp"
 #include "prkos/procgen/terrain/visualField.hpp"
 
@@ -91,6 +92,10 @@ struct Input {
     double gain = GAIN;
     const visual::Bedding* bedding{};
     visual::WorldFrame frame;
+    /// Optional authored spalls join the same union of outlines. Borrowed during grow().
+    const Finish* finish{};
+    /// Local hardness, bed distance and distance to a plate crack in metres, keyed by the caller.
+    std::function<std::array<double, 3>(double, double)> geology{};
 };
 
 /// @brief A piece of an outline: from a to b, with the place of its ends along the outline (0..1, from the
@@ -103,6 +108,7 @@ struct Edge {
 struct Patch {
     std::uint32_t site{};                 ///< Site::key.
     int kind{};                           ///< Index into KINDS of the candidate that set its depth.
+    bool spall{};                         ///< An authored spall sets the depth of this merged patch.
     double depthM{};                      ///< Depth of its floor.
     double widthM{};                      ///< Width of that candidate.
     double sharpM{}, softM{};             ///< Width of the fall at a sharp and at a soft edge.

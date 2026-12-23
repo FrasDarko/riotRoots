@@ -543,6 +543,8 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
                           "Explore rooms, tunnels and a platform cast in one piece and set into a terrain."},
                   {"set-in-rock-2", "Settlement in the rock",
                    "Explore twelve rooms, three tunnels and three platforms spread over a long terrain."},
+                  {"terrain-detail", "Terrain detail",
+                   "Inspect the walking plates, rock layers and drainage on the settlement terrain."},
                   {"windows", "Windows",
                    "Explore mosaics, panoramas, clerestories and vents fitted to walls, a column and rock."},
                   {"rock-gallery", "Rock gallery",
