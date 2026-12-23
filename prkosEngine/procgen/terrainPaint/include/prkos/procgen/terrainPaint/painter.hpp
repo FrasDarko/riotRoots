@@ -76,7 +76,8 @@ enum class MaskView : std::uint8_t {
     PeelDistance, ///< Grey: the signed distance to the outline of peeled rock, 0.1 m to either side.
     PeelHeight,   ///< Grey: its height, 0.5 + height / 0.08 m (darker: deeper).
     Normal,       ///< The normal the light falls on: 0.5 + n / 2, y down, z towards the viewer.
-    Albedo        ///< The albedo in sRGB, without light.
+    Albedo,       ///< The albedo in sRGB, without light.
+    Deposits      ///< Walk plate shelves: red dust, green soil, blue moisture in the soil. Stones excluded.
 };
 /// @brief The fixed colours of the mask views (0..255): the four zones, then the four classes of opening.
 /// Rock outside any opening is MASK_ROCK in the views of the openings.
@@ -220,11 +221,14 @@ private:
 
 /// @brief Sediment and fractures of OchreV1 walk plates. Only the painted surface changes.
 struct PlateDetail {
-    int layers = 3;             ///< Beds in a full cap (1..5). Thinner ledges carry fewer.
-    double spacing = 42;        ///< Mean distance between top fractures in world units (12..160).
-    double breakthrough = 0.23; ///< Chance to continue through each bedding plane (0..1).
+    int layers = 4;             ///< Beds in a full cap (1..5). Thinner ledges carry fewer.
+    double spacing = 35;        ///< Mean distance between top fractures in world units (12..160).
+    double breakthrough = 0.30; ///< Chance to continue through each bedding plane (0..1).
     double strength = 1;        ///< Relief and pigment together (0..1). Zero skips the pass.
-    std::uint32_t seed = 0;     ///< Vary just the plate details, keeping the terrain fixed.
+    std::uint32_t seed = 18;    ///< Vary just the plate details, keeping the terrain fixed.
+    double deposits = 1;        ///< Strength of dust, soil and stone chips on the shelves (0..1).
+    double microcracks = 1;     ///< Strength of fine, local fractures in the stone (0..1).
+    double flaking = 1;         ///< Relief and tint of the broken top skin on walk plates (0..1).
 };
 
 /// @brief Prepare a scene for painting.

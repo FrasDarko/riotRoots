@@ -281,6 +281,7 @@ void paintMask(const ochre::Look& look, const Data& d, MaskView view, const ochr
     }
     case MaskView::Normal: // (written where the normal and the albedo are known)
     case MaskView::Albedo:
+    case MaskView::Deposits:
         return;
     }
 }
@@ -449,7 +450,8 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
     // the OchreV1 look: its pigment instead of a material, or one of its masks (Mode::Mask)
     const bool maskView = d.ochre && view.mode == Mode::Mask;
     const ochre::Look* OC = d.ochre && (view.mode == Mode::Material || maskView) ? &*d.ochre : nullptr;
-    const bool lateMask = maskView && (view.mask == MaskView::Normal || view.mask == MaskView::Albedo);
+    const bool lateMask = maskView && (view.mask == MaskView::Normal || view.mask == MaskView::Albedo ||
+                                       view.mask == MaskView::Deposits);
     const int cw = std::max(1, static_cast<int>(jsm::round(view.worldWidth * S)));
     const int ch = std::max(1, static_cast<int>(jsm::round(view.worldHeight * S)));
     const size_t outSize = static_cast<size_t>(cw) * static_cast<size_t>(ch) * 4;
@@ -477,7 +479,10 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
     const double Rmax = d.reliefMax;
     // (the margin: the reach of the contact line, plus the one pixel an edge pixel may borrow its face from)
     const int inkR = static_cast<int>(std::max(1.0, std::min(4.0, jsm::round(0.9 * S)))); // ~0.9 world units
-    const int mr = inkR + 1;
+    const bool plateDetail = !d.plates.empty() && view.mode != Mode::Parts && (!maskView || lateMask);
+    const double capReach = plateDetail ? std::min(1.8, 12.0 / S) : 0;
+    const int capRows = plateDetail ? static_cast<int>(std::min(32.0, std::ceil(2.2 * S))) : 0;
+    const int mr = std::max(inkR, capRows) + 1;
     const int fw = cw + 2 * mr, fh = ch + 2 * mr;
     const double fox = ox - mr / S, foy = oy - mr / S;
     const size_t NF = static_cast<size_t>(fw) * static_cast<size_t>(fh), sfw = static_cast<size_t>(fw);
@@ -875,11 +880,39 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             const double wxp = ox + (x + 0.5) / S;
             double shV = 1, shS = 0;
             double mineral = 0;
-            if (F.plate >= 0 && !broken && !loose && view.mode != Mode::Parts && (!maskView || lateMask)) {
+            sediment::Deposit deposit;
+            if (plateDetail && F.plate >= 0 && !broken && !loose) {
                 const double depth = zFace - F.frontZ;
                 const bool top = F.wall && ny0 < -0.65;
-                const auto grain = sediment::sample(d.plates[static_cast<size_t>(F.plate)], wxp - ppx * depth,
-                                                    wyp + ppy * depth, depth, top, S, d.proj);
+                const auto& plate = d.plates[static_cast<size_t>(F.plate)];
+                sediment::Edge edge{b.dist[j], b.ax[j], b.ay[j]};
+                // A close overhang falls below the usual depth threshold for contact lines.
+                // Trace the visible joint from the recessed plate up to the cap, stopping at air.
+                if (plate.lower) {
+                    for (int dy = 1; dy <= capRows; ++dy) {
+                        const size_t q = j - static_cast<size_t>(dy) * sfw;
+                        const auto& above = d.faces[b.gb[q].face];
+                        if (above.kind == scene::KIND.CAP_LOW) {
+                            continue;
+                        }
+                        if (above.kind == scene::KIND.CAP) {
+                            // Locate the edge within the last pixel on a sloping underside.
+                            const double inset =
+                                b.dist[q] < 1 / S && b.ay[q] < -0.25
+                                    ? std::min(1 / S, -static_cast<double>(b.dist[q]) / b.ay[q])
+                                    : 0.5 / S;
+                            const double below = dy / S - inset;
+                            if (!F.wall && b.ay[q] < -0.68 && above.code) {
+                                edge.belowCap = below;
+                            }
+                            const double cover = 1 - core::smoothstep(0, capReach, below);
+                            shV *= 1 - 0.68 * plate.strength * cover;
+                        }
+                        break;
+                    }
+                }
+                const auto grain = sediment::sample(plate, wxp - ppx * depth, wyp + ppy * depth, depth, top,
+                                                    S, d.proj, edge);
                 if (F.wall) {
                     // Across the upper face the second tangent points toward the viewer.
                     const double along = top ? grain.du : grain.dv;
@@ -893,6 +926,7 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 }
                 shV *= grain.value;
                 mineral = grain.mineral;
+                deposit = grain.deposit;
             }
             const bool volumeFace = code > 0 && d.volumeKind[static_cast<size_t>(kind)];
             if (volumeFace && !loose) { // the volume: front faces (relief code > 0) of a kind with a volume
@@ -1084,6 +1118,18 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                         alb[c] += (rock[c] - alb[c]) * mineral;
                     }
                 }
+                const double cover = deposit.dust + deposit.soil + deposit.stone;
+                if (cover > 0) {
+                    const auto& palette = OC->palette();
+                    for (size_t c = 0; c < 3; ++c) {
+                        const double dust = palette[PaletteRole::Exposed][c];
+                        const double soil = palette[PaletteRole::Body][c];
+                        const double stone = core::lerp(soil, dust, 0.72);
+                        alb[c] = (1 - cover) * alb[c] + deposit.dust * dust + deposit.soil * soil +
+                                 0.62 * deposit.wet * (palette[PaletteRole::Shadow][c] - soil) +
+                                 deposit.stone * stone;
+                    }
+                }
                 if (loose) {
                     for (double& c : alb) {
                         c = std::min(1.0, c * (1 + 0.10 * loose->shade));
@@ -1114,10 +1160,15 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 }
             }
             if (lateMask) { // the views of what the light falls on
-                const std::array<double, 3> n{nx, ny, nz};
-                for (size_t c = 0; c < 3; c++) {
-                    maskColour[c] = view.mask == MaskView::Normal ? toByte((0.5 + 0.5 * n[c]) * 255)
-                                                                  : ochre::toByte(alb[c]);
+                if (view.mask == MaskView::Deposits) {
+                    maskColour = {toByte(255 * deposit.dust), toByte(255 * deposit.soil),
+                                  toByte(255 * deposit.wet)};
+                } else {
+                    const std::array<double, 3> n{nx, ny, nz};
+                    for (size_t c = 0; c < 3; c++) {
+                        maskColour[c] = view.mask == MaskView::Normal ? toByte((0.5 + 0.5 * n[c]) * 255)
+                                                                      : ochre::toByte(alb[c]);
+                    }
                 }
                 if (picture) {
                     std::uint8_t* o = picture->rgba.data() + pixel * 4;

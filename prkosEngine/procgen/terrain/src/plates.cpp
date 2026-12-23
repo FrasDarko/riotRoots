@@ -899,7 +899,8 @@ void Builder::buildBase(std::span<const BaseRun> runs, int si) {
 // caps (their shadow), thick x capT thick, cracked B.lowCracks apart, a gap between two segments with the
 // chance `gap`, receding at the group's free / step ends. Over an opening of the body it thins out: its
 // bottom keeps `margin` above the opening (smoothed), and where less than minT is left it is cut (an opening
-// reaching up to the cap). A group shorter than minLen gets none. Own random stream (rndC).
+// reaching up to the cap). OchreV1 uses one continuous course per supported span, with narrow staggered
+// joints instead of gaps between segments. A group shorter than minLen gets none. Own random stream (rndC).
 //   runs = [{ xL, xR, xa, xb, bot, z, eL, eR }] left to right, touching (xa / xb = the ends of the slabs)
 void Builder::buildCourse(std::span<const CourseRun> runs, int si) {
     const CourseTable& C = *B.course;
@@ -928,13 +929,6 @@ void Builder::buildCourse(std::span<const CourseRun> runs, int si) {
         }
         return best->bot(clamp(x, best->xL, best->xR));
     };
-    const Fn top = [&](double x) {
-        double m = 0;
-        for (int k = -4; k <= 4; k++) {
-            m += capBot(x + k * C.smooth / 4);
-        }
-        return std::min(m / 9, capBot(x) + C.seam);
-    };
     const auto inset = [&](End e) {
         return e == End::Free ? 6 + 8 * rndC() : e == End::Step ? 3 + 4 * rndC() : 0.0;
     };
@@ -951,10 +945,38 @@ void Builder::buildCourse(std::span<const CourseRun> runs, int si) {
         }
         return r1.z;
     };
+    const int n = static_cast<int>(std::max(2.0, std::ceil((b - a) / 2) + 1));
+    const auto at = [&](const std::vector<float>& values, double x) {
+        const double f = clamp((x - a) / 2, 0, n - 1.001);
+        const std::size_t i = static_cast<std::size_t>(std::floor(f));
+        return lerp(static_cast<double>(values[i]), static_cast<double>(values[i + 1]),
+                    f - static_cast<double>(i));
+    };
+    // Ochre: bed the course slightly into the cap. A single smooth contact across overlaps keeps
+    // the tips of individual shingles from cutting triangular notches into the rock beneath.
+    std::vector<float> contact;
+    if (ochre) {
+        contact.reserve(static_cast<std::size_t>(n));
+        for (int i = 0; i < n; ++i) {
+            contact.push_back(static_cast<float>(capBot(a + 2 * i) - 0.1 * capT));
+        }
+        const int radius = static_cast<int>(C.smooth / 2);
+        core::blur1D(contact, radius);
+        core::blur1D(contact, radius);
+    }
+    const Fn top = [&](double x) {
+        if (ochre) {
+            return at(contact, x);
+        }
+        double m = 0;
+        for (int k = -4; k <= 4; k++) {
+            m += capBot(x + k * C.smooth / 4);
+        }
+        return std::min(m / 9, capBot(x) + C.seam);
+    };
     // the room under the top every 2 units: down to the first open rock (rock = solidLow; the ground counts
     // as rock), then a running minimum over +-6 and a mean over +-6 (a smooth bottom over an opening, never
     // lower than the room)
-    const int n = static_cast<int>(std::max(2.0, std::ceil((b - a) / 2) + 1));
     const double tMax = capT * C.thick[1] * 1.25 + C.margin + 4;
     std::vector<float> raw(static_cast<std::size_t>(n)), mn(raw.size()), room(raw.size());
     for (int i = 0; i < n; i++) {
@@ -983,16 +1005,21 @@ void Builder::buildCourse(std::span<const CourseRun> runs, int si) {
         }
         room[static_cast<std::size_t>(i)] = static_cast<float>(m / c - C.margin);
     }
-    const auto roomAt = [&](double x) {
-        const double f = clamp((x - a) / 2, 0, n - 1.001);
-        const std::size_t i = static_cast<std::size_t>(std::floor(f));
-        return lerp(static_cast<double>(room[i]), static_cast<double>(room[i + 1]),
-                    f - static_cast<double>(i));
-    };
-    const Profile thick = profile(rndC, a, b, 22, 0.25);
+    if (ochre) {
+        // Ease into openings from both sides. Limit the change in thickness to 0.3 per unit
+        // without ever extending the bed into the clearance reserved above the opening.
+        for (std::size_t i = 1; i < room.size(); ++i) {
+            room[i] = std::min(room[i], room[i - 1] + 0.6f);
+        }
+        for (std::size_t i = room.size() - 1; i > 0; --i) {
+            room[i - 1] = std::min(room[i - 1], room[i] + 0.6f);
+        }
+    }
+    const auto roomAt = [&](double x) { return at(room, x); };
+    const Profile thick = ochre ? profile(rndC, a, b, 65, 0.08) : profile(rndC, a, b, 22, 0.25);
     bool placed = false;
     for (double x = a; x < b - 12;) {
-        if (placed && rndC() < C.gap) {
+        if (!ochre && placed && rndC() < C.gap) {
             x += 10 + 40 * rndC();
             placed = false;
             continue;
@@ -1003,13 +1030,16 @@ void Builder::buildCourse(std::span<const CourseRun> runs, int si) {
         }
         const double t = capT * lerp(C.thick[0], C.thick[1], rndC());
         const Fn bot = [&](double xx) {
-            return std::min(G + 2, top(xx) + std::max(3.0, std::min(t * thick(xx), roomAt(xx))));
+            const double h = t * thick(xx), limit = roomAt(xx);
+            // Round the shoulder where the underside starts to follow an opening.
+            constexpr double radius = 6;
+            const double overlap = ochre ? std::max(0.0, radius - std::abs(h - limit)) : 0;
+            const double thickness = std::min(h, limit) - overlap * overlap / (4 * radius);
+            return std::min(G + 2, top(xx) + std::max(3.0, thickness));
         };
         const double x0 = x;
-        double x1 = std::min(b, x + 120 + 260 * rndC());
-        if (ochre && x1 < b) {
-            x1 = staggeredEnd(x1, x0 + ochre->table.minPiece, b, capJoints, ochre->table);
-        }
+        // In Ochre only a break in support ends the bed. The stones in between share cut faces.
+        double x1 = ochre ? b : std::min(b, x + 120 + 260 * rndC());
         for (double xx = x0 + 4; xx <= x1; xx += 4) {
             if (roomAt(xx) < C.minT) {
                 x1 = xx - 4;
@@ -1017,31 +1047,40 @@ void Builder::buildCourse(std::span<const CourseRun> runs, int si) {
             }
         }
         x = x1 + 0.5;
-        if (x1 - x0 < 24) {
+        if (x1 - x0 < (ochre ? 2 * ochre->table.minPiece : 24)) {
             continue;
         }
         placed = true;
-        const double z = std::min(zMaxBed, zAt((x0 + x1) / 2) + lerp(C.recess[0], C.recess[1], rndC()));
+        // A continuous bed spans caps at different depths. Keep it a draw group behind their
+        // common sort plane, even where it crosses a step.
+        const double recess = lerp(C.recess[0], C.recess[1], rndC());
+        const double z =
+            std::min(zMaxBed, ochre && !B.lip ? -D0 + std::max(3.0, recess) : zAt((x0 + x1) / 2) + recess);
         const double depth = 4, kt = py * depth;
         std::vector<Crack> cr = cracks(rndC, x0, x1, B.lowCracks[0], B.lowCracks[1], {}, shingle);
         if (ochre) {
             cr = staggerCracks(cr, x0, x1, capJoints, ochre->table);
+            for (Crack& joint : cr) {
+                joint.slant *= 0.32;
+                joint.kink *= 0.4;
+                joint.gap = 0.6;
+            }
         }
         // worn broken ends
         const auto lr = [&]() { return lerp(ENDS.lowRound[0], ENDS.lowRound[1], rndC()); };
         FlakeOptions fo;
-        fo.endL = 0.45;
-        fo.endR = -0.45;
-        fo.seg = 8;
-        fo.roughBot = 1.2;
+        fo.endL = ochre ? 0.24 : 0.45;
+        fo.endR = ochre ? -0.24 : -0.45;
+        fo.seg = ochre ? 4 : 8;
+        fo.roughBot = ochre ? 0 : 1.2;
         fo.kL = kt;
         fo.kR = -kt;
-        fo.kCrack = kt;
+        fo.kCrack = ochre ? 0.25 * kt : kt;
         fo.maxOff = std::min(18.0, LOWER.endLean * (x1 - x0));
         fo.roundL = lr();
         fo.roundR = lr();
         for (const Flake& f : flakeRings(rndC, x0, x1, top, bot, cr, fo)) {
-            const double zf = z + (rndC() - 0.5) * 0.6;
+            const double zf = ochre ? z : z + (rndC() - 0.5) * 0.6;
             const std::array<double, 3> normal = tiltedNormal(rndC, -0.04, 0.5);
             add(PlateKind::CapLow, zf, depth, f.ring, normal, si, std::nullopt, f.shear);
         }

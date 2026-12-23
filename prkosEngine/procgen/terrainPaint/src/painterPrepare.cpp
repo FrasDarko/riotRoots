@@ -230,9 +230,12 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material, const
                       PlateDetail plates) {
     if (plates.layers < 1 || plates.layers > 5 || !(plates.spacing >= 12 && plates.spacing <= 160) ||
         !(plates.breakthrough >= 0 && plates.breakthrough <= 1) ||
-        !(plates.strength >= 0 && plates.strength <= 1)) {
+        !(plates.strength >= 0 && plates.strength <= 1) || !(plates.deposits >= 0 && plates.deposits <= 1) ||
+        !(plates.microcracks >= 0 && plates.microcracks <= 1) ||
+        !(plates.flaking >= 0 && plates.flaking <= 1)) {
         throw std::invalid_argument(
-            "Plate detail requires 1..5 layers, spacing 12..160, through and strength 0..1");
+            "Plate detail requires 1..5 layers, spacing 12..160, through, strength, deposits, "
+            "microcracks and flaking 0..1");
     }
     auto data = std::make_shared<Data>();
     Data& d = *data;

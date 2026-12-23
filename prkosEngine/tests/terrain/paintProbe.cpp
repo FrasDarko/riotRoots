@@ -37,13 +37,17 @@ const char* const usage =
     "  --palette <name>      OchreV1: ochre | slate | terracotta | olive          [ochre]\n"
     "  --mask <view>         OchreV1, mode mask: compactness | zones | openings | depth | pigment | "
     "exposure | erosion |\n"
-    "                        peel-kind | peel-distance | peel-height | normal | albedo  [pigment]\n"
+    "                        peel-kind | peel-distance | peel-height | normal | albedo | deposits  "
+    "[pigment]\n"
     "  --peel <0..1>         OchreV1: how often the outer layer of the rock has broken away  [0.2]\n"
-    "  --layers <1..5>       OchreV1: beds in a full walk plate                    [3]\n"
-    "  --spacing <12..160>   distance between top cracks in world units            [42]\n"
-    "  --through <0..1>      chance of crossing each bedding plane                [0.23]\n"
+    "  --layers <1..5>       OchreV1: beds in a full walk plate                    [4]\n"
+    "  --spacing <12..160>   distance between top cracks in world units            [35]\n"
+    "  --through <0..1>      chance of crossing each bedding plane                [0.30]\n"
     "  --strength <0..1>     plate detail strength, zero for the plain plate       [1]\n"
-    "  --plate-seed <n>      vary the fractures without moving the terrain         [0]\n"
+    "  --deposits <0..1>     dust, soil and stone chips between the beds           [1]\n"
+    "  --microcracks <0..1>  fine fractures in the walk plates                    [1]\n"
+    "  --flaking <0..1>      worn patches on the walking surface                  [1]\n"
+    "  --plate-seed <n>      vary the fractures without moving the terrain         [18]\n"
     "  --light <angle>       angle of the light from the vertical, + = from the left   [25]\n"
     "  --background <r g b>  composite over this colour (default: keep the alpha)\n"
     "  --tiles <n>           paint as n x n tiles and stitch them (to look for seams)  [1]\n"
@@ -159,6 +163,12 @@ int main(int argc, char** argv) {
             number(plates.breakthrough);
         } else if (arg == "--strength") {
             number(plates.strength);
+        } else if (arg == "--deposits") {
+            number(plates.deposits);
+        } else if (arg == "--microcracks") {
+            number(plates.microcracks);
+        } else if (arg == "--flaking") {
+            number(plates.flaking);
         } else if (arg == "--plate-seed") {
             number(plates.seed);
         } else if (arg == "--baked") {
@@ -248,7 +258,8 @@ int main(int argc, char** argv) {
                                                            {"peel-distance", paint::MaskView::PeelDistance},
                                                            {"peel-height", paint::MaskView::PeelHeight},
                                                            {"normal", paint::MaskView::Normal},
-                                                           {"albedo", paint::MaskView::Albedo}};
+                                                           {"albedo", paint::MaskView::Albedo},
+                                                           {"deposits", paint::MaskView::Deposits}};
         if (!views.contains(mask)) {
             throw std::runtime_error("unknown mask " + mask);
         }

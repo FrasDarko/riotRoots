@@ -113,20 +113,49 @@ arguments and run the executable again for the next picture.
 cmake --build build/preview --target terrain_paint_probe
 build/preview/bin/terrain_paint_probe --plates
 build/preview/bin/terrain_paint_probe --plates --view 1240 128 285 110 --scale 6 --strength 0 --out build/plain.png
-build/preview/bin/terrain_paint_probe --plates --view 1240 128 285 110 --scale 6 \
-    --layers 4 --spacing 35 --through 0.30 --plate-seed 18 --out build/detail.png
+build/preview/bin/terrain_paint_probe --plates --view 1240 128 285 110 --scale 6 --out build/detail.png
+build/preview/bin/terrain_paint_probe --plates --deposits 0 --out build/clean.png
+build/preview/bin/terrain_paint_probe --plates --microcracks 0 --out build/without-fine-cracks.png
+build/preview/bin/terrain_paint_probe --plates --flaking 0 --out build/intact-skin.png
+build/preview/bin/terrain_paint_probe --plates --mode mask --mask deposits --out build/deposits.png
 ```
 
-`PlateDetail` sets the maximum bed count (3), mean joint spacing (42 terrain units), probability of
-continuing across each boundary (0.23) and strength (1). Thin and lower plates carry fewer beds.
-`--plate-seed` changes the detail independently of the terrain. Use `--light` or `--palette` to see the
-same fractures under a different light or in another stone.
+`PlateDetail` sets the maximum bed count (4), mean joint spacing (35 terrain units), probability of
+continuing across each boundary (0.30) and strength (1). Thin and lower plates carry fewer beds.
+`--plate-seed` (default 18) changes the detail independently of the terrain. Use `--light` or `--palette`
+to see the same fractures under a different light or in another stone.
 
 `src/plateDetail.cpp` unfolds the top and front of each OchreV1 cap at their common lip. A fracture
 starts there and runs both ways. At a bedding plane it usually stops or turns along it. A deeper break
 narrows and changes direction. Lower beds have additional joints of their own. The painter caches the
-paths in strips along the plate and samples only nearby segments. The same normal, value and mineral
-tint feed the picture and GPU surface. The outline, walk lines and collision stay unchanged.
+paths in strips along the plate and samples only nearby segments. Each sediment boundary has a narrow
+undercut and a ledge that catches the light. Mineral patches follow the two edges of each seam and
+the nearest fracture segment. Each segment records its bed so a stain stops where the fracture ends.
+The front outline defines the bevels at the ends and the underside. A short contact shadow follows
+the visible lip onto the lower course across tile boundaries.
+The same normal, value and mineral tint feed the picture and GPU surface. The paint pass leaves the
+outline, walk lines and collision unchanged.
+
+`--microcracks` sets the strength of the fine fractures (0 to 1, default 1). The building material's
+warped Voronoi borders are sampled in two dimensions on the unfolded stone. Clusters gather near
+larger fractures. They wrap over the lip and stretch along the grain on the front. Each bed has its
+own pattern. The narrow grooves tilt the normal, expose flecks of the underlying stone and fade as
+the pixel footprint grows. Setting the strength to zero leaves the main fractures and deposits intact.
+
+`--flaking` controls the relief and colour of flakes missing from the walking surface (0 to 1, default 1).
+Three scales of triangular facets shape the outline. The skin breaks more often near large fractures
+and parts of the rim follow the same borders as the fine cracks. A thin pale edge catches the light
+above the darker bed underneath. This treatment stops at the front lip and is independent of the
+body's `--peel` setting.
+
+`--deposits` controls loose material separately from the rock (0 to 1, default 1). Dust follows the
+ledge below a seam. Deeper pockets near fractures hold earth and angular chips. The overhanging cap
+can also shelter deposits on the lower course. The walking surface stays clear.
+
+Request `Mode::Mask` with `MaskView::Deposits` over the same world rectangle to read three linear
+coverage channels. Red is dust, green is soil and blue is the damp share of that soil. The masks
+exclude stones. A plant placement pass can use green for available soil and blue for damp sites.
+Moisture is estimated from shelter and nearby fractures. The mask contains no vegetation.
 
 ### Peeled rock
 
@@ -143,10 +172,10 @@ how often; 0: never) and `prepare` keeps the outlines (`peel::Field`):
 3. around every outline 30 % of the edge lifts before it breaks, 40 % breaks sharply and 30 % fades out.
 
 The body's front and the plates on it are one surface, the back wall of the galleries another; a patch that
-reaches over the edge of its surface is cut off there without an edge. Walk plates, cavities and buildings have
-none. Per pixel the painter takes the signed distance to the outline and from it the height and its slopes
-(`peel::reliefAt`): only the normal and the material change, never the depth, the outline or the collision, so
-the light shapes the edge and nothing is painted as a shadow. Edges narrower than a pixel and a half are drawn
+reaches over the edge of its surface is cut off there without an edge. This field skips walk plates,
+cavities and buildings. At each pixel, `peel::reliefAt` uses the signed distance to the outline to find
+the height and slopes. They change the normal and material while preserving depth, outline and collision.
+The light shapes the edge. Edges narrower than a pixel and a half are drawn
 that wide with a lower slope; patches narrower than a pixel fade out. The outlines depend on neither palette,
 light, zoom nor tile, and `prepare(scene, material, previous)` takes them over from the previous scene when only
 those have changed. `peel::GAIN` is set so that 3 to 6 % of the rock is bare at the default amount (4.5 % over
