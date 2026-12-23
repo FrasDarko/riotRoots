@@ -1,6 +1,6 @@
 # Crawler J
 
-The default Crawler wears the lightweight export of the original Blender model. The mesh contains
+The default Crawler uses a refined mesh from the original Blender model. The mesh contains
 25,150 triangles, 11 materials and one skin. Each rigid part follows one joint. The 39 joints from
 the prototype retain their names, parents and neutral positions. Twenty more joints operate the eyes
 and their drives.
@@ -9,6 +9,11 @@ Eight surfaces share three embedded 2048 × 2048 PNG atlases with UVs and tangen
 sRGB. Tangent-space normals and packed occlusion (R), roughness (G) and metallic (B) are linear.
 Scratches expose metal through the enamel. Patina and mud build up on joints and claws. The glass,
 core and dark pupils retain their original materials.
+
+The wider shell, knee caps and leg sleeves keep the machine visible among tall blades of grass.
+The leg segments widen around their joint axes, preserving the reach of the legs and the claw contacts.
+Each lamp and pupil sits 40% farther from its gimbal and is 40% larger. The reinforced links keep
+the original pivot spacing. When the two brims tap, the lamp centres are 26.8 cm apart.
 
 The `Crawler Look` clip contains a turn and its return. The game samples the outward stroke from
 0.25 to 1.75 seconds (Blender frames 7 to 43 at 24 fps). The facing and gaze together set the time.

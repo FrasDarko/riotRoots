@@ -317,6 +317,21 @@ void crawlerJ(const std::filesystem::path& assets) {
     double lowest = 1, highest = -1, widest = 0;
     const auto left = joint(*mesh, "lamp.L").bind.t;
     const auto right = joint(*mesh, "lamp.R").bind.t;
+    // At a tap the two visors face the camera. Measure the painted brims in the
+    // model's lateral axis so a change to the mesh also checks the closing stroke.
+    const auto brimRadius = [&](const char* name) {
+        const auto id = mesh->findJoint(name);
+        const auto centre = joint(*mesh, name).bind.t;
+        double radius = 0;
+        for (const auto& v : mesh->vertices) {
+            if (v.joints[0] == id) {
+                radius = std::max(radius, std::abs(v.position[0] - centre.x));
+            }
+        }
+        return radius;
+    };
+    const double contactSpan = brimRadius("lamp.L") + brimRadius("lamp.R");
+    require(contactSpan > .26, "the lamp brims span at least 26 cm above the grass");
     for (int tick = 0; tick < 40 * 120; ++tick) {
         const auto& current = crawler::step(rig, state, input);
         skin.pose(current, placed);
@@ -349,9 +364,10 @@ void crawlerJ(const std::filesystem::path& assets) {
         const auto gap = at("lamp.L", left) - at("lamp.R", right);
         const double separation = math::length(gap);
         widest = std::max(widest, std::abs(gap.x));
-        require(separation > .17, "the eyes do not pass through each other");
+        require(separation > contactSpan - .002, "the eyes do not pass through each other");
         windUp |= current.gaze.tap < -1.75 && std::abs(gap.x) > .55;
-        contact |= windUp && current.gaze.tap > .98 && std::abs(separation - .19) < .005;
+        contact |= windUp && current.gaze.tap > .98 && std::abs(separation - contactSpan) < .005 &&
+                   std::abs(gap.z) < .005;
         recoil |= contact && current.gaze.tap < -.25 && current.gaze.tap > -.5 && separation > .32;
     }
     require(camera && away && split, "the gaze visits the viewer, looks away and splits");

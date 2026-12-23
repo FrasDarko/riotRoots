@@ -305,12 +305,14 @@ void CrawlerSkin::pose(const crawler::Pose& pose, SkinPose& out) const {
             const auto& joint = model_->joints[static_cast<std::size_t>(j)];
             const auto& eye = pose.gaze.eyes[link.eye];
             const double side = link.eye == 0 ? 1 : -1;
-            // On J's centre key the two 35 cm arms sit 21 degrees off vertical, in separate
-            // planes. Bring their 19 cm brims together in both width and depth, then recoil.
-            const double swing = eye.lean + side * pose.gaze.tap * (5.5 * pi / 180);
+            // Keep the full wind-up and recoil. As the arms close in depth, ease them
+            // out to J's 26.8 cm brim span before the tips meet.
+            const double tap = pose.gaze.tap;
+            const double spreadDeg = tap < 0 ? -5.5 * tap : 1.5 * tap * (2 - tap);
+            const double swing = eye.lean - side * spreadDeg * (pi / 180);
             if (link.optic == Optic::Stalk || link.optic == Optic::Lamp) {
                 const auto arm =
-                    math::rotZ(side * std::max(pose.gaze.tap, -.38) * (19.5 * pi / 180)) * math::rotX(swing);
+                    math::rotZ(side * std::max(tap, -.38) * (20.2 * pi / 180)) * math::rotX(swing);
                 if (link.optic == Optic::Stalk) {
                     placed = placed * about(link.pivot, Affine::rotation(arm));
                 } else {
