@@ -167,6 +167,19 @@ void crowns(const Style& style) {
         auto full = patch;
         full.rebuild();
         same(patch, full);
+        auto& left = patch.slices.at(0);
+        auto& right = patch.slices.at(1);
+        check(left.rows == right.rows && left.pixels.size() == size_t(4 * left.pitch * left.rows),
+              "incomplete ground mask");
+        bool shade = false, touch = false;
+        for (int y = 0; y < left.rows; ++y) {
+            auto a = left.pixels.begin() + 4 * ((y + 1) * left.pitch - 2);
+            auto b = right.pixels.begin() + 4 * y * right.pitch;
+            check(std::equal(a, a + 8, b), "ground gutter mismatch");
+            shade |= a[2] > 0;
+            touch |= a[3] > 0;
+        }
+        check(shade && touch, "missing canopy or contact at page boundary");
         for (int lod = 0; lod < 3; ++lod) {
             bool overhang = false;
             std::set<float> depths;
@@ -248,8 +261,23 @@ void profiles(const std::filesystem::path& folder, const std::filesystem::path& 
     p.style.rootColor = 0;
     p.style.frequency = 0;
     p.style.baseStrength = 0;
+    p.style.soilColor = 0x997744;
+    p.style.tileSize = 1.8;
+    p.style.contactShadow = p.style.lowGrowth = p.style.edgeBreakup = 0;
+    auto ground = p;
+    ground.rebuild();
+    same(p, ground);
     save(p.style, scratch);
     check(load(scratch) == p.style, "explicit zero lost");
+    p.style.tileSize = 0;
+    bool invalidGround = false;
+    try {
+        save(p.style, scratch);
+    } catch (const std::runtime_error&) {
+        invalidGround = true;
+    }
+    check(invalidGround && load(scratch) == ground.style, "invalid ground replaced last valid profile");
+    p.style = ground.style;
     p.style.height = NAN;
     bool rejected = false;
     try {

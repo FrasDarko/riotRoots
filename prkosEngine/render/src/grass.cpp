@@ -10,7 +10,7 @@ namespace {
 using Vec = std::array<float, 4>;
 Pipeline pipeline(SDL_GPUDevice* gpu, const std::filesystem::path& path, bool wire) {
     auto vs = loadShader(gpu, path / "grass.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
-    auto fs = loadShader(gpu, path / "grass.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
+    auto fs = loadShader(gpu, path / "grass.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1);
     SDL_GPUVertexBufferDescription layout{0, sizeof(grass::Vertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0};
     SDL_GPUVertexAttribute fields[] = {{0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0},
                                        {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 16},
@@ -32,6 +32,26 @@ Pipeline pipeline(SDL_GPUDevice* gpu, const std::filesystem::path& path, bool wi
     Pipeline out{SDL_CreateGPUGraphicsPipeline(gpu, &info), {gpu}};
     requireGpu(bool(out), "Create Grass Patch pipeline");
     return out;
+}
+// One sRGB sheet per renderer, independent of style and patch count.
+Texture groundCover(SDL_GPUDevice* gpu, const std::filesystem::path& assets, size_t& allocated) {
+    constexpr int tile = 1024, side = 2 * tile;
+    constexpr const char* names[] = {"soil.png", "humus.png", "litter.png", "turf.png"};
+    std::vector<Uint8> bytes(side * side * 4);
+    using Image = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
+    Image sheet{SDL_CreateSurfaceFrom(side, side, SDL_PIXELFORMAT_RGBA32, bytes.data(), 4 * side),
+                SDL_DestroySurface};
+    requireGpu(bool(sheet), "Create ground cover sheet");
+    for (int i = 0; i < 4; ++i) {
+        auto path = assets / "vegetation/ground" / names[i];
+        Image src{SDL_LoadPNG(path.string().c_str()), SDL_DestroySurface};
+        requireGpu(bool(src), names[i]);
+        SDL_Rect dest{(i % 2) * tile, (i / 2) * tile, tile, tile};
+        requireGpu(SDL_SetSurfaceBlendMode(src.get(), SDL_BLENDMODE_NONE) &&
+                       SDL_BlitSurfaceScaled(src.get(), nullptr, sheet.get(), &dest, SDL_SCALEMODE_LINEAR),
+                   "Pack ground cover");
+    }
+    return uploadTexture(gpu, bytes, side, side, true, allocated);
 }
 Texture blades(SDL_GPUDevice* gpu, const grass::Atlas& image) {
     if (image.size() != grass::atlasBytes) {
@@ -138,6 +158,8 @@ struct GrassRenderer::Impl {
     SDL_Renderer* renderer;
     Pipeline solid, wire;
     Sampler sample;
+    size_t groundBytes{};
+    Texture ground;
     std::vector<Group> groups;
     GrassStats stats;
     std::map<int, Resident> staged;
@@ -151,7 +173,7 @@ struct GrassRenderer::Impl {
     int width{}, height{};
     Impl(SDL_GPUDevice* device, SDL_Renderer* screen, const std::filesystem::path& assets)
         : gpu(device), renderer(screen), solid(pipeline(gpu, assets / "shaders", false)),
-          wire(pipeline(gpu, assets / "shaders", true)) {
+          wire(pipeline(gpu, assets / "shaders", true)), ground(groundCover(gpu, assets, groundBytes)) {
         SDL_GPUSamplerCreateInfo desc{};
         desc.min_filter = desc.mag_filter = SDL_GPU_FILTER_LINEAR;
         desc.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
@@ -203,6 +225,7 @@ void GrassRenderer::upload(std::span<const GrassObject> objects) {
     impl->groups.clear();
     impl->groups.resize(objects.size());
     impl->stats = {};
+    impl->stats.bytes = impl->groundBytes;
     for (size_t i = 0; i < objects.size(); ++i) {
         update(i, objects[i], true, true);
     }
@@ -282,7 +305,7 @@ bool GrassRenderer::stage(size_t index, const GrassObject& object, size_t pages,
                 s.pixels.size() + vertices.size() * sizeof(grass::Vertex) + indices.size() * sizeof(Uint32);
             SDL_GPUTextureCreateInfo desc{};
             desc.type = SDL_GPU_TEXTURETYPE_2D_ARRAY;
-            desc.format = SDL_GPU_TEXTUREFORMAT_R8G8_UNORM;
+            desc.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
             desc.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
             desc.width = s.pitch;
             desc.height = s.rows;
@@ -296,7 +319,7 @@ bool GrassRenderer::stage(size_t index, const GrassObject& object, size_t pages,
                 return;
             }
             size_t offset = p.copied - first;
-            size_t quantum = buffer ? 4 : 2 * s.pitch;
+            size_t quantum = buffer ? 4 : 4 * s.pitch;
             size_t count = std::min(bytes.size() - offset, budget) / quantum * quantum;
             if (!count) {
                 return;
@@ -405,6 +428,8 @@ void GrassRenderer::record(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, s
         return;
     }
     SDL_BindGPUGraphicsPipeline(pass, view.wire ? p.wire.get() : p.solid.get());
+    SDL_GPUTextureSamplerBinding ground{p.ground.get(), p.sample.get()};
+    SDL_BindGPUFragmentSamplers(pass, 1, &ground, 1);
     struct Placement {
         Vec camera, wind, owner;
         decltype(view.motion.trail) trail;
@@ -441,7 +466,10 @@ void GrassRenderer::record(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, s
             color(s.midColor, s.edgeThinning),
             color(s.tipColor, s.tintVariation),
             {view.distance ? 2.f : float(view.mask), float(view.seams), float(view.depth), float(view.wire)},
-            {light, 0, 0, 0}};
+            {light, float(s.humus), float(s.contactShadow), float(s.detailContrast)},
+            color(s.soilColor, s.turfMix),
+            {float(s.lowGrowth), float(s.soilExposure), float(s.groundFade), float(s.edgeBreakup)},
+            {float(s.tileSize), float(s.seed % 1021) / 1021.f, float(s.seed % 997) / 997.f, 0}};
         SDL_PushGPUVertexUniformData(cmd, 0, &placement, sizeof(placement));
         SDL_PushGPUFragmentUniformData(cmd, 0, profile, sizeof(profile));
         int lo = int(patch.surface.arcAt(x - hw - 1) / 8), hi = int(patch.surface.arcAt(x + hw + 1) / 8);

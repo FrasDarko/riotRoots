@@ -322,7 +322,7 @@ void Patch::rasterize(const Gap* changed) {
         }
     }
     if (changed) {
-        double margin = double(pad + rootSpacing(style, r)) / r;
+        double margin = double(pad + rootSpacing(style, r)) / r + shadeRadius;
         for (auto& [x, slice] : slices) {
             if (x * 8 + 8 >= clip.start - margin && x * 8 <= clip.end + margin) {
                 slice.revision = 0;

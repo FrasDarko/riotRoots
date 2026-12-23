@@ -28,11 +28,20 @@ std::span<const Parameter> parameters() {
                                        {"repeatLength", &Style::repeatLength, .25, 1.5, "m", 'A'},
                                        {"alphaCutoff", &Style::alphaCutoff, .25, .7, "", 'A'},
                                        {"edgeThinning", &Style::edgeThinning, 0, 1, "", 'U'},
-                                       {"baseStrength", &Style::baseStrength, 0, 1, "", 'U'},
                                        {"tintVariation", &Style::tintVariation, 0, .25, "", 'U'},
                                        {"windAmplitude", &Style::windAmplitude, 0, .3, "", 'U'},
                                        {"frequency", &Style::frequency, 0, 1.5, "Hz", 'U'},
-                                       {"wavelength", &Style::wavelength, .5, 12, "m", 'U'}};
+                                       {"wavelength", &Style::wavelength, .5, 12, "m", 'U'},
+                                       {"baseStrength", &Style::baseStrength, 0, 1, "", 'G'},
+                                       {"turfMix", &Style::turfMix, 0, 1, "", 'G', 4},
+                                       {"lowGrowth", &Style::lowGrowth, 0, 1, "", 'G', 4},
+                                       {"soilExposure", &Style::soilExposure, 0, 1, "", 'G', 4},
+                                       {"humus", &Style::humus, 0, 1, "", 'G', 4},
+                                       {"contactShadow", &Style::contactShadow, 0, 1, "", 'G', 4},
+                                       {"groundFade", &Style::groundFade, .05, 1, "", 'G', 4},
+                                       {"edgeBreakup", &Style::edgeBreakup, 0, 1, "", 'G', 4},
+                                       {"tileSize", &Style::tileSize, .35, 4, "m", 'G', 4},
+                                       {"detailContrast", &Style::detailContrast, 0, 1.5, "", 'G', 4}};
     return fields;
 }
 namespace {
@@ -41,7 +50,7 @@ void require(bool ok, const std::string& field) {
         throw std::runtime_error("Invalid Grass Patch " + field);
     }
 }
-Json record(const Style& p, unsigned version = 3) {
+Json record(const Style& p, unsigned version = 4) {
     require(!p.id.empty(), "id");
     require(p.lobes >= 2 && p.lobes <= 9, "lobes");
     require(p.accentsPerM >= 0 && p.accentsPerM <= 3, "accentsPerM");
@@ -58,9 +67,13 @@ Json record(const Style& p, unsigned version = 3) {
               {"rootColor", p.rootColor},
               {"midColor", p.midColor},
               {"tipColor", p.tipColor},
-              {"atlasKey", p.id + (version == 3   ? ".rgba8"
+              {"atlasKey", p.id + (version >= 3   ? ".rgba8"
                                    : version == 2 ? ".rg8"
                                                   : ".r8")}};
+    if (version >= 4) {
+        require(p.soilColor <= 0xffffff, "soilColor");
+        j["soilColor"] = p.soilColor;
+    }
     for (auto f : parameters()) {
         auto v = p.*f.field;
         require(v >= f.low && v <= f.high, f.key);
@@ -203,7 +216,7 @@ Style load(const std::filesystem::path& file, Atlas* atlas) {
             require(v.is_number_unsigned() && v.get<std::uint64_t>() <= limit, key);
             return v.get<unsigned>();
         };
-        const auto version = number("version", 3);
+        const auto version = number("version", 4);
         require(version >= 1, "version");
         p.id = j.at("id");
         p.seed = number("seed");
@@ -215,6 +228,9 @@ Style load(const std::filesystem::path& file, Atlas* atlas) {
         p.rootColor = number("rootColor", 0xffffff);
         p.midColor = number("midColor", 0xffffff);
         p.tipColor = number("tipColor", 0xffffff);
+        if (version >= 4) {
+            p.soilColor = number("soilColor", 0xffffff);
+        }
         for (auto f : parameters()) {
             if (unsigned(f.version) > version) {
                 continue;
@@ -226,7 +242,7 @@ Style load(const std::filesystem::path& file, Atlas* atlas) {
         require(j.at("atlasKey") == source["atlasKey"], "atlasKey");
         size_t bytes = atlasBytes;
         Atlas pixels;
-        if (version == 3) {
+        if (version >= 3) {
             const auto& layers = j.at("atlasRGBA8");
             require(layers.is_array() && layers.size() == atlasLayers, "atlas layers");
             pixels.resize(bytes);

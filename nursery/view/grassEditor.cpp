@@ -233,7 +233,7 @@ void GrassEditor::sidebar() {
     ImGui::SetNextItemWidth(-1);
     ImGui::SliderFloat("##zoom", &zoom, .65f, 3.f, "Zoom %.2f x", ImGuiSliderFlags_AlwaysClamp);
 }
-void GrassEditor::properties() {
+void GrassEditor::properties(bool ground) {
     auto& s = current.style;
     g::Style defaults;
     auto reset = [&](auto& value, auto initial) {
@@ -267,12 +267,20 @@ void GrassEditor::properties() {
         ImGui::PopID();
         return edit;
     };
-    heading("FUTURE BRUSH");
-    ImGui::TextDisabled("Reshape changes the selected stroke.");
-    integer("Lobes", s.lobes, 2, 9, defaults.lobes);
-    seed("Brush seed", s.brushSeed, defaults.brushSeed);
+    if (ground) {
+        ImGui::Checkbox("Show tall grass", &view.strips);
+        ImGui::TextDisabled("Turf mix blends dry litter and green fans.");
+    } else {
+        heading("FUTURE BRUSH");
+        ImGui::TextDisabled("Reshape changes the selected stroke.");
+        integer("Lobes", s.lobes, 2, 9, defaults.lobes);
+        seed("Brush seed", s.brushSeed, defaults.brushSeed);
+    }
     char prior = 'K';
     for (auto f : g::parameters()) {
+        if (ground != (f.cost == 'G')) {
+            continue;
+        }
         if (f.cost != prior) {
             prior = f.cost;
             if (prior == 'M') {
@@ -298,6 +306,12 @@ void GrassEditor::properties() {
             if (prior == 'U') {
                 heading("MATERIAL & WIND");
             }
+            if (prior == 'G') {
+                heading("GROUND MATERIAL");
+            }
+        }
+        if (f.field == &g::Style::groundFade) {
+            heading("EDGE & DETAIL");
         }
         ImGui::PushID(f.key);
         ImGui::TextUnformatted(title(f.key).c_str());
@@ -317,9 +331,14 @@ void GrassEditor::properties() {
         }
         ImGui::PopID();
     }
+    heading("PALETTE");
     for (auto [label, field] :
-         {std::pair{"Moss", &g::Style::mossColor}, std::pair{"Root", &g::Style::rootColor},
-          std::pair{"Middle", &g::Style::midColor}, std::pair{"Tip", &g::Style::tipColor}}) {
+         {std::pair{"Soil", &g::Style::soilColor}, std::pair{"Moss", &g::Style::mossColor},
+          std::pair{"Root", &g::Style::rootColor}, std::pair{"Middle", &g::Style::midColor},
+          std::pair{"Tip", &g::Style::tipColor}}) {
+        if (ground != (field == &g::Style::soilColor || field == &g::Style::mossColor)) {
+            continue;
+        }
         auto& c = s.*field;
         float rgb[] = {float(c >> 16) / 255, float((c >> 8) & 255) / 255, float(c & 255) / 255};
         ImGui::PushID(label);
@@ -450,7 +469,17 @@ void GrassEditor::draw() {
     ImGui::SameLine();
     ImGui::BeginChild("settings", {0, h}, ImGuiChildFlags_Borders);
     ImGui::BeginDisabled(compare);
-    properties();
+    if (ImGui::BeginTabBar("Patch style")) {
+        if (ImGui::BeginTabItem("Ground Cover")) {
+            properties(true);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Grass")) {
+            properties(false);
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    }
     ImGui::EndDisabled();
     ImGui::EndChild();
     if (!ImGui::IsAnyItemActive() && !plan.dragging && current != committed) {

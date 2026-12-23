@@ -27,11 +27,16 @@ struct Style : Brush {
     double fanSpread = .88, tipDrop = .89, undergrowth = .90;
     std::uint32_t mossColor = 0x465924, rootColor = 0x1e351b, midColor = 0x6a8737, tipColor = 0xd4d672;
     double baseStrength = .96, tintVariation = .12;
+    /// Ground material, shared by every row. The fade is relative to the painted edge width.
+    std::uint32_t soilColor = 0xcda569;
+    double turfMix = .86, lowGrowth = .96, soilExposure = .085, humus = .70, contactShadow = .46,
+           groundFade = .72, edgeBreakup = .85, tileSize = .96, detailContrast = 1.22;
     int accentsPerM = 0;
     double windAmplitude = .052, frequency = .26, wavelength = 1.7;
     bool operator==(const Style&) const = default;
 };
-/// Shared domains for sliders, import and invalidation. K brush, M mesh, A atlas, U uniform.
+/// Shared domains for sliders, import and invalidation. K brush, M mesh, A atlas, U blade or G ground
+/// uniform.
 struct Parameter {
     const char* key;
     double Style::* field;
@@ -120,7 +125,8 @@ struct Mesh {
 struct Slice {
     Mesh base;
     int pitch{}, rows{}, pages{};
-    std::vector<std::uint8_t> pixels; ///< RG8 coverage and edge with a one-cell gutter.
+    /// RGBA8 coverage, edge, canopy shade and root contact with a one-cell gutter.
+    std::vector<std::uint8_t> pixels;
     std::array<std::array<Mesh, 2>, 3> strips;
     double left{}, right{}, top{}, bottom{};
     std::uint64_t revision{};

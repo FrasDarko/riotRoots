@@ -38,7 +38,7 @@ private:
     double lastBuild = 0;
     int cells = 0, serial = 0;
     void refresh();
-    void properties();
+    void properties(bool ground);
     void sidebar();
     void scene(float width, float height);
     void history(bool redo);

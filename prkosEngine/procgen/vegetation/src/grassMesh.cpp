@@ -278,7 +278,7 @@ void orderByDepth(Mesh& mesh) {
         mesh.indices.insert(mesh.indices.end(), triangle.begin(), triangle.end());
     }
 }
-// The thin base uses an RG mask with neighbour gutters. Follow every walk break
+// The thin base uses a material mask with neighbour gutters. Follow every walk break
 // and depth change without tessellating individual occupied cells.
 void moss(const Patch& p, Slice& slice, int begin, int end, int rows) {
     auto& m = p.mask;
@@ -287,10 +287,10 @@ void moss(const Patch& p, Slice& slice, int begin, int end, int rows) {
     int x0 = end, x1 = begin, y0 = rows, y1 = 0;
     slice.pitch = end - begin + 2;
     slice.rows = rows + 2;
-    slice.pixels.resize(2 * slice.pitch * slice.rows);
+    slice.pixels.resize(4 * slice.pitch * slice.rows);
     for (int x = begin - 1; x <= end; ++x) {
         for (int y = -1; y <= rows; ++y) {
-            int index = 2 * ((y + 1) * slice.pitch + x - begin + 1);
+            int index = 4 * ((y + 1) * slice.pitch + x - begin + 1);
             int c = m.coverage(x, y);
             slice.pixels[index] = std::uint8_t(c);
             slice.pixels[index + 1] = std::uint8_t(255 * smooth(m.distance(x, y) / p.style.edgeWidth));
@@ -323,7 +323,7 @@ void moss(const Patch& p, Slice& slice, int begin, int end, int rows) {
             double d = std::min(w, y * q);
             auto v = p.surface.project(s, d, w);
             mesh.vertices.push_back({float(v.x + .002 * v.nx), float(v.y + .002 * v.ny), 0, 0, float(s),
-                                     float((d / q + 1) / slice.rows), -1, 0, 0, 0,
+                                     float((d / q + 1) / slice.rows), -1, 0, float(d), 0,
                                      float((s / q - begin + 1) / slice.pitch), float(d / w)});
             slice.top = std::min(slice.top, v.y - margin);
             slice.bottom = std::max(slice.bottom, v.y + 1);
@@ -334,6 +334,52 @@ void moss(const Patch& p, Slice& slice, int begin, int end, int rows) {
     }
     slice.left = mesh.vertices.front().x - margin;
     slice.right = mesh.vertices.back().x + margin;
+}
+// Stamp a broad canopy and a tight contact ellipse from the same LOD0 roots
+// for all detail levels. Taking the maximum avoids double-darkening overlaps.
+void rootShade(const Patch& p, int index, Slice& slice) {
+    const int r = p.mask.resolution;
+    const int start = index * 8 * r - 1;
+    auto stamp = [&](const Vertex& v) {
+        double size = std::clamp(v.height / p.style.height, .25, 1.);
+        double rx = std::min(shadeRadius, p.style.repeatLength * .41) * (.63 + .37 * size);
+        double ry = std::min(.72, .29 * p.depth(v.s)) * (.68 + .32 * size);
+        double cx = v.s * r - start - .5, cy = v.depth * p.depth(v.s) * r + .5;
+        rx *= r;
+        ry *= r;
+        int right = std::min(slice.pitch - 1, int(cx + rx));
+        int bottom = std::min(slice.rows - 1, int(cy + ry));
+        for (int y = std::max(0, int(cy - ry)); y <= bottom; ++y) {
+            double dy = (y - cy) / ry;
+            for (int x = std::max(0, int(cx - rx)); x <= right; ++x) {
+                double dx = (x - cx) / rx;
+                double d2 = dx * dx + dy * dy;
+                if (d2 >= 1.) {
+                    continue;
+                }
+                auto* pixel = &slice.pixels[4 * (y * slice.pitch + x)];
+                if (pixel[0]) {
+                    pixel[2] = std::max(pixel[2], std::uint8_t(255 * size * (1 - smooth(d2))));
+                    pixel[3] = std::max(pixel[3], std::uint8_t(255 * (1 - smooth(5 * d2))));
+                }
+            }
+        }
+    };
+    for (int i = index - 1; i <= index + 1; ++i) {
+        auto source = p.slices.find(i);
+        if (source == p.slices.end()) {
+            continue;
+        }
+        for (auto& row : source->second.strips[0]) {
+            const Vertex* last = nullptr;
+            for (auto& v : row.vertices) {
+                if (v.v == 0 && v.u >= 0 && (!last || last->s != v.s || last->depth != v.depth)) {
+                    stamp(v);
+                    last = &v;
+                }
+            }
+        }
+    }
 }
 } // namespace
 void Patch::mesh(bool all) {
@@ -404,6 +450,12 @@ void Patch::mesh(bool all) {
             for (auto& mesh : meshes) {
                 orderByDepth(mesh);
             }
+        }
+    }
+    // Both neighbours must have their final geometry before shading the seam.
+    for (auto& [index, slice] : slices) {
+        if (slice.revision == mask.revision) {
+            rootShade(*this, index, slice);
         }
     }
 }

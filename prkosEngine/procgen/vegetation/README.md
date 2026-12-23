@@ -104,7 +104,10 @@ rear. The runtime supplies the half span from `walkFrontM`. Project once at the 
 `Patch::rebuild` replays chronological 4 by 4 sample masks, calculates chamfer distances across
 8 by 2 metre pages, then builds a clipped base and three indexed strip variants. `append` and
 `rasterize(&changed)` followed by `mesh(false)` preserve distant slices. A slice joins all depth
-pages before matching intervals. Its RG8 mask contains coverage and the smoothed edge factor.
+pages before matching intervals. The RGBA8 mask stores coverage, the smoothed edge factor,
+canopy shade and root contact. After all dirty slices have their final geometry, nearby
+LOD 0 roots stamp two soft ellipses across the slice and its one-cell gutters. Overlaps
+take the maximum. All detail levels use the same shadows, even when only the base is visible.
 The renderer owns the device buffers, translated placement and clock. The fourth detail level
 uses the base alone. Profile changes affect the brush, mesh, atlas or uniforms according to
 `parameters()`. Repeat length affects both the atlas and the mesh.
@@ -130,7 +133,12 @@ Editing blade count, spread, tip drop or undergrowth leaves the roots and triang
 unchanged. The shader blends fractional coverage at the contour. Within each page,
 indices are sorted back to front once when the mesh is built.
 
-Version 3 stores six independent 768 × 512 RGBA8 layers. Red holds coverage. Green, blue
+Version 4 adds the soil colour and ground controls. Earlier profiles use the default
+ground settings. The renderer packs the four painted PNGs in `assets/vegetation/ground`
+into one shared 2048 × 2048 sRGB sheet with mipmaps. Local arc and bed depth anchor
+the texture to moving surfaces. Ground edits only change fragment uniforms.
+
+Versions 3 and 4 store six independent 768 × 512 RGBA8 layers. Red holds coverage. Green, blue
 and alpha hold leaf tone, local depth and fold direction multiplied by coverage. Each
 layer has its own mip chain down to 1 × 1. A profile stores each layer as a hex string
 with transparent runs encoded by a dash and a four-digit hex pixel count. The loader

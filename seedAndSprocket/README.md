@@ -157,7 +157,8 @@ join, cut and reset, **0** resets it, and **F4** switches the dense planting to 
 **F5** saves the batter checkpoint, bridge, density state and mask hashes to
 `grass-lab.checkpoint` in the working directory. **F9** verifies and restores it.
 **F6** switches between the original and the flat 100 m control by reopening the level.
-**F7** toggles patch grass, **F8** strips, **F10** wind, **F11** Auto and LOD 0–3,
+**F7** toggles patch grass, **F8** hides or reveals the tall blades over the ground cover,
+**F10** toggles wind, **F11** cycles Auto and LOD 0–3,
 **F12** page seams, **M** the coverage mask and **N** wireframe.
 
 Standing in a grass patch parts the crowns on the character plane. Running bends

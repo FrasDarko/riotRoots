@@ -37,8 +37,10 @@ void patchGpu(GraphicsDevice& device) {
     o.atlas = std::make_shared<grass::Atlas>(grass::bake(p.style));
     std::array copies{o, o};
     renderer.upload(copies);
-    check(renderer.stats().bytes == grass::atlasBytes, "Duplicated shared grass texture");
+    auto shared = renderer.stats().bytes;
     renderer.upload({&o, 1});
+    check(shared > grass::atlasBytes && shared == renderer.stats().bytes,
+          "Missing or duplicated shared grass materials");
     paint::GrassView view{1024, 420, 8, 0, 320, 0};
     auto frame = [&] {
         auto* rear = renderer.draw({&o, 1}, view, false);
@@ -141,10 +143,27 @@ void patchGpu(GraphicsDevice& device) {
     view.forced = 3;
     check(blank == frame() && renderer.stats().triangles == renderer.stats().baseTriangles,
           "Base LOD has cards");
+    auto floor = [&] { return read(device.renderer(), renderer.draw({&o, 1}, view, false)); };
+    auto painted = floor();
+    check(painted != blank, "Missing ground cover");
+    for (auto f : grass::parameters()) {
+        if (f.cost == 'G') {
+            double before = p.style.*f.field;
+            p.style.*f.field = f.low;
+            check(floor() != painted && renderer.stats().uploads == 0, f.key);
+            p.style.*f.field = before;
+        }
+    }
+    p.style.soilColor = 0xff00ff;
+    check(floor() != painted, "Soil palette ignored");
+    p.style.soilColor = grass::Style{}.soilColor;
+    check(floor() == painted && p.mask.revision == revision && renderer.stats().uploads == 0,
+          "Restoring ground cover changed the patch");
+    view.base = false;
+    check(floor() == blank, "Ground cover ignored base switch");
     // At the same screen X and ground Y, only the row on the walk should
     // move. Isolate both outer rows so occlusion cannot hide a failure.
     view.forced = 0;
-    view.base = false;
     for (double width : {.625, 4.}) {
         p = {};
         p.surface.line = {{0, 0}, {22, 0}};

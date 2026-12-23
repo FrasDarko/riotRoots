@@ -275,6 +275,17 @@ existing file, use `--profile assets/vegetation/meadow.grass.json`. The presets 
 footprint so that changing style keeps every stamp in place. The side view uses the two game
 layers and a 1.75 m figure. Smaller windows have a **Plan view** switch.
 
+Open **Ground Cover** and clear **Show tall grass** to inspect the floor. **Base strength**
+sets its opacity. **Turf mix** moves from scattered leaves on ochre earth to dense green fans.
+**Low growth** controls how much of the carpet remains across the bed. **Soil exposure**
+opens bare patches between roots. **Humus** deepens the soil under each crown and **Contact
+shadow** darkens the points where the blades meet it.
+
+Use **Ground fade** for the transition width relative to the painted edge, then adjust
+**Edge breakup** for a more irregular outline. **Tile size** sets the scale of the painted
+detail in metres. **Detail contrast**, **Soil** and **Moss** adjust the finish. These edits
+are live. Switch to **Grass** to edit the brush, silhouette, blades and wind.
+
 **Ochre meadow** starts at 0.79 m. Each profile uses the same overlapping crowns. Roots
 stay inside the painted area and the arched leaves can extend beyond it. At close range
 two rows grow in front of the figure and one behind it wherever the footprint allows.
@@ -296,6 +307,6 @@ per metre. **Set reference** freezes time for **Before**. Each slider drag is on
 The footer shows submitted geometry counts. It does not measure GPU execution time.
 
 **Save** writes the open profile. **Export** writes the named destination. Both include the
-version, ID, seeds, brush, palette, wind, coverage-preserving mip chain and checksum. The
+version, ID, seeds, brush, palette, ground cover, wind, coverage-preserving mip chain and checksum. The
 test stamps belong to the preview. To place grass in a level, use [Foundry](../foundry/GUIDE.md#grass-patch).
 **Reload** keeps the previous profile if validation fails.
