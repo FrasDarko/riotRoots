@@ -73,8 +73,11 @@ Holding the button at rest keeps the barrel moving above the shoulder. The lead 
 on release. A grounded running swing alternates between a low pivot and a leaping turn per
 batter. Both take 0.30 s of preparation before the approach. Walking, airborne and stationary
 swings leave the sequence alone. The leap uses the platformer's collision and landing rules.
-The running gait sets the footprints from distance travelled. The supporting boot pivots
-about its toe until push-off, while the other knee folds and opens toward its next landing.
+The running gait sets the footprints from distance travelled, from the first lift of the bat
+through recovery. The supporting boot pivots about its toe until push-off, while the other
+knee folds and opens toward its next landing. Braking finishes the last step before settling
+into idle. A second press during recovery brings the barrel back across the shoulders. A
+quick release can finish that motion during the turn without delaying contact.
 After a standing hit the rear boot steps back into place first, followed by the lead boot.
 
 ## Adding things

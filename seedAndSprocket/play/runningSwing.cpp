@@ -14,7 +14,6 @@ namespace math = prkos::math;
 namespace biped = prkos::biped;
 
 void Batter::poseForPlay(const biped::SolveOptions& options) {
-    playPose_.reset();
     for (const auto& event : frame->swingEvents) {
         if (event.kind == biped::SwingEvent::Kind::Strike && swingIn.setupSeconds > 0) {
             runSwing_ = RunSwing{leapNext_};
@@ -24,16 +23,26 @@ void Batter::poseForPlay(const biped::SolveOptions& options) {
         }
     }
     const auto& swing = animator().swingState();
-    if (runSwing_ && !crossing) {
+    double turnProgress = 0;
+    if (runSwing_ && !crossing && !swing.active) {
         const double turn = RunSwing::seconds + .3 * swing.strike.Tc;
         const double u = (swing.t - swing.strike.D + RunSwing::seconds) / turn;
-        const bool turning = u > 0 && u < 1 && !swing.active;
-        // Keep the same support through the hit and the first strides out of it.
-        if (turning || (body.onGround && !depth.stepping() && frame->move == prkos::animator::Move::Gait)) {
-            poseForTurn(turning ? u : 0, options);
-            return;
+        if (u > 0 && u < 1) {
+            turnProgress = u;
         }
     }
+    // The turn lasts only part of the swing. Keep the same footprints while
+    // carrying a raised bat and until the follow-through has faded into gait.
+    const bool changingGait =
+        frame->move == prkos::animator::Move::Idle && (swing.runningStrike || intent.move != 0);
+    const bool running = frame->move == prkos::animator::Move::Gait || changingGait;
+    const bool carry =
+        running && body.onGround && !crossing && !depth.stepping() && !buttons.walk && swing.w > 0;
+    if (carry || turnProgress > 0) {
+        poseForTurn(turnProgress, options);
+        return;
+    }
+    playPose_.reset();
     poseForPass(options);
 }
 
@@ -41,7 +50,7 @@ void Batter::poseForTurn(double u, const biped::SolveOptions& options) {
     using namespace prkos::biped;
     const auto& base = frame->solved;
     auto pose = frame->pose;
-    const bool jump = runSwing_->leap;
+    const bool jump = runSwing_ && runSwing_->leap;
     const double weight = math::hump(u, .22, .24);
     const double turn = math::smoothstep(u);
     // Incline into the turn, keeping the hips low on the supporting step.
@@ -69,25 +78,21 @@ void Batter::poseForTurn(double u, const biped::SolveOptions& options) {
                             : supporting            ? 0
                                                     : math::hump(step->swingU, .21, .24);
         double floor = drawnPosition.y - (.05 + .13 * free) * weight * unitsPerMetre;
-        const double sole = std::max(base.points[tip].y, base.points[heel].y);
         if (!supporting && step && body.onGround) {
             const double toLand = math::smoothstep((1 - step->swingU) / .16);
             const double ground = step->predicted
                                       ? math::lerp(drawnPosition.y, step->predicted->y, 1 - toLand)
                                       : drawnPosition.y;
             floor = ground - std::max(.065 * toLand, (.05 + .13 * free) * weight) * unitsPerMetre;
-            if (u == 0 && sole <= floor) {
-                continue;
-            }
         }
         const bool rear = side == Side::Right;
         const auto forward = math::rotate(hips.bones[Pelvis].rotation, {1, 0, rear ? .2 : -.2});
-        const auto pole = math::lerp(math::rotate(base.worldRotation, {1, 0, 0}), forward, weight);
+        const auto pole = math::lerp(math::Vec3{double(body.facing), 0, 0}, forward, weight);
         const auto footTurn = hips.bones[Pelvis].rotation * math::rotZ(supporting ? -.81
                                                                        : rear     ? -.72
                                                                                   : -.42);
         auto shoe = math::slerp(base.bones[boot].rotation, footTurn, weight);
-        auto target = base.bones[shin].end;
+        auto target = step && body.onGround && step->ankle ? *step->ankle : base.bones[shin].end;
         // Only the free leg may travel with the turn. Carry it across the
         // centre line and unfold it toward the gait's next contact.
         const auto folded = hips.bones[thigh].start +
@@ -120,17 +125,34 @@ void Batter::poseForTurn(double u, const biped::SolveOptions& options) {
                                                base.points[tip] - base.bones[shin].end);
             target = anchor - math::rotate(shoe, localTip);
         } else if (body.onGround) {
-            target.y -= std::max(0., sole - floor) * (1 - weight);
+            const double sole = std::max(base.points[tip].y, base.points[heel].y);
+            target.y = std::min(target.y, floor - (sole - base.bones[shin].end.y));
+            if (!step && u == 0 && playPose_) {
+                // Gait drops its targets on the first idle frame. Finish the
+                // last step from the boot we drew, keeping it off the floor.
+                const auto from = playPose_->bones[shin].end;
+                const double distance = math::length(target - from);
+                const double travel = 4 * unitsPerMetre * frameSeconds;
+                if (distance > travel) {
+                    const double take = travel / distance;
+                    target = math::lerp(from, target, take);
+                    shoe = math::slerp(playPose_->bones[boot].rotation, shoe, take);
+                    floor -= std::min(.06 * unitsPerMetre, .4 * (distance - travel));
+                } else if (sole <= floor) {
+                    continue;
+                }
+            }
         }
         // Account for ankle limits after IK. On contact the residual is
         // measured from the footprint, never from last frame's solved foot.
-        for (int pass = 0; pass < 3; ++pass) {
+        constexpr int passes = 5;
+        for (int pass = 0; pass < passes; ++pass) {
             const auto leg = prkos::rig::twoBone(rig().skeleton(), hips, thigh, shin, target, pole);
             pose.setRotation(thigh, leg.upper);
             pose.setRotation(shin, leg.lower);
             const auto chain = hips.bones[Pelvis].rotation * leg.upper * leg.lower;
             pose.setRotation(boot, math::conjugate(chain) * shoe);
-            if (!body.onGround || pass == 2) {
+            if (!body.onGround || pass + 1 == passes) {
                 break;
             }
             const auto foot = solve(rig(), pose, options);

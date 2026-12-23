@@ -723,11 +723,89 @@ void runningSwingCase(Rules& r, int hz, bool left) {
     }
 }
 
+// Hold across several strides, then either brake at contact or buffer another
+// swing. Sample the rendered boots, including the first frame back in gait.
+void swingRecoveryCase(Rules& r, int hz, bool brake, bool left) {
+    namespace bp = prkos::biped;
+    using prkos::math::Vec3;
+    Course course = flatCourse();
+    course.spawns.batters = {{1600, 559}};
+    const CourseMap map(course);
+    const Arena arena = map.arena();
+    const SessionTuning tuning;
+    const Kinds kinds;
+    Session s(arena, tuning, kinds.kinds, kinds.behaviours);
+    Inputs in(s.actions(), 1);
+    const auto& b = s.batter(0);
+    const auto& a = s.actions();
+    const double scale = b.rig().unitsPerCm();
+    std::array<Vec3, 2> toes{};
+    Vec3 barrel{};
+    int held = 0;
+    int recovering = 0;
+    int contacts = 0;
+    bool swinging = false;
+    for (int i = 0; i < 5.3 * hz; ++i) {
+        const double t = double(i) / hz;
+        s.step(1.0 / hz, in.frame(i, [&](int, int, auto& v) {
+            value(v, left ? a.left : a.right) = !brake || (t > 1 && t < 2.6) ? 1 : 0;
+            value(v, a.swing) = (t > .3 && t < 2.1) || (t > (brake ? 3.26 : 2.68) && t < 4.2) ? 1 : 0;
+        }));
+        const auto& swing = b.animator().swingState();
+        const auto& pose = b.drawnPose();
+        const bool winding = swing.phase == bp::SwingPhase::Wind;
+        const bool recovery = swing.phase == bp::SwingPhase::Off && swinging;
+        const auto& plan = swing.strike;
+        const bool finishing =
+            swing.phase == bp::SwingPhase::Strike && swing.t > plan.D + plan.Tc + plan.Tf / 3;
+        const Vec3 origin{b.drawnPosition.x, b.drawnPosition.y, 0};
+        for (auto side : bp::sides) {
+            const auto toe = pose.points[bp::sided(bp::TipR, side)];
+            const auto heel = pose.points[bp::sided(bp::HeelR, side)];
+            auto& previous = toes[static_cast<std::size_t>(side)];
+            if (recovery || finishing) {
+                r.require(prkos::math::length(toe - origin - previous) * hz < 1600 * scale,
+                          "boot jumps at the end of the swing");
+            }
+            previous = toe - origin;
+            if (!(winding || recovery) || swing.w == 0 || !b.body.onGround) {
+                continue;
+            }
+            r.require(std::max(toe.y, heel.y) < 560 + 2 * scale, "boot sinks during wind-up or recovery");
+            const auto* step = b.animator().gaitFoot(side);
+            if (step && step->stance && toe.y > 560 - 2 * scale) {
+                const Vec3 print = step->footprint + Vec3{b.body.facing * 26.3 * scale, 0, 0};
+                r.require(std::hypot(toe.x - print.x, toe.z - print.z) < scale,
+                          "support slides while carrying or lowering the bat");
+                if (winding) {
+                    ++held;
+                } else {
+                    ++recovering;
+                }
+            }
+        }
+        const auto tip = bp::swingBat(b.rig(), tuning.batter.swing, pose)->tip - origin;
+        if (recovery || (!brake && winding && contacts == 1)) {
+            const double speed = prkos::math::length(tip - barrel) * hz / scale;
+            r.require(speed < (recovery ? 1700 : 3200), "barrel snaps between swings");
+        }
+        barrel = tip;
+        swinging = swing.w > 0;
+        contacts += b.frame->swingContact ? 1 : 0;
+    }
+    r.require(held > hz / 6 && (brake || recovering > 0), "sample the loaded and recovering steps");
+    r.require(contacts == 2, "one hit on each release through recovery");
+}
+
 int strikeablesRule() {
     Rules r;
     for (int hz : {30, 60, 120, 144}) {
         baseballCase(r, hz);
         runningSwingCase(r, hz, hz == 30 || hz == 120);
+    }
+    for (int hz : {24, 30, 60, 120, 144, 165}) {
+        swingRecoveryCase(r, hz, false, hz == 30 || hz == 120 || hz == 165);
+        swingRecoveryCase(r, hz, true, hz == 24 || hz == 60 || hz == 120);
     }
     // At 24 Hz the first contact can be well into the stance. At 165 Hz
     // a frame can still catch the last push on the toe after landing.

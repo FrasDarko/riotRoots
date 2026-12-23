@@ -34,10 +34,14 @@ SwingQuantities baseballSwing(const SwingTuning& tuning, const SwingState& st, d
     // At release use the strike's equivalent, unwrapped angles even before
     // the first time step. A buffered swing can start on the next turn.
     SwingQuantities q = st.phase == SwingPhase::Strike && st.t == 0 ? st.strike.L : *st.Q;
+    if (st.runningStrike && st.returnSeconds > 0 && st.phase == SwingPhase::Strike && st.t < st.strike.D) {
+        q = lerpQuantities(st.Q0, st.strike.L, math::smoothstep(st.k + st.t / st.returnSeconds));
+    }
     const double angle = q.b - st.contactB;
     // A buffered wind can approach the load by continuing past the finish
     // through +180 degrees. Its wrapped angle represents the same load.
-    const double reload = st.phase == SwingPhase::Wind && angle > 20 ? math::smoothstep(st.k) : 0;
+    const double reload =
+        st.returnSeconds == 0 && st.phase == SwingPhase::Wind && angle > 20 ? math::smoothstep(st.k) : 0;
     const double load = style * math::smoothstep((tuning.active[0] - angle + 360 * reload) / 54);
     const double wrap = style * math::smoothstep((angle - tuning.active[1]) / 48) * (1 - reload);
     const double level = 1 - math::smoothstep(std::abs(st.frame - tuning.aim.fwd) / 55);
@@ -119,7 +123,9 @@ Pose swingPose(const Body& body, const Tuning& tuning, const SwingTuning& K, Swi
     const double style = .74 * level * (2 - level);
     const SwingPlane P = swingPlane(K, st.frame);
     const double airK = *st.airK;
-    const double standK = (1 - airK) * (1 - *st.movK);
+    // A stop after release must not start a standing stride halfway through
+    // the hit. Leave the feet to the stopping gait until the swing fades.
+    const double standK = st.runningStrike ? 0 : (1 - airK) * (1 - *st.movK);
     const SwingQuantities Qc = baseballSwing(K, st, style, standK);
     // A sprinter's counter-rotating shoulders can pull the supporting hand
     // out of reach. Carry the running feet under a steady batting torso.
@@ -168,7 +174,10 @@ Pose swingPose(const Body& body, const Tuning& tuning, const SwingTuning& K, Swi
     // keeping the hands on their planned path and the high reach of overhead hits.
     const double forwardSwing = 1 - math::smoothstep(std::abs(st.frame - K.aim.fwd) / 45);
     const double sink = forwardSwing * stance * (3 + 9 * power) * math::smoothstep((drive - .75) * 4);
-    const double dP = Qc.pel - forwardSwing * stance * .95 * std::max(0., Qc.pel - 34);
+    const double turn = Qc.pel - forwardSwing * stance * .95 * std::max(0., Qc.pel - 34);
+    // A sprinter has to get each knee past the hips. Share more of the wind and
+    // finish with the spine instead of twisting the hips out of the stride.
+    const double dP = math::lerp(turn, std::clamp(turn, -16., 33.), brace);
     const double sep = 30 * std::tanh((Qc.ch - dP) / 30);
     const double look = -0.8 * Qc.ch;
     const double pitch = -0.45 * (st.frame - K.aim.fwd) - 0.5 * Qc.fl;
@@ -263,8 +272,11 @@ Pose swingPose(const Body& body, const Tuning& tuning, const SwingTuning& K, Swi
             // A knee carried from the base can be behind the new hip-ankle line.
             const Vec3 knee = M({1, 0, s == Side::Right ? .35 - .2 * pivot : .55 * gather});
             const double plantedLeg = s == Side::Left ? front : back;
+            // A nearly straight base leg can put the knee behind the ankle
+            // during the last step back. Keep the bend on the forward side.
+            const auto rest = returning && stance > 0 && math::dot(bend, forward) < 0 ? forward : bend;
             const Vec3 pole =
-                math::lerp(bend, knee, math::smoothstep(stance * std::max(stride, plantedLeg) * 4));
+                math::lerp(rest, knee, math::smoothstep(stance * std::max(stride, plantedLeg) * 4));
             auto ik = rig::twoBone(skeleton, r1, thigh, shank, A, pole, 1);
             if (s == Side::Right && (stance > 0 || brace > 0) && inp.solve.limits) {
                 // A bent knee can demand more ankle flexion than the boot allows.

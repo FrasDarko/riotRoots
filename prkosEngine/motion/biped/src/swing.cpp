@@ -44,6 +44,11 @@ SwingQuantities windQuantities(const SwingTuning& swing, SwingState& st) {
     const SwingQuantities& T = keys.L;
     const double k = smoothstep(st.k);
     SwingQuantities o;
+    // A buffered baseball swing unwinds from the finish. Keep the load on
+    // one revolution even as the changing grip takes it across half a turn.
+    if (st.returnSeconds > 0) {
+        return lerpQuantities(st.Q0, T, k);
+    }
     for (const auto field : swingFields) {
         const double from = st.Q0.*field;
         const double to = (field == &SwingQuantities::a || field == &SwingQuantities::b)
@@ -244,6 +249,8 @@ SwingEvents swingUpdate(const SwingTuning& P, SwingState& st, const SwingInput& 
             st.c = 0;
             st.Q0 = loadNow(P, st);
         }
+        st.returnSeconds = st.runningStrike && st.w > 1e-3 ? inp.setupSeconds : 0;
+        st.runningStrike = false;
         st.phase = SwingPhase::Wind;
         st.t = 0;
         st.windSeconds = 0;
@@ -255,8 +262,9 @@ SwingEvents swingUpdate(const SwingTuning& P, SwingState& st, const SwingInput& 
     if (st.phase == SwingPhase::Wind) {
         st.t += dt;
         st.c = std::min(1.0, st.c + dt / chT);
-        // Tuck the bat in before a moving turn, including on a quick second tap.
-        const double coil = inp.setupSeconds > 0 ? std::min(P.coil, .12) : P.coil;
+        const double coil = st.returnSeconds > 0   ? st.returnSeconds
+                            : inp.setupSeconds > 0 ? std::min(P.coil, .12)
+                                                   : P.coil;
         st.k = std::min(1.0, st.k + dt / coil);
         const double twT = smoothstep((st.c - P.two[0]) / (P.two[1] - P.two[0]));
         st.tw += clamp(twT - st.tw, -dt / P.twoT, dt / P.twoT);
@@ -265,10 +273,16 @@ SwingEvents swingUpdate(const SwingTuning& P, SwingState& st, const SwingInput& 
         if (!held || (mode == SwingTuning::Mode::Jump && st.c >= 1)) {
             // THE STRIKE: from where the wind-up is, toward this charge's contact and finish - after the
             // wait asked.
+            // A quick tap can finish bringing the barrel back during the
+            // turn. Plan the hit from the completed load, even on a tap.
+            if (st.returnSeconds > 0 && inp.setupSeconds > 0 && st.k < 1) {
+                st.Q = loadNow(P, st);
+            }
             st.strike = *swingStrikePlan(P, st, spd);
             st.contactB = st.strike.C.b;
             const double wait = inp.waitSeconds ? *inp.waitSeconds : P.wait;
             st.strike.D = std::max(0., inp.setupSeconds) + clamp(inp.delaySeconds, 0, wait);
+            st.runningStrike = inp.setupSeconds > 0;
             st.planPending = true;
             st.phase = SwingPhase::Strike;
             st.windSeconds = st.t;

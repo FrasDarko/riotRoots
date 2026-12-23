@@ -207,6 +207,8 @@ struct SwingState {
     double frame = -15;                 ///< The aim the quantities are in (deg).
     double contactB = 0;                ///< Barrel angle at contact in that plane (deg).
     StrikePlan strike{};
+    double returnSeconds = 0;      ///< Time to bring the barrel back from a running finish on a second press.
+    bool runningStrike = false;    ///< Keep the running footwork through the finish, even if braking.
     bool planPending = false;      ///< A strike has started and `swingPose` has not planned its ground yet.
     std::optional<double> spin0{}; ///< The thing's angle at the strike's start (deg) for the air spin.
     bool active = false;           ///< The strike's hitting part.
