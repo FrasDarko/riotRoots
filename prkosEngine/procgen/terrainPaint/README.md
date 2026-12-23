@@ -103,6 +103,18 @@ rest, with no draw call of its own. Without a layer the tile is the same bytes; 
 masks. Where rock has also peeled, its floor replaces the fine relief of the traces instead of adding to it;
 rock laid open only now has neither weathered nor peeled.
 
+### Rock bedding
+
+The body and the back walls share the primary boundaries of `visual::Bedding`. In `src/ochre.cpp`
+each bed's seed and index set its number of laminae. Their spacing stretches with the bed so the lines
+stay continuous across a change of thickness. A small dip into depth carries the seams onto the walls
+of openings. The undercut darkens the joint and the lower lip tilts its normal towards the light.
+The grain, mineral flecks and pigment use the same coordinates. The back walls show less contrast.
+Fallen blocks keep the surrounding rock's colours but have their own tilt and spacing. The ground
+strip keeps its original material and continuous bedding across pieces. Only the main fractures and
+their bevels carry over from the caps. The blue channel of `--mode mask --mask exposure` shows the
+grooves without lighting.
+
 ### Walk plates
 
 For a quick PNG from the repository root, build only the paint probe in a configured build directory.
@@ -114,10 +126,10 @@ cmake --build build/preview --target terrain_paint_probe
 build/preview/bin/terrain_paint_probe --plates
 build/preview/bin/terrain_paint_probe --plates --view 1240 128 285 110 --scale 6 --strength 0 --out build/plain.png
 build/preview/bin/terrain_paint_probe --plates --view 1240 128 285 110 --scale 6 --out build/detail.png
-build/preview/bin/terrain_paint_probe --plates --deposits 0 --out build/clean.png
-build/preview/bin/terrain_paint_probe --plates --microcracks 0 --out build/without-fine-cracks.png
-build/preview/bin/terrain_paint_probe --plates --flaking 0 --out build/intact-skin.png
-build/preview/bin/terrain_paint_probe --plates --mode mask --mask deposits --out build/deposits.png
+build/preview/bin/terrain_paint_probe --plates --moisture 1 --out build/wet.png
+build/preview/bin/terrain_paint_probe --plates --microcracks 0 --out build/no-fine-cracks.png
+build/preview/bin/terrain_paint_probe --plates --peel 0 --wall-microcracks 0 --out build/plain-wall.png
+build/preview/bin/terrain_paint_probe --plates --moisture 1 --mode mask --mask moisture --out build/moisture.png
 ```
 
 `PlateDetail` sets the maximum bed count (4), mean joint spacing (35 terrain units), probability of
@@ -136,26 +148,37 @@ the visible lip onto the lower course across tile boundaries.
 The same normal, value and mineral tint feed the picture and GPU surface. The paint pass leaves the
 outline, walk lines and collision unchanged.
 
-`--microcracks` sets the strength of the fine fractures (0 to 1, default 1). The building material's
+`--microcracks` sets the strength of fine fractures on walk plates (0 to 1, default 1).
+The ground strip has its own `PlateDetail::groundMicrocracks` setting, off by default. The building material's
 warped Voronoi borders are sampled in two dimensions on the unfolded stone. Clusters gather near
 larger fractures. They wrap over the lip and stretch along the grain on the front. Each bed has its
 own pattern. The narrow grooves tilt the normal, expose flecks of the underlying stone and fade as
-the pixel footprint grows. Setting the strength to zero leaves the main fractures and deposits intact.
+the pixel footprint grows. Setting the strength to zero leaves the main fractures intact.
 
-`--flaking` controls the relief and colour of flakes missing from the walking surface (0 to 1, default 1).
-Three scales of triangular facets shape the outline. The skin breaks more often near large fractures
-and parts of the rim follow the same borders as the fine cracks. A thin pale edge catches the light
-above the darker bed underneath. This treatment stops at the front lip and is independent of the
-body's `--peel` setting.
+### Microcracks on upright rock
 
-`--deposits` controls loose material separately from the rock (0 to 1, default 1). Dust follows the
-ledge below a seam. Deeper pockets near fractures hold earth and angular chips. The overhanging cap
-can also shelter deposits on the lower course. The walking surface stays clear.
+`--wall-microcracks` or `TileRequest::wallMicrocracks` sets the strength of the fine fractures
+on exposed rock faces (0 to 1, default 1). The walls share the warped Voronoi borders and narrow
+groove profile of the walk plates. Each bed has its own seed. Short cells follow the grain and
+gather in softer stone beside joints. The main seams and the floors of deep breaks stay clear.
+The fractures alter the normal and pigment before the moisture pass. Use `--peel 0` to turn off
+the separate, larger breaks in a preview, or set `peel` to 0 in a level's terrain look.
 
-Request `Mode::Mask` with `MaskView::Deposits` over the same world rectangle to read three linear
-coverage channels. Red is dust, green is soil and blue is the damp share of that soil. The masks
-exclude stones. A plant placement pass can use green for available soil and blue for damp sites.
-Moisture is estimated from shelter and nearby fractures. The mask contains no vegetation.
+### Moisture
+
+`src/moisture.cpp` finds outlets under ledges and along bed boundaries on the body and gallery
+walls. Each run follows gravity, spreads along exposed seams and spills from a low point. Short
+branches start on the wet edge. Runs end at an opening or taper off as they dry.
+
+The painter traces these paths once in level metres and indexes their tapered segments in a
+sparse grid. The wet film and the outer contour use separate widths. Taking the union before
+shading keeps the drying line off interior joins. Shelter changes the background tone. There
+is no capillary rise or transport through microcracks. The walk plates and ground strip stay dry.
+
+Rock is dry by default. Set `--moisture` in the probe or pass `moistureStrength` to `prepare` to
+enable the effect (0 to 1). At zero the painter skips both tracing and shading the water.
+`--mode mask --mask moisture` shows damp stone in red, flowing water in green and the outline of
+older stains in blue. The mask and the lit view share the same field and strength.
 
 ### Peeled rock
 

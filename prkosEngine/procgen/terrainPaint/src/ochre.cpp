@@ -2,6 +2,7 @@
 // the rock, mapped through the palette in linear light. Numbers follow DETERMINISM.md of procgen/terrain.
 #include "prkos/procgen/terrainPaint/ochre.hpp"
 
+#include "plateDetail.hpp"
 #include "prkos/procgen/terrain/core.hpp"
 #include "prkos/procgen/terrain/jsMath.hpp"
 
@@ -15,11 +16,107 @@ using core::lerp;
 using core::smoothstep;
 using Channels = visual::VisualChannels;
 
-/// Secondary layers inside a primary one are about this thick, metres (0.5 to 2 m: a primary layer of 2 to
-/// 6 m holds 2 to 5 of them).
-constexpr double secondaryThickness = 1.25;
-/// The grooves along the layer boundaries reach this far from a boundary, metres.
+/// Scale at which a primary joint becomes visible, metres.
 constexpr double grooveReach = 0.12;
+
+// Noise in the rock's bedding frame, independent of the pigment and the layout.
+enum BedChannel : std::uint32_t {
+    dip = 51, thickness, divisions, ripple, chips, grain, bank, ledge, tint, streak
+};
+
+// A fallen stone takes a short, tilted section of bedding with it. All its faces share the
+// same section, independent of which walk curve happens to pass above them.
+visual::BedSample stoneBed(std::uint32_t seed, double x, double y) {
+    visual::BedSample bed;
+    bed.seed = seed;
+    const double slope = 0.38 * (visual::U(seed, 0, 0, dip) - 0.5);
+    bed.s = x;
+    bed.t = y - slope * x;
+    bed.slopeDeg = jsm::atan(slope) * 180 / jsm::PI;
+    bed.layerThickness = 0.50 + 0.45 * visual::U(seed, 0, 0, thickness);
+    const double index = std::floor(bed.t / bed.layerThickness);
+    bed.layerTop = index * bed.layerThickness;
+    bed.layer = visual::latticeIndex(index);
+    return bed;
+}
+
+double coverage(double distance, double radius, double feather) {
+    return std::min(clamp((radius + feather - distance) / (2 * feather), 0, 1), radius / feather);
+}
+
+// A seam seen in section. Positive distance runs down the face, so the upper bank is
+// undercut and the lower bank catches the light. Integrate thin marks over a pixel.
+void seam(Masks& m, double distance, double width, double bevel, double strength, double feather) {
+    const double core = coverage(std::abs(distance), width, feather);
+    const double under = coverage(std::abs(distance + width + bevel), bevel, feather);
+    const double lip = coverage(std::abs(distance - width - 0.50 * bevel), 0.50 * bevel, feather);
+    m.groove = std::max(m.groove, strength * (core + 0.35 * under));
+    m.bedValue *= 1 + strength * (0.32 * lip - 0.86 * core - 0.18 * under);
+    m.bedY += strength * (0.67 * under - 0.99 * lip);
+}
+
+// Use the shared primary boundary on both sides. Secondary seams stay at fractions of
+// that bed's thickness, so a change of thickness never inserts a whole new row halfway along.
+void sediment(Masks& m, const visual::BedSample& bed, const Detail& detail, RockFace face) {
+    using visual::N;
+    const auto seed = bed.seed;
+    const double s = bed.s, t = bed.t, h = bed.layerThickness;
+    const double z = t - bed.layerTop;
+    const bool stone = face.stone != 0;
+    const double scale = stone ? 0.63 : 1;
+    const double strength = face.contrast * detail.groove * (1 - 0.65 * m.cut);
+    const double slope = bed.slopeDeg * (jsm::PI / 180);
+    const double feather = std::max(0.001, 0.55 * detail.pixelM * std::sqrt(1 + slope * slope));
+    const double grit = N(seed, s / 0.16, t / 0.13, chips) - 0.5;
+    const double chip = N(seed, s / 0.72, t / 0.49, bank);
+    const double bend = scale * (0.17 * (N(seed, s / 2.4, t / 1.4, ripple) - 0.5) +
+                                 0.056 * (smoothstep(0.31, 0.67, chip) - 0.5) + 0.023 * grit);
+    const double d = ((stone || bed.layer > 0) && z < 0.5 * h ? z : z - h) + bend;
+    m.jointM = d;
+    if (strength == 0) {
+        return;
+    }
+    if (std::abs(d) < 0.36) {
+        const double worn = 0.64 * N(seed, s / 1.6, t / 0.67, ledge) + 0.36 * chip + 0.31 * grit;
+        const double open = smoothstep(0.16, 0.80, worn);
+        const double width = scale * (0.012 + 0.027 * open + 0.017 * grit);
+        const double bevel = scale * (0.010 + (0.020 + 0.064 * (1 - m.H)) * open);
+        seam(m, d, width, bevel, strength * (0.63 + 0.37 * open), feather);
+        // A thin wedge sometimes splits off the upper edge and pinches out again.
+        const double split = scale * (0.036 + 0.15 * chip);
+        seam(m, d + split, 0.011 * scale, 0.020 * scale,
+             strength * 0.65 * smoothstep(0.32, 0.72, chip + 0.16 * grit), feather);
+    }
+
+    const int n = stone ? 2 : 3 + static_cast<int>(4 * visual::U(seed, bed.layer, 0, divisions));
+    const double step = h / n;
+    const double warp = (N(seed, s / 4.2, t / 1.8, Channels::secondaryWander) - 0.5) * 0.65 * step;
+    const double phase = (z + bend + warp * smoothstep(0, step, std::abs(d))) / step;
+    const double k = clamp(jsm::round(phase), 1, n - 1);
+    const double local = (phase - k) * step;
+    const double layer = 8.0 * bed.layer + k;
+    if (std::abs(local) < 0.20) {
+        const double length = N(seed, s / 3.4, layer, Channels::crack);
+        const double open = smoothstep(0.26, 0.79, length + 0.32 * grit);
+        const double width = scale * (0.004 + 0.015 * open);
+        seam(m, local, width, scale * (0.008 + 0.024 * open), strength * 0.79 * open, feather);
+    }
+
+    // Thin mineral lenses follow the same warped coordinates as the nearest joint. The
+    // old coat and oxide break against this grain instead of bleeding across the beds.
+    const double along = s / scale;
+    const double across = phase * step / scale;
+    const double colour = N(seed, s / 5.2, 8.0 * bed.layer + std::floor(phase), tint) - 0.5;
+    const double line = N(seed, along / 0.83, across / 0.063, grain) - 0.5;
+    const double trace = detail.floor > 0 ? N(seed, along / 0.22, across / 0.027, streak) - 0.5 : 0;
+    const double fleck = trace * detail.floor;
+    const double ink = (smoothstep(0.22, 0.29, line) - smoothstep(0.22, 0.29, -line)) * detail.mineral;
+    const double band = 0.75 * colour + 0.40 * line + 0.28 * ink + 0.68 * fleck;
+    m.bedValue *= 1 + strength * (0.33 * band + 0.12 * grit);
+    m.bedX = -m.bedY * slope;
+    m.paint = lerp(m.paint, smoothstep(0, 1, m.paint + 0.40 * band), strength);
+    m.oxide = lerp(m.oxide, smoothstep(0, 1, m.oxide - 0.38 * band), strength);
+}
 
 /// The linear values at which the sRGB byte b + 1 begins (b = 0..254): a byte is found by bisection, which
 /// rounds exactly as `round(toSrgb(v) * 255)` does without a power function per pixel.
@@ -132,7 +229,7 @@ Masks Masks::wornBy(double excavation, double erosion, double fresh) const {
 Detail detailAt(double pxPerMetre) {
     const auto weight = [pxPerMetre](double metres) { return smoothstep(0.8, 2.5, metres * pxPerMetre); };
     return {weight(0.16),          weight(grooveReach), weight(0.7),
-            weight(EROSION.cellM), weight(0.09),        weight(0.04)};
+            weight(EROSION.cellM), weight(0.09),        weight(0.04), 1 / std::max(pxPerMetre, 1.0)};
 }
 
 double erosionAt(const AirSample& air) {
@@ -165,17 +262,20 @@ Look::Look(const VisualInfo& info, std::uint32_t seed, const visual::Bedding& be
       palette_(resolvePalette(info.params.paletteId, colours)) {}
 
 Masks Look::masks(double x, double y, double edgeM, Part part, const Detail& detail, const peel::Relief& peel,
-                  double erosion) const {
+                  double erosion, RockFace face) const {
     using visual::N;
     Masks m;
     const double xm = frame_.xM(x), ym = frame_.yM(y);
-    m.fine = (2 * N(seed_, xm / 0.16, ym / 0.16, Channels::fine) - 1) * detail.fine;
+    const double grainY = part == Part::WalkPlate ? ym : ym - face.depthM * 0.55;
+    m.fine = (2 * N(seed_, xm / 0.16, grainY / 0.16, Channels::fine) - 1) * detail.fine;
     m.grain = 1;
     if (part == Part::WalkPlate) {
         m.grain = 1 + 0.12 * (N(seed_, xm / 0.7, ym / 0.7, Channels::plateGrain) - 0.5) * detail.plate;
         return m;
     }
-    const visual::BedSample bed = bedding_->at(x, y);
+    // Dip the strata into the rock so an exposed ledge shows a section across its depth.
+    const double dipM = face.dipM();
+    const visual::BedSample bed = bedding_->at(x, y - dipM * visual::unitsPerMetre);
     const bool layered = bed.surface >= 0;
     m.H = visual::hardAt(seed_, layered ? bed.bedHardness : 0.5, xm, ym);
     m.E = 1 - smoothstep(0.05, 0.65, edgeM);
@@ -189,9 +289,9 @@ Masks Look::masks(double x, double y, double edgeM, Part part, const Detail& det
                        P.layer * (N(qs, s / 5, t / 1.3, Channels::layerTone) - 0.5),
                    0, 1);
     m.paint =
-        smoothstep(0.60, 0.76, N(qs, s / 11, t / 3, Channels::oldPaint) + 0.10 * m.fine) * (1 - 0.65 * m.E);
+        smoothstep(0.60, 0.76, N(qs, s / 11, t / 3, Channels::oldPaint) + 0.032 * m.fine) * (1 - 0.65 * m.E);
     m.oxide =
-        smoothstep(0.54, 0.74, 0.72 * N(qs, s / 8, t / 2.4, Channels::oxide) + 0.28 * m.wet + 0.08 * m.fine);
+        smoothstep(0.54, 0.74, 0.72 * N(qs, s / 8, t / 2.4, Channels::oxide) + 0.28 * m.wet + 0.021 * m.fine);
     if (peel.cut > 0) { // the floor where the outer layer has broken away
         using Peel = visual::PeelChannels;
         m.cut = peel.cut;
@@ -214,28 +314,25 @@ Masks Look::masks(double x, double y, double edgeM, Part part, const Detail& det
         m.wornX = slope * (nx - n0);
         m.wornY = slope * (ny - n0);
     }
-    if (!layered || detail.groove == 0) {
-        return m;
+    // Fallen stones turn their grain and fine fractures together. Unlayered rock uses level coordinates.
+    auto grainBed = bed;
+    if (face.stone) {
+        grainBed = stoneBed(face.stone, xm, ym - dipM);
+    } else if (!layered) {
+        grainBed.seed = seed_;
+        grainBed.s = xm;
+        grainBed.t = ym - dipM;
     }
-    // the grooves: along the boundaries of the primary layers, and of the secondary ones inside them, which
-    // wander by at most 0.3 of their thickness (so that two never cross) and break off here and there
-    const double soft = 1 - m.H;
-    double groove = (1 - smoothstep(0.015, grooveReach, bed.boundaryDistance)) * soft;
-    const double T = bed.layerThickness;
-    const int n = std::max(1, static_cast<int>(jsm::round(T / secondaryThickness)));
-    if (n > 1) {
-        const double h = T / n;
-        const double wander =
-            clamp(0.18 * (2 * N(qs, s / 6, t / 1.5, Channels::secondaryWander) - 1), -0.3 * h, 0.3 * h);
-        const double from = t - bed.layerTop - wander;
-        const double k = clamp(jsm::round(from / h), 1, n - 1);
-        const double B = std::abs(from - k * h);
-        if (B < grooveReach) {
-            const double crack = smoothstep(0.46, 0.68, N(seed_, xm / 2.5, ym / 2.5, Channels::crack));
-            groove = std::max(groove, (1 - smoothstep(0.015, grooveReach, B)) * soft * crack);
-        }
+    if (layered || face.stone) {
+        sediment(m, grainBed, detail, face);
     }
-    m.groove = groove * detail.groove;
+    if (face.microcracks > 0) {
+        const double strength = face.microcracks * face.contrast * (1 - m.cut) * (1 - m.groove);
+        const auto cut = paint::sediment::wallCracks(grainBed, detail.pixelM, strength, m.jointM, m.H);
+        m.bedX -= cut.du;
+        m.bedY -= cut.dv;
+        m.bedValue *= cut.value * (1 - 0.28 * cut.mineral);
+    }
     return m;
 }
 
@@ -256,7 +353,7 @@ Colour Look::albedo(const Masks& m, Part part, double cavityDepth) const {
                 v = lerp(v, floor, m.cut);
             }
             v = lerp(v, L.peel.substrate[c], 0.22 * m.wear * (1 - m.cut));
-            a[c] = v * (1 - 0.24 * m.groove) * (1 - EROSION.shade * m.worn);
+            a[c] = v * m.bedValue * (1 - EROSION.shade * m.worn);
         }
         a[c] *= 1 + 0.09 * params_.micro * m.fine;
         if (part == Part::CavityFloor) {

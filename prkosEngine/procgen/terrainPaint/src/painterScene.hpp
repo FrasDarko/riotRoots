@@ -2,6 +2,7 @@
 // not depend on the view, laid out for drawing. Built once by prepare() (painterPrepare.cpp), read by
 // paintTile() (painter.cpp) from any number of threads.
 #pragma once
+#include "moisture.hpp"
 #include "plateDetail.hpp"
 
 #include "prkos/procgen/terrainPaint/ochre.hpp"
@@ -42,6 +43,7 @@ struct FaceInfo {
     /// the slot of a flat face; a wall's slot is wallSlot, the back's backSlot (no maps).
     int prism{-1}, slot{};
     int plate{-1}; ///< Index into Data::plates for the top and front of a walk plate.
+    std::uint32_t stone{}; ///< Bedding seed of a detached block and its sides, zero on intact rock.
     static constexpr int wallSlot = -1, backSlot = -2;
 };
 /// OchreV1: a ring that is air for the visual erosion although the body lies around it: an inner ring of the
@@ -135,6 +137,7 @@ struct PreparedScene::Data {
     // the OchreV1 look (scene::Scene::visual version 2): the layers of the rock, the rule of the pigment
     // (it references `bedding`), the openings and the outlines of the blind ones seen from inside
     visual::Bedding bedding;
+    moisture::Field water;
     std::optional<ochre::Look> ochre;
     std::vector<CavityInfo> cavities;
     std::vector<DistanceShape> cavityEdges;

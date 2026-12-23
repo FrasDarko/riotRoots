@@ -37,16 +37,16 @@ const char* const usage =
     "  --palette <name>      OchreV1: ochre | slate | terracotta | olive          [ochre]\n"
     "  --mask <view>         OchreV1, mode mask: compactness | zones | openings | depth | pigment | "
     "exposure | erosion |\n"
-    "                        peel-kind | peel-distance | peel-height | normal | albedo | deposits  "
+    "                        peel-kind | peel-distance | peel-height | normal | albedo | moisture  "
     "[pigment]\n"
     "  --peel <0..1>         OchreV1: how often the outer layer of the rock has broken away  [0.2]\n"
     "  --layers <1..5>       OchreV1: beds in a full walk plate                    [4]\n"
     "  --spacing <12..160>   distance between top cracks in world units            [35]\n"
     "  --through <0..1>      chance of crossing each bedding plane                [0.30]\n"
     "  --strength <0..1>     plate detail strength, zero for the plain plate       [1]\n"
-    "  --deposits <0..1>     dust, soil and stone chips between the beds           [1]\n"
-    "  --microcracks <0..1>  fine fractures in the walk plates                    [1]\n"
-    "  --flaking <0..1>      worn patches on the walking surface                  [1]\n"
+    "  --moisture <0..1>     damp rock and flowing water                            [0]\n"
+    "  --microcracks <0..1>  fine fractures on walk plates                         [1]\n"
+    "  --wall-microcracks <0..1>  fine fractures on upright rock                   [1]\n"
     "  --plate-seed <n>      vary the fractures without moving the terrain         [18]\n"
     "  --light <angle>       angle of the light from the vertical, + = from the left   [25]\n"
     "  --background <r g b>  composite over this colour (default: keep the alpha)\n"
@@ -94,6 +94,7 @@ int main(int argc, char** argv) {
     double scale = 1, light = 25, peel = VisualParamsV2{}.peel, view[4] = {0, 0, 0, 0};
     int tiles = 1, repeat = 1, background[3] = {-1, -1, -1};
     paint::PlateDetail plates;
+    double moisture = 0, wallMicrocracks = 1;
     bool hasView = false, baked = false, withSurface = false, ochre = false;
     // A repeatable camera for art direction. All normal options can override the preset.
     const bool preview = argc > 1 && std::string_view(argv[1]) == "--plates";
@@ -163,12 +164,12 @@ int main(int argc, char** argv) {
             number(plates.breakthrough);
         } else if (arg == "--strength") {
             number(plates.strength);
-        } else if (arg == "--deposits") {
-            number(plates.deposits);
+        } else if (arg == "--moisture") {
+            number(moisture);
         } else if (arg == "--microcracks") {
             number(plates.microcracks);
-        } else if (arg == "--flaking") {
-            number(plates.flaking);
+        } else if (arg == "--wall-microcracks") {
+            number(wallMicrocracks);
         } else if (arg == "--plate-seed") {
             number(plates.seed);
         } else if (arg == "--baked") {
@@ -235,7 +236,8 @@ int main(int argc, char** argv) {
             material = paint::compile(descriptor, &detail, &facets);
         }
         const auto t0 = std::chrono::steady_clock::now();
-        const auto prepared = paint::prepare(sceneData, material ? &*material : nullptr, nullptr, plates);
+        const auto prepared =
+            paint::prepare(sceneData, material ? &*material : nullptr, nullptr, plates, moisture);
         const double prepareMs =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 
@@ -259,7 +261,7 @@ int main(int argc, char** argv) {
                                                            {"peel-height", paint::MaskView::PeelHeight},
                                                            {"normal", paint::MaskView::Normal},
                                                            {"albedo", paint::MaskView::Albedo},
-                                                           {"deposits", paint::MaskView::Deposits}};
+                                                           {"moisture", paint::MaskView::Moisture}};
         if (!views.contains(mask)) {
             throw std::runtime_error("unknown mask " + mask);
         }
@@ -291,6 +293,7 @@ int main(int argc, char** argv) {
                     request.pixelsPerUnit = scale;
                     request.mode = paintMode;
                     request.mask = maskView;
+                    request.wallMicrocracks = wallMicrocracks;
                     if (withSurface) {
                         paint::paintSurface(prepared, request, context, tileSurface);
                         tile = {};

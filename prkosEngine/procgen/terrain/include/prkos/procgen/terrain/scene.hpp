@@ -334,6 +334,7 @@ struct Prism {
     /// The value of the prism's material (plates, see TONE; empty = 0): on every face of the prism the
     /// renderer adds tone x the luminance of the material's colour to each channel.
     std::optional<double> tone;
+    bool detached{}; ///< A fallen block of talus. The continuous ground strip shares its kind.
 };
 
 /// @brief The outline of a rounded mass (renderer step 2b).

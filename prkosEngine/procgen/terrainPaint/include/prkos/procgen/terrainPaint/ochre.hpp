@@ -9,23 +9,22 @@
 /// the palette changes the colours only: the masks stay what they were.
 ///
 /// The masks, for a point p in level metres with q = (s, t) its coordinates along and across the layers
-/// (visual::Bedding), H the hardness of the rock there, D the distance to the outer edge of its face and B
-/// the distance to the nearest boundary between layers (both metres):
+/// (visual::Bedding), H the hardness of the rock there and D the distance to the outer edge of its face
+/// in metres, before fine sediment detail:
 /// @verbatim
 ///   E     = 1 - smoothstep(0.05, 0.65, D)                       exposure: 1 at an edge, 0 inside
 ///   wet   = clamp01(0.65 N(p / 9, 40) + 0.35 (1 - E))
 ///   fine  = (2 N(p / 0.16, 41) - 1) * detail(0.16)
 ///   tone  = clamp01(0.20 + 0.22 H + macro (N(p / 14, 42) - 0.5) + layer (N(q / (5, 1.3), 43) - 0.5))
-///   paint = smoothstep(0.60, 0.76, N(q / (11, 3), 44) + 0.10 fine) (1 - 0.65 E)
-///   oxide = smoothstep(0.54, 0.74, 0.72 N(q / (8, 2.4), 45) + 0.28 wet + 0.08 fine)
-///   groove = (1 - smoothstep(0.015, 0.12, B)) (1 - H) detail(0.12)
+///   paint = smoothstep(0.60, 0.76, N(q / (11, 3), 44) + 0.032 fine) (1 - 0.65 E)
+///   oxide = smoothstep(0.54, 0.74, 0.72 N(q / (8, 2.4), 45) + 0.28 wet + 0.021 fine)
 ///   worn   = erosion (1 - H) (2 N(p / 0.7, 50) - 1) detail(0.7)       the body's front face (erosionAt)
 ///   base   = lerp(lerp(lerp(body, light, tone), oldPaint, 0.74 paint), oxide, 0.68 oxide)
 ///   floor  = lerp(lerp(substrate, deep, 0.60 smoothstep(0.010, 0.040, depth) cut), mineral, 0.32 N(q /
 ///   (0.27,
 ///            0.09), 155)) (0.94 + 0.12 N(q / (0.11, 0.04), 156)), then towards the fracture by 0.65 * 4 cut
 ///            (1 - cut) (1 - soft) smoothstep(0.54, 0.78, N(q / 0.19, 157))
-///   albedo = lerp(base, floor, cut) (1 - 0.24 groove) (1 - 0.25 worn) (1 + 0.09 micro fine)
+///   albedo = lerp(base, floor, cut) bedValue (1 - 0.25 worn) (1 + 0.09 micro fine)
 /// @endverbatim
 /// `cut`, `soft` and the depth of the floor come from the peeled rock (peel.hpp): where its outer layer has
 /// broken away the coats go with it and the rock under it shows in its own colours (PeelColours); the edge is
@@ -33,14 +32,13 @@
 /// erosion of the body's front face where it meets the air (ErosionTable): the painter moves the face by
 /// `0.12 worn` metres into the rock (the depth of its surface) and tilts its normal by the slope of that.
 /// `detail(d) = smoothstep(0.8, 2.5, d * pxPerMetre)` fades a detail of d metres out where it would be
-/// smaller than about two pixels: at 16 to 80 pixels per metre every mask is there in full, zoomed further
-/// out the masses stay and the grain goes. B counts the primary layers and secondary ones inside them (0.5
-/// to 2 m, their boundaries moved by `0.18 (2 N(q / (6, 1.5), 48) - 1)` m, at most 0.3 of their thickness,
-/// and interrupted where `smoothstep(0.46, 0.68, N(p / 2.5, 49))` is 0). The walk plates skip tone, paint,
+/// smaller than about two pixels. Each primary bed has a fixed number of thinner beds. The
+/// pigment follows their grain. A narrow undercut and a shelf on its lower bank change the value and
+/// tilt the normal across each visible seam. The walk plates skip tone, paint,
 /// oxide and groove: `walkPlate (1 + 0.12 (N(p / 0.7, 47) - 0.5) detail(0.7))`, then the fine grain.
 /// The floor of a blind cavity is the rock's albedo pulled towards `shadow` by `0.25 + 0.60 clamp01(depth /
-/// 48)`. The noise channels are listed in visual::VisualChannels; N is visual::N, with the level's noise seed
-/// for p and the seed of the surface whose layers they are for q.
+/// 48)`. The noise channels are listed in visual::VisualChannels and BedChannel in ochre.cpp.
+/// N is visual::N, with the level's noise seed for p and its surface's seed for q.
 ///
 /// Where buildings are set into the rock (contact::Layer), the excavation I, the sediment S, the erosion E
 /// and the minerals M change that once, before the light:
@@ -136,8 +134,9 @@ struct Detail {
     double groove = 1;  ///< The grooves along the layer boundaries (0.12 m).
     double plate = 1;   ///< The grain of the walk plates (0.7 m).
     double erosion = 1; ///< The visual erosion of the body's front face (0.7 m).
-    double mineral = 1; ///< The minerals on the floor of peeled rock (0.09 m).
-    double floor = 1;   ///< The grain of that floor (0.04 m).
+    double mineral = 1; ///< Mineral lenses and minerals on peeled rock (0.09 m).
+    double floor = 1;   ///< Fine streaks and the grain of peeled rock (0.04 m).
+    double pixelM = 0.025; ///< Footprint across a seam, metres.
 };
 /// @return The weights `smoothstep(0.8, 2.5, d * pxPerMetre)` of the details at this scale.
 Detail detailAt(double pxPerMetre);
@@ -199,7 +198,17 @@ double undersideAt(bool enclosed, double farSideM);
 /// over EROSION.walkM.
 double alongWalk(double walkM);
 
-/// @brief The masks of one point: numbers without colour, all 0..1 but `fine` (-1..1).
+/// @brief The face where the rock is sampled. A detached stone carries one seed across all its faces.
+struct RockFace {
+    std::uint32_t stone{}; ///< Zero uses the continuous bedding of the cliff.
+    double depthM{};       ///< Depth into a wall or cavity from the front of the rock, metres.
+    double contrast{1};    ///< Softer layers on distant and recessed faces.
+    double microcracks{};  ///< Strength of the fine fractures on this face.
+
+    double dipM() const { return depthM * 0.17; }
+};
+
+/// @brief The masks of one point before the palette and lighting.
 struct Masks {
     double E{};      ///< Exposure.
     double wet{};    ///< Where water lingers.
@@ -209,6 +218,9 @@ struct Masks {
     double paint{};  ///< Old paint.
     double oxide{};  ///< Oxidation.
     double groove{}; ///< Groove along a layer boundary, weighted by its detail.
+    double jointM{1e9}; ///< Signed distance to the nearest primary seam, positive below it.
+    double bedValue{1};    ///< Value multiplier from laminae, recessed seams and exposed ledges.
+    double bedX{}, bedY{}; ///< Slope of the bedding relief on the front face.
     double grain{};  ///< Walk plates: the factor of their grain (1 elsewhere).
     double cut{};    ///< Peeled rock: the share of the outer layer that is gone (peel::Relief::cut).
     /// The floor there: how far it turns to the deep material, to the minerals and, on the broken edge, to
@@ -238,8 +250,9 @@ public:
     /// @param edgeM Distance D to the outer edge of the point's face, metres (0 on a wall, large inside).
     /// @param peel Part::Rock on peeled rock: its relief there (peel::reliefAt).
     /// @param erosion Part::Rock on the body's front face: the strength of its erosion there (erosionAt).
+    /// @param face Depth and contrast of the exposed rock and the seed of a detached block, if any.
     Masks masks(double x, double y, double edgeM, Part part, const Detail& detail,
-                const peel::Relief& peel = {}, double erosion = 0) const;
+                const peel::Relief& peel = {}, double erosion = 0, RockFace face = {}) const;
     /// @return The albedo of a point with these masks, in linear light (0..1).
     /// @param cavityDepth Part::CavityFloor: the depth of the cavity, units.
     Colour albedo(const Masks& masks, Part part, double cavityDepth) const;

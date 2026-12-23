@@ -227,15 +227,17 @@ PreparedScene& PreparedScene::operator=(const PreparedScene&) = default;
 PreparedScene& PreparedScene::operator=(PreparedScene&&) noexcept = default;
 
 PreparedScene prepare(const scene::Scene& scene, const Material* material, const PreparedScene* previous,
-                      PlateDetail plates) {
+                      PlateDetail plates, double moistureStrength) {
+    if (!(moistureStrength >= 0 && moistureStrength <= 1)) {
+        throw std::invalid_argument("prepare: moisture strength must be in [0, 1]");
+    }
     if (plates.layers < 1 || plates.layers > 5 || !(plates.spacing >= 12 && plates.spacing <= 160) ||
         !(plates.breakthrough >= 0 && plates.breakthrough <= 1) ||
-        !(plates.strength >= 0 && plates.strength <= 1) || !(plates.deposits >= 0 && plates.deposits <= 1) ||
+        !(plates.strength >= 0 && plates.strength <= 1) ||
         !(plates.microcracks >= 0 && plates.microcracks <= 1) ||
-        !(plates.flaking >= 0 && plates.flaking <= 1)) {
+        !(plates.groundMicrocracks >= 0 && plates.groundMicrocracks <= 1)) {
         throw std::invalid_argument(
-            "Plate detail requires 1..5 layers, spacing 12..160, through, strength, deposits, "
-            "microcracks and flaking 0..1");
+            "Plate detail requires 1..5 layers, spacing 12..160, through, strength and microcracks 0..1");
     }
     auto data = std::make_shared<Data>();
     Data& d = *data;
@@ -286,6 +288,7 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material, const
         const int rc = reliefCode(p.relief);
         out.flatBegin = static_cast<std::uint32_t>(d.flats.size());
         out.reliefBegin = static_cast<std::uint32_t>(d.relief.size());
+        const size_t firstFace = d.faces.size();
         // back face
         addFlat(d, addFace(d, p, FaceInfo::backSlot, 0, {0, 0, 1}), p.z + p.depth, p.back, px * p.depth,
                 -py * p.depth);
@@ -320,8 +323,20 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material, const
         out.quadEnd = static_cast<std::uint32_t>(d.quads.size());
         // front face (OchreV1: rock can peel off the body, the plates on it and the galleries' back wall)
         const std::uint32_t front = addFace(d, p, 0, rc, p.normal);
-        if (ochre && plates.strength > 0 && (p.kind == scene::KIND.CAP || p.kind == scene::KIND.CAP_LOW) &&
-            !p.front.empty() && p.front.front().size() >= 6) {
+        if (ochre && p.detached && !p.front.empty() && p.front.front().size() >= 6) {
+            // The block keeps its grain when the view changes or a different prism is inserted.
+            const auto& ring = p.front.front();
+            const auto& origin = scene.visual.originM;
+            const auto seed = core::ihash(std::round(origin[0] * visual::unitsPerMetre + ring[0]),
+                                          std::round(origin[1] * visual::unitsPerMetre + ring[1]),
+                                          scene.noiseSeed);
+            for (size_t i = firstFace; i < d.faces.size(); ++i) {
+                d.faces[i].stone = seed == 0 ? 1 : seed;
+            }
+        }
+        const bool plate = p.kind == scene::KIND.CAP || p.kind == scene::KIND.CAP_LOW ||
+                           (p.kind == scene::KIND.TALUS && !p.detached);
+        if (ochre && plates.strength > 0 && plate && !p.front.empty() && p.front.front().size() >= 6) {
             d.faces[wall].plate = d.faces[front].plate = static_cast<int>(d.plates.size());
             d.plates.push_back(sediment::preparePlate(p, scene, plates));
         }
@@ -413,6 +428,9 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material, const
     if (ochre) {
         d.bedding = scene.bedding;
         d.ochre.emplace(scene.visual, scene.noiseSeed, d.bedding, scene.colours);
+        if (moistureStrength > 0) {
+            d.water = moisture::prepare(scene, *d.ochre, moistureStrength);
+        }
         preparePeels(d, scene, previous ? previous->data() : nullptr);
         for (const Polyline& line : scene.walk) {
             for (size_t i = 0; i + 3 < line.size(); i += 2) {

@@ -77,7 +77,7 @@ enum class MaskView : std::uint8_t {
     PeelHeight,   ///< Grey: its height, 0.5 + height / 0.08 m (darker: deeper).
     Normal,       ///< The normal the light falls on: 0.5 + n / 2, y down, z towards the viewer.
     Albedo,       ///< The albedo in sRGB, without light.
-    Deposits      ///< Walk plate shelves: red dust, green soil, blue moisture in the soil. Stones excluded.
+    Moisture      ///< Red: lasting dampness. Green: running water. Blue: old runoff marks.
 };
 /// @brief The fixed colours of the mask views (0..255): the four zones, then the four classes of opening.
 /// Rock outside any opening is MASK_ROCK in the views of the openings.
@@ -115,6 +115,7 @@ struct TileRequest {
     /// normal. Null: the scene alone, to the
     /// byte. Borrowed for the call; its frame must be the scene's.
     const contact::Layer* contact{};
+    double wallMicrocracks = 1; ///< Fine fractures on upright rock (0..1).
 };
 
 /// @brief An RGBA8 picture with STRAIGHT (not premultiplied) alpha, rows top to bottom.
@@ -226,9 +227,8 @@ struct PlateDetail {
     double breakthrough = 0.30; ///< Chance to continue through each bedding plane (0..1).
     double strength = 1;        ///< Relief and pigment together (0..1). Zero skips the pass.
     std::uint32_t seed = 18;    ///< Vary just the plate details, keeping the terrain fixed.
-    double deposits = 1;        ///< Strength of dust, soil and stone chips on the shelves (0..1).
-    double microcracks = 1;     ///< Strength of fine, local fractures in the stone (0..1).
-    double flaking = 1;         ///< Relief and tint of the broken top skin on walk plates (0..1).
+    double microcracks = 1;     ///< Fine fractures on walk plates, excluding the ground strip (0..1).
+    double groundMicrocracks = 0; ///< Independent strength for the ground strip (0..1).
 };
 
 /// @brief Prepare a scene for painting.
@@ -240,8 +240,10 @@ struct PlateDetail {
 /// @param previous The scene this one replaces, or null. When only colours or the light have changed, the
 /// peeled rock of the OchreV1 look is taken over from it instead of being traced again.
 /// @param plates Settings for the walk plates, shared by every tile.
+/// @param moistureStrength Seepage on OchreV1 rock (0..1). Zero skips tracing and painting the runs.
 PreparedScene prepare(const scene::Scene& scene, const Material* material,
-                      const PreparedScene* previous = nullptr, PlateDetail plates = {});
+                      const PreparedScene* previous = nullptr, PlateDetail plates = {},
+                      double moistureStrength = 0);
 
 /// @brief What the peeled rock of a prepared scene (OchreV1, peel.hpp) took.
 struct PeelStats {

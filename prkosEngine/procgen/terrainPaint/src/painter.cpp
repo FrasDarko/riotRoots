@@ -281,7 +281,7 @@ void paintMask(const ochre::Look& look, const Data& d, MaskView view, const ochr
     }
     case MaskView::Normal: // (written where the normal and the albedo are known)
     case MaskView::Albedo:
-    case MaskView::Deposits:
+    case MaskView::Moisture:
         return;
     }
 }
@@ -445,13 +445,16 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
         throw std::invalid_argument(
             "paintTile: the scale and the size of a tile must be positive and finite");
     }
+    if (!(view.wallMicrocracks >= 0 && view.wallMicrocracks <= 1)) {
+        throw std::invalid_argument("paintTile: wall microcracks must be in [0, 1]");
+    }
     Buffers& b = context.buffers();
     const Material* MAT = view.mode == Mode::Material ? d.material : nullptr;
     // the OchreV1 look: its pigment instead of a material, or one of its masks (Mode::Mask)
     const bool maskView = d.ochre && view.mode == Mode::Mask;
     const ochre::Look* OC = d.ochre && (view.mode == Mode::Material || maskView) ? &*d.ochre : nullptr;
     const bool lateMask = maskView && (view.mask == MaskView::Normal || view.mask == MaskView::Albedo ||
-                                       view.mask == MaskView::Deposits);
+                                       view.mask == MaskView::Moisture);
     const int cw = std::max(1, static_cast<int>(jsm::round(view.worldWidth * S)));
     const int ch = std::max(1, static_cast<int>(jsm::round(view.worldHeight * S)));
     const size_t outSize = static_cast<size_t>(cw) * static_cast<size_t>(ch) * 4;
@@ -880,7 +883,6 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             const double wxp = ox + (x + 0.5) / S;
             double shV = 1, shS = 0;
             double mineral = 0;
-            sediment::Deposit deposit;
             if (plateDetail && F.plate >= 0 && !broken && !loose) {
                 const double depth = zFace - F.frontZ;
                 const bool top = F.wall && ny0 < -0.65;
@@ -902,9 +904,6 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                                     ? std::min(1 / S, -static_cast<double>(b.dist[q]) / b.ay[q])
                                     : 0.5 / S;
                             const double below = dy / S - inset;
-                            if (!F.wall && b.ay[q] < -0.68 && above.code) {
-                                edge.belowCap = below;
-                            }
                             const double cover = 1 - core::smoothstep(0, capReach, below);
                             shV *= 1 - 0.68 * plate.strength * cover;
                         }
@@ -926,7 +925,6 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 }
                 shV *= grain.value;
                 mineral = grain.mineral;
-                deposit = grain.deposit;
             }
             const bool volumeFace = code > 0 && d.volumeKind[static_cast<size_t>(kind)];
             if (volumeFace && !loose) { // the volume: front faces (relief code > 0) of a kind with a volume
@@ -1048,6 +1046,7 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             Colour alb{0, 0, 0};
             std::array<std::uint8_t, 3> maskColour{};
             double rimK = 1, wornZ = 0;
+            moisture::Sample wet;
             if (lying) {
                 if (maskView && !lateMask) {
                     paintMask(*OC, d, view.mask, {}, 0, {.sediment = 1}, false, {}, 0, wxp, wyp,
@@ -1069,6 +1068,7 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 rimK = OC->params().highlights;
             } else if (OC) {
                 const double rel = zc - F.frontZ, rx = wxp - ppx * rel, ry = wyp + ppy * rel;
+                const bool base = kind == scene::KIND.TALUS && !F.stone;
                 const bool walk = kind == scene::KIND.CAP || kind == scene::KIND.CAP_LOW;
                 const ochre::Part part = walk                ? ochre::Part::WalkPlate
                                          : F.cavityDepth > 0 ? ochre::Part::CavityFloor
@@ -1086,7 +1086,15 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                     }
                 }
                 const bool worn = traces.any() || fresh > 0;
-                ochre::Masks mk = OC->masks(rx, ry, edge, part, detail, bare.relief, erosion);
+                const double relief = matKind == scene::KIND.RECESS ? 0.55
+                                      : kind == scene::KIND.TALUS  ? 0.80
+                                                                   : 1.0;
+                const double contrast = relief * (F.cavityDepth > 0 ? 0.55 : F.wall ? 0.68 : 1.0);
+                const bool exposedRock = !walk && !base;
+                const double upright = F.wall ? 1 - core::smoothstep(0.35, 0.75, std::abs(ny0)) : 1;
+                const double cracks = exposedRock && !broken && !loose ? view.wallMicrocracks * upright : 0;
+                const ochre::RockFace rockFace{F.stone, rel / visual::unitsPerMetre, contrast, cracks};
+                ochre::Masks mk = OC->masks(rx, ry, edge, part, detail, bare.relief, erosion, rockFace);
                 if (worn && !walk) {
                     mk = mk.wornBy(traces.excavation, traces.erosion, fresh);
                 }
@@ -1101,10 +1109,10 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                         continue;
                     }
                 }
-                // (the worn surface: its normal tilted by the slope of the wear, its depth moved by it)
-                if (mk.wornX != 0 || mk.wornY != 0) {
-                    nx += mk.wornX * nz;
-                    ny += mk.wornY * nz;
+                // Combine the slopes before normalising so both reliefs respond to the scene light.
+                if (mk.wornX != 0 || mk.wornY != 0 || mk.bedX != 0 || mk.bedY != 0) {
+                    nx += (mk.wornX + mk.bedX) * nz;
+                    ny += (mk.wornY + mk.bedY) * nz;
                     const double wl = std::sqrt(nx * nx + ny * ny + nz * nz);
                     nx /= wl;
                     ny /= wl;
@@ -1116,18 +1124,6 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                     const Colour& rock = OC->palette()[PaletteRole::Body];
                     for (size_t c = 0; c < 3; c++) {
                         alb[c] += (rock[c] - alb[c]) * mineral;
-                    }
-                }
-                const double cover = deposit.dust + deposit.soil + deposit.stone;
-                if (cover > 0) {
-                    const auto& palette = OC->palette();
-                    for (size_t c = 0; c < 3; ++c) {
-                        const double dust = palette[PaletteRole::Exposed][c];
-                        const double soil = palette[PaletteRole::Body][c];
-                        const double stone = core::lerp(soil, dust, 0.72);
-                        alb[c] = (1 - cover) * alb[c] + deposit.dust * dust + deposit.soil * soil +
-                                 0.62 * deposit.wet * (palette[PaletteRole::Shadow][c] - soil) +
-                                 deposit.stone * stone;
                     }
                 }
                 if (loose) {
@@ -1155,14 +1151,21 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                                        walk ? ochre::Ground::WalkPlate : ochre::Ground::Rock, OC->palette());
                 }
                 rimK = walk ? 1 : OC->params().highlights;
+                if (d.water.strength > 0 && exposedRock) {
+                    const double shelter = std::max({1 - oc, hSk, F.cavityDepth > 0 ? 0.88 : 0.0});
+                    const double bedY = ry - rockFace.dipM() * visual::unitsPerMetre;
+                    wet = moisture::sample(d.water, rx, bedY, matKind, shelter, mk, detail.pixelM,
+                                           d.water.strength * (1 - fresh));
+                    moisture::apply(alb, wet);
+                    rimK += (1 - rimK) * wet.water;
+                }
                 if (inside && d.cavities[inside - 1].kind != CavityKind::Through) {
                     hHz = 0; // (a blind cavity is opaque: only a see-through opening shows what is behind)
                 }
             }
             if (lateMask) { // the views of what the light falls on
-                if (view.mask == MaskView::Deposits) {
-                    maskColour = {toByte(255 * deposit.dust), toByte(255 * deposit.soil),
-                                  toByte(255 * deposit.wet)};
+                if (view.mask == MaskView::Moisture) {
+                    maskColour = {toByte(255 * wet.damp), toByte(255 * wet.water), toByte(255 * wet.stain)};
                 } else {
                     const std::array<double, 3> n{nx, ny, nz};
                     for (size_t c = 0; c < 3; c++) {

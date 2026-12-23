@@ -3,6 +3,7 @@
 #include "plateDetail.hpp"
 
 #include "prkos/procgen/terrain/core.hpp"
+#include "prkos/procgen/terrain/jsMath.hpp"
 #include "prkos/procgen/terrain/visual.hpp"
 
 #include <algorithm>
@@ -185,9 +186,8 @@ constexpr double frontCellHeight = 2.85;
 
 // The building material's warped Voronoi crackle on a 2D sheet. Turn the lattice off
 // axis and stretch it in the grain direction on the face. Both sides meet at v = 0.
-Border borderAt(std::uint32_t seed, double u, double v) {
+Border borderAt(std::uint32_t seed, double u, double v, double height) {
     constexpr double pitch = 5.2;
-    const double height = v < 0 ? 5.8 : frontCellHeight;
     const double x = u / pitch, y = v / height;
     const double qx = 0.96 * x + 0.28 * y + 0.33 * (N(seed, x, y, 19) - 0.5) +
                       0.061 * (N(seed, x * 4.3, y * 4.1, 23) - 0.5);
@@ -226,110 +226,21 @@ Border borderAt(std::uint32_t seed, double u, double v) {
     return g > 0 ? Border{best / g, away.x / g, away.y / g} : Border{pitch, 0, 0};
 }
 
-// A cut through a piecewise planar field gives the missing skin a faceted outline.
-// Accumulate the slope as well as the height so light can catch either edge.
-struct Wear {
-    double height{}, du{}, dv{};
-};
-void addFacets(Wear& wear, std::uint32_t seed, std::uint32_t channel, double u, double v, double weight,
-               Point along, Point across) {
-    const double x = along.x * u + along.y * v, y = across.x * u + across.y * v;
-    const int i = visual::latticeIndex(x), j = visual::latticeIndex(y);
-    const double a = x - i, b = y - j;
-    const double low = visual::U(seed, i, j, channel), high = visual::U(seed, i + 1, j + 1, channel);
-    const double corner = a > b ? visual::U(seed, i + 1, j, channel) : visual::U(seed, i, j + 1, channel);
-    const double dx = a > b ? corner - low : high - corner;
-    const double dy = a > b ? high - corner : corner - low;
-    wear.height += weight * (low + a * dx + b * dy);
-    wear.du += weight * (dx * along.x + dy * across.x);
-    wear.dv += weight * (dx * along.y + dy * across.y);
-}
-
-// A shallow step down to the next sheet of stone. The three lattices give the long
-// breaks, shorter corners and little chips along them, all in the plate's own frame.
-double flakeTop(Sample& s, std::uint32_t seed, double u, double v, const Footprint& view, double amount,
-                double stress, const Border& border, double crack, double speck) {
-    Wear wear;
-    addFacets(wear, seed, 26, u, v, 0.55, {0.074, 0.018}, {-0.013, 0.15});
-    addFacets(wear, seed, 27, u, v, 0.32, {0.173, -0.097}, {0.09, 0.298});
-    addFacets(wear, seed, 28, u, v, 0.13, {0.46, 0.12}, {-0.18, 0.70});
-    const double threshold = 0.638 + 0.08 * (visual::U(seed, 0, 0, 29) - 0.5);
-    const double height = wear.height + 0.095 * stress - threshold;
-    // Keep the contour continuous where the triangles change slope. The normal can
-    // turn abruptly there, but the cut through the stone stays at the same height.
-    constexpr double rise = 0.085;
-    double d = height / rise + 0.15 * speck;
-    const double slope = std::max(0.065, std::sqrt(wear.du * wear.du + wear.dv * wear.dv));
-    double du = wear.du / slope, dv = wear.dv / slope;
-    // Let an active hairline take over a nearby, similarly directed stretch of rim.
-    // Its normal reverses at the crack, so orient it towards the missing stone.
-    if (crack > 0 && border.distance < 0.58) {
-        const double dot = du * border.du + dv * border.dv;
-        const double side = dot < 0 ? -1 : 1;
-        const double follow = crack * smoothstep(0.4, 0.82, std::abs(dot)) *
-                              (1 - smoothstep(0.22, 0.58, border.distance)) *
-                              (1 - smoothstep(0.16, 0.72, std::abs(d - side * border.distance)));
-        d = lerp(d, side * border.distance, follow);
-        du = lerp(du, side * border.du, follow);
-        dv = lerp(dv, side * border.dv, follow);
-    }
-    const double feather = 0.56 * std::clamp(view.across(du, dv) * slope / rise, 0.05, 2.4);
-    if (d < -0.44 - feather) {
-        return 0;
-    }
-    const double bare = amount * smoothstep(-feather, feather, d);
-    const double grain = N(seed, (u + 0.32 * v) / 4.5, (v - 0.08 * u) / 1.45, 30);
-    const double ledge = smoothstep(0.34, 0.71, grain + 0.4 * speck);
-    const double step = 0.095 + 0.17 * ledge;
-    const double bevel = amount * (0.48 + 0.52 * ledge) * coverage(std::abs(d), step, feather);
-    const double recess = amount * coverage(std::abs(d - step), 0.08 + 0.085 * ledge, feather);
-    const double lip = amount * coverage(std::abs(d + step), 0.06 + 0.10 * ledge, feather);
-    // The broken edge leaves a sliver of fresh, paler stone above the exposed bed.
-    const double deep = smoothstep(0.036, 0.047 + 0.04 * feather, height + 0.095 * (grain - 0.5));
-    s.du -= du * bevel;
-    s.dv -= dv * bevel;
-    s.value *=
-        1 - bare * (0.026 + 0.090 * deep + 0.055 * (grain - 0.5) - 0.13 * speck) - 0.31 * recess + 0.18 * lip;
-    s.mineral += bare * (0.068 + 0.10 * deep + 0.05 * grain) + 0.15 * recess - 0.08 * lip;
-    return bare;
-}
-
-void surfaceWear(Sample& s, const Plate& plate, double u, double v, bool top, size_t layer, double seamGap,
-                 const Cut& joint, double cutGap, const Footprint& view, double speck) {
-    const double flaking = top ? plate.flaking * smoothstep(0.5, 2.8, -v) *
-                                     (1 - smoothstep(0.9, 2.4, view.pixel)) * smoothstep(0, 0.24, cutGap)
-                               : 0;
-    double strength = plate.microcracks * (plate.lower ? 0.64 : 1) * (1 - smoothstep(0.45, 1.2, view.pixel));
-    if ((strength == 0 && flaking == 0) || seamGap <= 0 || cutGap <= 0) {
-        return;
-    }
-    // Clusters grow from existing breaks. A new bed gets its own network and the
-    // material on a shelf can cover the ends of the fine grooves.
-    const auto seed = plate.seed ^ visual::mix32(907u + static_cast<std::uint32_t>(layer));
-    const double stress = joint.bed == layer ? 1 - smoothstep(0.4, crackReach, joint.distance) : 0;
-    double patch = 0;
-    if (strength > 0) {
-        const double zone = 0.67 * N(seed, u / 13, v / 10, 21) + 0.33 * N(seed, u / 4, v / 3.6, 22) +
-                            0.33 * stress + 0.09 * (1 - smoothstep(0, 3, seamGap));
-        patch = smoothstep(0.55, 0.82, zone);
-    }
-    const Border border = patch > 0 ? borderAt(seed, u, v) : Border{};
-    if (flaking > 0) {
-        const double bare =
-            flakeTop(s, plate.seed, u, v, view, flaking, stress, border, patch * strength, speck);
-        strength *= 1 - 0.54 * bare;
-    }
+// The plate and wall use the same chipped, bevelled hairline. Each surface supplies its
+// own density and directions, leaving the nearby open joint in control of its own rim.
+void hairlines(Sample& s, std::uint32_t seed, double u, double v, double cellHeight,
+               const Footprint& view, double strength, double patch, double clearance, double speck) {
     if (patch == 0) {
         return;
     }
-    const auto [distance, du, dv] = border;
+    const auto [distance, du, dv] = borderAt(seed, u, v, cellHeight);
     // Keep even the filtered rim inside the search radius on the narrower front cells.
     constexpr double reach = borderReach * frontCellHeight;
     if (distance >= reach) {
         return;
     }
     const double over = std::max(0.035, view.across(du, dv));
-    const double amount = strength * patch * smoothstep(0, 0.19, std::min(seamGap, cutGap)) *
+    const double amount = strength * patch * smoothstep(0, 0.19, clearance) *
                           (1 - smoothstep(0.65, 1.4, over)) * (1 - smoothstep(0.47, reach, distance));
     // Let occasional flecks of the darker stone break the edge of a hairline.
     const double chip = smoothstep(0.48, 0.81, N(seed, u / 1.45, v / 1.2, 25) + 0.32 * speck);
@@ -347,6 +258,46 @@ void surfaceWear(Sample& s, const Plate& plate, double u, double v, bool top, si
     s.mineral += amount * (0.27 * core + 0.23 * tint);
 }
 
+void microcracks(Sample& s, const Plate& plate, double u, double v, size_t layer, double seamGap,
+                 const Cut& joint, double cutGap, const Footprint& view, double speck) {
+    const double strength = plate.microcracks * (plate.lower ? 0.64 : 1) *
+                            (1 - smoothstep(0.45, 1.2, view.pixel));
+    if (strength == 0 || seamGap <= 0 || cutGap <= 0) {
+        return;
+    }
+    // Clusters grow from existing breaks. A new bed gets its own network.
+    const auto seed = plate.seed ^ visual::mix32(907u + static_cast<std::uint32_t>(layer));
+    const double stress = joint.bed == layer ? 1 - smoothstep(0.4, crackReach, joint.distance) : 0;
+    const double zone = 0.67 * N(seed, u / 13, v / 10, 21) + 0.33 * N(seed, u / 4, v / 3.6, 22) +
+                        0.33 * stress + 0.09 * (1 - smoothstep(0, 3, seamGap));
+    const double patch = smoothstep(0.55, 0.82, zone);
+    hairlines(s, seed, u, v, v < 0 ? 5.8 : frontCellHeight, view, strength, patch,
+              std::min(seamGap, cutGap), speck);
+}
+
+// Keep the same fracture profile on the caps and on the original rock at ground level.
+double shadeCut(Sample& s, const Cut& cut, double w, double flake, const Footprint& view) {
+    const auto& [dist, radius, du, dv, bed] = cut;
+    if (radius == 0) {
+        return 0;
+    }
+    const double footprint = std::clamp(view.across(du, dv), 0.12, 3.2);
+    const double feather = 0.76 * footprint;
+    const double core = coverage(dist, w, feather);
+    const double breadth = w + (0.30 + 1.65 * radius) * (0.44 + flake + 0.2 * du);
+    const double rim =
+        (1 - smoothstep(w * 0.5, std::min(4.6, breadth), dist)) * std::min(1.0, 4 * w / footprint);
+    const double bevel = 1.9 * rim * (1 - core);
+    s.du += bevel * du;
+    s.dv += bevel * dv;
+    const double plane = (1 - smoothstep(0, 4.9, dist)) * std::min(1.0, 2.8 * radius);
+    s.value += 0.16 * du * plane;
+    s.value *= (1 - 0.86 * core) * (1 - 0.14 * rim);
+    s.value += 0.095 * bevel;
+    s.mineral += 0.50 * core + 0.20 * rim;
+    return rim * std::min(1.0, 2.6 * radius);
+}
+
 // Pigment travels along a bedding plane or a fracture. The distance into the stone limits
 // the spread. A broken contour and a few darker grains keep the patches distinct in close-up.
 double stain(double distance, double spread, double grain, double speck, double pixel) {
@@ -357,82 +308,33 @@ double stain(double distance, double spread, double grain, double speck, double 
     return 0.42 * patch + 0.58 * flecks;
 }
 
-struct Shelf {
-    size_t bed{};
-    double height{}; // Up from the outside edge of the ledge, in the coordinates of the seam.
-    double depth{};  // Space back to the middle of the groove.
-    double open{};
-};
-
-// Loose material rests on the lower lip. Dust travels farther along it than soil, which
-// collects in wide, level pockets fed by a crack. Leave the dark throat of the crack open.
-void settle(Sample& s, const Plate& plate, const Shelf& shelf, double u, double slope, const Cut& cut,
-            double cutGap, double pixel, double speck, double strength) {
-    const double level = 1 - smoothstep(0.18, 0.69, std::abs(slope));
-    const double clear = smoothstep(0.02, 0.46, cutGap);
-    if (level * clear == 0) {
-        return;
-    }
-    const double k = static_cast<double>(shelf.bed);
-    const auto seed = plate.seed;
-    const double feed = (1 - smoothstep(0, crackReach, cut.distance)) * smoothstep(0.03, 0.30, cut.radius);
-    const double drift = N(seed, u / 12, k, 15);
-    const double clump = N(seed, u / 2.3, k, 16);
-    const double load =
-        (0.54 * drift + 0.24 * clump + 0.22 * shelf.open + 0.26 * feed + (plate.lower ? 0.08 : 0)) * level;
-    const double dust = smoothstep(0.40, 0.58, load);
-    if (dust == 0) {
-        return;
-    }
-    const double soil = smoothstep(0.56, 0.76, load);
-    const double damp =
-        smoothstep(0.34, 1, 0.42 * drift + 0.31 * feed + 0.23 * shelf.open + (plate.lower ? 0.18 : 0));
-    const double h = shelf.height;
-    const double feather = 0.56 * pixel;
-    const double grit = N(seed, u / 0.82, k, 17) - 0.5;
-    // Break the silhouette with smaller grains only when a pixel can resolve them.
-    const double sand =
-        pixel < 0.5 ? (N(seed, u / 0.28, h / 0.24 + 11 * k, 18) - 0.5) * (1 - smoothstep(0.16, 0.5, pixel))
-                    : 0;
-    const double base = -0.06 - 0.44 * soil - 0.18 * clump + 0.30 * grit + 0.16 * sand;
-    const double crest =
-        std::min(shelf.depth - 0.04, 0.20 + 0.16 * dust + 0.68 * soil + 0.36 * grit + 0.16 * sand);
-    const double fill = dust * coverage(std::abs(h - 0.5 * (base + crest)), 0.5 * (crest - base), feather);
-    const double shadow = soil * coverage(std::abs(h - base + 0.12), 0.14, feather);
-    const double face = smoothstep(-feather, feather, h - 0.5 * (base + crest) + 0.25 * speck);
-    const double fleck = smoothstep(0.16, 0.32, sand + 0.10 * speck);
-    double value = 0.70 + 0.41 * face + 0.62 * speck + 0.23 * grit + 0.68 * sand + 0.29 * fleck;
-    double tilt = 1.55 * face - 0.63 + 0.52 * speck + 0.74 * sand;
-    double side = 0.71 * grit - 0.82 * sand;
-
-    // One possible angular chip per short stretch of ledge. Its cell belongs to the plate
-    // so the silhouette survives a change of zoom or a tile boundary through the chip.
-    constexpr double pitch = 2.6;
-    const double cell = std::floor(u / pitch);
-    const auto bits = core::ihash(cell, k, seed ^ 0x7d1eb5u);
-    const auto component = [bits](int shift) { return ((bits >> shift) & 255u) / 255.0; };
-    double stone = 0;
-    if (component(0) < 0.49) {
-        const double size = component(8);
-        const double dx = (u - (cell + 0.36 + 0.28 * component(16)) * pitch) / (0.33 + 0.56 * size);
-        const double dy = (h - 0.08 - 0.07 * soil) / (0.19 + 0.32 * size) + dx * (component(24) - 0.5);
-        const double r = std::max(std::abs(dx) + 0.34 * std::abs(dy), std::abs(dy) + 0.16 * std::abs(dx));
-        stone = soil * coverage(r, 1, feather / (0.19 + 0.32 * size));
-        value = lerp(value, dy > 0.08 ? 1.06 : 0.59, stone);
-        tilt = lerp(tilt, dy > 0.08 ? 1.16 : -0.72, stone);
-        side = lerp(side, dx < -0.15 ? 0.78 : -0.34, stone);
-    }
-    const double opacity = plate.deposits * clear;
-    const double loose = fill * (1 - stone);
-    const double cover = opacity * (loose + stone);
-    const double visible = opacity * strength;
-    const double earth = visible * loose * soil;
-    s.deposit = {visible * loose - earth, earth, earth * damp, visible * stone};
-    s.value = lerp(s.value * (1 - 0.52 * shadow * opacity), value, cover);
-    s.du = lerp(s.du, side, cover);
-    s.dv = lerp(s.dv, tilt, cover);
-}
 } // namespace
+
+Sample wallCracks(const visual::BedSample& bed, double pixelM, double strength, double jointM,
+                  double hardness) {
+    const double pixel = pixelM * visual::unitsPerMetre;
+    const double gap = std::abs(jointM) * visual::unitsPerMetre;
+    strength *= (1 - smoothstep(0.55, 1.45, pixel)) * smoothstep(0.48, 1.6, gap);
+    if (strength <= 0) {
+        return {};
+    }
+    // A network stays within its own bed. Short, stretched cells turn with the grain.
+    const auto seed = bed.seed ^ visual::mix32(1103u + static_cast<std::uint32_t>(bed.layer));
+    const double u = bed.s * visual::unitsPerMetre, v = bed.t * visual::unitsPerMetre;
+    const double stress = 1 - smoothstep(1.0, 10.0, gap);
+    const double zone = 0.66 * N(seed, u / 24, v / 15, 21) + 0.34 * N(seed, u / 7, v / 5.4, 22) +
+                        0.16 * stress + 0.17 * (0.50 - hardness);
+    const double patch = smoothstep(0.56, 0.80, zone);
+    if (patch == 0) {
+        return {};
+    }
+    const double speck = (N(seed, u / 0.66, v / 0.53, 5) - 0.5) * (1 - smoothstep(0.35, 0.95, pixel));
+    const double slope = bed.slopeDeg * (jsm::PI / 180);
+    Sample s;
+    hairlines(s, seed, u, v, 3.65, {pixel, slope, 0, 1}, strength, patch, gap, speck);
+    s.du -= slope * s.dv;
+    return s;
+}
 
 Plate preparePlate(const scene::Prism& prism, const scene::Scene& scene, const PlateDetail& settings) {
     const Ring& ring = prism.front.front();
@@ -441,9 +343,8 @@ Plate preparePlate(const scene::Prism& prism, const scene::Scene& scene, const P
     Plate plate;
     plate.left = box[0];
     plate.strength = settings.strength;
-    plate.deposits = settings.deposits;
-    plate.microcracks = settings.microcracks;
-    plate.flaking = settings.flaking;
+    plate.cracksOnly = prism.kind == scene::KIND.TALUS;
+    plate.microcracks = plate.cracksOnly ? settings.groundMicrocracks : settings.microcracks;
     plate.lower = prism.kind == scene::KIND.CAP_LOW;
     // Key by the lip's position in the level, independent of tile, draw order and piece origin.
     const auto& origin = scene.visual.originM;
@@ -455,8 +356,8 @@ Plate preparePlate(const scene::Prism& prism, const scene::Scene& scene, const P
     // The recessed course shows much less of its face. Give it broader beds and leave a
     // clear shoulder beside each real joint so small fractures don't split off slivers.
     const double bedHeight = plate.lower ? 7.5 : 3.2;
-    const int layers =
-        std::clamp(static_cast<int>(height / bedHeight), 1, std::max(1, settings.layers - plate.lower));
+    const int maxLayers = plate.cracksOnly ? 1 : std::max(1, settings.layers - plate.lower);
+    const int layers = std::clamp(static_cast<int>(height / bedHeight), 1, maxLayers);
     Mulberry32 rnd(plate.seed);
     double total = 0;
     for (int layer = 0; layer < layers; ++layer) {
@@ -515,10 +416,32 @@ Sample sample(const Plate& plate, double x, double y, double depth, bool top, do
     }
     const double fine = smoothstep(0.65, 2.8, scale);
     const double grain = N(seed, u / (top ? 4.2 : 6.4), v / (top ? 4.3 : 0.75), 3);
-    const double wash = N(seed, u / 23, v / (top ? 13 : 3.7), 4);
     const double speck = fine > 0 ? N(seed, u / 0.62, v / (top ? 0.93 : 0.42), 5) - 0.5 : 0;
     Sample s;
     const double flake = N(seed, (u + 0.3 * v) / 8, (v + 0.11 * u) / (top ? 5 : 1.25), 7);
+    const Cut jointHit = nearestCut(plate, u, v);
+    const auto& [dist, radius, du, dv, jointBed] = jointHit;
+    const double w = radius * (0.42 + 0.62 * grain + 0.24 * fine * speck);
+    const double cutGap = dist - w;
+    const Footprint view{pixel, lipSlope, top ? projection.px : 0,
+                         top ? std::max(0.12, projection.py + projection.px * lipSlope) : 1};
+    // The depth planes of adjoining sheared quads differ slightly. Measure fine detail
+    // from the continuous lip so that a hairline does not jump at a quad boundary.
+    const double shift = top ? belowLip / view.py : 0;
+    if (plate.cracksOnly) {
+        // Leave the original surface untouched outside the joint and its bevel.
+        if (plate.microcracks > 0) {
+            microcracks(s, plate, u + view.px * shift, v + shift, 0, crackReach, jointHit, cutGap, view,
+                        speck * fine);
+        }
+        shadeCut(s, jointHit, w, flake, view);
+        s.du = (s.du - (top ? 0 : s.dv * lipSlope)) * strength;
+        s.dv *= strength;
+        s.value = lerp(1, s.value, strength);
+        s.mineral *= strength;
+        return s;
+    }
+    const double wash = N(seed, u / 23, v / (top ? 13 : 3.7), 4);
     const double wearAtEdge =
         smoothstep(0.58, 0.66, 0.60 * flake + 0.27 * wash + 0.13 * grain + 0.10 * fine * speck);
     s.value = 1 + 0.11 * (wash - 0.5) + 0.10 * (grain - 0.5) + 0.12 * fine * speck;
@@ -530,7 +453,6 @@ Sample sample(const Plate& plate, double x, double y, double depth, bool top, do
     double seamGap = 5;
     double bank = edge.distance < std::abs(t) ? -1 : 0;
     size_t layer = 0;
-    Shelf seat;
     if (!top) {
         // A seam has three planes: the underside of the overhang, a recessed joint, and the
         // narrow shelf catching light below it. Only the pixel footprint softens their edges.
@@ -549,10 +471,6 @@ Sample sample(const Plate& plate, double x, double y, double depth, bool top, do
             const double width = 0.10 + 0.18 * open + 0.10 * (grain - 0.5) + 0.28 * split;
             const double groove = coverage(std::abs(d), width, feather);
             const double bevel = 0.12 + 0.21 * open + 0.32 * split;
-            const double ledge = width + 1.4 * bevel;
-            if (plate.deposits > 0 && d > -0.2 && d < ledge + 1 && edge.distance > 0.8) {
-                seat = {k, ledge - d, ledge, open};
-            }
             const double gap = std::abs(d) - width - (d < 0 ? 2 : 1.4) * bevel;
             seamGap = std::min(seamGap, gap);
             if (gap < bedGap) {
@@ -572,10 +490,6 @@ Sample sample(const Plate& plate, double x, double y, double depth, bool top, do
         s.dv += 0.10 * (grain - 0.5);
     }
 
-    const Cut jointHit = nearestCut(plate, u, v);
-    const auto& [dist, radius, du, dv, jointBed] = jointHit;
-    const double w = radius * (0.42 + 0.62 * grain + 0.24 * fine * speck);
-    const double cutGap = dist - w;
     if (!top && fine > 0) {
         // Fine laminae start afresh in each bed and break at a fracture.
         const double start = layer == 0 ? 0 : plate.beds[layer - 1];
@@ -605,31 +519,9 @@ Sample sample(const Plate& plate, double x, double y, double depth, bool top, do
     }
     s.mineral += 0.38 * pigment;
     s.value *= 1 - 0.21 * pigment;
-    const Footprint view{pixel, lipSlope, top ? projection.px : 0,
-                         top ? std::max(0.12, projection.py + projection.px * lipSlope) : 1};
-    // The depth planes of adjoining sheared quads differ slightly. Measure fine detail
-    // from the continuous lip so that a hairline does not jump at a quad boundary.
-    const double shift = top ? belowLip / view.py : 0;
-    surfaceWear(s, plate, u + view.px * shift, v + shift, top, layer, seamGap, jointHit, cutGap, view,
+    microcracks(s, plate, u + view.px * shift, v + shift, layer, seamGap, jointHit, cutGap, view,
                 speck * fine);
-    double chipped = 0;
-    if (radius > 0) {
-        const double footprint = std::clamp(view.across(du, dv), 0.12, 3.2);
-        const double feather = 0.76 * footprint;
-        const double core = coverage(dist, w, feather);
-        const double breadth = w + (0.30 + 1.65 * radius) * (0.44 + flake + 0.2 * du);
-        const double rim =
-            (1 - smoothstep(w * 0.5, std::min(4.6, breadth), dist)) * std::min(1.0, 4 * w / footprint);
-        const double bevel = 1.9 * rim * (1 - core);
-        chipped = rim * std::min(1.0, 2.6 * radius);
-        s.du += bevel * du;
-        s.dv += bevel * dv;
-        const double plane = (1 - smoothstep(0, 4.9, dist)) * std::min(1.0, 2.8 * radius);
-        s.value += 0.16 * du * plane;
-        s.value *= (1 - 0.86 * core) * (1 - 0.14 * rim);
-        s.value += 0.095 * bevel;
-        s.mineral += 0.50 * core + 0.20 * rim;
-    }
+    const double chipped = shadeCut(s, jointHit, w, flake, view);
 
     // Chips bite into both sides of the rim, locally exposing a flat, light-catching facet.
     const double rimDistance = (top ? -0.55 : 1) * t;
@@ -642,13 +534,6 @@ Sample sample(const Plate& plate, double x, double y, double depth, bool top, do
         s.mineral -= 0.13 * facet;
     }
     if (!top) {
-        // The visible seam between courses can be well below the hidden top of the lower plate.
-        if (plate.deposits > 0 && edge.belowCap >= 0 && seat.depth == 0) {
-            seat = {plate.beds.size(), 1.18 - edge.belowCap, 1.18, 0.84};
-        }
-        if (seat.depth > 0) {
-            settle(s, plate, seat, u, lipSlope, jointHit, cutGap, pixel, speck * fine, strength);
-        }
         s.du -= s.dv * lipSlope;
     }
     // The true underside can cut across several painted beds. Follow the front polygon here,
