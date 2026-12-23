@@ -92,3 +92,48 @@ The range is split at planting gaps. Override
 the automatic choice via `View::flowerDetail`. The `economical` flag scales automatic thresholds only.
 Thresholds use 10% hysteresis. Four radial contacts share world space with the wind and act only
 on the matching plane. Growth uses the original surface arc, independent of the selected mesh.
+
+## Grass patches
+
+[grass.hpp](include/prkos/procgen/vegetation/grass.hpp) consumes the authored
+`prkos::grass::Bed` and a measured final walk. Unlike the local botanical model, these points use
+world metres with positive Y down. At arc length s, depth d runs from the front towards the
+rear. The runtime supplies the half span from `walkFrontM`. Project once at the walk height plus
+`halfSpan * (1 - 2*d/width)`. The terrain conversion remains in the level module.
+
+`Patch::rebuild` replays chronological 4 by 4 sample masks, calculates chamfer distances across
+8 by 2 metre pages, then builds a clipped base and three indexed strip variants. `append` and
+`rasterize(&changed)` followed by `mesh(false)` preserve distant slices. A slice joins all depth
+pages before matching intervals. Its RG8 mask contains coverage and the smoothed edge factor.
+The renderer owns the device buffers, translated placement and clock. The fourth detail level
+uses the base alone. Profile changes affect the brush, mesh, atlas or uniforms according to
+`parameters()`. Repeat length affects both the atlas and the mesh.
+
+Each connected row is divided into staggered bins along the surface arc. A height-weighted
+sample inside each occupied bin anchors a complete crown. A page reads one bin beyond
+its boundary and owns only the roots inside it. The outer leaves may extend beyond the
+painted footprint. Walk limits and explicit bed gaps constrain their reach. At close range
+two rows render in front of the walk and one behind it. The inner front row covers
+one quarter of the bed with a maximum width of 0.375 m. Normal detail divides at
+half depth and distant detail uses a single row.
+
+Each root stores its distance from the walk in metres as well as its normalised
+depth. This lets the vertex shader restrict actor contact to 0.24 m or 18% of
+the local width on either side of the walk, whichever is smaller. Wind acts on
+every row independently of contact. The renderer samples motion every 40 ms
+and lets a released crown recover over 0.60 seconds without a mesh upload.
+
+All profiles use the same generator. Each crown grows in small bunches that share a
+direction and bow. Individual leaves twist and vary in width, light and curvature.
+A depth sample per subpixel resolves overlapping blades and short contact shadows.
+Editing blade count, spread, tip drop or undergrowth leaves the roots and triangle count
+unchanged. The shader blends fractional coverage at the contour. Within each page,
+indices are sorted back to front once when the mesh is built.
+
+Version 3 stores six independent 768 × 512 RGBA8 layers. Red holds coverage. Green, blue
+and alpha hold leaf tone, local depth and fold direction multiplied by coverage. Each
+layer has its own mip chain down to 1 × 1. A profile stores each layer as a hex string
+with transparent runs encoded by a dash and a four-digit hex pixel count. The loader
+checks the content hash before publication. It validates old R8 and RG8 data before
+regenerating the current atlas for version 1 and 2 profiles. Beds referencing the same
+file in one scene share both the CPU atlas and its GPU texture.

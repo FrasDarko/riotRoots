@@ -30,7 +30,9 @@
 #include <vector>
 struct SDL_GPUDevice;
 struct SDL_Renderer;
+struct SDL_Texture;
 namespace prkos::paint {
+struct GrassPass;
 /// @brief What a view shows: the level as it is lit, or one part of how it is made, for inspection.
 enum class View {
     Lit,
@@ -163,6 +165,8 @@ struct RenderStats {
     size_t shadowBytes{}; ///< Of the targets, the shadow lattice's.
     size_t vertices{};    ///< Submitted triangle-list vertices.
     size_t models{};      ///< Model instances drawn in the view.
+    double grassMs{};     ///< CPU time recording both grass layers.
+    size_t shadowDraws{}; ///< Draw submissions during castShadows.
     ShadowWork shadows{};
     BuildingWork buildings{};
 };
@@ -205,6 +209,10 @@ struct Backdrop {
     /// (terrain::paint::ochre::settling()). Read every frame: a change uploads nothing.
     prkos::buildings::Material buildingMaterial{};
     terrain::paint::ochre::Settling settling{};
+    /// Optional viewport-sized, premultiplied GPU image composited between scenery and actors.
+    SDL_Texture* behindModels = nullptr;
+    float layerLight = 1;
+    const GrassPass* grass = nullptr; ///< Optional direct draws on both sides of the characters.
 };
 /// @brief Owns disposable GPU objects on one borrowed SDL GPU device and renderer.
 /// @details Both SDL handles must outlive this object and refer to the same device. What a Backdrop shows is
@@ -244,8 +252,11 @@ public:
     /// daylight. The same pipelines and shaders as draw(); the picture replaces the previous one
     /// (compositeCached()) and is composited into the current SDL render target over what is there.
     /// @param synchronize Wait for the GPU, as draw() does.
+    /// @param destination If set, draw directly over this viewport-sized RGBA32 GPU target.
+    /// This bypasses SDL composition and leaves the cached picture alone.
     RenderStats drawModels(std::span<const ModelInstance> models, const Camera& camera,
-                           const Viewport& viewport, const PlainLight& light, bool synchronize = false);
+                           const Viewport& viewport, const PlainLight& light, bool synchronize = false,
+                           SDL_Texture* destination = nullptr);
     /// @brief Upload a model once: its vertices and triangles, and its images decoded (PNG) with mipmaps.
     /// @details Takes about as long as decoding its images (tens of milliseconds for a character with six
     /// 1024 x 1024 maps); call it when a level or a character loads, never in the frame loop. The model is

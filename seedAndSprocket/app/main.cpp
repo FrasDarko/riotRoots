@@ -7,7 +7,7 @@
 
 int main(int argc, char** argv) {
     try {
-        const seedAndSprocket::Options options = seedAndSprocket::parseOptions(argc, argv);
+        seedAndSprocket::Options options = seedAndSprocket::parseOptions(argc, argv);
         if (options.version) {
             return prkos::printBuildInfo("seed-and-sprocket");
         }
@@ -15,8 +15,17 @@ int main(int argc, char** argv) {
             std::fputs(seedAndSprocket::usage().c_str(), stdout);
             return 0;
         }
-        seedAndSprocket::Game game(options);
-        return game.run();
+        for (;;) {
+            seedAndSprocket::Game game(options);
+            int result = game.run();
+            if (result != 4) {
+                return result;
+            }
+            options.level.clear();
+            options.fullGrass = !options.fullGrass;
+            options.grassMode.clear();
+            options.focus.reset();
+        }
     } catch (const std::invalid_argument& error) {
         std::fprintf(stderr, "seed-and-sprocket: %s\n\n%s", error.what(), seedAndSprocket::usage().c_str());
         return 2;

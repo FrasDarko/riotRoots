@@ -71,3 +71,15 @@ if(PRKOS_BUILD_GAME AND PRKOS_BUILD_PUPPETWORKS)
         set_tests_properties(game.playground.${rule} PROPERTIES FIXTURES_REQUIRED movement-profile)
     endforeach()
 endif()
+
+add_executable(grass_lab_levels grassLab.cpp)
+target_link_libraries(grass_lab_levels PRIVATE prkos::runtime)
+prkos_warnings(grass_lab_levels)
+prkos_windows_runtime(grass_lab_levels)
+
+if(PRKOS_BUILD_GAME)
+    add_test(NAME game.grass.roundtrip COMMAND seed-and-sprocket --grass-test walk
+             --no-lamps --hidden --size 960 540)
+    set_tests_properties(game.grass.roundtrip PROPERTIES LABELS gui
+                         PASS_REGULAR_EXPRESSION "all 13 grass hashes match")
+endif()

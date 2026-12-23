@@ -90,8 +90,11 @@ struct FieldRenderer::Impl {
     Texture moss;
     Sampler sampler;
     std::vector<Prototype> models;
-    std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> texture{nullptr, SDL_DestroyTexture};
-    SDL_GPUTexture* target{};
+    struct Target {
+        std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> texture{nullptr, SDL_DestroyTexture};
+        SDL_GPUTexture* gpu{};
+    };
+    Target ground, rear;
     const veg::Field* source{};
     FieldStats stats;
     Impl(SDL_GPUDevice* gpu, SDL_Renderer* compositor, const std::filesystem::path& assets)
@@ -104,7 +107,8 @@ struct FieldRenderer::Impl {
         sampler = {SDL_CreateGPUSampler(device, &sample), {device}};
         requireGpu(bool(sampler), "Create moss sampler");
     }
-    void resize(int width, int height) {
+    void resize(Target& layer, int width, int height) {
+        auto& [texture, target] = layer;
         if (texture && texture->w == width && texture->h == height) {
             return;
         }
@@ -131,6 +135,7 @@ void FieldRenderer::upload(const veg::Library& library, const veg::Field& field)
         throw std::invalid_argument("Field library mismatch");
     }
     p.source = nullptr;
+    p.rear = {};
     p.stats = {};
     auto buffer = [&](const auto& data, SDL_GPUBufferUsageFlags usage = SDL_GPU_BUFFERUSAGE_VERTEX) {
         if (data.empty()) {
@@ -166,17 +171,19 @@ SDL_Texture* FieldRenderer::draw(const veg::Field& field, veg::View& view) {
     return drawSelected(field, view, veg::select(field, view), {});
 }
 SDL_Texture* FieldRenderer::drawSelected(const veg::Field& field, const veg::View& view,
-                                         const veg::Visible& visible, std::span<const std::uint32_t> models) {
+                                         const veg::Visible& visible, std::span<const std::uint32_t> models,
+                                         veg::Plane targetPlane) {
     auto& p = *impl;
     if (p.source != &field) {
         throw std::logic_error("Upload this vegetation field before drawing it");
     }
     p.stats = {visible.visited, visible.sources, 0, 0, p.stats.staticBytes};
-    p.resize(view.width, view.height);
+    auto& layer = targetPlane == veg::Plane::Back ? p.rear : p.ground;
+    p.resize(layer, view.width, view.height);
     auto* cmd = SDL_AcquireGPUCommandBuffer(p.device);
     requireGpu(cmd != nullptr, "Record field");
     SDL_GPUColorTargetInfo target{};
-    target.texture = p.target;
+    target.texture = layer.gpu;
     target.load_op = SDL_GPU_LOADOP_CLEAR;
     target.store_op = SDL_GPU_STOREOP_STORE;
     auto* pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);
@@ -193,7 +200,9 @@ SDL_Texture* FieldRenderer::drawSelected(const veg::Field& field, const veg::Vie
         data.camera = {float(proj.centre.x), float(proj.centre.y), float(2 * proj.scale / view.width),
                        float(2 * proj.scale / view.height)};
         data.clock = {float(frame.seconds), float(frame.growth), float(frame.wind), float(field.flexibility)};
-        data.style = {float(i), 0, float(view.moss), float(field.atlasSide)};
+        // Rows on one walk share its projection and lighting. The moss pass spans both rows.
+        data.style = {view.walkSpan > 0 ? 1.f : float(i), 0,
+                      view.walkSpan > 0 ? -float(view.walkSpan) : float(view.moss), float(field.atlasSide)};
         for (size_t j = 0; j < view.contacts.size(); ++j) {
             auto c = view.contacts[j];
             if (c.plane == plane) {
@@ -230,7 +239,8 @@ SDL_Texture* FieldRenderer::drawSelected(const veg::Field& field, const veg::Vie
         if (view.soil) {
             batches(patches, 2., [](auto& q) { return q.soil; }, [&](auto r) { draw(Soil, r); });
         }
-        if (!view.soil && view.mossOverlay && view.moss) {
+        if (!view.soil && view.mossOverlay && view.moss &&
+            (view.walkSpan == 0 || plane == veg::Plane::Back)) {
             batches(patches, frame.growth, [](auto& q) { return q.soil; }, [&](auto r) { draw(Moss, r); });
         }
         if (view.flowers && view.coverage[i]) {
@@ -286,6 +296,6 @@ SDL_Texture* FieldRenderer::drawSelected(const veg::Field& field, const veg::Vie
     }
     SDL_EndGPURenderPass(pass);
     requireGpu(SDL_SubmitGPUCommandBuffer(cmd), "Submit vegetation");
-    return p.texture.get();
+    return layer.texture.get();
 }
 } // namespace prkos::paint

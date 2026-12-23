@@ -66,6 +66,12 @@ bool decodePng(std::span<const std::uint8_t> encoded, std::vector<Uint8>& rgba, 
     }
     return true;
 }
+SDL_GPUTextureFormat paintDepth(SDL_GPUDevice* dev) {
+    return SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_D24_UNORM, SDL_GPU_TEXTURETYPE_2D,
+                                        SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)
+               ? SDL_GPU_TEXTUREFORMAT_D24_UNORM
+               : SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+}
 SDL_GPUColorTargetDescription paintTarget(bool depthOnly) {
     SDL_GPUColorTargetDescription target{};
     target.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -253,17 +259,21 @@ void TextureStore::prepare(size_t count, Uint32 w, Uint32 h, SDL_GPUTextureForma
         waiting += shape.bytes();
     }
 }
-Buffer uploadBuffer(SDL_GPUDevice* device, std::span<const std::byte> bytes, SDL_GPUBufferUsageFlags usage) {
-    if (bytes.size() > UINT32_MAX) {
-        throw std::length_error("Vertex or index buffer exceeds SDL limit");
+Buffer meshBuffer(SDL_GPUDevice* device, size_t size, SDL_GPUBufferUsageFlags usage) {
+    if (!size || size > UINT32_MAX) {
+        throw std::length_error("Invalid mesh buffer size");
     }
-    const auto size = static_cast<Uint32>(bytes.size());
-    auto transfer = stage(device, bytes.data(), size);
     SDL_GPUBufferCreateInfo info{};
     info.usage = usage;
-    info.size = size;
+    info.size = Uint32(size);
     Buffer buffer{SDL_CreateGPUBuffer(device, &info), {device}};
     requireGpu(bool(buffer), "Create vertex or index buffer");
+    return buffer;
+}
+Buffer uploadBuffer(SDL_GPUDevice* device, std::span<const std::byte> bytes, SDL_GPUBufferUsageFlags usage) {
+    auto buffer = meshBuffer(device, bytes.size(), usage);
+    const auto size = static_cast<Uint32>(bytes.size());
+    auto transfer = stage(device, bytes.data(), size);
     auto* cmd = SDL_AcquireGPUCommandBuffer(device);
     requireGpu(cmd != nullptr, "Acquire mesh upload command");
     auto* copy = SDL_BeginGPUCopyPass(cmd);

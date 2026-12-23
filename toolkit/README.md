@@ -13,6 +13,7 @@ toolkit/
 
 | Header | Library | What |
 | --- | --- | --- |
+| `grassPlan.hpp` | `prkos::toolkit` | Shared local plan, stroke editing and exclusion rectangles for Nursery and Foundry. |
 | `uiContext.hpp` | `prkos::toolkit` | `UiContext`: Dear ImGui on a window's SDL renderer - context, both SDL backends, the staged font at the window's density, the workspace's style; `UiOptions::keyboardNavigation` |
 | `numericInput.hpp` | `prkos::toolkit` | `inputNumber`: a compact drag-and-type number field |
 | `graph.hpp` | `prkos::toolkit_core` | a graph as plain data (`Graph`: axes, traces, rules, lanes, handles with drag limits, labels, a live marker), `GraphBuilder` to describe it again each frame in the same storage, and the head-less logic: layout, value/pixel mapping, hit-testing, grid steps, value text, dashes |

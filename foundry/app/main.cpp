@@ -27,7 +27,7 @@ struct CaptureView {
     prkos::paint::Detail detail = prkos::paint::Detail::Full;
     prkos::WorldPoint center{};
     double widthM{}; ///< Positive after `--focus`; zero captures the interactive frame.
-    bool vegetation{};
+    bool vegetation{}, patches{};
     bool diagnostics{}; ///< With the editor's guides.
 };
 
@@ -44,6 +44,9 @@ int run(const char* capturePath, bool trace, const char* filename, const Capture
     foundry::LevelEditor editor(filename, window.get(), graphics);
     editor.showContacts(contacts);
     editor.showVegetation(captureView.vegetation);
+    if (captureView.patches) {
+        editor.showGrassEditor();
+    }
     bool running = true;
     int settleFrames = 2;
     while (running) {
@@ -185,6 +188,8 @@ int main(int argc, char** argv) {
                 return 2;
             }
             contacts = static_cast<foundry::LevelEditor::ContactView>(it - names.begin());
+        } else if (option == "--grass-patch") {
+            captureView.patches = true;
         } else if (option == "--vegetation") {
             captureView.vegetation = true;
         } else if (option == "--hidden") {
@@ -195,7 +200,7 @@ int main(int argc, char** argv) {
                        "[--channel lit|silhouette|albedo|uv|normal|grayscale] "
                        "[--lamp x y] [--detail quarter|half|full] "
                        "[--trace] [--contacts off|on|joints] "
-                       "[--vegetation] [--capture image.png] [--hidden]\n",
+                       "[--vegetation] [--grass-patch] [--capture image.png] [--hidden]\n",
                        stderr);
             return 2;
         }

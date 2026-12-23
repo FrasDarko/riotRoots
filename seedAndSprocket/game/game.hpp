@@ -36,6 +36,7 @@
 #include "view/freeCamera.hpp"
 
 #include <array>
+#include <future>
 #include <optional>
 #include <vector>
 
@@ -121,6 +122,30 @@ private:
     void drawFrameRate(SDL_Renderer* renderer) const;
     void reportTimings() const;
 
+    bool labKey(SDL_Keycode key);
+    void labEdit(bool dense, bool reset = false);
+    void startEdit();
+    void labPoll();
+    void labSave(bool load);
+    void labReport() const;
+    void labOverlay();
+    struct Lab {
+        int bridge = 0;
+        bool fragmented = false, help = false, switchLevel = false, returning = false, walked = false;
+        double cpu{}, latency{};
+        Uint64 editStart{}, warmup{};
+        std::future<prkos::paint::GrassObject> job;
+        size_t active{};
+        bool editingDense{};
+        Uint64 requested[2]{};
+        std::optional<prkos::paint::GrassObject> pending;
+        struct Measurement {
+            double cpu, latency;
+            prkos::paint::GrassStats stats;
+            size_t shadows;
+        };
+        std::vector<Measurement> samples;
+    } lab;
     Options options;
     prkos::platform::VideoSession video;
     prkos::platform::Window window;

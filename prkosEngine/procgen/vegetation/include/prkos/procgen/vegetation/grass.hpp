@@ -1,0 +1,147 @@
+/// @file
+/// @brief Sparse grass masks, distance field, cached draw ranges and repeatable blade atlas.
+/// @code
+///   prkos::grass::Patch patch;
+///   patch.surface.line = {{0,0},{9,-.3}};
+///   patch.bed.strokes.push_back(prkos::grass::stamp(1, {}, 4, .75));
+///   patch.rebuild();
+/// @endcode
+#pragma once
+#include "prkos/core/grassEdits.hpp"
+#include <filesystem>
+#include <map>
+#include <set>
+#include <span>
+
+namespace prkos::grass {
+/// Profile parameters are independent of stroke history.
+struct Style : Brush {
+    std::string id = "meadow";
+    double height = .79, edgeHeight = .40, edgeWidth = .165, crownPower = .67, heightVariation = .15,
+           variationScale = .55;
+    std::uint32_t seed = 741;
+    int bladesPerRepeat = 154;
+    double bladeWidth = .022, lean = .019, leanJitter = .06, repeatLength = 1.22, edgeThinning = .32,
+           alphaCutoff = .40;
+    /// Relative opening angle, outer tip fall and density of shorter leaves.
+    double fanSpread = .88, tipDrop = .89, undergrowth = .90;
+    std::uint32_t mossColor = 0x465924, rootColor = 0x1e351b, midColor = 0x6a8737, tipColor = 0xd4d672;
+    double baseStrength = .96, tintVariation = .12;
+    int accentsPerM = 0;
+    double windAmplitude = .052, frequency = .26, wavelength = 1.7;
+    bool operator==(const Style&) const = default;
+};
+/// Shared domains for sliders, import and invalidation. K brush, M mesh, A atlas, U uniform.
+struct Parameter {
+    const char* key;
+    double Style::* field;
+    double low, high;
+    const char* unit;
+    char cost;
+    int version = 1;
+};
+std::span<const Parameter> parameters();
+/// Six independent RGBA8 layers, each followed by its own mip chain. The
+/// channels are coverage, then premultiplied tone, depth and fold direction.
+using Atlas = std::vector<std::uint8_t>;
+inline constexpr int atlasWidth = 768, atlasHeight = 512, atlasLayers = 6, atlasLevels = 10;
+inline constexpr size_t atlasBytes = [] {
+    size_t bytes = 0;
+    for (int i = 0; i < atlasLevels; ++i) {
+        bytes += (atlasWidth >> i) * (atlasHeight >> i) * 4;
+    }
+    return bytes * atlasLayers;
+}();
+Atlas bake(const Style& style);
+/// Store a validated snapshot including the prepared atlas and content checksum.
+void save(const Style& style, const std::filesystem::path& file);
+Style load(const std::filesystem::path& file, Atlas* atlas = nullptr);
+/// Capture the stable phase of a brush. All dabs of one stroke share it.
+Stroke stamp(std::uint32_t id, Brush brush, double s, double d);
+/// World metres, +Y down. Arc is filled at preparation.
+struct Knot {
+    double x{}, y{}, arc{};
+};
+struct Sample {
+    double x, y, nx, ny;
+    bool valid;
+};
+/// The walk already includes the projection of the character plane. The front and rear
+/// are equidistant from it in the final rock plates.
+struct Surface {
+    std::vector<Knot> line;
+    double halfSpan = 1. / 3;
+    void measure();
+    double arcAt(double x) const;
+    Sample project(double s, double d, double depth) const;
+};
+/// Logical pages are 8 x 2 m at both resolutions.
+using Key = std::pair<int, int>;
+struct Page {
+    std::vector<std::uint16_t> bits;
+    std::vector<float> distance;
+    std::uint64_t revision{};
+};
+/// Dirty rectangles mark all pages reached by the changed edge, even across depth bands.
+struct Mask {
+    int resolution = 16;
+    std::map<Key, Page> pages;
+    std::uint64_t revision{};
+    double q() const {
+        return 1. / resolution;
+    }
+    Key key(int x, int y) const {
+        return {x / (8 * resolution), y / (2 * resolution)};
+    }
+    int offset(int x, int y) const {
+        return x % (8 * resolution) + (y % (2 * resolution)) * 8 * resolution;
+    }
+    std::uint16_t bits(int x, int y) const;
+    int coverage(int x, int y) const;
+    bool occupied(int x, int y) const;
+    float distance(int x, int y) const;
+    std::uint64_t hash() const;
+};
+/// Interleaved static shader inputs. Each crown shares one root and two lateral offsets.
+/// Plane distance is in metres from the walk. Negative selects moss.
+/// Depth is normalised for projection. Negative U selects an accent.
+/// Crown U packs twice the texture layer plus the local horizontal coordinate.
+struct Vertex {
+    float x, y, offsetX, offsetY, s, v, planeDistance, edge, shade, height, u, depth;
+    bool operator==(const Vertex&) const = default;
+};
+struct Mesh {
+    std::vector<Vertex> vertices;
+    std::vector<std::uint32_t> indices;
+    int spans{}, omitted{}, accents{};
+};
+/// Shared by the preview, the game and Foundry. One slice per longitudinal page,
+/// with intervals stitched across all depth pages before mesh extraction.
+struct Slice {
+    Mesh base;
+    int pitch{}, rows{}, pages{};
+    std::vector<std::uint8_t> pixels; ///< RG8 coverage and edge with a one-cell gutter.
+    std::array<std::array<Mesh, 2>, 3> strips;
+    double left{}, right{}, top{}, bottom{};
+    std::uint64_t revision{};
+};
+struct Patch {
+    Bed bed;
+    Style style;
+    Surface surface;
+    Mask mask;
+    std::map<int, Slice> slices;
+    double depth(double s) const;
+    bool allowed(double s, double d) const;
+    /// Full replay, or update only the specified local rectangle and its dependencies.
+    void rasterize(const Gap* changed = nullptr);
+    void mesh(bool all = true);
+    void rebuild() {
+        rasterize();
+        mesh();
+    }
+    void append(Stroke stroke);
+    int components() const;
+    double bare(double start, double end) const;
+};
+} // namespace prkos::grass

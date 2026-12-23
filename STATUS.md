@@ -167,6 +167,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   scenes of its own; `michelson-morley --gpu-report <folder>` writes a performance page of both renderers.
   Its acceptance scenarios run head-less on its own scenes (`michelsonMorley/tests/acceptanceTests.cpp`).
 
+- [Grass Patch](nursery/README.md#grass-patch) profiles and painted surface masks work in Nursery,
+  Foundry and the [Grass Lab](seedAndSprocket/README.md#nursery--grass-lab) development levels.
+  Staggered crowns fill the planted area and overlap the character's legs in the foreground.
 - [Nursery 0.4](nursery/README.md) adds an assembly editor with shared 3D organ surfaces,
   a hierarchy of attachments and saved per-part overrides. Editable poppy and iris examples
   demonstrate lobed and sword-shaped foliage, pinnate and parallel veins, stamens and pistils.

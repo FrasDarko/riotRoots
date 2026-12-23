@@ -1,4 +1,5 @@
 #include "prkos/level/levelDocument.hpp"
+#include "grassJson.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -712,10 +713,17 @@ Json plantingJson(const LevelVegetation& plants) {
     for (const auto& b : plants.clearings) {
         clearings.push_back({b.left, b.right, b.top, b.bottom});
     }
-    return Json{{"inGame", plants.inGame},     {"grass", plants.grass}, {"flowers", plants.flowers},
-                {"moss", plants.moss},         {"seed", plants.seed},   {"density", plants.density},
-                {"moisture", plants.moisture}, {"wind", plants.wind},   {"library", plants.library},
-                {"clearings", clearings}};
+    return Json{{"inGame", plants.inGame},
+                {"grass", plants.grass},
+                {"flowers", plants.flowers},
+                {"moss", plants.moss},
+                {"seed", plants.seed},
+                {"density", plants.density},
+                {"moisture", plants.moisture},
+                {"wind", plants.wind},
+                {"library", plants.library},
+                {"clearings", clearings},
+                {"patches", grassJson(plants.patches)}};
 }
 
 /// @return What this version writes of a level but the allocation cursor. The parts that say nothing are
@@ -855,6 +863,7 @@ Id LevelDocument::allocateId(std::string_view prefix) {
 }
 void LevelDocument::validate() const {
     const auto& v = vegetation;
+    validateGrass(v.patches);
     ensure(v.density >= 0 && v.density <= 1 && v.moisture >= 0 && v.moisture <= 1 && v.wind >= -1 &&
                v.wind <= 1,
            "Vegetation density, moisture or wind outside its range");
@@ -944,6 +953,9 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         const auto& record = raw.at("vegetationV1");
         ensure(record.is_object(), "vegetationV1 must be an object");
         auto& v = doc.vegetation;
+        if (record.contains("patches")) {
+            v.patches = grassBeds(record.at("patches"));
+        }
         v.inGame = record.value("inGame", v.inGame);
         v.grass = record.value("grass", v.grass);
         v.flowers = record.value("flowers", v.flowers);
@@ -963,7 +975,7 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         }
         std::ranges::move(unknownFields(record,
                                         {"inGame", "grass", "flowers", "moss", "seed", "density", "moisture",
-                                         "wind", "library", "clearings"},
+                                         "wind", "library", "clearings", "patches"},
                                         "vegetationV1."),
                           std::back_inserter(doc.preservedFields));
     }

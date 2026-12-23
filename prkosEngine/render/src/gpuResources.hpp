@@ -118,6 +118,7 @@ private:
     std::vector<Free> free;                  ///< The longest waiting first.
     std::map<SDL_GPUTexture*, Shape> shapes; ///< Of the textures handed out.
 };
+Buffer meshBuffer(SDL_GPUDevice* device, size_t size, SDL_GPUBufferUsageFlags usage);
 /// @brief Device-local static data (vertices or indices, by `usage`) uploaded via a temporary transfer
 /// buffer, submitted at once.
 Buffer uploadBuffer(SDL_GPUDevice* device, std::span<const std::byte> bytes, SDL_GPUBufferUsageFlags usage);
@@ -127,4 +128,6 @@ bool decodePng(std::span<const std::uint8_t> encoded, std::vector<Uint8>& rgba, 
 /// @brief The colour target of the passes that paint the canvas, which holds premultiplied colour: surfaces
 /// alpha-composite onto what is drawn already. `depthOnly`: no colour writes.
 SDL_GPUColorTargetDescription paintTarget(bool depthOnly);
+/// A shared depth format for the composited canvas and standalone previews.
+SDL_GPUTextureFormat paintDepth(SDL_GPUDevice* device);
 } // namespace prkos::paint

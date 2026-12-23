@@ -1,0 +1,135 @@
+{
+  "nextObjectId": 1,
+  "terrain": {
+    "curves": [
+      {
+        "id": "lab-walk",
+        "parameters": {
+          "arches": 0.0,
+          "holes": 0.0,
+          "legs": 0.0,
+          "tiers": 0.0
+        },
+        "points": [
+          {
+            "x": -6.0,
+            "y": -1.0
+          },
+          {
+            "x": -3.0,
+            "y": -1.0
+          }
+        ]
+      },
+      {
+        "id": "right",
+        "points": [
+          {
+            "x": 123.0,
+            "y": -1.0
+          },
+          {
+            "x": 126.0,
+            "y": -1.0
+          }
+        ]
+      }
+    ],
+    "groundY": 0.0,
+    "look": {
+      "angleDeg": 15.0,
+      "compactness": 0.65,
+      "highlights": 0.35,
+      "holeDensity": 0.45,
+      "layer": 0.3,
+      "macro": 0.55,
+      "micro": 0.4,
+      "palette": "ochre",
+      "peel": 0.2,
+      "roughness": 0.8,
+      "throughRatio": 0.2,
+      "variation": 0.7,
+      "version": 2,
+      "warpM": 0.35,
+      "zoneM": 18.0
+    },
+    "parameters": {
+      "arches": 0.0,
+      "holeDensity": 0.0,
+      "legs": 0.0,
+      "slabLen": 225.0,
+      "undercut": 0.3
+    },
+    "seed": 41027
+  },
+  "units": "m",
+  "vegetationV1": {
+    "flowers": false,
+    "grass": false,
+    "inGame": true,
+    "moss": false,
+    "patches": [
+      {
+        "depth": 1.5,
+        "fine": false,
+        "flowers": false,
+        "gaps": [],
+        "id": "hundred",
+        "left": 10.0,
+        "plane": "ground",
+        "right": 110.0,
+        "strokes": [
+          {
+            "brush": [
+              1.0,
+              1.0,
+              0.0,
+              0.0
+            ],
+            "erase": false,
+            "id": 1,
+            "lobes": 4,
+            "path": [
+              [
+                0.0,
+                0.0,
+                1.0,
+                0.0
+              ],
+              [
+                100.0,
+                0.0,
+                1.0,
+                0.0
+              ],
+              [
+                100.0,
+                1.5,
+                1.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.5,
+                1.0,
+                0.0
+              ]
+            ],
+            "phases": [
+              1.609046934211944,
+              4.895964218161625,
+              1.8996961949317204
+            ],
+            "polygon": true,
+            "seed": 7123
+          }
+        ],
+        "style": "meadow.grass.json",
+        "version": 1,
+        "walk": "terrain-walk-1",
+        "widths": []
+      }
+    ]
+  },
+  "version": 3
+}

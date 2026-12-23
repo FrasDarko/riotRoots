@@ -25,8 +25,10 @@ public:
     /// @return Borrowed transparent texture until the next draw.
     SDL_Texture* draw(const vegetation::Field& field, vegetation::View& view);
     /// Draw an existing selection. Sorted root indices drawn as 3D models skip the flower pass.
+    /// The rear layer has a separate target so both textures remain valid through presentation.
     SDL_Texture* drawSelected(const vegetation::Field& field, const vegetation::View& view,
-                              const vegetation::Visible& visible, std::span<const std::uint32_t> models);
+                              const vegetation::Visible& visible, std::span<const std::uint32_t> models,
+                              vegetation::Plane targetPlane = vegetation::Plane::Ground);
     /// @brief Read the latest draw counters without stalling the GPU.
     const FieldStats& stats() const;
 

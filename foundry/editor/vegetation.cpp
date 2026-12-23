@@ -38,6 +38,7 @@ void LevelEditor::vegetationControls() {
     }
     traceItem("Vegetation settings");
     tip("Vegetation settings, Nursery library and clearings.");
+    grassWindow();
     ImGui::SetNextWindowSizeConstraints({300 * ui.scale(), 0},
                                         {370 * ui.scale(), ImGui::GetIO().DisplaySize.y - 40 * ui.scale()});
     if (!ImGui::BeginPopup("Planting")) {
@@ -56,6 +57,10 @@ void LevelEditor::vegetationControls() {
     } else if (plants) {
         ImGui::TextDisabled("%zu cells   /   %zu blades", plants->field.cells.size(),
                             plants->field.sourceCount);
+    }
+    if (ImGui::Button("Grass Patch...")) {
+        showGrassEditor();
+        ImGui::CloseCurrentPopup();
     }
     section("Saved with level");
     auto& settings = plantDraft;
@@ -216,7 +221,8 @@ void LevelEditor::updateVegetation(Graphics& graphics) {
         dirtyCanvas = true;
         const auto& doc = session.document();
         const auto& v = doc.vegetation;
-        if (!session.builtGround().rockWalkCount || (!v.grass && !v.flowers && !v.moss) || v.density == 0) {
+        if (session.builtGround().walks.empty() || (!v.grass && !v.flowers && !v.moss && v.patches.empty()) ||
+            v.density == 0) {
             plantsAnimating = false;
             return;
         }
@@ -242,8 +248,17 @@ void LevelEditor::drawVegetation(Graphics& graphics, const prkos::Camera& camera
     }
     plants->place(camera, view, plantClock);
     if (plantRenderer) {
+        if (plants->view.walkSpan > 0) {
+            auto* behind = plantRenderer->draw(*plants, camera, view, prkos::vegetation::Plane::Back);
+            if (behind) {
+                checkSdl(SDL_RenderTexture(graphics.drawTarget(), behind, nullptr, nullptr),
+                         "Draw rear vegetation");
+            }
+        }
         auto* texture = plantRenderer->draw(*plants, camera, view);
-        checkSdl(SDL_RenderTexture(graphics.drawTarget(), texture, nullptr, nullptr), "Draw vegetation");
+        if (texture) {
+            checkSdl(SDL_RenderTexture(graphics.drawTarget(), texture, nullptr, nullptr), "Draw vegetation");
+        }
     } else {
         drawPlantOverlay(graphics.drawTarget(), *plants);
     }

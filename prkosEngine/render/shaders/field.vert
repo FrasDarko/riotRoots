@@ -15,7 +15,7 @@ layout(location=6) in vec2 uv;
 layout(set=1,binding=0,std140) uniform Placement {
     vec4 camera; // centre, clip units per metre
     vec4 clock; // seconds, growth front, wind, flexibility
-    vec4 style; // plane, material, moss, atlas side
+    vec4 style; // plane, material, moss (negative for a projected walk span), atlas side
     vec4 contacts[4];
     vec4 segments[4]; // rest delta, start, length
     vec4 limits;
@@ -86,7 +86,12 @@ void main(){
         float depth=row<0.?max(0.,camera.y+1./camera.w-p.y+.05):0.;
         if(style.y==5.) depth=row<0.?section.z:0.;
         surface.y=depth;
-        p.y+=depth;
+        if(style.y==5. && style.z<0.) {
+            // Section depth is the distance from the rear roots to the back rim.
+            float across=row<0.?1.:0.;
+            p.y+=across*(-style.z)-section.z;
+            surface.y=across;
+        } else p.y+=depth;
         pigment=vec3(1.);
         gl_Position=vec4((p-camera.xy)*camera.zw*vec2(1.,-1.),0.,1.);
         return;

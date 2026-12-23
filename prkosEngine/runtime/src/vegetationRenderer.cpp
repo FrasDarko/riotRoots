@@ -8,10 +8,14 @@
 namespace prkos::paint {
 struct VegetationRenderer::Impl {
     FieldRenderer field;
+    SDL_GPUDevice* device;
     SDL_Renderer* renderer;
+    std::filesystem::path folder;
+    std::unique_ptr<GrassRenderer> patches;
     FlowerMaterials materials;
     struct Close {
         veg::Motion motion;
+        veg::Plane plane{};
         bool seen = false;
     };
     std::map<std::uint32_t, Close> moving;
@@ -20,22 +24,22 @@ struct VegetationRenderer::Impl {
     FlowerBatch batch;
 
     Impl(SDL_GPUDevice* gpu, SDL_Renderer* screen, const std::filesystem::path& assets)
-        : field(gpu, screen, assets), renderer(screen), materials(gpu, screen, assets) {}
+        : field(gpu, screen, assets), device(gpu), renderer(screen), folder(assets),
+          materials(gpu, screen, assets) {}
 
-    void collect(const VegetationScene& scene, const veg::Visible& visible) {
+    void collect(const VegetationScene& scene, const veg::Visible& visible, veg::Plane plane) {
         const auto& view = scene.view;
-        constexpr auto plane = veg::Plane::Ground;
-        constexpr auto ground = size_t(plane);
+        const auto ground = size_t(plane);
         indices.clear();
         batch.scene.clear();
         batch.palettes.clear();
         if (!view.flowers || view.coverage[ground] || view.flowerDetail == veg::FlowerDetail::Reduced ||
             scene.assemblies.empty()) {
-            moving.clear();
+            std::erase_if(moving, [plane](const auto& entry) { return entry.second.plane == plane; });
             return;
         }
         for (auto& [index, state] : moving) {
-            state.seen = false;
+            state.seen = state.plane != plane;
         }
         const double scale = view.scale * (view.economical ? .65 : 1.);
         const auto halfWidth = view.width * .5 / view.scale, halfHeight = view.height * .5 / view.scale;
@@ -68,6 +72,7 @@ struct VegetationRenderer::Impl {
                         started = true;
                     }
                     auto& state = moving[i];
+                    state.plane = plane;
                     state.seen = true;
                     indices.push_back(i);
                     auto frame = view.frame;
@@ -102,7 +107,27 @@ void VegetationRenderer::upload(const VegetationScene& scene) {
     impl->moving.clear();
     impl->models.clear();
     impl->models.resize(scene.assemblies.size());
-    impl->field.upload(scene.library, scene.field);
+    if (!scene.patchesOnly) {
+        impl->field.upload(scene.library, scene.field);
+    }
+    if (!scene.patches.empty()) {
+        if (!impl->patches) {
+            impl->patches = std::make_unique<GrassRenderer>(impl->device, impl->renderer, impl->folder);
+        }
+        impl->patches->upload(scene.patches);
+    } else {
+        impl->patches.reset();
+    }
+}
+const GrassStats& VegetationRenderer::grassStats() const {
+    static const GrassStats empty;
+    return impl->patches ? impl->patches->stats() : empty;
+}
+void VegetationRenderer::cancelGrassUpdate() {
+    impl->patches->cancelStage();
+}
+bool VegetationRenderer::updateGrass(size_t index, const GrassObject& patch) {
+    return impl->patches->stage(index, patch);
 }
 size_t VegetationRenderer::closeCount() const {
     return impl->moving.size();
@@ -110,30 +135,35 @@ size_t VegetationRenderer::closeCount() const {
 bool VegetationRenderer::pending() const {
     return closeCount() && impl->materials.pending();
 }
-SDL_Texture* VegetationRenderer::draw(VegetationScene& scene, const Camera& camera,
-                                      const Viewport& viewport) {
+SDL_Texture* VegetationRenderer::draw(VegetationScene& scene, const Camera& camera, const Viewport& viewport,
+                                      veg::Plane plane) {
+    auto* layer = drawField(scene, camera, viewport, plane);
+    return impl->patches ? impl->patches->draw(scene.patches, scene.grass, plane != veg::Plane::Back, layer)
+                         : layer;
+}
+GrassPass VegetationRenderer::grassPass(VegetationScene& scene) {
+    return {impl->patches.get(), scene.patches, &scene.grass};
+}
+SDL_Texture* VegetationRenderer::drawField(VegetationScene& scene, const Camera& camera,
+                                           const Viewport& viewport, veg::Plane plane) {
     auto& p = *impl;
-    const auto visible = veg::select(scene.field, scene.view);
+    if (scene.patchesOnly) {
+        return nullptr;
+    }
+    auto visible = veg::select(scene.field, scene.view);
+    for (size_t i = 0; i < visible.patches.size(); ++i) {
+        if (i != size_t(plane)) {
+            visible.patches[i].clear();
+        }
+    }
     p.materials.beginMaps();
-    p.collect(scene, visible);
-    auto* texture = p.field.drawSelected(scene.field, scene.view, visible, p.indices);
-    if (p.batch.scene.empty()) {
-        return texture;
-    }
-    auto* previous = SDL_GetRenderTarget(p.renderer);
-    if (!SDL_SetRenderTarget(p.renderer, texture)) {
-        throw std::runtime_error(SDL_GetError());
-    }
-    try {
+    p.collect(scene, visible, plane);
+    auto* texture = p.field.drawSelected(scene.field, scene.view, visible, p.indices, plane);
+    if (!p.batch.scene.empty()) {
+        // Keep both passes in the GPU queue. SDL may defer a render-target copy until present.
         p.materials.models().drawModels(
             p.batch.scene, camera, viewport,
-            {.towardsSun = {-.42f, -.5f, .76f}, .ambient = .46f, .sun = .8f, .rise = 0});
-    } catch (...) {
-        SDL_SetRenderTarget(p.renderer, previous);
-        throw;
-    }
-    if (!SDL_SetRenderTarget(p.renderer, previous)) {
-        throw std::runtime_error(SDL_GetError());
+            {.towardsSun = {-.42f, -.5f, .76f}, .ambient = .46f, .sun = .8f, .rise = 0}, false, texture);
     }
     return texture;
 }

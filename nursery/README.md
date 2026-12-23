@@ -267,3 +267,35 @@ A clear-only run gives a baseline. The wide view includes a growth sweep. Medium
 pan over mature plants. All representations share the same camera, wind, contact and timing inputs.
 CPU time ends at submission. The second timer includes submission and the wait for GPU completion.
 Neither timer isolates GPU execution alone.
+
+## Grass Patch
+
+Open the independent brush workbench with `build/release/bin/nursery --grass-patch`. To edit an
+existing file, use `--profile assets/vegetation/meadow.grass.json`. The presets share a preview
+footprint so that changing style keeps every stamp in place. The side view uses the two game
+layers and a 1.75 m figure. Smaller windows have a **Plan view** switch.
+
+**Ochre meadow** starts at 0.79 m. Each profile uses the same overlapping crowns. Roots
+stay inside the painted area and the arched leaves can extend beyond it. At close range
+two rows grow in front of the figure and one behind it wherever the footprint allows.
+**Height** sets the nominal height in metres, up to 0.90 m. Under **Blade atlas**, **Fan
+spread** opens each crown sideways and **Tip drop** bends the outer leaves back toward the
+ground. **Undergrowth** adds up to one shorter leaf per main blade. **Repeat length** controls
+both crown width and root spacing. Change **Blades / repeat** to adjust density without
+moving the roots. **Duplicate** keeps the original preset available.
+
+The preview draws from six 768 × 512 crown textures per profile. They include folded
+leaves, contact shadows and narrow translucent edges. After you release an atlas slider,
+the last preview stays visible while **Baking...** appears in the footer. The finished
+texture is shared by all stamps. Changing a colour updates the material immediately.
+
+Choose **Move**, **Stamp**, **Stroke**, **Polygon** or **Exclude** above the plan. **Erase** cuts
+the union of earlier strokes. Finish a polygon with a double-click. **Reshape selected** applies
+the new brush to a previous stroke. **Fine grid** changes the whole surface from 16 to 32 cells
+per metre. **Set reference** freezes time for **Before**. Each slider drag is one undo step.
+The footer shows submitted geometry counts. It does not measure GPU execution time.
+
+**Save** writes the open profile. **Export** writes the named destination. Both include the
+version, ID, seeds, brush, palette, wind, coverage-preserving mip chain and checksum. The
+test stamps belong to the preview. To place grass in a level, use [Foundry](../foundry/GUIDE.md#grass-patch).
+**Reload** keeps the previous profile if validation fails.

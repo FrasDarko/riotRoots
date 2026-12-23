@@ -2,6 +2,7 @@
 
 #include "game/route.hpp"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -35,7 +36,7 @@ std::string featureNames() {
 
 std::string usage() {
     return "usage: seed-and-sprocket [level.json] [--detail quarter|half|full] [--focus x y widthM] "
-           "[--frames N] "
+           "[--grass-lab | --grass-100m] [--grass-mode MODE] [--frames N] "
            "[--capture file.png] [--hidden] [--size W H] [--shadow-detail quarter|half|full] "
            "[--target-fps F] [--least-detail D] [--least-shadow-detail D] [--spawn x y] "
            "[--crawler-spawn x y] [--batters N] [--crawlers N] "
@@ -46,6 +47,9 @@ std::string usage() {
            "[--help]\n"
            "\n"
            "  level.json    a level saved from Foundry (default: the staged example level)\n"
+           "  --grass-lab    Nursery / Grass Lab. --grass-100m loads its flat control. F1 shows controls.\n"
+           "  --grass-mode   off, base, one, two, wind, close, wire, mask, seams, joined, cut or fragments\n"
+           "  --grass-test   normal, dense, stress, seam, edit or walk\n"
            "  --frames N    stop after N frames and print frame timings (no frame limit; play is held\n"
            "                to 120 frames a second)\n"
            "  --capture F   with --frames or --route: save the last frame as a PNG picture\n"
@@ -172,12 +176,21 @@ prkos::paint::Detail detailAfter(const char* option, int argc, char** argv, int&
 
 Options parseOptions(int argc, char** argv) {
     Options options;
+    bool explicitDay = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument = argv[i];
         if (argument == "--version") {
             options.version = true;
         } else if (argument == "--help" || argument == "-h") {
             options.help = true;
+        } else if (argument == "--grass-lab" || argument == "--grass-100m") {
+            options.grassLab = true;
+            options.fullGrass = argument == "--grass-100m";
+        } else if (argument == "--grass-test") {
+            options.grassLab = true;
+            options.grassTest = textAfter("--grass-test", "a route", argc, argv, i);
+        } else if (argument == "--grass-mode") {
+            options.grassMode = textAfter("--grass-mode", "a mode", argc, argv, i);
         } else if (argument == "--hidden") {
             options.hidden = true;
         } else if (argument == "--frames") {
@@ -246,6 +259,7 @@ Options parseOptions(int argc, char** argv) {
                 throw std::invalid_argument("--day needs zero or more seconds");
             }
         } else if (argument == "--day-start") {
+            explicitDay = true;
             options.dayStart = numberAfter("--day-start", argc, argv, i);
             if (options.dayStart < 0 || options.dayStart >= 1) {
                 throw std::invalid_argument("--day-start needs a share of the day from 0 up to 1");
@@ -320,6 +334,43 @@ Options parseOptions(int argc, char** argv) {
     }
     if (options.crawlerSpawn && options.crawlers == 0) {
         throw std::invalid_argument("--crawler-spawn needs a Crawler");
+    }
+    if (options.level.filename() == "nursery_grass_lab.json" ||
+        options.level.filename() == "nursery_grass_lab_100m.json") {
+        options.grassLab = true;
+        options.fullGrass = options.level.filename() == "nursery_grass_lab_100m.json";
+    }
+    if (!options.grassTest.empty()) {
+        auto& t = options.grassTest;
+        if (t == "walk") {
+            options.frames = 4000;
+            options.demo = true;
+        } else {
+            if (t != "normal" && t != "dense" && t != "stress" && t != "seam" && t != "edit") {
+                throw std::invalid_argument("Unknown grass test");
+            }
+            options.frames = 1800;
+            options.focus = prkos::WorldPoint{t == "normal" ? 4.
+                                              : t == "seam" ? 76.
+                                              : t == "edit" ? 17.
+                                                            : 100.,
+                                              0};
+            options.focusWidthM = t == "stress" ? 2 : 8;
+        }
+    }
+    constexpr std::string_view modes[]{"off",  "base", "one",   "two",    "wind", "close",
+                                       "wire", "mask", "seams", "joined", "cut",  "fragments"};
+    if (!options.grassMode.empty() && std::ranges::find(modes, options.grassMode) == std::end(modes)) {
+        throw std::invalid_argument("Unknown grass mode");
+    }
+    if (options.grassLab && !explicitDay) {
+        options.dayStart = .19;
+    }
+    if (options.grassLab && !options.spawn) {
+        options.spawn = prkos::WorldPoint{1.5, -1};
+        if (options.crawlers > 0 && !options.crawlerSpawn) {
+            options.crawlerSpawn = prkos::WorldPoint{4.5, -1};
+        }
     }
     return options;
 }

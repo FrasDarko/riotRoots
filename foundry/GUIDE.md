@@ -530,3 +530,17 @@ For example, to capture an image of a level without a window:
 ```sh
 build/release/bin/foundry --open assets/levels/examples/rock-gallery.json --hidden --capture rock.png
 ```
+
+## Grass Patch
+
+Run `build/release/bin/foundry --open assets/levels/examples/nursery_grass_lab.json --grass-patch`
+or choose **Grass Patch** from the arrow beside **Vegetation**. Select a surface or use **New** and
+select a surviving walk. The range shown above the profile is the extent of the edit. One profile
+covers that entire planting surface. The loader looks beside the level first, then in
+`assets/vegetation`. Enter a custom `.grass.json` filename and click **Load style**.
+
+Use the [Nursery plan tools](../nursery/README.md#grass-patch) to paint or cut the merged area.
+**Exclude** reserves a rectangle even for later strokes. **Flowers** adds a sparse rear row on this
+surface when global flowers are off. **Page seams** marks the 8 m and 2 m boundaries. The viewport
+switch **Vegetation** is local to the editor. Select **Show in game** and save the level to make the
+planting visible in play. Undo and Redo include profile changes and removal of a surface.

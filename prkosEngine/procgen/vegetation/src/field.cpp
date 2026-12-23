@@ -32,6 +32,7 @@ struct Path {
         auto key = [](std::uint64_t id) { return mix(std::uint32_t(id) ^ mix(std::uint32_t(id >> 32))); };
         seed = mix(base ^ key(s.owner)) ^ key(s.id) ^ mix(int(s.plane));
         if (s.knots.size() < 2 || !(s.density >= 0 && s.density <= 1) ||
+            !(s.flowerChance >= 0 && s.flowerChance <= 1) || !(s.grassDensity >= 0 && s.grassDensity <= 1) ||
             !(s.moisture >= 0 && s.moisture <= 1) || int(s.plane) < 0 || int(s.plane) > 2) {
             throw std::invalid_argument("Invalid vegetation surface");
         }
@@ -91,7 +92,10 @@ void mask(Field& field, const Path& path, int page) {
                 return std::lerp(row(j), row(j + 1), smooth((y % height) / double(height)));
             };
             double noise = hash(16) * .44 + hash(6) * .32 + hash(2) * .16 + hash(1) * .08;
-            double m = unit((noise + path.surface.moisture * .62 - .49 - y / 142.) * 2.7);
+            // A rock top has no downhill edge. Keep bare patches at every depth.
+            double m = path.surface.mossAcross
+                           ? unit((noise + path.surface.moisture * .36 - .66) * 4.5)
+                           : unit((noise + path.surface.moisture * .62 - .49 - y / 142.) * 2.7);
             field.moss[(y0 + y) * field.atlasSide + x0 + x] = std::uint8_t(m * 255);
         }
     }
@@ -144,7 +148,7 @@ void populate(std::vector<Batch>& batches, Field& field, const Library& library,
         for (double k = step; k < length; k += step) {
             cuts.push_back(k);
         }
-        if (surface.density < 1) {
+        if (surface.density < 1 || surface.grassDensity < 1) {
             for (double s = (std::floor(path.arc[i] * 2) + 1) * .5; s < path.arc[i + 1]; s += .5) {
                 cuts.push_back(s - path.arc[i]);
             }
@@ -201,7 +205,9 @@ void populate(std::vector<Batch>& batches, Field& field, const Library& library,
                             {last + from, next + from, next + to, last + from, next + to, last + to});
             };
             connect(batch.soil, 0, 3);
-            if (vertices[last].root.height > 0 || vertices[next].root.height > 0) {
+            const bool grassy = surface.grassDensity == 1 ||
+                                random01(path.seed ^ 0xea59u, int(middle * 2)) < surface.grassDensity;
+            if (grassy && (vertices[last].root.height > 0 || vertices[next].root.height > 0)) {
                 connect(batch.grass, 0, 1);
                 connect(batch.grass, 1, 2);
             }
@@ -215,12 +221,14 @@ void populate(std::vector<Batch>& batches, Field& field, const Library& library,
                     }
                 }
             };
-            samples(100, [&](Root r, int, double) { batch.blades.push_back(r); });
-            samples(10, [&](Root r, int, double) { batch.tufts.push_back(r); });
+            if (grassy) {
+                samples(100, [&](Root r, int, double) { batch.blades.push_back(r); });
+                samples(10, [&](Root r, int, double) { batch.tufts.push_back(r); });
+            }
             if (surface.flowers && !library.flowers.empty()) {
                 samples(2, [&](Root r, int j, double s) {
                     auto rand = [&](int k) { return random01(path.seed ^ 0xb73891u, j * 5 + k); };
-                    if (rand(0) > .65) {
+                    if (rand(0) >= surface.flowerChance) {
                         return;
                     }
                     auto model = size_t(mix(path.seed + j) % library.flowers.size());
@@ -365,6 +373,9 @@ std::vector<Surface> longMeadow(double room, double moisture) {
     return {{1, 1, Plane::Ground, {{{0, 0}, room}, {{3000, 0}, room}}, moisture, true}};
 }
 Projection project(const View& view, Plane plane) {
+    if (view.walkSpan > 0) {
+        return {view.centre, view.scale};
+    }
     double factor = plane == Plane::Back ? .64 : plane == Plane::Front ? 1.18 : 1.;
     return {view.centre, view.scale * factor};
 }

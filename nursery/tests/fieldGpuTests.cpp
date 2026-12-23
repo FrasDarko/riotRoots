@@ -1,6 +1,7 @@
 #include "prkos/platform/graphicsDevice.hpp"
 #include "prkos/platform/window.hpp"
 #include "prkos/render/field.hpp"
+#include "prkos/render/grass.hpp"
 #include <algorithm>
 #include <iostream>
 
@@ -26,6 +27,147 @@ std::vector<Uint8> read(SDL_Renderer* renderer, SDL_Texture* texture) {
     }
     return pixels;
 }
+void patchGpu(GraphicsDevice& device) {
+    using namespace prkos;
+    paint::GrassRenderer renderer(device.gpu(), device.renderer(), assetRoot());
+    paint::GrassObject o;
+    auto& p = o.patch;
+    p.surface.line = {{0, 0}, {22, 0}};
+    p.rebuild();
+    o.atlas = std::make_shared<grass::Atlas>(grass::bake(p.style));
+    std::array copies{o, o};
+    renderer.upload(copies);
+    check(renderer.stats().bytes == grass::atlasBytes, "Duplicated shared grass texture");
+    renderer.upload({&o, 1});
+    paint::GrassView view{1024, 420, 8, 0, 320, 0};
+    auto frame = [&] {
+        auto* rear = renderer.draw({&o, 1}, view, false);
+        auto* front = renderer.draw({&o, 1}, view, true);
+        check(rear != front, "Reused grass layers");
+        return read(device.renderer(), front);
+    };
+    auto blank = frame();
+    check(renderer.stats().draws == 0, "Empty grass draw");
+    auto pending = o;
+    pending.patch.append(grass::stamp(1, {5, 1.3, 0, 0}, 8, .75));
+    check(!renderer.stage(0, pending, 1, 4096), "Expected partial submission");
+    renderer.cancelStage();
+    check(frame() == blank, "Stale upload published");
+    int calls = 0;
+    while (!renderer.stage(0, pending, 1, 4096)) {
+        check(++calls < 200, "Budget did not converge");
+    }
+    o = std::move(pending);
+    check(calls > 1, "Upload ignored budget");
+    view.wind = false;
+    auto initial = frame();
+    check(initial != blank && renderer.stats().pages == 2, "No patch at seam");
+    // Only the foreground layer can obscure legs. Sample a 1.6 m stretch
+    // centred on the page seam, from the ground to 25 cm up the shins.
+    int softened = 0;
+    for (int y = 0; y < 100; ++y) {
+        for (int x = 0; x < view.width; ++x) {
+            auto a = initial[(y * view.width + x) * 4 + 3];
+            softened += a > 8 && a < 247;
+        }
+    }
+    check(softened > 150, "No antialiased leaf contours");
+    auto coverage = [&](const auto& pixels) {
+        int opaque = 0;
+        for (int y = 130; y < 210; ++y) {
+            for (int x = 256; x < 768; ++x) {
+                opaque += pixels[(y * view.width + x) * 4 + 3] > 127;
+            }
+        }
+        return opaque / (512. * 80);
+    };
+    check(coverage(initial) > .90, "Visible gaps at shin height in the foreground");
+    auto triangles = renderer.stats().triangles;
+    auto revision = p.mask.revision;
+    auto vertices = p.slices.at(0).strips[0][1].vertices;
+    auto step = [&](float x, float y, float velocity, double dt) {
+        paint::GrassContact foot{x, y, .69f, velocity};
+        view.motion.advance({&foot, 1}, dt);
+        return frame();
+    };
+    auto standing = step(8, 0, 0, .016);
+    check(standing != initial && step(8, 0, 0, .1) == standing && coverage(standing) > .65,
+          "Standing contact should hold the grass apart without clearing the foreground");
+    auto bent = step(8, 0, 5, .02);
+    check(bent != standing && renderer.stats().uploads == 0 && renderer.stats().triangles == triangles &&
+              p.slices.at(0).strips[0][1].vertices == vertices,
+          "Running should bend grass without rebuilding or uploading geometry");
+    view.motion.advance({}, .016);
+    auto release = frame();
+    view.motion.advance({}, .27);
+    auto relaxed = frame();
+    check(release != initial && relaxed != release && relaxed != initial, "Abrupt grass recovery");
+    view.motion.advance({}, .38);
+    check(frame() == initial, "Grass did not return to its undisturbed state");
+    check(step(8, -2, 0, .016) == initial, "Jump above grass disturbed it");
+    view.motion = {};
+    step(0, 0, 0, .016);
+    check(step(16, 0, 5, .10) == initial, "Teleport left a path through grass");
+    view.motion = {};
+    view.wind = true;
+    view.seconds = 10;
+    auto moving = frame();
+    check(initial != moving && renderer.stats().uploads == 0 &&
+              p.slices.at(0).strips[0][1].vertices == vertices,
+          "Shader wind changed CPU mesh or did not move tips");
+    view.wind = false;
+    check(initial == frame(), "Wind bypass");
+    p.style.tipColor = 0xff5522;
+    check(initial != frame() && renderer.stats().uploads == 0 && renderer.stats().triangles == triangles &&
+              p.mask.revision == revision,
+          "Uniform change rebuilt geometry");
+    p.style.tipColor = grass::Style{}.tipColor;
+    p.style.fanSpread = .85;
+    p.style.tipDrop = .92;
+    p.style.undergrowth = .65;
+    o.atlas = std::make_shared<grass::Atlas>(grass::bake(p.style));
+    renderer.update(0, o, false, true);
+    auto arched = frame();
+    check(arched != initial && arched != blank && renderer.stats().triangles == triangles &&
+              p.mask.revision == revision,
+          "Fan atlas failed or rebuilt the mesh");
+    p.style = grass::Style{};
+    o.atlas = std::make_shared<grass::Atlas>(grass::bake(p.style));
+    renderer.update(0, o, false, true);
+    check(initial == frame(), "Meadow changed after restoring crown parameters");
+    o.x = 40;
+    check(blank == frame() && renderer.stats().draws == 0, "Bounds ignored owner transform");
+    o.x = 0;
+    view.forced = 3;
+    check(blank == frame() && renderer.stats().triangles == renderer.stats().baseTriangles,
+          "Base LOD has cards");
+    // At the same screen X and ground Y, only the row on the walk should
+    // move. Isolate both outer rows so occlusion cannot hide a failure.
+    view.forced = 0;
+    view.base = false;
+    for (double width : {.625, 4.}) {
+        p = {};
+        p.surface.line = {{0, 0}, {22, 0}};
+        p.bed.depth = width;
+        p.rebuild();
+        double half = width * .5, offset = std::min(.5, half * .6);
+        p.append(grass::stamp(1, {4, .14, 0, 0}, 8, half - offset));
+        p.append(grass::stamp(2, {4, .14, 0, 0}, 8, half + offset));
+        renderer.update(0, o, true, false);
+        view.motion = {};
+        auto front = frame();
+        auto rear = read(device.renderer(), renderer.draw({&o, 1}, view, false));
+        check(front != blank && rear != blank, "Missing grass outside the walk");
+        check(front == step(8, 0, 5, .016), "Foot displaced foreground outside the walk");
+        check(rear == read(device.renderer(), renderer.draw({&o, 1}, view, false)),
+              "Foot displaced background outside the walk");
+        p.append(grass::stamp(3, {4, .20, 0, 0}, 8, half));
+        renderer.update(0, o, true, false);
+        view.motion = {};
+        auto centre = frame();
+        check(centre != step(8, 0, 5, .016), "Foot missed grass on the walk");
+    }
+}
 int run() {
     VideoSession video;
     Window window({.title = "Nursery field tests", .hidden = true});
@@ -33,6 +175,7 @@ int run() {
     if (!device.gpu()) {
         return 77;
     }
+    patchGpu(device);
     prkos::paint::FieldRenderer renderer(device.gpu(), device.renderer(), assetRoot());
     veg::Library library;
     auto field = veg::plantField(library, veg::meadow(true));

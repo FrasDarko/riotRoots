@@ -11,6 +11,7 @@
 #include "prkos/level/builtGround.hpp"
 #include "prkos/level/levelDocument.hpp"
 #include "prkos/render/field.hpp"
+#include "prkos/render/grass.hpp"
 
 namespace prkos::paint {
 /// @brief Resident scene. Geometry and instances stay unchanged as the camera moves.
@@ -20,6 +21,9 @@ struct VegetationScene {
     vegetation::Library library;
     vegetation::Field field;
     vegetation::View view;
+    std::vector<GrassObject> patches;
+    GrassView grass;
+    bool patchesOnly = false;
     /// @brief Align the ground plane with the rock in physical pixels.
     void place(const Camera& camera, const Viewport& viewport, double seconds);
 };
@@ -29,7 +33,16 @@ public:
     VegetationRenderer(SDL_GPUDevice* gpu, SDL_Renderer* renderer, const std::filesystem::path& assets);
     ~VegetationRenderer();
     void upload(const VegetationScene& scene);
-    SDL_Texture* draw(VegetationScene& scene, const Camera& camera, const Viewport& viewport);
+    /// Each row owns a separate borrowed target. Split walks draw Back then Ground.
+    SDL_Texture* draw(VegetationScene& scene, const Camera& camera, const Viewport& viewport,
+                      vegetation::Plane plane = vegetation::Plane::Ground);
+    /// The game can record both sides directly into its own canvas.
+    GrassPass grassPass(VegetationScene& scene);
+    SDL_Texture* drawField(VegetationScene& scene, const Camera& camera, const Viewport& viewport,
+                           vegetation::Plane plane = vegetation::Plane::Ground);
+    const GrassStats& grassStats() const;
+    void cancelGrassUpdate();
+    bool updateGrass(size_t index, const GrassObject& patch);
     bool pending() const;
     size_t closeCount() const;
 

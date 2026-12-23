@@ -15,6 +15,7 @@
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include "prkos/render/terrainLayer.hpp"
 #include "prkos/runtime/vegetationScene.hpp"
+#include "toolkit/grassPlan.hpp"
 #include "toolkit/uiContext.hpp"
 #include "ui/fileDialog.hpp"
 #include "view/canvasDrawing.hpp"
@@ -59,6 +60,10 @@ public:
     void showContacts(ContactView view);
     /// @brief Toggle the local preview. Always starts hidden, including levels planted for play.
     void showVegetation(bool on);
+    void showGrassEditor() {
+        patchesOpen = true;
+        showVegetation(true);
+    }
     /// @return Whether vegetation is requested for this window.
     bool vegetationShown() const {
         return plantsShown;
@@ -86,6 +91,18 @@ private:
     std::filesystem::path plantFile;
     std::string plantError, plantNotice;
     prkos::LevelVegetation plantDraft;
+    struct GrassEdit {
+        std::optional<std::uint64_t> revision;
+        std::filesystem::path level;
+        std::vector<prkos::Path> walks;
+        prkos::grass::Patch patch;
+        toolkit::GrassPlan plan;
+        std::string style, error;
+        int selected = 0;
+        bool reload = true, dirty = false;
+    } grassEdit;
+    bool patchesOpen = false;
+    void grassWindow();
     bool markingClearing = false;
     std::optional<prkos::WorldPoint> clearingStart;
     void clearingInput(const prkos::Camera& camera, prkos::PixelPoint cursor, bool hovered);

@@ -13,6 +13,10 @@ namespace {
 using prkos::platform::checkSdl;
 
 std::filesystem::path levelToLoad(const Options& options) {
+    if (options.grassLab && options.level.empty()) {
+        return prkos::platform::assetRoot() / "levels" / "examples" /
+               (options.fullGrass ? "nursery_grass_lab_100m.json" : "nursery_grass_lab.json");
+    }
     return options.level.empty() ? prkos::platform::assetRoot() / "levels" / "examples" / "rock-gallery.json"
                                  : options.level;
 }
@@ -115,10 +119,14 @@ Game::Game(const Options& requested)
         }
     }
     // The demo: a pitch is thrown and hit, then she runs and jumps.
-    demoScript.tap(actions.throwSeed, 0.6);
-    demoScript.hold(actions.swing, 1.0, 0.45);
-    demoScript.hold(actions.right, 3.2, 1.6);
-    demoScript.tap(actions.jump, 3.7, 0.3);
+    if (options.grassTest == "walk") {
+        demoScript.hold(actions.right, 0, 100);
+    } else {
+        demoScript.tap(actions.throwSeed, 0.6);
+        demoScript.hold(actions.swing, 1.0, 0.45);
+        demoScript.hold(actions.right, 3.2, 1.6);
+        demoScript.tap(actions.jump, 3.7, 0.3);
+    }
 
     if (options.crawlerSpawn) {
         if (const auto at = levelArena.spawnAt(*options.crawlerSpawn, {tuning.batter.model.params.width,
@@ -153,15 +161,71 @@ Game::Game(const Options& requested)
         camera.focus({start.x, start.y - lookAboveFeetM}, followWidthM);
         followed = session.controls().driven(0);
     }
-    const auto& planting = world.vegetation();
+    auto planting = world.vegetation();
+    // Timed grass routes isolate the two grass passes. Play and captures keep the flowers.
+    if (!options.grassTest.empty() && options.grassTest != "walk") {
+        for (auto& bed : planting.patches) {
+            bed.flowers = false;
+        }
+    }
     if (planting.inGame && world.terrain() && planting.density > 0 &&
-        (planting.grass || planting.flowers || planting.moss)) {
+        (planting.grass || planting.flowers || planting.moss || !planting.patches.empty())) {
         auto assets = prkos::platform::assetRoot();
+        const auto startPlants = SDL_GetTicksNS();
         vegetation.emplace(prkos::paint::prepareVegetation(planting, world.terrain()->brief.seed,
                                                            world.ground(), assets, levelToLoad(requested)));
         vegetationRenderer =
             std::make_unique<prkos::paint::VegetationRenderer>(graphics.gpu(), graphics.renderer(), assets);
+        auto& grass = vegetation->grass;
+        auto& mode = options.grassMode;
+        if (mode == "wire") {
+            grass.wire = true;
+        }
+        if (mode == "seams") {
+            grass.seams = true;
+        }
+        if (mode == "mask") {
+            grass.mask = true;
+            grass.strips = false;
+        }
+        if (mode == "base") {
+            grass.strips = false;
+        }
+        if (mode == "off") {
+            grass.enabled = false;
+        }
+        if (mode == "one") {
+            grass.forced = 2;
+            grass.wind = false;
+        }
+        if (mode == "two") {
+            grass.forced = 1;
+            grass.wind = false;
+        }
+        if (mode == "wind") {
+            grass.forced = 1;
+        }
+        if (mode == "close") {
+            grass.forced = 0;
+        }
         vegetationRenderer->upload(*vegetation);
+        if (options.grassLab) {
+            SDL_Log("Grass Lab ready %.3f ms", (SDL_GetTicksNS() - startPlants) * 1e-6);
+            if (mode == "joined" || mode == "cut") {
+                lab.bridge = mode == "cut" ? 1 : 0;
+                labEdit(false);
+            }
+            if (mode == "fragments") {
+                labEdit(true);
+            }
+            lab.samples.reserve(1800);
+        }
+        for (auto& object : vegetation->patches) {
+            auto& patch = object.patch;
+            SDL_Log("Grass %s: %zu pages, %.2f%% bare, hash %llu", patch.bed.id.c_str(),
+                    patch.mask.pages.size(), 100 * patch.bare(0, patch.surface.line.back().arc),
+                    static_cast<unsigned long long>(patch.mask.hash()));
+        }
         SDL_Log("Vegetation ready: %zu cells, %zu source blades", vegetation->field.cells.size(),
                 vegetation->field.sourceCount);
     }
@@ -295,15 +359,33 @@ int Game::run() {
             SDL_Delay(50); // nothing to draw; do not spin
             continue;
         }
+        const bool measure = options.grassLab && !options.grassTest.empty() && options.grassTest != "walk";
+        const bool warm = measure && (!lab.warmup || now - lab.warmup < 5000000000ull);
+        if (measure && !warm) {
+            if (options.grassTest == "seam") {
+                camera.place({76. + 8. * (frameMs.size() % 600) / 599., 0}, 8);
+            }
+            if (options.grassTest == "edit" && frameMs.size() % 60 == 0 && !lab.job.valid() && !lab.pending) {
+                labEdit(false);
+            }
+        }
         const bool complete = draw(accumulator / stepSeconds);
+        if (complete && measure && !lab.warmup) {
+            lab.warmup = SDL_GetTicksNS();
+        }
         // A bounded run measures and captures the finished picture: frames shown while rock is
         // still being painted in the background do not count (for at most loadingAllowanceSeconds).
         loadingSeconds += complete ? 0 : elapsed;
         lastFrameComplete = complete;
-        if (complete || options.frames == 0 || loadingSeconds > loadingAllowanceSeconds) {
+        if (!warm && (complete || options.frames == 0 || loadingSeconds > loadingAllowanceSeconds)) {
+            if (measure && vegetationRenderer) {
+                lab.samples.push_back(
+                    {lab.cpu, lab.latency, vegetationRenderer->grassStats(), drawn.shadowDraws});
+                lab.latency = 0;
+            }
             frameMs.push_back(static_cast<double>(SDL_GetTicksNS() - now) * 1e-6);
         }
-        if (options.frames > 0 && static_cast<int>(frameMs.size()) >= options.frames) {
+        if (lab.walked || (options.frames > 0 && static_cast<int>(frameMs.size()) >= options.frames)) {
             running = false;
         }
         const Uint64 done = SDL_GetTicksNS();
@@ -344,6 +426,15 @@ int Game::run() {
     }
     if (!options.playLog.empty()) {
         savePlay();
+    }
+    if (options.grassLab) {
+        labReport();
+        if (lab.switchLevel) {
+            return 4;
+        }
+        if (options.grassTest == "walk" && !lab.walked) {
+            return 5;
+        }
     }
     return route ? reportRoute() : 0;
 }
@@ -390,6 +481,12 @@ bool Game::handleEvents() {
         case SDL_EVENT_KEY_DOWN:
             if (event.key.key == SDLK_ESCAPE) {
                 return false;
+            }
+            if (options.grassLab && !event.key.repeat && labKey(event.key.key)) {
+                if (lab.switchLevel) {
+                    return false;
+                }
+                break;
             }
             if (event.key.key == SDLK_F3 && !event.key.repeat) {
                 frameRate.shown = !frameRate.shown;
@@ -462,6 +559,45 @@ void Game::runSession(double frameSeconds) {
     }
     session.step(frameSeconds,
                  std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
+    if (vegetation && !vegetation->patches.empty()) {
+        std::array<prkos::paint::GrassContact, prkos::paint::GrassMotion::actors> feet{};
+        size_t used = 0;
+        auto brush = [&](prkos::math::Vec2 position, double velocity, float radius) {
+            auto foot = levelArena.toMetres(position);
+            feet[used++] = {float(foot.x), float(foot.y), radius, float(velocity / play::unitsPerMetre)};
+        };
+        for (int i = 0; i < session.batterCount() && used < feet.size(); ++i) {
+            const auto& player = session.batter(i);
+            brush(player.drawnPosition, player.drawnVelocity.x, .69f);
+        }
+        for (int i = 0; i < session.crawlerCount() && used < feet.size(); ++i) {
+            const auto& bot = session.crawler(i);
+            const auto& pose = bot.drawnPose();
+            double floor = pose.position.y;
+            for (const auto& leg : pose.legs) {
+                floor = std::max(floor, leg.foot.y);
+            }
+            brush({pose.position.x, floor}, bot.state.driveVelocity.x, .98f);
+        }
+        vegetation->grass.motion.advance(feet, frameSeconds);
+    }
+    if (options.grassTest == "walk") {
+        auto pos = levelArena.toMetres(session.batter(0).drawnPosition);
+        if (!lab.returning && pos.x >= 118) {
+            SDL_Log("Reached goal x %.3f at %.3f s", pos.x, demoSeconds);
+            lab.returning = true;
+            demoScript = {};
+            demoScript.hold(session.actions().left, 0, 100);
+        } else if (lab.returning && pos.x <= 1.5) {
+            SDL_Log("Returned x %.3f at %.3f s", pos.x, demoSeconds);
+            labSave(false);
+            labSave(true);
+            lab.walked = true;
+        }
+        if (int(demoSeconds * 60) % 300 == 0) {
+            SDL_Log("Walk x %.3f y %.3f", pos.x, pos.y);
+        }
+    }
     switched = session.controls().driven(0) != before;
     if (!options.playLog.empty()) {
         playMarks.push_back(
@@ -603,15 +739,64 @@ bool Game::draw(double alpha) {
     }
     prkos::paint::Backdrop level{.rock = terrainLayer.quads(), .daylight = world.daylight()};
     world.buildings().show(level);
-    drawn = painter.draw(view, viewport, look, options.synchronize, level, cast.instances());
+    prkos::paint::GrassPass grass;
+    auto grassBegin = options.grassLab ? SDL_GetTicksNS() : 0;
+    if (options.grassLab) {
+        labPoll();
+    }
     if (vegetation) {
-        vegetation->place(view, viewport, simulatedSeconds);
-        auto* texture = vegetationRenderer->draw(*vegetation, view, viewport);
-        const float illumination =
+        vegetation->place(view, viewport,
+                          options.grassLab && !options.capture.empty() ? 2. : simulatedSeconds);
+        level.layerLight =
             look.sky ? std::clamp(.45f * look.sky->ambient + .55f * look.sky->direct, .18f, 1.f) : 1.f;
-        checkSdl(SDL_SetTextureColorModFloat(texture, illumination, illumination, illumination),
-                 "Apply daylight to plants");
-        checkSdl(SDL_RenderTexture(renderer, texture, nullptr, nullptr), "Draw level vegetation");
+        if (!vegetation->patches.empty()) {
+            level.layerLight = std::pow(level.layerLight, 1 / 2.2f);
+            grass = vegetationRenderer->grassPass(*vegetation);
+            level.grass = &grass;
+        }
+        if (vegetation->view.walkSpan > 0) {
+            // Moving characters brush the foreground. This is purely visual and follows the drawn pose.
+            auto& contacts = vegetation->view.contacts;
+            contacts = {};
+            size_t next = 0;
+            auto brush = [&](prkos::math::Vec2 position, double speed, double radius) {
+                if (next < contacts.size()) {
+                    auto point = levelArena.toMetres(position);
+                    double strength = std::clamp(speed / (6 * play::unitsPerMetre), -.5, .5);
+                    contacts[next++] = {{point.x, point.y}, radius, strength};
+                }
+            };
+            for (int i = 0; i < session.batterCount(); ++i) {
+                const auto& player = session.batter(i);
+                brush(player.drawnPosition, player.drawnVelocity.x, .48);
+            }
+            for (int i = 0; i < session.crawlerCount(); ++i) {
+                const auto& bot = session.crawler(i);
+                const auto position = bot.drawnPose().position;
+                brush({position.x, position.y}, bot.state.driveVelocity.x, 1.1);
+            }
+            level.behindModels =
+                vegetationRenderer->drawField(*vegetation, view, viewport, prkos::vegetation::Plane::Back);
+        }
+    }
+    if (options.grassLab) {
+        lab.cpu = (SDL_GetTicksNS() - grassBegin) * 1e-6;
+    }
+    drawn = painter.draw(view, viewport, look, options.synchronize, level, cast.instances());
+    if (options.grassLab) {
+        grassBegin = SDL_GetTicksNS();
+    }
+    if (vegetation) {
+        auto* texture = vegetationRenderer->drawField(*vegetation, view, viewport);
+        if (texture) {
+            const auto illumination = level.layerLight;
+            checkSdl(SDL_SetTextureColorModFloat(texture, illumination, illumination, illumination),
+                     "Apply daylight to plants");
+            checkSdl(SDL_RenderTexture(renderer, texture, nullptr, nullptr), "Draw level vegetation");
+        }
+    }
+    if (options.grassLab) {
+        lab.cpu += drawn.grassMs + (SDL_GetTicksNS() - grassBegin) * 1e-6;
     }
     Lanterns::drawGlows(renderer, view, viewport, look.lamps);
     const bool finished = !world.terrain() || terrainLayer.complete();
@@ -625,6 +810,9 @@ bool Game::draw(double alpha) {
             SDL_RenderReadPixels(renderer, nullptr));
         checkSdl(pixels != nullptr, "Read frame for capture");
         checkSdl(SDL_SavePNG(pixels.get(), options.capture.string().c_str()), "Save capture");
+    }
+    if (options.grassLab && lab.help) {
+        labOverlay();
     }
     if (frameRate.shown && options.frames == 0 &&
         !route) { // a measurement's frames and captures stay as they were

@@ -18,6 +18,8 @@ struct Options {
     nursery::veg::FlowerDetail lod{};
     bool benchmark = false, vulkan = false, axes = false, limits = false, focus = false;
     int tab = 0, detail = 0;
+    bool patch = false;
+    std::filesystem::path profile;
     bool assembly = false, graph = false, clean = false, surfacePanel = false, flatAssembly = false;
     std::filesystem::path document;
     std::string organ = "petal.1";
@@ -42,7 +44,12 @@ Options parse(nursery::Studio& studio, int argc, char** argv) {
             }
             return x;
         };
-        if (option == "--capture") {
+        if (option == "--grass-patch") {
+            o.patch = true;
+        } else if (option == "--profile") {
+            o.profile = value();
+            o.patch = true;
+        } else if (option == "--capture") {
             o.capture = value();
         } else if (option == "--open") {
             o.source = value();
@@ -253,6 +260,11 @@ int run(nursery::Studio& studio, const Options& options) {
         garden.camera.zoom = float(std::max(.1, options.zoom));
     }
     nursery::Workbench bench;
+    bench.grass.setup(graphics.gpu(), renderer, assetRoot());
+    bench.grass.active = options.patch;
+    if (!options.profile.empty()) {
+        bench.grass.open(options.profile);
+    }
     bench.backend = graphics.backendName();
     bench.source = options.source;
     bench.examples = assetRoot() / "vegetation";
@@ -360,7 +372,15 @@ int main(int argc, char** argv) {
             }
         }
         if (!options.output.empty()) {
-            studio.exportSelected(options.output);
+            if (options.patch) {
+                prkos::grass::save(
+                    prkos::grass::load(options.profile.empty()
+                                           ? prkos::platform::assetRoot() / "vegetation/meadow.grass.json"
+                                           : options.profile),
+                    options.output);
+            } else {
+                studio.exportSelected(options.output);
+            }
             if (options.capture.empty()) {
                 return 0;
             }

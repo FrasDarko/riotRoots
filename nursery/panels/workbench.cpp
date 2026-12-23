@@ -426,7 +426,9 @@ void Workbench::draw(Studio& st, Garden& garden, ImFont* title) {
             ImGui::SameLine();
         }
         if (button(labels[i], i == 0 ? 116 : 98,
-                   !editor.active && !parts.enabled && !meadow.enabled && st.mode == Mode(i))) {
+                   !grass.active && !editor.active && !parts.enabled && !meadow.enabled &&
+                       st.mode == Mode(i))) {
+            grass.active = false;
             editor.active = false;
             parts.enabled = meadow.enabled = false;
             st.mode = Mode(i);
@@ -435,12 +437,14 @@ void Workbench::draw(Studio& st, Garden& garden, ImFont* title) {
     }
     ImGui::SameLine();
     if (button("Field", 62, meadow.enabled)) {
+        grass.active = false;
         editor.active = false;
         parts.enabled = false;
         meadow.enabled = true;
     }
     ImGui::SameLine();
     if (button("Library", 74, parts.enabled)) {
+        grass.active = false;
         editor.active = false;
         parts.enabled = true;
         meadow.enabled = false;
@@ -448,6 +452,7 @@ void Workbench::draw(Studio& st, Garden& garden, ImFont* title) {
     }
     ImGui::SameLine();
     if (button("Assembly", 90, editor.active)) {
+        grass.active = false;
         parts.enabled = meadow.enabled = false;
         if (!editor.active) {
             try {
@@ -457,6 +462,17 @@ void Workbench::draw(Studio& st, Garden& garden, ImFont* title) {
                 notice = e.what();
             }
         }
+    }
+    ImGui::SameLine();
+    if (button("Grass Patch", 110, grass.active)) {
+        grass.active = true;
+        editor.active = meadow.enabled = parts.enabled = false;
+    }
+    if (grass.active) {
+        ImGui::Spacing();
+        grass.draw();
+        ImGui::End();
+        return;
     }
     if (parts.enabled) {
         try {

@@ -63,7 +63,10 @@ struct Surface {
     std::vector<Knot> knots;
     double moisture = .75;
     bool flowers = true;
-    double density = 1; ///< Proportion of the surface to plant, in seeded half-metre patches.
+    double density = 1;        ///< Proportion of the surface to plant, in seeded half-metre patches.
+    double flowerChance = .65; ///< Probability per half-metre flower site.
+    double grassDensity = 1;   ///< Proportion of half-metre intervals carrying grass.
+    bool mossAcross = false;   ///< Grow patches throughout the atlas, without a vertical falloff.
 };
 /// @brief A solid boundary or the corners of a rectangular clearing, in metres.
 struct Segment {
@@ -144,6 +147,7 @@ struct View {
     std::array<bool, 3> coverage{};
     bool flowers = true, moss = true, soil = true, layers = true, grassEnabled = true;
     bool mossOverlay = false; ///< Blend just the moss into an existing terrain instead of painting soil.
+    double walkSpan = 0;      ///< Projected width of a shared walk. Both rows then track the terrain at 1:1.
     std::array<Grass, 3> previous{};
     std::array<std::vector<bool>, 3> detailed;
 };

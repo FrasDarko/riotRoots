@@ -4,6 +4,7 @@
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include "prkos/procgen/terrain/scene.hpp"
 #include "prkos/procgen/terrainPaint/painter.hpp"
+#include "prkos/render/grass.hpp"
 #include "prkos/sokrat/scaleSteps.hpp"
 #include "triangleRuns.hpp"
 #include <algorithm>
@@ -18,6 +19,17 @@
 namespace prkos::paint {
 namespace {
 using Canvas = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
+SDL_GPUTexture* canvasTexture(SDL_Texture* image, const Viewport& view) {
+    if (!image) {
+        return nullptr;
+    }
+    auto* texture = static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(
+        SDL_GetTextureProperties(image), SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER, nullptr));
+    requireGpu(texture && image->w == view.pixelWidth && image->h == view.pixelHeight &&
+                   image->format == SDL_PIXELFORMAT_RGBA32,
+               "Get viewport texture");
+    return texture;
+}
 int floorDiv(int a, int n) {
     return a >= 0 ? a / n : -((-a + n - 1) / n);
 }
@@ -129,14 +141,17 @@ struct Caster {
 double since(Uint64 start) {
     return double(SDL_GetTicksNS() - start) / 1e6;
 }
-// Terrain tiles: no vertex buffer (terrain.vert makes the quad).
-Pipeline rockPipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* fragment,
-                      SDL_GPUTextureFormat depth) {
+// Canvas passes generate vertices in the shader. The optional underlay already includes alpha.
+Pipeline canvasPipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* fragment,
+                        SDL_GPUTextureFormat depth, bool premultiplied = false) {
     SDL_GPUGraphicsPipelineCreateInfo info{};
     info.vertex_shader = vertex;
     info.fragment_shader = fragment;
     info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-    const auto target = paintTarget(false);
+    auto target = paintTarget(false);
+    if (premultiplied) {
+        target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    }
     info.target_info.color_target_descriptions = &target;
     info.target_info.num_color_targets = 1;
     info.target_info.has_depth_stencil_target = true;
@@ -259,6 +274,7 @@ struct PainterlyRenderer::Impl {
     /// The daylight of the level (Backdrop::daylight) as an RG texture, and the field it was uploaded from.
     Texture daylight;
     std::shared_ptr<const geometry::Daylight> daylightShown;
+    Pipeline underlay;
     Pipeline rockDepth, shadowMin, shadowMarch, shadowSoften, lampMarch, lampSoften, modelShadow,
         lampModelShadow, modelSamples;
     /// The buildings set into the rock (Backdrop::cut, Backdrop::buildings): the rock's depth they are drawn
@@ -429,16 +445,11 @@ struct PainterlyRenderer::Impl {
     SDL_GPUTexture* colorTarget{}; // Borrowed from canvas, for offscreen native GPU passes only.
     int width{}, height{};
     Impl(SDL_GPUDevice* dev, SDL_Renderer* ren, const std::filesystem::path& folder)
-        : device(dev), renderer(ren), assets(folder),
-          depthFormat(SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_D24_UNORM,
-                                                   SDL_GPU_TEXTURETYPE_2D,
-                                                   SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)
-                          ? SDL_GPU_TEXTUREFORMAT_D24_UNORM
-                          : SDL_GPU_TEXTUREFORMAT_D32_FLOAT) {
+        : device(dev), renderer(ren), assets(folder), depthFormat(paintDepth(dev)) {
         const auto shaders = folder / "shaders";
         const auto tileVertex =
             loadShader(dev, shaders / "terrain.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
-        rock = rockPipeline(
+        rock = canvasPipeline(
             dev, tileVertex.get(),
             loadShader(dev, shaders / "terrain.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 3).get(),
             depthFormat);
@@ -469,6 +480,8 @@ struct PainterlyRenderer::Impl {
         const auto fragment = [&](const char* name, unsigned samplers) {
             return loadShader(dev, shaders / name, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, 1);
         };
+        underlay =
+            canvasPipeline(dev, texelVertex.get(), fragment("underlay.frag.spv", 1).get(), depthFormat, true);
         rockDepth = latticePipeline(
             dev, tileVertex.get(),
             loadShader(dev, shaders / "rockDepth.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 2).get(),
@@ -1793,9 +1806,10 @@ struct PainterlyRenderer::Impl {
     }
     /// A pass on the canvas, cleared first if `first`; its depth cleared to far if `depthTested`
     /// (buildings, models).
-    SDL_GPURenderPass* beginPass(SDL_GPUCommandBuffer* cmd, bool first, bool depthTested = false) {
+    SDL_GPURenderPass* beginPass(SDL_GPUCommandBuffer* cmd, bool first, bool depthTested = false,
+                                 SDL_GPUTexture* destination = nullptr) {
         SDL_GPUColorTargetInfo target{};
-        target.texture = colorTarget;
+        target.texture = destination ? destination : colorTarget;
         target.load_op = first ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
         target.store_op = SDL_GPU_STOREOP_STORE;
         SDL_GPUDepthStencilTargetInfo depth{};
@@ -1841,7 +1855,8 @@ struct PainterlyRenderer::Impl {
     }
     /// Submit the frame's commands, waiting for the GPU when `synchronize` (profiling) is set, and composite
     /// the canvas into the SDL render target.
-    void submit(SDL_GPUCommandBuffer* cmd, bool synchronize, Uint64 start, RenderStats& stats) {
+    void submit(SDL_GPUCommandBuffer* cmd, bool synchronize, Uint64 start, RenderStats& stats,
+                bool composite = true) {
         // Rendering and the later SDL compositor submit in order on the same device. Only the profiling
         // path waits on a fence; the interactive path neither reads pixels nor blocks for GPU completion.
         if (synchronize) {
@@ -1858,7 +1873,10 @@ struct PainterlyRenderer::Impl {
         } else {
             requireGpu(SDL_SubmitGPUCommandBuffer(cmd), "Submit material pass");
         }
-        requireGpu(SDL_RenderTexture(renderer, canvas.get(), nullptr, nullptr), "Composite painterly canvas");
+        if (composite) {
+            requireGpu(SDL_RenderTexture(renderer, canvas.get(), nullptr, nullptr),
+                       "Composite painterly canvas");
+        }
         stats.frameMs = since(start) - stats.fenceMs;
     }
 };
@@ -1930,10 +1948,12 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
     }
     const auto any = [](const auto& triangles) { return triangles && !triangles->empty(); };
     const bool buildings = any(level.buildings) || any(level.buildingsBehind);
-    if (level.rock.empty() && !buildings && impl->modelsShown.empty()) {
+    if (level.rock.empty() && !buildings && !level.behindModels && !level.grass &&
+        impl->modelsShown.empty()) {
         stats.targetBytes = impl->targetBytes();
         return stats;
     }
+    auto* underlay = canvasTexture(level.behindModels, viewport);
     const auto start = SDL_GetTicksNS();
     impl->resize(viewport.pixelWidth, viewport.pixelHeight);
     stats.targetBytes = impl->targetBytes();
@@ -1942,7 +1962,9 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
     impl->nearBuildings = look.nearBuildings;
     impl->showBuildings(level, stats);
     impl->keepSkin(cmd, level, camera, viewport, look, view, stats);
+    const auto beforeShadows = stats.draws;
     impl->castShadows(cmd, level, camera, viewport, stats);
+    stats.shadowDraws = stats.draws - beforeShadows;
     impl->showDaylight(level.daylight, stats);
     bool first = true;
     const auto light = Impl::levelLight(level);
@@ -1965,6 +1987,32 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
         first = false;
     }
     drawBuildings(impl->buildingsSet);
+    if (underlay) {
+        auto* pass = impl->beginPass(cmd, first);
+        SDL_BindGPUGraphicsPipeline(pass, impl->underlay.get());
+        SDL_GPUTextureSamplerBinding source{underlay, impl->nearestSampler.get()};
+        SDL_BindGPUFragmentSamplers(pass, 0, &source, 1);
+        const std::array<float, 4> lightScale{level.layerLight};
+        SDL_PushGPUFragmentUniformData(cmd, 0, lightScale.data(), sizeof(lightScale));
+        SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+        SDL_EndGPURenderPass(pass);
+        first = false;
+    }
+    auto grass = [&](bool front) {
+        if (!level.grass) {
+            return;
+        }
+        const auto t = SDL_GetTicksNS();
+        auto& g = *level.grass;
+        auto* pass = g.view->enabled ? impl->beginPass(cmd, first, true) : nullptr;
+        g.renderer->record(cmd, pass, g.objects, *g.view, front, level.layerLight);
+        if (pass) {
+            SDL_EndGPURenderPass(pass);
+            first = false;
+        }
+        stats.grassMs += (SDL_GetTicksNS() - t) * 1e-6;
+    };
+    grass(false);
     if (first && impl->modelsShown.empty()) { // nothing is in the view: the picture is an empty one
         SDL_EndGPURenderPass(impl->beginPass(cmd, first));
     }
@@ -1975,13 +2023,15 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
         auto* pass = impl->beginPass(cmd, first, true);
         impl->paintModels(cmd, pass, camera, viewport, impl->towardsSky, look.view, light, true, stats);
         SDL_EndGPURenderPass(pass);
+        first = false;
     }
+    grass(true);
     impl->submit(cmd, synchronize, start, stats);
     return stats;
 }
 RenderStats PainterlyRenderer::drawModels(std::span<const ModelInstance> models, const Camera& camera,
-                                          const Viewport& viewport, const PlainLight& plain,
-                                          bool synchronize) {
+                                          const Viewport& viewport, const PlainLight& plain, bool synchronize,
+                                          SDL_Texture* destination) {
     RenderStats stats;
     const Bounds view = viewOf(camera, viewport);
     // No level: the gameplay plane at the depths of a level without rock, and no shadow lattice.
@@ -1999,15 +2049,16 @@ RenderStats PainterlyRenderer::drawModels(std::span<const ModelInstance> models,
         stats.textureBytes = impl->modelPass->textureBytes();
         stats.meshBytes = impl->modelPass->meshBytes();
     }
+    auto* image = canvasTexture(destination, viewport);
     auto* cmd = SDL_AcquireGPUCommandBuffer(impl->device);
     requireGpu(cmd != nullptr, "Acquire model command");
-    auto* pass = impl->beginPass(cmd, true, true);
+    auto* pass = impl->beginPass(cmd, !image, true, image);
     if (!impl->modelsShown.empty()) {
         impl->paintModels(cmd, pass, camera, viewport, plain.towardsSun, View::Lit,
                           {plain.ambient, plain.sun, 0, 0}, false, stats);
     }
     SDL_EndGPURenderPass(pass);
-    impl->submit(cmd, synchronize, start, stats);
+    impl->submit(cmd, synchronize, start, stats, !image);
     return stats;
 }
 } // namespace prkos::paint

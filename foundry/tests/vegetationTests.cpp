@@ -18,6 +18,71 @@ template <class F> void rejects(F run) {
     }
     throw std::runtime_error("Invalid planting accepted");
 }
+void checkGrass(const std::filesystem::path& assets) {
+    using namespace prkos;
+    auto file = assets / "levels/examples/nursery_grass_lab.json";
+    foundry::EditSession session;
+    session.replace(LevelDocument::load(file));
+    auto scene = [&] {
+        return paint::prepareVegetation(session.document().vegetation, 41027, session.builtGround(), assets,
+                                        file);
+    };
+    auto original = scene();
+    require(original.patches.size() == 13 && original.field.flowerCount > 0, "Surface binding");
+    for (size_t i : {5u, 6u}) {
+        require(original.patches[i].patch.mask.hash() == original.patches[4].patch.mask.hash(),
+                "The three styles must share an identical local footprint");
+    }
+    require(original.patches[1].patch.components() == 2 && original.patches[2].patch.components() == 3 &&
+                original.patches[3].patch.components() == 1 && original.patches[10].patch.components() == 1,
+            "Terrain broke a bridge, ring, slope or seam study");
+    auto& hill = original.patches.front().patch;
+    auto bare = hill.bare(0, hill.surface.line.back().arc);
+    require(bare >= .35 && bare <= .45, "First-view coverage");
+    auto settings = session.document().vegetation;
+    auto& bed = settings.patches.front();
+    bed.style = "wild.grass.json";
+    session.setVegetation(settings);
+    auto restyled = scene();
+    require(restyled.patches.front().patch.style.id == "wild" &&
+                restyled.patches.front().patch.mask.hash() == hill.mask.hash(),
+            "Restyle altered the mask");
+    bed.strokes.push_back(grass::stamp(8, {}, .6, 1));
+    session.setVegetation(settings);
+    require(scene().patches.front().patch.mask.hash() != hill.mask.hash(), "Missing stamp");
+    require(session.undo() && session.undo() && scene().patches.front().patch.mask.hash() == hill.mask.hash(),
+            "Grass undo");
+    require(session.redo() && session.redo() && session.document().vegetation == settings, "Grass redo");
+    auto roundTrip = LevelDocument::parse(session.document().serialize());
+    require(roundTrip.vegetation == settings, "Lost brush history");
+    settings.patches.push_back(bed);
+    roundTrip.vegetation = settings;
+    rejects([&] { roundTrip.validate(); });
+    session.replace(LevelDocument::load(assets / "levels/examples/nursery_grass_lab_100m.json"));
+    auto control = scene();
+    require(control.patches.size() == 1, "Control missing");
+    auto& p = control.patches.front().patch;
+    require(p.mask.pages.size() == 13 && std::abs(p.bare(0, 100)) < 1e-6, "Full grass control has a hole");
+    size_t base = 0;
+    size_t strips[3]{}, accents[3]{}, vertices[3]{};
+    for (auto& [key, section] : p.slices) {
+        base += section.base.indices.size() / 3;
+        for (int lod = 0; lod < 3; ++lod) {
+            for (auto& mesh : section.strips[lod]) {
+                require(!mesh.omitted, "Unexpected control omissions");
+                strips[lod] += mesh.indices.size() / 3 - mesh.accents;
+                accents[lod] += mesh.accents;
+                vertices[lod] += mesh.vertices.size() - mesh.accents * 3;
+            }
+        }
+    }
+    for (int i = 0; i < 3; ++i) {
+        std::cout << "Grass control LOD" << i << " base " << base << " strips " << strips[i] << " vertices "
+                  << vertices[i] << " accents " << accents[i] << '\n';
+    }
+    require(strips[0] > strips[1] && strips[1] > strips[2] && strips[2] >= 400 && !accents[1] && !accents[2],
+            "Grass control LODs");
+}
 void check(const std::filesystem::path& assets, const std::filesystem::path& path) {
     using namespace prkos;
     auto old = LevelDocument::load(assets / "levels/examples/rock-gallery.json");
@@ -142,6 +207,7 @@ int main(int argc, char** argv) {
     try {
         require(argc == 3, "Expected assets and scratch level");
         check(argv[1], argv[2]);
+        checkGrass(argv[1]);
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

@@ -141,3 +141,39 @@ counted, so timings and captures always describe the finished picture.
   mapping) goes into the engine, in the layer it belongs to. See
   [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).
 - Nothing here generates level content and nothing here knows about Foundry.
+
+## Nursery / Grass Lab
+
+```sh
+build/release/bin/seed-and-sprocket --grass-lab
+build/release/bin/seed-and-sprocket --grass-100m
+build/release/bin/seed-and-sprocket --grass-test walk --no-lamps --hidden --size 960 540
+```
+
+The two development maps use the regular level loader and controls. Follow the main walk from
+1.5 m to 118 m. The two higher platforms belong to separate owners. **F1** toggles the lab
+overlay. **1–9** move the controlled character to a zone. **F2** cycles the bridge through
+join, cut and reset, **0** resets it, and **F4** switches the dense planting to small patches.
+**F5** saves the batter checkpoint, bridge, density state and mask hashes to
+`grass-lab.checkpoint` in the working directory. **F9** verifies and restores it.
+**F6** switches between the original and the flat 100 m control by reopening the level.
+**F7** toggles patch grass, **F8** strips, **F10** wind, **F11** Auto and LOD 0–3,
+**F12** page seams, **M** the coverage mask and **N** wireframe.
+
+Standing in a grass patch parts the crowns on the character plane. Running bends
+them along the direction of travel. The effect fades over 0.60 seconds when the
+character leaves or jumps clear. Press **F10** to inspect contact without wind.
+The batter and Crawler both use this visual effect in ordinary levels. It leaves
+collision, the painted mask and the saved level untouched.
+
+Use `--grass-mode joined|cut|fragments|mask|wire|seams` for captures. For example, run
+`build/release/bin/seed-and-sprocket --grass-lab --grass-mode joined --focus 17 0 8 --no-lamps --hidden --frames 45 --capture bridge.png`.
+The capture freezes wind at two seconds. A timed run uses `--grass-test normal|dense|stress|seam|edit`,
+a five-second warmup and three blocks of 600 frames. Choose one `--grass-mode` per run from
+`off`, `base`, `one`, `two`, `wind` and `close`. Timed routes omit decorative flowers.
+Rows beginning with `GRASS,` report CPU recording and frame time in milliseconds, edit delays,
+geometry, draw and memory counters. The separate `walk` test uses movement inputs in both
+directions and checks a checkpoint after the return.
+
+Regenerate both level files from [the recipe](tests/grassLab.cpp) with
+`build/release/bin/grass_lab_levels assets/levels/examples`. This replaces those two files.

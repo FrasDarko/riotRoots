@@ -12,6 +12,7 @@
 /// @endcode
 #pragma once
 
+#include "prkos/core/grassEdits.hpp"
 #include "prkos/level/levelTerrain.hpp"
 #include "prkos/procgen/buildings/buildings.hpp"
 #include "prkos/procgen/buildings/material.hpp"
@@ -31,8 +32,9 @@ struct LevelVegetation {
     bool inGame = false, grass = true, flowers = true, moss = true;
     std::uint32_t seed = 0; ///< Variation combined with the terrain seed.
     double density = .85, moisture = .65, wind = .4;
-    std::string library;           ///< Empty selects the bundled species.
-    std::vector<Bounds> clearings; ///< World-space rectangles in which no roots are allowed.
+    std::string library;             ///< Empty selects the bundled species.
+    std::vector<Bounds> clearings;   ///< World-space rectangles in which no roots are allowed.
+    std::vector<grass::Bed> patches; ///< Local stroke history, one style per surface.
     bool operator==(const LevelVegetation&) const = default;
 };
 
