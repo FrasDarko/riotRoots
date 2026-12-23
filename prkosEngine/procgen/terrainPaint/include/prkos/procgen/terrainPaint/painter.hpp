@@ -218,6 +218,15 @@ private:
     std::shared_ptr<const Data> shared;
 };
 
+/// @brief Sediment and fractures of OchreV1 walk plates. Only the painted surface changes.
+struct PlateDetail {
+    int layers = 3;             ///< Beds in a full cap (1..5). Thinner ledges carry fewer.
+    double spacing = 42;        ///< Mean distance between top fractures in world units (12..160).
+    double breakthrough = 0.23; ///< Chance to continue through each bedding plane (0..1).
+    double strength = 1;        ///< Relief and pigment together (0..1). Zero skips the pass.
+    std::uint32_t seed = 0;     ///< Vary just the plate details, keeping the terrain fixed.
+};
+
 /// @brief Prepare a scene for painting.
 /// @param scene The scene; everything needed is copied, it may be destroyed afterwards.
 /// @param material The compiled material or null (Clay and Parts only). NOT copied: it must outlive the
@@ -226,8 +235,9 @@ private:
 /// (ochre.hpp) and keeps the light colours of the scene: the material is not used.
 /// @param previous The scene this one replaces, or null. When only colours or the light have changed, the
 /// peeled rock of the OchreV1 look is taken over from it instead of being traced again.
+/// @param plates Settings for the walk plates, shared by every tile.
 PreparedScene prepare(const scene::Scene& scene, const Material* material,
-                      const PreparedScene* previous = nullptr);
+                      const PreparedScene* previous = nullptr, PlateDetail plates = {});
 
 /// @brief What the peeled rock of a prepared scene (OchreV1, peel.hpp) took.
 struct PeelStats {

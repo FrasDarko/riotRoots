@@ -94,6 +94,12 @@ if(TARGET prkos::terrainPaint)
     # By hand: paint a terrain description to a PNG.  terrain_paint_probe --help
     set(terrain_test_extra_libs prkos::terrainPaint SDL3::SDL3)
     terrain_test(terrain_paint_probe paintProbe.cpp "")
+    # A standalone PNG preview only needs SDL's image I/O. Keep the full asset staging target optional.
+    if(PRKOS_SDL3_RUNTIME_DLL)
+        add_custom_command(TARGET terrain_paint_probe POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PRKOS_SDL3_RUNTIME_DLL}"
+                "$<TARGET_FILE_DIR:terrain_paint_probe>" VERBATIM)
+    endif()
     unset(terrain_test_extra_libs)
 endif()
 

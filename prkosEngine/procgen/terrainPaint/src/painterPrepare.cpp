@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 namespace prkos::terrain::paint {
 namespace {
@@ -225,7 +226,14 @@ PreparedScene::PreparedScene(PreparedScene&&) noexcept = default;
 PreparedScene& PreparedScene::operator=(const PreparedScene&) = default;
 PreparedScene& PreparedScene::operator=(PreparedScene&&) noexcept = default;
 
-PreparedScene prepare(const scene::Scene& scene, const Material* material, const PreparedScene* previous) {
+PreparedScene prepare(const scene::Scene& scene, const Material* material, const PreparedScene* previous,
+                      PlateDetail plates) {
+    if (plates.layers < 1 || plates.layers > 5 || !(plates.spacing >= 12 && plates.spacing <= 160) ||
+        !(plates.breakthrough >= 0 && plates.breakthrough <= 1) ||
+        !(plates.strength >= 0 && plates.strength <= 1)) {
+        throw std::invalid_argument(
+            "Plate detail requires 1..5 layers, spacing 12..160, through and strength 0..1");
+    }
     auto data = std::make_shared<Data>();
     Data& d = *data;
     // (the OchreV1 look has a pigment of its own: no material, and the light colours stay the scene's)
@@ -304,10 +312,16 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material, const
         out.floorCount = static_cast<std::uint32_t>(p.floors.size());
         // walls of edges whose outward normal points along the extrusion (top faces, tunnel floors)
         out.quadBegin = static_cast<std::uint32_t>(d.quads.size());
-        addWalls(d, p, addFace(d, p, FaceInfo::wallSlot, 0, {0, 0, 0}));
+        const auto wall = addFace(d, p, FaceInfo::wallSlot, 0, {0, 0, 0});
+        addWalls(d, p, wall);
         out.quadEnd = static_cast<std::uint32_t>(d.quads.size());
         // front face (OchreV1: rock can peel off the body, the plates on it and the galleries' back wall)
         const std::uint32_t front = addFace(d, p, 0, rc, p.normal);
+        if (ochre && plates.strength > 0 && (p.kind == scene::KIND.CAP || p.kind == scene::KIND.CAP_LOW) &&
+            !p.front.empty() && p.front.front().size() >= 6) {
+            d.faces[wall].plate = d.faces[front].plate = static_cast<int>(d.plates.size());
+            d.plates.push_back(sediment::preparePlate(p, scene, plates));
+        }
         if (ochre && rc > 0) {
             d.faces[front].peels = p.kind == scene::KIND.BODY     ? FaceInfo::bodyPeels
                                    : p.kind == scene::KIND.RECESS ? FaceInfo::galleryPeels

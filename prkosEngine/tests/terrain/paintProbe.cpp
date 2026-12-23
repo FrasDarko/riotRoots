@@ -11,18 +11,22 @@
 #include <SDL3/SDL.h>
 #include <nlohmann/json.hpp>
 
+#include <charconv>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
 #include <map>
 #include <sstream>
+#include <string_view>
 
 using namespace prkos::terrain;
 
 namespace {
 const char* const usage =
-    "usage: terrain_paint_probe <description.json | golden case.json> [options]\n"
+    "usage: terrain_paint_probe <description.json | golden case.json | --plates> [options]\n"
+    "  --plates              quick OchreV1 close-up from the repository root, writes build/plates.png\n"
     "  --material <dir>      material pack: material.jsonc (+ its detail image)   "
     "[assets/materials/terrain/gen]\n"
     "  --out <file.png>      output picture                                       [terrain.png]\n"
@@ -35,6 +39,11 @@ const char* const usage =
     "exposure | erosion |\n"
     "                        peel-kind | peel-distance | peel-height | normal | albedo  [pigment]\n"
     "  --peel <0..1>         OchreV1: how often the outer layer of the rock has broken away  [0.2]\n"
+    "  --layers <1..5>       OchreV1: beds in a full walk plate                    [3]\n"
+    "  --spacing <12..160>   distance between top cracks in world units            [42]\n"
+    "  --through <0..1>      chance of crossing each bedding plane                [0.23]\n"
+    "  --strength <0..1>     plate detail strength, zero for the plain plate       [1]\n"
+    "  --plate-seed <n>      vary the fractures without moving the terrain         [0]\n"
     "  --light <angle>       angle of the light from the vertical, + = from the left   [25]\n"
     "  --background <r g b>  composite over this colour (default: keep the alpha)\n"
     "  --tiles <n>           paint as n x n tiles and stitch them (to look for seams)  [1]\n"
@@ -80,8 +89,25 @@ int main(int argc, char** argv) {
                        mode = "material", palette = "ochre", mask = "pigment";
     double scale = 1, light = 25, peel = VisualParamsV2{}.peel, view[4] = {0, 0, 0, 0};
     int tiles = 1, repeat = 1, background[3] = {-1, -1, -1};
+    paint::PlateDetail plates;
     bool hasView = false, baked = false, withSurface = false, ochre = false;
-    for (int i = 1; i < argc; i++) {
+    // A repeatable camera for art direction. All normal options can override the preset.
+    const bool preview = argc > 1 && std::string_view(argv[1]) == "--plates";
+    if (preview) {
+        input = "prkosEngine/tests/fixtures/terrain/golden/reference_s37.json";
+        outPath = "build/plates.png";
+        ochre = true;
+        hasView = true;
+        view[0] = 1160;
+        view[1] = 124;
+        view[2] = 480;
+        view[3] = 160;
+        scale = 3;
+        background[0] = 36;
+        background[1] = 45;
+        background[2] = 53;
+    }
+    for (int i = preview ? 2 : 1; i < argc; i++) {
         const std::string arg = argv[i];
         const auto value = [&](int count) {
             if (i + count >= argc) {
@@ -89,6 +115,16 @@ int main(int argc, char** argv) {
                 std::exit(2);
             }
             return argv[i + 1];
+        };
+        const auto number = [&](auto& setting) {
+            const std::string_view text(value(1));
+            const char* end = text.data() + text.size();
+            const auto result = std::from_chars(text.data(), end, setting);
+            if (result.ec != std::errc{} || result.ptr != end) {
+                std::cerr << "invalid " << arg << " value " << text << '\n';
+                std::exit(2);
+            }
+            ++i;
         };
         if (arg == "--help" || arg == "-h") {
             std::cout << usage;
@@ -115,6 +151,16 @@ int main(int argc, char** argv) {
             mask = value(1), i++;
         } else if (arg == "--peel") {
             peel = std::atof(value(1)), i++;
+        } else if (arg == "--layers") {
+            number(plates.layers);
+        } else if (arg == "--spacing") {
+            number(plates.spacing);
+        } else if (arg == "--through") {
+            number(plates.breakthrough);
+        } else if (arg == "--strength") {
+            number(plates.strength);
+        } else if (arg == "--plate-seed") {
+            number(plates.seed);
         } else if (arg == "--baked") {
             baked = true;
         } else if (arg == "--surface") {
@@ -144,8 +190,7 @@ int main(int argc, char** argv) {
     try {
         // a bare description, or a golden case whose `terrain` member is the description
         const nlohmann::json document = nlohmann::json::parse(readText(input), nullptr, true, true);
-        Description terrain =
-            fromJson(document.contains("terrain") ? document.at("terrain").dump() : document.dump());
+        Description terrain;
         if (ochre) {
             const terrainTest::json source = terrainTest::json::parse(document.at("input").dump());
             BuildOptions build;
@@ -153,6 +198,9 @@ int main(int argc, char** argv) {
             terrain = prkos::terrain::build(layout::generate(terrainTest::readCurves(source.at("curves")),
                                                              terrainTest::readParams(source.at("params"))),
                                             build);
+        } else {
+            terrain =
+                fromJson(document.contains("terrain") ? document.at("terrain").dump() : document.dump());
         }
         scene::Options options;
         options.lightAngle = light;
@@ -164,17 +212,20 @@ int main(int argc, char** argv) {
         }
         const scene::Scene sceneData = scene::build(terrain, options);
 
-        const paint::Descriptor descriptor =
-            paint::parseDescriptor(readText(materialDir + "/material.jsonc"));
-        const paint::Texture detail = descriptor.detail.image && !baked
-                                          ? loadPng(materialDir + "/" + *descriptor.detail.image)
-                                          : paint::bakeDetail();
-        const paint::Texture facets = descriptor.detail.facets.image && !baked
-                                          ? loadPng(materialDir + "/" + *descriptor.detail.facets.image)
-                                          : paint::bakeFacets();
-        const paint::Material material = paint::compile(descriptor, &detail, &facets);
+        // OchreV1 has its own pigment. In particular a preview never needs to bake the Legacy textures.
+        std::optional<paint::Material> material;
+        if (sceneData.visual.version != ochreVisualVersion) {
+            const auto descriptor = paint::parseDescriptor(readText(materialDir + "/material.jsonc"));
+            const auto detail = descriptor.detail.image && !baked
+                                    ? loadPng(materialDir + "/" + *descriptor.detail.image)
+                                    : paint::bakeDetail();
+            const auto facets = descriptor.detail.facets.image && !baked
+                                    ? loadPng(materialDir + "/" + *descriptor.detail.facets.image)
+                                    : paint::bakeFacets();
+            material = paint::compile(descriptor, &detail, &facets);
+        }
         const auto t0 = std::chrono::steady_clock::now();
-        const paint::PreparedScene prepared = paint::prepare(sceneData, &material);
+        const auto prepared = paint::prepare(sceneData, material ? &*material : nullptr, nullptr, plates);
         const double prepareMs =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 

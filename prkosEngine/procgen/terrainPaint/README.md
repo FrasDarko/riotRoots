@@ -103,6 +103,31 @@ rest, with no draw call of its own. Without a layer the tile is the same bytes; 
 masks. Where rock has also peeled, its floor replaces the fine relief of the traces instead of adding to it;
 rock laid open only now has neither weathered nor peeled.
 
+### Walk plates
+
+For a quick PNG from the repository root, build only the paint probe in a configured build directory.
+The first render uses a fixed view of `reference_s37` and writes `build/plates.png`. Change any of the
+arguments and run the executable again for the next picture.
+
+```sh
+cmake --build build/preview --target terrain_paint_probe
+build/preview/bin/terrain_paint_probe --plates
+build/preview/bin/terrain_paint_probe --plates --view 1240 128 285 110 --scale 6 --strength 0 --out build/plain.png
+build/preview/bin/terrain_paint_probe --plates --view 1240 128 285 110 --scale 6 \
+    --layers 4 --spacing 35 --through 0.30 --plate-seed 18 --out build/detail.png
+```
+
+`PlateDetail` sets the maximum bed count (3), mean joint spacing (42 terrain units), probability of
+continuing across each boundary (0.23) and strength (1). Thin and lower plates carry fewer beds.
+`--plate-seed` changes the detail independently of the terrain. Use `--light` or `--palette` to see the
+same fractures under a different light or in another stone.
+
+`src/plateDetail.cpp` unfolds the top and front of each OchreV1 cap at their common lip. A fracture
+starts there and runs both ways. At a bedding plane it usually stops or turns along it. A deeper break
+narrows and changes direction. Lower beds have additional joints of their own. The painter caches the
+paths in strips along the plate and samples only nearby segments. The same normal, value and mineral
+tint feed the picture and GPU surface. The outline, walk lines and collision stay unchanged.
+
 ### Peeled rock
 
 `peel.hpp` decides once per terrain where the outer layer of the rock has broken away (`VisualParamsV2::peel`,

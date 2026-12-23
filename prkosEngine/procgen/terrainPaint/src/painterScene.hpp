@@ -2,6 +2,8 @@
 // not depend on the view, laid out for drawing. Built once by prepare() (painterPrepare.cpp), read by
 // paintTile() (painter.cpp) from any number of threads.
 #pragma once
+#include "plateDetail.hpp"
+
 #include "prkos/procgen/terrainPaint/ochre.hpp"
 #include "prkos/procgen/terrainPaint/painter.hpp"
 
@@ -39,6 +41,7 @@ struct FaceInfo {
     /// Which maps of a contact layer are this face's (contact::FaceMap, StripMap): the prism's identity and
     /// the slot of a flat face; a wall's slot is wallSlot, the back's backSlot (no maps).
     int prism{-1}, slot{};
+    int plate{-1}; ///< Index into Data::plates for the top and front of a walk plate.
     static constexpr int wallSlot = -1, backSlot = -2;
 };
 /// OchreV1: a ring that is air for the visual erosion although the body lies around it: an inner ring of the
@@ -119,6 +122,7 @@ struct PreparedScene::Data {
     scene::CaveLight caves;           ///< The light inside the caves (scene::Scene::caves).
     // geometry
     std::vector<FaceInfo> faces; ///< Index 0 = no face.
+    std::vector<sediment::Plate> plates;
     std::vector<Ring> rings;
     std::vector<FlatFace> flats;
     std::vector<WallQuad> quads;

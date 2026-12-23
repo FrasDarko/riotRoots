@@ -874,6 +874,26 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             }
             const double wxp = ox + (x + 0.5) / S;
             double shV = 1, shS = 0;
+            double mineral = 0;
+            if (F.plate >= 0 && !broken && !loose && view.mode != Mode::Parts && (!maskView || lateMask)) {
+                const double depth = zFace - F.frontZ;
+                const bool top = F.wall && ny0 < -0.65;
+                const auto grain = sediment::sample(d.plates[static_cast<size_t>(F.plate)], wxp - ppx * depth,
+                                                    wyp + ppy * depth, depth, top, S, d.proj);
+                if (F.wall) {
+                    // Across the upper face the second tangent points toward the viewer.
+                    const double along = top ? grain.du : grain.dv;
+                    const double ax = nx;
+                    nx += along * ny;
+                    ny -= along * ax;
+                    nz -= top ? grain.dv : grain.du;
+                } else {
+                    nx -= grain.du * nz;
+                    ny -= grain.dv * nz;
+                }
+                shV *= grain.value;
+                mineral = grain.mineral;
+            }
             const bool volumeFace = code > 0 && d.volumeKind[static_cast<size_t>(kind)];
             if (volumeFace && !loose) { // the volume: front faces (relief code > 0) of a kind with a volume
                 if (SHG) {              // the shingles of that front face (step 2c)
@@ -1058,6 +1078,12 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 }
                 wornZ = mk.worn * ochre::EROSION.depthM * visual::unitsPerMetre;
                 alb = OC->albedo(mk, part, F.cavityDepth);
+                if (mineral > 0) {
+                    const Colour& rock = OC->palette()[PaletteRole::Body];
+                    for (size_t c = 0; c < 3; c++) {
+                        alb[c] += (rock[c] - alb[c]) * mineral;
+                    }
+                }
                 if (loose) {
                     for (double& c : alb) {
                         c = std::min(1.0, c * (1 + 0.10 * loose->shade));
