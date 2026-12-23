@@ -1,0 +1,17 @@
+{
+  "format": "prkos.garden",
+  "version": 1,
+  "assemblies": [
+    "daisy.assembly.json",
+    "poppy.assembly.json",
+    "iris.assembly.json",
+    "tulip.assembly.json",
+    "rose.assembly.json"
+  ],
+  "meadow": [
+    { "startM": 0,  "height": 0.38, "density": 0.79, "bloom": 0.52, "warmth": 0.45,  "weights": [96, 4, 0, 0, 0] },
+    { "startM": 7,  "height": 0.83, "density": 0.94, "bloom": 0.97, "warmth": 0.12,  "weights": [14, 83, 0, 3, 0] },
+    { "startM": 15, "height": 0.32, "density": 0.28, "bloom": 0.04, "warmth": 0.86,  "weights": [75, 25, 0, 0, 0] },
+    { "startM": 21, "height": 1.00, "density": 1.00, "bloom": 1.00, "warmth": -0.65, "weights": [16, 8, 58, 12, 6] }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "version": 3,
+  "units": "m",
+  "nextObjectId": 2,
+  "terrain": {
+    "seed": 41027,
+    "groundY": 3,
+    "curves": [
+      {
+        "id": "meadow-walk",
+        "points": [
+          { "x": 0, "y": 0 },
+          { "x": 5, "y": -0.35 },
+          { "x": 8, "y": 0 },
+          { "x": 14, "y": 0 },
+          { "x": 18, "y": -0.55 },
+          { "x": 22, "y": 0 },
+          { "x": 30, "y": -0.2 }
+        ],
+        "parameters": { "tiers": 0, "holes": 0, "arches": 0, "legs": 0 }
+      }
+    ],
+    "parameters": { "arches": 0, "legs": 0, "holeDensity": 0, "undercut": 0.3, "slabLen": 225 },
+    "look": { "version": 2, "palette": "ochre" }
+  },
+  "vegetationV1": {
+    "inGame": true,
+    "grass": false,
+    "flowers": false,
+    "moss": false,
+    "seed": 86,
+    "density": 1,
+    "wind": 0.32,
+    "library": "meadow.garden.json",
+    "patches": [
+      {
+        "version": 1,
+        "id": "summer",
+        "walk": "terrain-walk-4",
+        "plane": "ground",
+        "style": "meadow.grass.json",
+        "left": 0, "right": 30, "depth": 1.5,
+        "fine": false, "flowers": true,
+        "widths": [],
+        "gaps": [[17.1, 18.5, 0, 1.5]],
+        "strokes": [
+          {
+            "id": 1, "erase": false, "polygon": true,
+            "brush": [1, 1, 0, 0], "lobes": 4, "seed": 7123, "phases": [0, 0, 0],
+            "path": [[0, 0.32, 1, 0], [4, 0.04, 1, 0], [7, 0.25, 1, 0], [11, 0, 1, 0],
+                     [14, 0.15, 1, 0], [17, 0.52, 1, 0], [20, 0.41, 1, 0], [23, 0.05, 1, 0],
+                     [28, 0.14, 1, 0], [31, 0.28, 1, 0], [31, 1.45, 1, 0], [23, 1.5, 1, 0],
+                     [18, 1.0, 1, 0], [13, 1.5, 1, 0], [8, 1.42, 1, 0], [5, 1.18, 1, 0],
+                     [2, 1.44, 1, 0], [0, 1.1, 1, 0]]
+          }
+        ]
+      }
+    ]
+  }
+}

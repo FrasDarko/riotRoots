@@ -11,6 +11,7 @@ layout(set=3,binding=0,std140) uniform Profile {
     vec4 soil; // linear tint, mix of flattened litter and dense turf
     vec4 cover; // low growth, soil exposure, edge fade, breakup
     vec4 tile; // size in metres, two offsets from the style seed, full bed length
+    vec4 meadow; // x selects a shared local palette for grass and flowers
 };
 layout(location=0) in vec4 uv;
 layout(location=1) in vec4 info;
@@ -137,6 +138,7 @@ void main(){
         vec3 c=tone<.55?mix(root.rgb,middle.rgb,tone/.55):mix(middle.rgb,tip.rgb,(tone-.55)/.45);
         c*=vec3(1.+.20*warmth,1.+.035*warmth,1.-.19*warmth);
         c*=relief;
+        if(meadow.x>0.) c*=vec3(1.+.38*uv.w,1.+.07*uv.w,1.-.34*uv.w);
         // The root blend vanishes above its longest possible reach.
         if(uv.y<.27){
             float fibre=field(vec2(info.x*19.,info.w*13.));

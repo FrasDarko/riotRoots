@@ -211,6 +211,8 @@ struct Backdrop {
     terrain::paint::ochre::Settling settling{};
     /// Optional viewport-sized, premultiplied GPU image composited between scenery and actors.
     SDL_Texture* behindModels = nullptr;
+    /// Low blooms sit in front of actors, with their roots covered by the nearest grass.
+    SDL_Texture* beforeFrontGrass = nullptr;
     float layerLight = 1;
     const GrassPass* grass = nullptr; ///< Optional direct draws on both sides of the characters.
 };

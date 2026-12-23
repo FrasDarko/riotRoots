@@ -268,6 +268,16 @@ pan over mature plants. All representations share the same camera, wind, contact
 CPU time ends at submission. The second timer includes submission and the wait for GPU completion.
 Neither timer isolates GPU execution alone.
 
+## Meadow Lab
+
+Run `build/release/bin/seed-and-sprocket --meadow-lab` to play the
+[30 m example](../assets/levels/examples/nursery_meadow_lab.json). The
+[garden](../assets/vegetation/meadow.garden.json) combines five existing Nursery assemblies
+with a painted Grass Patch. The [meadow generator](../prkosEngine/procgen/vegetation/README.md#composed-meadows)
+uses the local arc and depth for the ground cover, grass and both flower rows.
+To preview the same placement in Foundry, open the level and press **P**.
+The garden file holds the zone settings. Keep the bed's **Flowers** on and global **Flowers** off.
+
 ## Grass Patch
 
 Open the independent brush workbench with `build/release/bin/nursery --grass-patch`. To edit an

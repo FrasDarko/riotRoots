@@ -470,7 +470,8 @@ void GrassRenderer::record(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, s
             color(s.soilColor, s.turfMix),
             {float(s.lowGrowth), float(s.soilExposure), float(s.groundFade), float(s.edgeBreakup)},
             {float(s.tileSize), float(s.seed % 1021) / 1021.f, float(s.seed % 997) / 997.f,
-             float(patch.surface.line.back().arc)}};
+             float(patch.surface.line.back().arc)},
+            {float(!patch.meadow.zones.empty()), 0, 0, 0}};
         SDL_PushGPUVertexUniformData(cmd, 0, &placement, sizeof(placement));
         SDL_PushGPUFragmentUniformData(cmd, 0, profile, sizeof(profile));
         int lo = int(patch.surface.arcAt(x - hw - 1) / 8), hi = int(patch.surface.arcAt(x + hw + 1) / 8);

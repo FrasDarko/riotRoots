@@ -1,4 +1,5 @@
 #include "prkos/runtime/vegetationScene.hpp"
+#include "prkos/core/localSeed.hpp"
 #include "prkos/geometry/perspective.hpp"
 #include "prkos/runtime/grassSurface.hpp"
 #include <algorithm>
@@ -7,7 +8,8 @@ namespace prkos::paint {
 namespace {
 namespace veg = vegetation;
 veg::Library readPlants(VegetationScene& scene, const std::filesystem::path& assets,
-                        const std::filesystem::path& level, const std::string& name) {
+                        const std::filesystem::path& level, const std::string& name,
+                        std::vector<veg::MeadowZone>& zones) {
     auto folder = assets / "vegetation";
     if (name.empty()) {
         return veg::makeLibrary(
@@ -21,6 +23,7 @@ veg::Library readPlants(VegetationScene& scene, const std::filesystem::path& ass
         }
         auto garden = veg::loadGarden(path, construction::loadMaterials(assets / "materials/surfaces.json"));
         scene.assemblies = std::move(garden.assemblies);
+        zones = std::move(garden.meadow);
         return std::move(garden.library);
     } catch (const std::exception& e) {
         throw std::runtime_error("Nursery " + name + " - " + e.what());
@@ -39,6 +42,13 @@ VegetationScene prepareVegetation(const LevelVegetation& settings, std::uint32_t
                                   const std::filesystem::path& levelFile) {
     VegetationScene scene;
     std::vector<veg::Surface> borders;
+    std::vector<veg::MeadowZone> zones;
+    std::vector<size_t> borderBeds;
+    const auto seed = terrainSeed ^ settings.seed;
+    if (settings.grass || settings.flowers || settings.moss ||
+        std::ranges::any_of(settings.patches, &grass::Bed::flowers)) {
+        scene.library = readPlants(scene, assets, levelFile, settings.library, zones);
+    }
     if (!settings.patches.empty()) {
         auto walks = grassWalks(ground);
         // Share the immutable atlas across all beds referencing the same file.
@@ -81,8 +91,13 @@ VegetationScene prepareVegetation(const LevelVegetation& settings, std::uint32_t
                                           std::min(b.arc, p.surface.arcAt(box.right)), 0, 256});
                 }
             }
-            p.rebuild();
             if (bed.flowers && !settings.flowers) {
+                if (!zones.empty()) {
+                    p.meadow = {zones, localSeed(seed, {it->id, idFromText(bed.id)}), settings.density,
+                                settings.moisture};
+                    scene.view.meadow = true;
+                }
+                borderBeds.push_back(scene.patches.size() - 1);
                 auto& row = borders.emplace_back();
                 row.owner = surfaceKey(it->id);
                 row.id = surfaceKey(idFromText(bed.id));
@@ -93,6 +108,7 @@ VegetationScene prepareVegetation(const LevelVegetation& settings, std::uint32_t
                     row.knots.push_back({{k.x, k.y}});
                 }
             }
+            p.rebuild();
         }
         scene.view.walkSpan = 2 * walkFrontM;
         if (!settings.grass && !settings.flowers && !settings.moss && borders.empty()) {
@@ -100,7 +116,6 @@ VegetationScene prepareVegetation(const LevelVegetation& settings, std::uint32_t
             return scene;
         }
     }
-    scene.library = readPlants(scene, assets, levelFile, settings.library);
     std::vector<veg::Surface> supports;
     for (size_t i = 0; i < ground.rockWalkCount && (settings.flowers || settings.grass || settings.moss);
          ++i) {
@@ -146,7 +161,14 @@ VegetationScene prepareVegetation(const LevelVegetation& settings, std::uint32_t
     veg::fitTerrain(supports, edges, clearings);
     if (!borders.empty()) {
         veg::fitTerrain(borders, edges, clearings);
-        for (auto& row : borders) {
+        for (size_t i = 0; i < borders.size(); ++i) {
+            auto& row = borders[i];
+            const auto& patch = scene.patches[borderBeds[i]].patch;
+            if (!patch.meadow.zones.empty()) {
+                auto rows = veg::composeMeadow(patch, row, scene.library);
+                std::ranges::move(rows, std::back_inserter(supports));
+                continue;
+            }
             for (auto& k : row.knots) {
                 k.position.y -= walkFrontM * .65;
                 k.depth = walkFrontM * .35;
@@ -154,7 +176,7 @@ VegetationScene prepareVegetation(const LevelVegetation& settings, std::uint32_t
             supports.push_back(std::move(row));
         }
     }
-    scene.field = veg::plantField(scene.library, supports, terrainSeed ^ settings.seed);
+    scene.field = veg::plantField(scene.library, supports, seed);
     scene.view.soil = false;
     scene.view.mossOverlay = true;
     scene.view.grassEnabled = settings.grass;

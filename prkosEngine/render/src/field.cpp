@@ -253,6 +253,7 @@ SDL_Texture* FieldRenderer::drawSelected(const veg::Field& field, const veg::Vie
                 auto& m = p.models[j];
                 data.segments = m.pose.segments;
                 data.limits = m.pose.limits;
+                data.limits[2] = view.meadow ? float(1 / proj.scale) : 0;
                 bool detail = view.detailed[i][j];
                 batches(
                     patches, frame.growth, [&](auto& q) { return q.flowers[j]; },

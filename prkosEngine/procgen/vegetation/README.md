@@ -93,6 +93,32 @@ the automatic choice via `View::flowerDetail`. The `economical` flag scales auto
 Thresholds use 10% hysteresis. Four radial contacts share world space with the wind and act only
 on the matching plane. Growth uses the original surface arc, independent of the selected mesh.
 
+## Composed meadows
+
+The optional `meadow` array in a [garden](../../../assets/vegetation/meadow.garden.json) supplies one
+recipe for the beds that have flowers enabled while global flower planting is off. Other gardens
+retain their sparse back row. Each zone starts at `startM` metres along the bed. The first starts
+at zero, starts must be at least 0.25 m apart and the final zone extends to the end of the bed.
+Height (relative to the grass profile), density and bloom range from 0 to 1. Warmth ranges from
+−1 to 1. Provide one nonnegative weight up to 100 per assembly, in manifest order, with a positive
+sum. The loader normalises each row. A single zone is enough for a uniform recipe.
+
+[Meadow::sample](include/prkos/procgen/vegetation/meadow.hpp) blends adjacent zones and samples
+warped noise in local arc and fractional depth. The level seed, terrain seed, walk and bed ID
+determine the pattern. Moisture affects vigour. Density affects grass crowns, cover and flowers
+without changing a single painted mask bit. All grass detail levels sample the same fields.
+
+After the patch mesh is ready, `composeMeadow` scatters centres with a minimum spacing, then
+plants clustered species and outliers. It tests the exact brush samples, gaps, clearance and
+the projected grass silhouette before ranking flower heads for overlap across both planes.
+On the rear half of a bed, the middle and rear flowers reach up to 1 and 1.2 m respectively.
+On the front half they reach up to 0.55 m. The projected test estimates visibility at rest.
+Wind and contact still move the plants.
+
+`plantField` packs the accepted sites into the usual cell and species ranges. For meadows
+the distant bands group nearby heads in half-metre bins. The compiled grass and flower buffers
+are shared by all cameras. A new recipe, seed, terrain or painted bed requires a new preparation.
+
 ## Grass patches
 
 [grass.hpp](include/prkos/procgen/vegetation/grass.hpp) consumes the authored

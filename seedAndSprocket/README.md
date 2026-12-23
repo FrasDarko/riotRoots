@@ -142,6 +142,25 @@ counted, so timings and captures always describe the finished picture.
   [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).
 - Nothing here generates level content and nothing here knows about Foundry.
 
+## Nursery / Meadow Lab
+
+Run `build/release/bin/seed-and-sprocket --meadow-lab` to start among the daisies and walk right.
+On a slower GPU add `--no-lamps` to see the planting in sunlight alone.
+The [level](../assets/levels/examples/nursery_meadow_lab.json) uses the normal game controls.
+The four stretches follow the arc of the walk. Low grass and daisies give way to poppies
+at 7 m, a rocky opening at 15 m, and a mixed planting dominated by irises at 21 m.
+Tall blooms stand behind the actors. Shorter flowers appear in front of their feet, under
+the nearest grass. The level seed changes both the planting and its palette.
+
+To compare the same planting at several scales, use a fixed camera.
+
+```sh
+build/release/bin/seed-and-sprocket --meadow-lab --focus 10 -0.75 3
+build/release/bin/seed-and-sprocket --meadow-lab --spawn 10 -1 --crawler-spawn 12.8 -1 --focus 11 -0.75 8
+build/release/bin/seed-and-sprocket --meadow-lab --focus 22 -0.75 16
+build/release/bin/seed-and-sprocket --meadow-lab --focus 15 -0.75 30
+```
+
 ## Nursery / Grass Lab
 
 ```sh

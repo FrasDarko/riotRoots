@@ -1948,12 +1948,13 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
     }
     const auto any = [](const auto& triangles) { return triangles && !triangles->empty(); };
     const bool buildings = any(level.buildings) || any(level.buildingsBehind);
-    if (level.rock.empty() && !buildings && !level.behindModels && !level.grass &&
+    if (level.rock.empty() && !buildings && !level.behindModels && !level.beforeFrontGrass && !level.grass &&
         impl->modelsShown.empty()) {
         stats.targetBytes = impl->targetBytes();
         return stats;
     }
     auto* underlay = canvasTexture(level.behindModels, viewport);
+    auto* frontFlowers = canvasTexture(level.beforeFrontGrass, viewport);
     const auto start = SDL_GetTicksNS();
     impl->resize(viewport.pixelWidth, viewport.pixelHeight);
     stats.targetBytes = impl->targetBytes();
@@ -1987,17 +1988,21 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
         first = false;
     }
     drawBuildings(impl->buildingsSet);
-    if (underlay) {
+    auto flowers = [&](SDL_GPUTexture* image) {
+        if (!image) {
+            return;
+        }
         auto* pass = impl->beginPass(cmd, first);
         SDL_BindGPUGraphicsPipeline(pass, impl->underlay.get());
-        SDL_GPUTextureSamplerBinding source{underlay, impl->nearestSampler.get()};
+        SDL_GPUTextureSamplerBinding source{image, impl->nearestSampler.get()};
         SDL_BindGPUFragmentSamplers(pass, 0, &source, 1);
         const std::array<float, 4> lightScale{level.layerLight};
         SDL_PushGPUFragmentUniformData(cmd, 0, lightScale.data(), sizeof(lightScale));
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
         SDL_EndGPURenderPass(pass);
         first = false;
-    }
+    };
+    flowers(underlay);
     auto grass = [&](bool front) {
         if (!level.grass) {
             return;
@@ -2025,6 +2030,7 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
         SDL_EndGPURenderPass(pass);
         first = false;
     }
+    flowers(frontFlowers);
     grass(true);
     impl->submit(cmd, synchronize, start, stats);
     return stats;

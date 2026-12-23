@@ -82,6 +82,7 @@ struct VegetationRenderer::Impl {
                     auto pose =
                         veg::animate(form, {frame.growth, frame.seconds, 0,
                                             veg::bendAt(root, plane, view, std::max(form.left, form.right))});
+                    const size_t first = batch.scene.size();
                     models[j]->append(batch, source.recipe, source.rig, state.motion, pose,
                                       {view.width,
                                        view.height,
@@ -89,6 +90,14 @@ struct VegetationRenderer::Impl {
                                        centre * (1. / root.height),
                                        {root.x, root.y},
                                        root.height});
+                    if (view.meadow) {
+                        const float warmth = 2 * root.phase - 1;
+                        for (size_t part = first; part < batch.scene.size(); ++part) {
+                            auto& tint = batch.scene[part].tint;
+                            tint[0] *= 1 + .26f * warmth;
+                            tint[2] *= 1 - .28f * warmth;
+                        }
+                    }
                 }
             }
             if (started) {

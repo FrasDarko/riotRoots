@@ -100,6 +100,16 @@ Run column(const Patch& p, int x, int rows) {
             if (band != primary) {
                 h *= smooth((span - .18) / .12);
             }
+            if (!p.meadow.zones.empty()) {
+                double z = d / w;
+                auto f = p.meadow.sample(s, z);
+                // Keep a low verge in front of the actors and let blooms break the skyline.
+                double reach = .55 + .52 * smooth((z - .18) / .48);
+                h *= f.height * reach * (1 - .30 * f.bloom) * smooth(f.density / .55);
+                if (z < .5) {
+                    h = std::min(h, .50);
+                }
+            }
             if (h > .0001) {
                 out.push_back({x, band, lo, hi, d, e, h});
             }
@@ -203,6 +213,14 @@ void crowns(const Patch& p, const Run& run, int start, int end, Quality q, std::
             continue;
         }
         auto v = vertex(p, anchor);
+        if (!p.meadow.zones.empty()) {
+            auto f = p.meadow.sample(v.s, v.depth);
+            // Thin whole crowns, leaving their low cover intact. Use world bins across pages.
+            if (noise(anchor.column, anchor.band, p.meadow.seed + 67) * .5 + .5 > f.density + .16) {
+                continue;
+            }
+            v.shade = float(f.warmth + .22 * v.shade);
+        }
         int plane = v.depth < .5f;
         auto& mesh = parts[plane];
         if (!started[plane]) {
@@ -218,7 +236,7 @@ void crowns(const Patch& p, const Run& run, int start, int end, Quality q, std::
         double support = std::min(1., (next - first) * 1.65 / step);
         radius *= std::sqrt(support * std::min(1., anchor.height / p.style.height));
         v.height *= float((.72 + .28 * support) * (1. + .07 * variation(47)));
-        v.shade += float(.7 * variation(51));
+        v.shade += float((p.meadow.zones.empty() ? .7 : .16) * variation(51));
         int layer = std::min(atlasLayers - 1, int((variation(53) + 1) * .5 * atlasLayers));
         double sign = variation(59) > 0 ? 1 : -1;
         // A chord can lift the root off a crest. Pin its centre to the
@@ -291,10 +309,16 @@ void moss(const Patch& p, Slice& slice, int begin, int end, int rows) {
     for (int x = begin - 1; x <= end; ++x) {
         for (int y = -1; y <= rows; ++y) {
             int index = 4 * ((y + 1) * slice.pitch + x - begin + 1);
-            int c = m.coverage(x, y);
+            const int coverage = m.coverage(x, y);
+            int c = coverage;
+            if (c && !p.meadow.zones.empty()) {
+                double arc = (x + .5) * q;
+                auto f = p.meadow.sample(arc, (y + .5) * q / p.depth(arc));
+                c = int(c * smooth(f.density / .69));
+            }
             slice.pixels[index] = std::uint8_t(c);
             slice.pixels[index + 1] = std::uint8_t(255 * smooth(m.distance(x, y) / p.style.edgeWidth));
-            if (c && x >= begin && x < end && y >= 0 && y < rows) {
+            if (coverage && x >= begin && x < end && y >= 0 && y < rows) {
                 x0 = std::min(x0, x);
                 x1 = std::max(x1, x + 1);
                 y0 = std::min(y0, y);

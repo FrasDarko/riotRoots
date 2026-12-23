@@ -8,6 +8,7 @@
 /// @endcode
 #pragma once
 #include "prkos/core/grassEdits.hpp"
+#include "prkos/procgen/vegetation/meadow.hpp"
 #include <filesystem>
 #include <map>
 #include <set>
@@ -137,6 +138,7 @@ struct Patch {
     Surface surface;
     Mask mask;
     std::map<int, Slice> slices;
+    vegetation::Meadow meadow{};
     double depth(double s) const;
     bool allowed(double s, double d) const;
     /// Full replay, or update only the specified local rectangle and its dependencies.

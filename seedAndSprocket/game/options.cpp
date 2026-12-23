@@ -36,7 +36,7 @@ std::string featureNames() {
 
 std::string usage() {
     return "usage: seed-and-sprocket [level.json] [--detail quarter|half|full] [--focus x y widthM] "
-           "[--grass-lab | --grass-100m] [--grass-mode MODE] [--frames N] "
+           "[--meadow-lab | --grass-lab | --grass-100m] [--grass-mode MODE] [--frames N] "
            "[--capture file.png] [--hidden] [--size W H] [--shadow-detail quarter|half|full] "
            "[--target-fps F] [--least-detail D] [--least-shadow-detail D] [--spawn x y] "
            "[--crawler-spawn x y] [--batters N] [--crawlers N] "
@@ -48,6 +48,7 @@ std::string usage() {
            "\n"
            "  level.json    a level saved from Foundry (default: the staged example level)\n"
            "  --grass-lab    Nursery / Grass Lab. --grass-100m loads its flat control. F1 shows controls.\n"
+           "  --meadow-lab   Play the 30 m Nursery meadow with four connected planting zones.\n"
            "  --grass-mode   off, base, one, two, wind, close, wire, mask, seams, joined, cut or fragments\n"
            "  --grass-test   normal, dense, stress, seam, edit or walk\n"
            "  --frames N    stop after N frames and print frame timings (no frame limit; play is held\n"
@@ -183,6 +184,8 @@ Options parseOptions(int argc, char** argv) {
             options.version = true;
         } else if (argument == "--help" || argument == "-h") {
             options.help = true;
+        } else if (argument == "--meadow-lab") {
+            options.meadowLab = true;
         } else if (argument == "--grass-lab" || argument == "--grass-100m") {
             options.grassLab = true;
             options.fullGrass = argument == "--grass-100m";
@@ -339,6 +342,20 @@ Options parseOptions(int argc, char** argv) {
         options.level.filename() == "nursery_grass_lab_100m.json") {
         options.grassLab = true;
         options.fullGrass = options.level.filename() == "nursery_grass_lab_100m.json";
+    }
+    if (options.meadowLab && (options.grassLab || !options.level.empty())) {
+        throw std::invalid_argument("--meadow-lab already selects a level");
+    }
+    if (options.meadowLab) {
+        if (!explicitDay) {
+            options.dayStart = .22;
+        }
+        if (!options.spawn) {
+            options.spawn = prkos::WorldPoint{3.8, -1};
+            if (options.crawlers > 0 && !options.crawlerSpawn) {
+                options.crawlerSpawn = prkos::WorldPoint{6.2, -1};
+            }
+        }
     }
     if (!options.grassTest.empty()) {
         auto& t = options.grassTest;

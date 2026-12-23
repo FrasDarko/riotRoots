@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <stdexcept>
 
 namespace seedAndSprocket {
@@ -13,6 +14,9 @@ namespace {
 using prkos::platform::checkSdl;
 
 std::filesystem::path levelToLoad(const Options& options) {
+    if (options.meadowLab) {
+        return prkos::platform::assetRoot() / "levels/examples/nursery_meadow_lab.json";
+    }
     if (options.grassLab && options.level.empty()) {
         return prkos::platform::assetRoot() / "levels" / "examples" /
                (options.fullGrass ? "nursery_grass_lab_100m.json" : "nursery_grass_lab.json");
@@ -83,6 +87,25 @@ Game::Game(const Options& requested)
       quality(options) {
     SDL_Log("Arena of %d x %d cells ready in %.1f ms, %.2f MiB", levelArena.columns(), levelArena.rows(),
             levelArena.buildMs(), static_cast<double>(levelArena.bytes()) / (1024 * 1024));
+
+    // Prepare static vegetation alongside the skins. No GPU objects leave the main thread.
+    auto planting = world.vegetation();
+    if (!options.grassTest.empty() && options.grassTest != "walk") {
+        for (auto& bed : planting.patches) {
+            bed.flowers = false;
+        }
+    }
+    const auto startPlants = SDL_GetTicksNS();
+    std::future<prkos::paint::VegetationScene> plants;
+    if (planting.inGame && world.terrain() && planting.density > 0 &&
+        (planting.grass || planting.flowers || planting.moss || !planting.patches.empty())) {
+        plants = std::async(std::launch::async,
+                            [this, planting = std::move(planting), assets = prkos::platform::assetRoot(),
+                             file = levelToLoad(requested)] {
+                                return prkos::paint::prepareVegetation(planting, world.terrain()->brief.seed,
+                                                                       world.ground(), assets, file);
+                            });
+    }
 
     // Both skins are selected by folder id, independent of the order on disk.
     const int skin = wardrobe.indexOf(options.skin);
@@ -161,19 +184,9 @@ Game::Game(const Options& requested)
         camera.focus({start.x, start.y - lookAboveFeetM}, followWidthM);
         followed = session.controls().driven(0);
     }
-    auto planting = world.vegetation();
-    // Timed grass routes isolate the two grass passes. Play and captures keep the flowers.
-    if (!options.grassTest.empty() && options.grassTest != "walk") {
-        for (auto& bed : planting.patches) {
-            bed.flowers = false;
-        }
-    }
-    if (planting.inGame && world.terrain() && planting.density > 0 &&
-        (planting.grass || planting.flowers || planting.moss || !planting.patches.empty())) {
+    if (plants.valid()) {
         auto assets = prkos::platform::assetRoot();
-        const auto startPlants = SDL_GetTicksNS();
-        vegetation.emplace(prkos::paint::prepareVegetation(planting, world.terrain()->brief.seed,
-                                                           world.ground(), assets, levelToLoad(requested)));
+        vegetation.emplace(plants.get());
         vegetationRenderer =
             std::make_unique<prkos::paint::VegetationRenderer>(graphics.gpu(), graphics.renderer(), assets);
         auto& grass = vegetation->grass;
@@ -226,8 +239,8 @@ Game::Game(const Options& requested)
                     patch.mask.pages.size(), 100 * patch.bare(0, patch.surface.line.back().arc),
                     static_cast<unsigned long long>(patch.mask.hash()));
         }
-        SDL_Log("Vegetation ready: %zu cells, %zu source blades", vegetation->field.cells.size(),
-                vegetation->field.sourceCount);
+        SDL_Log("Vegetation ready: %zu cells, %zu source blades, %zu flowers", vegetation->field.cells.size(),
+                vegetation->field.sourceCount, vegetation->field.flowerCount);
     }
     look.perspective = world.perspective();
     look.keepShadowDepth = options.features.shadowDepth;
@@ -777,6 +790,9 @@ bool Game::draw(double alpha) {
             }
             level.behindModels =
                 vegetationRenderer->drawField(*vegetation, view, viewport, prkos::vegetation::Plane::Back);
+            if (vegetation->view.meadow) {
+                level.beforeFrontGrass = vegetationRenderer->drawField(*vegetation, view, viewport);
+            }
         }
     }
     if (options.grassLab) {
@@ -786,7 +802,7 @@ bool Game::draw(double alpha) {
     if (options.grassLab) {
         grassBegin = SDL_GetTicksNS();
     }
-    if (vegetation) {
+    if (vegetation && !vegetation->view.meadow) {
         auto* texture = vegetationRenderer->drawField(*vegetation, view, viewport);
         if (texture) {
             const auto illumination = level.layerLight;
