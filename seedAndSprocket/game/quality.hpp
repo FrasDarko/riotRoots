@@ -35,6 +35,9 @@ public:
     prkos::paint::Detail shadows() const;
     /// @return What is coarser than the player wants, for the frame rate in the corner; empty: nothing.
     std::string lowered() const;
+#ifdef PRKOS_ATLAS
+    prkos::sokrat::QualityDecision latest{};
+#endif
 
 private:
     bool governs; ///< Off: the quality the player wants, whatever it costs.

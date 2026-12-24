@@ -1,4 +1,4 @@
-# Dear ImGui is used by the desktop tools (toolkit, Foundry, Puppetworks); the engine and the game never do.
+# Dear ImGui belongs to the toolkit. The ATLAS development module uses the same pinned version.
 include_guard(GLOBAL)
 include(FetchContent)
 

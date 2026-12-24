@@ -127,3 +127,23 @@ if(BUILD_TESTING)
     endif()
     add_subdirectory(tests)
 endif()
+
+if(PRKOS_ATLAS)
+    target_link_libraries(seed-and-sprocket PRIVATE atlas_ui)
+endif()
+if(PRKOS_ATLAS AND BUILD_TESTING)
+    if(Python3_FOUND)
+        add_test(NAME atlas.scenario COMMAND "${Python3_EXECUTABLE}"
+                 "${PROJECT_SOURCE_DIR}/tools/atlas/scenario.py" "$<TARGET_FILE:seed-and-sprocket>")
+        set_tests_properties(atlas.scenario PROPERTIES LABELS gui)
+    else()
+        add_test(NAME atlas.scenario COMMAND seed-and-sprocket
+            --hidden --demo --atlas scenario --frames 78 --size 1280 720)
+        set_tests_properties(atlas.scenario PROPERTIES LABELS gui
+            PASS_REGULAR_EXPRESSION "request=34 granted=4 born=4 capacity=0 policy=30")
+    endif()
+    add_test(NAME atlas.stress COMMAND seed-and-sprocket
+        --hidden --demo --atlas stress --frames 400 --size 1280 720)
+    set_tests_properties(atlas.stress PROPERTIES LABELS gui
+        PASS_REGULAR_EXPRESSION "ATLAS stress Complete stages=4")
+endif()

@@ -44,6 +44,10 @@ bool Quality::follow(const prkos::sokrat::QualityFrame& frame) {
     if (!decision) {
         return false;
     }
+
+#ifdef PRKOS_ATLAS
+    latest = *decision;
+#endif
     SDL_Log("Quality, %s %s -> %s after %.1f s (%s): 95 of 100 frames within %.1f ms, expected %s%.1f",
             governor.settings()[decision->setting].name.c_str(),
             prkos::paint::detailName(detailOf(decision->from)),
