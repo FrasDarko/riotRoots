@@ -268,6 +268,16 @@ pan over mature plants. All representations share the same camera, wind, contact
 CPU time ends at submission. The second timer includes submission and the wait for GPU completion.
 Neither timer isolates GPU execution alone.
 
+## Meadow Lab
+
+Run `build/release/bin/seed-and-sprocket --meadow-lab` to play the
+[30 m example](../assets/levels/examples/nursery_meadow_lab.json). The
+[garden](../assets/vegetation/meadow.garden.json) combines five existing Nursery assemblies
+with a painted Grass Patch. The [meadow generator](../prkosEngine/procgen/vegetation/README.md#composed-meadows)
+uses the local arc and depth for the ground cover, grass and both flower rows.
+To preview the same placement in Foundry, open the level and press **P**.
+The garden file holds the zone settings. Keep the bed's **Flowers** on and global **Flowers** off.
+
 ## Grass Patch
 
 Open the independent brush workbench with `build/release/bin/nursery --grass-patch`. To edit an
@@ -311,3 +321,24 @@ The footer shows submitted geometry counts. It does not measure GPU execution ti
 version, ID, seeds, brush, palette, ground cover, wind, coverage-preserving mip chain and checksum. The
 test stamps belong to the preview. To place grass in a level, use [Foundry](../foundry/GUIDE.md#grass-patch).
 **Reload** keeps the previous profile if validation fails.
+
+### Editing a Meadow
+
+Open **Grass Patch** and select **Meadow / Bujna**, **Pitoma** or **Divlja**.
+The profile can also be opened directly from the project root.
+
+```sh
+build/release/bin/nursery --profile assets/vegetation/bujna.grass.json
+```
+
+Scroll the tab strip for Ground, Short grass, Edge, Tall grass, Rosettes,
+Flowers, Material and Wind. Solo changes the preview. Enabled changes the
+exported profile. The section slider moves the measurement plane along the walk.
+The white line on the plan marks the walk and the blue line the rosette band.
+The figures provide a 1.75 m reference and a moving Crawler contact proxy.
+The Overdraw display accumulates the triangle footprints on each side before
+alpha clipping. Use the normal display for timings.
+
+Duplicate a profile and use **Export** to write a standalone file. Place it next
+to the level or in the vegetation directory and load its filename in Foundry.
+Use **Set reference** followed by **Before** to compare at one frozen time.

@@ -25,6 +25,7 @@ void validateGrass(const std::vector<grass::Bed>& beds) {
         check(bed.right > bed.left && std::abs(bed.left) < 1e6 && std::abs(bed.right) < 1e6 &&
                   bed.depth >= .0625 && bed.depth <= 256,
               "bounds");
+        check(!bed.region || grass::valid(*bed.region), "meadow");
         double last = -1;
         for (auto w : bed.widths) {
             check(w[0] > last && w[0] < 1e6 && w[1] >= .0625 && w[1] <= 256, "widths");
@@ -93,6 +94,10 @@ Json grassJson(const std::vector<grass::Bed>& beds) {
                         {"widths", bed.widths},
                         {"gaps", gaps},
                         {"strokes", strokes}});
+        if (bed.region) {
+            list.back()["version"] = 2;
+            list.back()["meadow"] = grass::regionRecord<Json>(*bed.region);
+        }
     }
     return list;
 }
@@ -100,8 +105,11 @@ std::vector<grass::Bed> grassBeds(const Json& items) {
     std::vector<grass::Bed> beds;
     check(items.is_array(), "patches");
     for (auto& j : items) {
-        check(integer(j, "version") == 1, "version");
+        auto version = integer(j, "version");
+        check(version == 1 || version == 2, "version");
         auto& bed = beds.emplace_back();
+        if (version == 2)
+            check(grass::readRegion(j.at("meadow"), bed.region.emplace()), "meadow");
         bed.id = j.at("id");
         bed.walk = j.at("walk");
         bed.plane = j.at("plane");

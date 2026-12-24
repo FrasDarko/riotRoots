@@ -55,3 +55,13 @@ uniforms, target dimensions, depth mapping, grid and frustum runs permits reusin
 A cache miss rebuilds the full grid. Capacity exhaustion retains the untested geometry. A separate
 grass pass drawn after the buildings must never reuse this proof. Skin and shadow submissions always
 use their original ranges.
+
+### Meadow visibility
+
+The Grass Lab uses the existing 28, 9 and 3 pixel thresholds with 15% hysteresis.
+Meadow caps automatic detail at LOD 1. A forced LOD bypasses the cap. A reduced
+quality setting may choose the coarse silhouette for distant patches. The draw
+path tests expanded page bounds in level metres after clipping to the walk.
+A proof must belong to the same view and depth buffer. The level renderer starts
+grass with a fresh depth buffer, so the building mask cannot reject a grass page.
+Leaves never enter the occluder list.

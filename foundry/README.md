@@ -82,6 +82,16 @@ ground and planting policy. The video thread discards stale results, uploads the
 it between materials and guides. Camera changes reuse the scene. The still preview retains the
 canvas cache. Wind animation is optional. The software backend draws simplified strips and flowers.
 
+Open **Vegetation → Meadow / Grass Patch**. Select a walk, then select a
+Meadow profile. The initial fill covers the selected surface. To restrict
+the fill, use **Fill visible interval** after adjusting the plan span or
+paint a polygon and click **Use selected polygon**. Erase has priority over
+additions. **Exclude** reserves a gap. Use the distribution panel to
+mark a landing, adjust foreground and background weights, or change the
+shadow tint. The plan reports both the target and the measured fraction
+of valid area. Check **Show in game** and save the level. Removing the
+surface leaves the terrain and collision geometry intact.
+
 ## Adding a tool
 
 1. Add it to `LevelEditor::Tool`, to the `tools` table in `workspace.cpp` (name, key, tooltip) and

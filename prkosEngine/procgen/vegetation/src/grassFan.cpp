@@ -121,6 +121,31 @@ void paintFan(const Style& p, int layer, std::span<std::uint8_t> image) {
     int index = 0;
     auto random = [&]() { return localSeed(p.seed, {u"crown", layer, ++index}) / 4294967296.; };
     auto jitter = [&]() { return 2 * random() - 1; };
+    if (p.profile && layer >= 4) {
+        if (layer == 4) {
+            // Folded blades of a single broad-leaf rosette.
+            for (int i = -6; i <= 6; ++i) {
+                double side = i / 6.;
+                paint(canvas, {.5 + .04 * side, .40 * side, .97 - .20 * std::abs(side), .65 * side * side,
+                               .074 * (1 + .30 * jitter()), .96 + .12 * jitter(), .83 - .48 * std::abs(side),
+                               .02 * jitter(), jitter(), .02 * jitter()});
+            }
+        } else {
+            // A narrow cutout. The flower centre and petals occupy the high fold codes.
+            paint(canvas, {.50, 0, .81, 0, .055, .70, .2, 0, .15, 0});
+            for (int sign : {-1, 1})
+                paint(canvas, {.5, .4 * sign, .56, .40, .19, .95, .35, 0, .40, 0});
+            for (int y = int(height * .63); y < height; ++y)
+                for (int x = 0; x < width; ++x) {
+                    double a = (double(x) / width - .5) / .43, b = (double(y) / height - .81) / .18;
+                    double r = std::hypot(a, b);
+                    if (r < .82 + .15 * std::cos(7 * std::atan2(b, a)))
+                        canvas[y * width + x] = {channel(1 - .22 * r), 255, channel(r < .36 ? .1 : .9)};
+                }
+        }
+        resolve(canvas, image);
+        return;
+    }
     double drift = .045 * jitter();
     double tilt = .10 * jitter();
     // The density control counts the primary blades in a pair of crowns.
@@ -156,6 +181,10 @@ void paintFan(const Style& p, int layer, std::span<std::uint8_t> image) {
                     foot = .5 + (foot - .5) * 1.32;
                     reach *= .71;
                     breadth *= .82;
+                }
+                if (p.profile) {
+                    breadth = p.bladeWidth / p.repeatLength * (1 + p.profile->widthVariation * jitter());
+                    drop *= p.profile->curvature;
                 }
                 double limit = .493 - .5 * breadth;
                 reach = std::clamp(foot + reach, .5 - limit, .5 + limit) - foot;

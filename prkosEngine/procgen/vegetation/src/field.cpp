@@ -105,7 +105,40 @@ struct Batch {
     std::vector<Root> blades, tufts;
     std::vector<std::vector<Root>> flowers;
     std::vector<std::uint32_t> grass, soil, contour;
+    bool meadow = false;
 };
+// At subpixel sizes retain the colour of each local group. A band across the
+// entire 8 m patch would also paint through clearings and unplanted margins.
+void meadowBands(Field& field, const Batch& batch, const Library& library) {
+    struct Group {
+        double weight{}, x{}, y{};
+        Rgb colour{};
+        float activation = 1;
+    };
+    std::map<int, Group> groups;
+    for (size_t j = 0; j < batch.flowers.size(); ++j) {
+        const auto& model = library.flowers[j];
+        for (auto& r : batch.flowers[j]) {
+            double span = 2 * r.height * model.form.flowerRadius;
+            auto& g = groups[int(r.arc * 2)];
+            g.activation = std::min(g.activation, r.activation);
+            g.x += span * r.x;
+            g.y += span * r.y;
+            g.weight += span;
+            for (size_t i = 0; i < 3; ++i) {
+                g.colour[i] += float(span * model.species.petal[i]);
+            }
+        }
+    }
+    for (auto& [bin, g] : groups) {
+        float x = float(g.x / g.weight), y = float(g.y / g.weight);
+        float radius = float(std::min(.25, .5 * g.weight));
+        for (auto& c : g.colour) {
+            c /= float(g.weight);
+        }
+        field.bands.push_back({x - radius, y, x + radius, y, g.colour, g.activation});
+    }
+}
 template <class T> Range append(std::vector<T>& dst, std::vector<T> src) {
     auto start = std::uint32_t(dst.size());
     dst.insert(dst.end(), src.begin(), src.end());
@@ -122,6 +155,7 @@ void populate(std::vector<Batch>& batches, Field& field, const Library& library,
         return std::uint32_t(vertices.size() - 4);
     };
     auto start = batches.size();
+    auto site = surface.sites.begin();
     std::uint32_t last = 0;
     for (size_t i = 0; i < path.tangent.size(); ++i) {
         bool split = i == 0 || path.corner(i);
@@ -179,6 +213,7 @@ void populate(std::vector<Batch>& batches, Field& field, const Library& library,
                 batches.back().patch.column != x || batches.back().patch.row != y) {
                 split = false;
                 auto& batch = batches.emplace_back();
+                batch.meadow = !surface.sites.empty();
                 batch.flowers.resize(library.flowers.size());
                 auto& patch = batch.patch;
                 patch.owner = surface.owner;
@@ -225,7 +260,19 @@ void populate(std::vector<Batch>& batches, Field& field, const Library& library,
                 samples(100, [&](Root r, int, double) { batch.blades.push_back(r); });
                 samples(10, [&](Root r, int, double) { batch.tufts.push_back(r); });
             }
-            if (surface.flowers && !library.flowers.empty()) {
+            if (!surface.sites.empty()) {
+                // Consume each site once, even at a cell edge or after a clearing.
+                for (; site != surface.sites.end() && site->arc < end; ++site) {
+                    if (site->arc < begin) {
+                        continue;
+                    }
+                    auto r = path.root(i, site->arc, height);
+                    r.y += float(site->offset);
+                    r.height = float(site->scale);
+                    r.phase = float(.5 + .5 * site->warmth);
+                    batch.flowers.at(site->model).push_back(r);
+                }
+            } else if (surface.flowers && !library.flowers.empty()) {
                 samples(2, [&](Root r, int j, double s) {
                     auto rand = [&](int k) { return random01(path.seed ^ 0xb73891u, j * 5 + k); };
                     if (rand(0) >= surface.flowerChance) {
@@ -303,6 +350,9 @@ Field plantField(const Library& library, std::span<const Surface> surfaces, std:
         for (size_t j = 0; j < b.flowers.size(); ++j) {
             const auto& m = library.flowers[j];
             field.flowerCount += b.flowers[j].size();
+            if (b.meadow) {
+                continue;
+            }
             for (const auto& r : b.flowers[j]) {
                 const double span = 2 * m.form.flowerRadius * r.height;
                 width += span;
@@ -311,7 +361,11 @@ Field plantField(const Library& library, std::span<const Surface> surfaces, std:
                 }
             }
         }
-        if (width > 0) {
+        if (b.meadow) {
+            b.patch.cover.first = std::uint32_t(field.bands.size());
+            meadowBands(field, b, library);
+            b.patch.cover.count = std::uint32_t(field.bands.size()) - b.patch.cover.first;
+        } else if (width > 0) {
             const float coverage = float(std::min(1., width / (b.patch.end - b.patch.begin)));
             constexpr Rgb green{.29f, .64f, .26f};
             for (size_t c = 0; c < 3; ++c) {

@@ -82,6 +82,7 @@ struct VegetationRenderer::Impl {
                     auto pose =
                         veg::animate(form, {frame.growth, frame.seconds, 0,
                                             veg::bendAt(root, plane, view, std::max(form.left, form.right))});
+                    const size_t first = batch.scene.size();
                     models[j]->append(batch, source.recipe, source.rig, state.motion, pose,
                                       {view.width,
                                        view.height,
@@ -89,6 +90,14 @@ struct VegetationRenderer::Impl {
                                        centre * (1. / root.height),
                                        {root.x, root.y},
                                        root.height});
+                    if (view.meadow) {
+                        const float warmth = 2 * root.phase - 1;
+                        for (size_t part = first; part < batch.scene.size(); ++part) {
+                            auto& tint = batch.scene[part].tint;
+                            tint[0] *= 1 + .26f * warmth;
+                            tint[2] *= 1 - .28f * warmth;
+                        }
+                    }
                 }
             }
             if (started) {
@@ -103,7 +112,7 @@ VegetationRenderer::VegetationRenderer(SDL_GPUDevice* gpu, SDL_Renderer* rendere
                                        const std::filesystem::path& assets)
     : impl(std::make_unique<Impl>(gpu, renderer, assets)) {}
 VegetationRenderer::~VegetationRenderer() = default;
-void VegetationRenderer::upload(const VegetationScene& scene) {
+void VegetationRenderer::upload(const VegetationScene& scene, bool stream) {
     impl->moving.clear();
     impl->models.clear();
     impl->models.resize(scene.assemblies.size());
@@ -114,7 +123,7 @@ void VegetationRenderer::upload(const VegetationScene& scene) {
         if (!impl->patches) {
             impl->patches = std::make_unique<GrassRenderer>(impl->device, impl->renderer, impl->folder);
         }
-        impl->patches->upload(scene.patches);
+        impl->patches->upload(scene.patches, stream);
     } else {
         impl->patches.reset();
     }
@@ -122,6 +131,11 @@ void VegetationRenderer::upload(const VegetationScene& scene) {
 const GrassStats& VegetationRenderer::grassStats() const {
     static const GrassStats empty;
     return impl->patches ? impl->patches->stats() : empty;
+}
+void VegetationRenderer::restoreGrass(const VegetationScene& scene) {
+    impl->patches->cancelStage();
+    for (size_t i = 0; i < scene.patches.size(); ++i)
+        impl->patches->update(i, scene.patches[i], true, false);
 }
 void VegetationRenderer::cancelGrassUpdate() {
     impl->patches->cancelStage();
@@ -142,6 +156,7 @@ SDL_Texture* VegetationRenderer::draw(VegetationScene& scene, const Camera& came
                          : layer;
 }
 GrassPass VegetationRenderer::grassPass(VegetationScene& scene) {
+    impl->patches->prepare(scene.patches, scene.grass);
     return {impl->patches.get(), scene.patches, &scene.grass};
 }
 SDL_Texture* VegetationRenderer::drawField(VegetationScene& scene, const Camera& camera,

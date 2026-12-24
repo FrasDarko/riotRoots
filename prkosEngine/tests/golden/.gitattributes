@@ -1,0 +1,2 @@
+# engine_snapshot writes and compares these digests in binary mode.
+level.*.txt text eol=lf

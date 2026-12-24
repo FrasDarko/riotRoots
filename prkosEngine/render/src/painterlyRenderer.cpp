@@ -265,6 +265,9 @@ SDL_GPURenderPass* latticePass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* textur
 }
 } // namespace
 struct PainterlyRenderer::Impl {
+    // Optional queue profiler identifies the two existing grass passes.
+    int* grassMarker =
+        static_cast<int*>(SDL_GetPointerProperty(SDL_GetGlobalProperties(), "prkos.profile.grass", nullptr));
     SDL_GPUDevice* device;
     SDL_Renderer* renderer;
     std::filesystem::path assets;
@@ -1971,12 +1974,13 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
     }
     const auto any = [](const auto& triangles) { return triangles && !triangles->empty(); };
     const bool buildings = any(level.buildings) || any(level.buildingsBehind);
-    if (level.rock.empty() && !buildings && !level.behindModels && !level.grass &&
+    if (level.rock.empty() && !buildings && !level.behindModels && !level.beforeFrontGrass && !level.grass &&
         impl->modelsShown.empty()) {
         stats.targetBytes = impl->targetBytes();
         return stats;
     }
     auto* underlay = canvasTexture(level.behindModels, viewport);
+    auto* frontFlowers = canvasTexture(level.beforeFrontGrass, viewport);
     const auto start = SDL_GetTicksNS();
     impl->resize(viewport.pixelWidth, viewport.pixelHeight);
     stats.targetBytes = impl->targetBytes();
@@ -2033,29 +2037,47 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
         first = false;
     }
     drawBuildings(impl->buildingsSet);
-    if (underlay) {
+    auto flowers = [&](SDL_GPUTexture* image) {
+        if (!image) {
+            return;
+        }
         auto* pass = impl->beginPass(cmd, first);
         SDL_BindGPUGraphicsPipeline(pass, impl->underlay.get());
-        SDL_GPUTextureSamplerBinding source{underlay, impl->nearestSampler.get()};
+        SDL_GPUTextureSamplerBinding source{image, impl->nearestSampler.get()};
         SDL_BindGPUFragmentSamplers(pass, 0, &source, 1);
         const std::array<float, 4> lightScale{level.layerLight};
         SDL_PushGPUFragmentUniformData(cmd, 0, lightScale.data(), sizeof(lightScale));
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
         SDL_EndGPURenderPass(pass);
         first = false;
-    }
+    };
+    flowers(underlay);
     auto grass = [&](bool front) {
         if (!level.grass) {
             return;
         }
         const auto t = SDL_GetTicksNS();
         auto& g = *level.grass;
+        if (impl->grassMarker)
+            *impl->grassMarker = front ? 2 : 1;
         auto* pass = g.view->enabled ? impl->beginPass(cmd, first, true) : nullptr;
-        g.renderer->record(cmd, pass, g.objects, *g.view, front, level.layerLight);
+        GrassLight sun;
+        auto& lattice = impl->lattice;
+        if (lattice.cast) {
+            auto strengths = Impl::levelLight(level);
+            float a = strengths[0] * impl->skyTints[3], d = strengths[1] * impl->skyTints[7];
+            sun = {impl->sunShadows().get(),   lattice.sets[lattice.current].depth.get(),
+                   impl->nearestSampler.get(), impl->latticeBlock({}),
+                   float(lattice.frontZ),      float(2 * impl->gameplayDepthM * lattice.unitsPerMetre),
+                   d / std::max(.0001f, a + d)};
+        }
+        g.renderer->record(cmd, pass, g.objects, *g.view, front, level.layerLight, sun);
         if (pass) {
             SDL_EndGPURenderPass(pass);
             first = false;
         }
+        if (impl->grassMarker)
+            *impl->grassMarker = 0;
         stats.grassMs += (SDL_GetTicksNS() - t) * 1e-6;
     };
     grass(false);
@@ -2071,6 +2093,7 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
         SDL_EndGPURenderPass(pass);
         first = false;
     }
+    flowers(frontFlowers);
     grass(true);
     impl->submit(cmd, synchronize, start, stats);
     return stats;

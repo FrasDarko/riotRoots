@@ -9,6 +9,30 @@
 namespace prkos::grass {
 namespace {
 constexpr double tau = 2 * std::numbers::pi;
+double hash(int x, int y, unsigned seed) {
+    unsigned v = seed + unsigned(x) * 2654435761u + unsigned(y) * 2246822519u;
+    v = (v ^ (v >> 16)) * 0x7feb352du;
+    v = (v ^ (v >> 15)) * 0x846ca68bu;
+    return (v ^ (v >> 16)) / 4294967296.;
+}
+double fade(double x) {
+    x = std::clamp(x, 0., 1.);
+    return x * x * (3 - 2 * x);
+}
+double terrainNoise(double s, double d, unsigned seed) {
+    int x = int(s), y = int(d);
+    auto row = [&](int i) { return std::lerp(hash(x, i, seed), hash(x + 1, i, seed), fade(s - x)); };
+    return std::lerp(row(y), row(y + 1), fade(d - y));
+}
+int priority(const Patch& p, int x, int y) {
+    auto& m = *p.bed.region;
+    double s = (x + .25 + .5 * hash(x, y, m.seed + 19)) * p.mask.q();
+    double d = (y + .25 + .5 * hash(x, y, m.seed + 71)) * p.mask.q();
+    double f = terrainNoise(s / .55, d / .30, m.seed);
+    double slow = terrainNoise(s / 2.5, d / .85, m.seed + 413);
+    double weight = d < .5 * p.depth(s) ? m.frontWeight() : 1 - m.frontWeight();
+    return std::clamp(int(256 * (.80 * std::lerp(f, slow, m.clustering) + .20 * weight)), 0, 255);
+}
 Gap bounds(const Stroke& stroke) {
     Gap box{1e20, -1e20, 1e20, -1e20};
     auto b = stroke.brush;
@@ -184,8 +208,20 @@ double Patch::depth(double s) const {
     return std::lerp(a[1], (*it)[1], (s - a[0]) / ((*it)[0] - a[0]));
 }
 bool Patch::allowed(double s, double d) const {
-    if (!surface.project(s, d, depth(s)).valid) {
+    if (depth(s) <= 0 || !surface.project(s, d, depth(s)).valid) {
         return false;
+    }
+    if (bed.region && !bed.region->outline.empty()) {
+        auto& polygon = bed.region->outline;
+        auto a = polygon.back();
+        bool hit = false;
+        for (auto b : polygon) {
+            if ((a[1] > d) != (b[1] > d) && s < a[0] + (d - a[1]) * (b[0] - a[0]) / (b[1] - a[1]))
+                hit = !hit;
+            a = b;
+        }
+        if (!hit)
+            return false;
     }
     return std::ranges::none_of(
         bed.gaps, [&](Gap b) { return s >= b.start && s < b.end && d >= b.front && d < b.back; });
@@ -251,7 +287,30 @@ std::uint64_t Mask::hash() const {
     }
     return h;
 }
+double Patch::tallFraction() const {
+    size_t den = 0, num = 0;
+    for (auto& [key, p] : cover.pages)
+        for (auto value : p.bits)
+            den += std::popcount(value);
+    for (auto& [key, p] : mask.pages)
+        for (auto value : p.bits)
+            num += std::popcount(value);
+    return den ? double(num) / den : 0;
+}
+double Patch::landing(double s) const {
+    if (!bed.region || bed.region->clearance == 0)
+        return 1;
+    double a = 1;
+    for (double edge : bed.region->landings)
+        a = std::min(a, fade(std::abs(s - edge) / std::max(.001, bed.region->clearance)));
+    return a;
+}
 void Patch::rasterize(const Gap* changed) {
+    if (style.profile && !bed.region)
+        bed.region = style.profile->defaults;
+    auto* region = bed.region ? &*bed.region : nullptr;
+    if (region && region->threshold < 0)
+        changed = nullptr;
     surface.measure();
     int r = bed.fine ? 32 : 16;
     if (mask.resolution != r) {
@@ -262,6 +321,8 @@ void Patch::rasterize(const Gap* changed) {
     ++mask.revision;
     if (!changed) {
         mask.pages.clear();
+        cover.pages.clear();
+        cover.resolution = r;
         slices.clear();
     }
     double width = bed.depth;
@@ -286,12 +347,51 @@ void Patch::rasterize(const Gap* changed) {
             }
         }
     };
-    if (changed) {
+    if (changed || region) {
         visit(clip, [&](Key k) { todo[k]; });
     }
     for (const auto& stroke : bed.strokes) {
         if (!stroke.path.empty()) {
             visit(bounds(stroke), [&](Key k) { todo[k].push_back(&stroke); });
+        }
+    }
+    if (region) {
+        // Count subpixels once for the initial fill. Brush edits reuse the authored threshold.
+        std::array<size_t, 256> histogram{};
+        size_t total = 0;
+        for (auto& [key, edits] : todo) {
+            auto& base = cover.pages[key];
+            base.bits.resize(16 * r * r);
+            int x0 = key.first * 8 * r, y0 = key.second * 2 * r;
+            for (int j = std::max(y0, int(clip.front * r));
+                 j < std::min(y0 + 2 * r, int(std::ceil(clip.back * r))); ++j)
+                for (int i = std::max(x0, int(clip.start * r));
+                     i < std::min(x0 + 8 * r, int(std::ceil(clip.end * r))); ++i) {
+                    auto& cell = base.bits[mask.offset(i, j)];
+                    cell = 0;
+                    for (int bit = 0; bit < 16; ++bit) {
+                        double s = (i + (.5 + bit % 4) / 4) / r, d = (j + (.5 + bit / 4) / 4) / r;
+                        if (allowed(s, d))
+                            cell |= std::uint16_t(1u << bit);
+                    }
+                    if (cell && region->threshold < 0) {
+                        auto count = std::popcount(cell);
+                        histogram[priority(*this, i, j)] += count;
+                        total += count;
+                    }
+                }
+        }
+        if (region->threshold < 0) {
+            region->threshold = 256;
+            double target = total * region->target(), error = target;
+            size_t sum = 0;
+            for (int k = 255; k >= 0; --k) {
+                sum += histogram[k];
+                if (std::abs(sum - target) < error) {
+                    error = std::abs(sum - target);
+                    region->threshold = k;
+                }
+            }
         }
     }
     for (auto& [key, edits] : todo) {
@@ -306,6 +406,28 @@ void Patch::rasterize(const Gap* changed) {
                     p.bits[mask.offset(i, j)] = 0;
                 }
             }
+        }
+        if (region) {
+            auto& base = cover.pages.at(key);
+            for (int j = int(area.front * r); j < std::ceil(area.back * r); ++j)
+                for (int i = int(area.start * r); i < std::ceil(area.end * r); ++i) {
+                    int at = mask.offset(i, j);
+                    p.bits[at] =
+                        base.bits[at] && priority(*this, i, j) >= region->threshold ? base.bits[at] : 0;
+                }
+            for (auto* stroke : edits)
+                if (!stroke->erase)
+                    apply(*this, p, area, *stroke);
+            for (auto* stroke : edits)
+                if (stroke->erase) {
+                    apply(*this, p, area, *stroke);
+                    apply(*this, base, area, *stroke);
+                }
+            if (std::ranges::none_of(base.bits, [](auto b) { return b != 0; })) {
+                mask.pages.erase(key);
+                cover.pages.erase(key);
+            }
+            continue;
         }
         for (auto* stroke : edits) {
             apply(*this, p, area, *stroke);

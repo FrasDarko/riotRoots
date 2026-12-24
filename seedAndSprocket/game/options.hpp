@@ -61,8 +61,11 @@ struct Features {
 /// @brief What the player or a script asked for on the command line.
 struct Options {
     std::filesystem::path level; ///< Level to load. Empty selects the default staged level.
-    bool grassLab = false, fullGrass = false;
+    bool grassLab = false, fullGrass = false, meadowLab = false;
     std::string grassMode, grassTest;
+    std::string meadowStyle = "legacy", meadowLayers = "111111", meadowShadow = "fragment";
+    bool meadowWind = true, meadowContact = true, meadowCross = false, meadowSingle = false;
+    int grassLod = -1;
     std::filesystem::path probe, probeImages;
     bool sweep = false;
     std::string occlusion = "off";

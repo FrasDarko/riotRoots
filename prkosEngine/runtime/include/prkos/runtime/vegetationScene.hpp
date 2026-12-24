@@ -32,7 +32,7 @@ class VegetationRenderer {
 public:
     VegetationRenderer(SDL_GPUDevice* gpu, SDL_Renderer* renderer, const std::filesystem::path& assets);
     ~VegetationRenderer();
-    void upload(const VegetationScene& scene);
+    void upload(const VegetationScene& scene, bool stream = false);
     /// Each row owns a separate borrowed target. Split walks draw Back then Ground.
     SDL_Texture* draw(VegetationScene& scene, const Camera& camera, const Viewport& viewport,
                       vegetation::Plane plane = vegetation::Plane::Ground);
@@ -43,6 +43,8 @@ public:
     const GrassStats& grassStats() const;
     void cancelGrassUpdate();
     bool updateGrass(size_t index, const GrassObject& patch);
+    /// Restore geometry on existing beds without uploading their immutable atlas again.
+    void restoreGrass(const VegetationScene& scene);
     bool pending() const;
     size_t closeCount() const;
 
@@ -52,7 +54,7 @@ private:
 };
 /// @brief Prepare a scene on a worker using the effective rock walks after building cuts.
 /// @throws std::runtime_error if a selected Nursery library is missing or incompatible.
-VegetationScene prepareVegetation(const LevelVegetation& settings, std::uint32_t terrainSeed,
+VegetationScene prepareVegetation(LevelVegetation settings, std::uint32_t terrainSeed,
                                   const BuiltGround& ground, const std::filesystem::path& assets,
                                   const std::filesystem::path& levelFile);
 } // namespace prkos::paint

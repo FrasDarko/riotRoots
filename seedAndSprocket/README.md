@@ -142,6 +142,25 @@ counted, so timings and captures always describe the finished picture.
   [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).
 - Nothing here generates level content and nothing here knows about Foundry.
 
+## Nursery / Meadow Lab
+
+Run `build/release/bin/seed-and-sprocket --meadow-lab` to start among the daisies and walk right.
+On a slower GPU add `--no-lamps` to see the planting in sunlight alone.
+The [level](../assets/levels/examples/nursery_meadow_lab.json) uses the normal game controls.
+The four stretches follow the arc of the walk. Low grass and daisies give way to poppies
+at 7 m, a rocky opening at 15 m, and a mixed planting dominated by irises at 21 m.
+Tall blooms stand behind the actors. Shorter flowers appear in front of their feet, under
+the nearest grass. The level seed changes both the planting and its palette.
+
+To compare the same planting at several scales, use a fixed camera.
+
+```sh
+build/release/bin/seed-and-sprocket --meadow-lab --focus 10 -0.75 3
+build/release/bin/seed-and-sprocket --meadow-lab --spawn 10 -1 --crawler-spawn 12.8 -1 --focus 11 -0.75 8
+build/release/bin/seed-and-sprocket --meadow-lab --focus 22 -0.75 16
+build/release/bin/seed-and-sprocket --meadow-lab --focus 15 -0.75 30
+```
+
 ## Nursery / Grass Lab
 
 ```sh
@@ -196,3 +215,32 @@ With a bounded probe, `PRKOS_PROBE_WARMUP=5` warms up the view for five seconds 
 `--probe-images DIR` writes numbered images in an existing empty directory. Probe frame times are CPU
 measurements. Device timings require an external GPU profiler. The CSV counts painter commands and
 vertices, including auxiliary work. Building picture and shadow triangles are reported separately.
+
+### Six-layer Meadow in Grass Lab
+
+```sh
+build/release/bin/seed-and-sprocket --grass-lab --meadow-style bujna
+build/release/bin/seed-and-sprocket --grass-100m --meadow-style divlja
+build/release/bin/seed-and-sprocket --meadow-style pitoma --meadow-cross --focus 4 -.6 8
+```
+
+The same 120 m level keeps the original walk and its nine zones. The first zone
+uses a new distribution. The bridge, rings and seam keep their deliberate holes.
+The side-by-side studies use Pitoma, Bujna and Divlja. The last zone uses Pitoma.
+Plain `--grass-lab` selects the legacy recipe. The separate 30 m garden remains
+available as `--meadow-lab`.
+
+Press **H** to switch profiles and **G** to isolate successive layers. Both
+reload the recipe, including its initial bridge. Use **I** for contact,
+**U** for shadow reception, **P** for depth groups, **O** for the diagnostic
+occlusion modes and **F1** for counters. F10 always disables occlusion. It
+also toggles wind in Grass Lab. Checkpoints for Meadow use the profile name.
+
+Use `--meadow-layers 111111` to choose ground, short grass, edge, tall grass,
+rosettes and flowers in that order. Use `--grass-lod 0` through `3` to force
+detail. The automatic profile starts at LOD 1. Additional switches include
+`--no-meadow-contact`, `--no-meadow-wind`, `--meadow-single` and
+`--meadow-shadow off|vertex|fragment`. The crossing demo drives both actors.
+In `--grass-mode reveal --focus 17 -.5 8` a development plate in the final
+compositor covers the bridge while the planting changes. It never writes to
+the building occlusion mask.

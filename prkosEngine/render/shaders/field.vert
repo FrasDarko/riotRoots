@@ -64,7 +64,14 @@ vec2 flower(float growth){
     if(timing.z>=0.) rotation*=turn(.07*abs(clock.z)*sin(clock.x*5.+timing.z+root.w*6.28)*uv.y);
     vec3 n=vec3(rotation*normal.xy,normal.z);
     pigment=colour*(.75+.32*max(0.,dot(n,normalize(vec3(.48,.45,1.)))))*(.89+.18*root.w);
-    return (pivot+rotation*socket.zw*size)*root.z*vec2(1.,-1.);
+    vec2 offset=socket.zw;
+    if(limits.z>0.){
+        pigment*=vec3(1.+.13*(2.*root.w-1.),1.,1.-.14*(2.*root.w-1.));
+        // Keep a connected stem in the side projection as its width falls below a pixel.
+        if(timing.w==0. && abs(offset.x)>0.)
+            offset.x=sign(offset.x)*max(abs(offset.x),limits.z*.56/root.z);
+    }
+    return (pivot+rotation*offset*size)*root.z*vec2(1.,-1.);
 }
 #endif
 void main(){

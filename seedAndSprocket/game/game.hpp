@@ -123,16 +123,19 @@ private:
     void reportTimings() const;
 
     bool labKey(SDL_Keycode key);
+    void reloadPlants();
+    std::future<prkos::paint::VegetationScene> preparePlants(const Options& request);
     void labEdit(bool dense, bool reset = false);
     void startEdit();
     void labPoll();
     void labSave(bool load);
     void labReport() const;
     void labOverlay();
+    void labShutter(int width, int height);
     struct Lab {
         int bridge = 0;
         bool fragmented = false, help = false, switchLevel = false, returning = false, walked = false;
-        double cpu{}, latency{};
+        double cpu{}, latency{}, motionMs{};
         Uint64 editStart{}, warmup{};
         std::future<prkos::paint::GrassObject> job;
         size_t active{};
@@ -154,6 +157,8 @@ private:
     prkos::paint::TerrainLayer terrainLayer;
     World world;
     std::optional<prkos::paint::VegetationScene> vegetation;
+    std::future<prkos::paint::VegetationScene> plantingJob;
+    prkos::input::ActionScript crawlerScript;
     std::unique_ptr<prkos::paint::VegetationRenderer> vegetationRenderer;
     prkos::platform::InputDevices inputDevices;
     arena::LevelArena levelArena; ///< The level's ground and where characters start.

@@ -195,7 +195,7 @@ static Json traits(const Species& s) {
 void save(const Species& s, const std::filesystem::path& path) {
     write(path, traits(s));
 }
-static std::vector<Blueprint> readGarden(const std::filesystem::path& path) {
+static std::vector<Blueprint> readGarden(const std::filesystem::path& path, std::vector<MeadowZone>& zones) {
     std::ifstream input(path);
     if (!input) {
         throw std::runtime_error("Cannot read garden " + path.string());
@@ -205,6 +205,29 @@ static std::vector<Blueprint> readGarden(const std::filesystem::path& path) {
     require(data.at("format") == "prkos.garden" && data.at("version") == 1 && names.is_array() &&
                 !names.empty() && names.size() <= 16,
             "garden");
+    if (data.contains("meadow")) {
+        const auto& rows = data.at("meadow");
+        require(rows.is_array() && !rows.empty() && rows.size() <= 256, "meadow zones");
+        for (const auto& row : rows) {
+            MeadowZone z{row.at("startM"), row.at("height"), row.at("density"),
+                         row.at("bloom"),  row.at("warmth"), row.at("weights").get<std::vector<double>>()};
+            require(zones.empty() ? z.start == 0 : z.start >= zones.back().start + .25, "meadow startM");
+            require(z.height >= 0 && z.height <= 1 && z.density >= 0 && z.density <= 1 && z.bloom >= 0 &&
+                        z.bloom <= 1 && std::abs(z.warmth) <= 1,
+                    "meadow controls");
+            require(z.weights.size() == names.size(), "meadow weights");
+            double total = 0;
+            for (double w : z.weights) {
+                require(w >= 0 && w <= 100, "meadow weight");
+                total += w;
+            }
+            require(total > 0, "meadow weight total");
+            for (auto& w : z.weights) {
+                w /= total;
+            }
+            zones.push_back(std::move(z));
+        }
+    }
     std::vector<Blueprint> result;
     std::set<std::string> seen;
     for (const auto& item : names) {
@@ -222,14 +245,14 @@ static std::vector<Blueprint> readGarden(const std::filesystem::path& path) {
     return result;
 }
 Garden loadGarden(const std::filesystem::path& path, std::span<const construction::Material> materials) {
+    Garden result;
     std::vector<Blueprint> recipes;
     if (path.filename().string().ends_with(".garden.json")) {
-        recipes = readGarden(path);
+        recipes = readGarden(path, result.meadow);
     } else {
         recipes.push_back(loadAssembly(path));
     }
     construction::Library shapes;
-    Garden result;
     for (auto& recipe : recipes) {
         shapes.validate(recipe.petals, materials);
         shapes.validate(recipe.leaves, materials);
