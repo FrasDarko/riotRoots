@@ -9,6 +9,7 @@
 #include "prkos/geometry/daylight.hpp"
 #include "prkos/geometry/shapes.hpp"
 
+#include <functional>
 #include <memory>
 
 namespace prkos::aether {
@@ -19,11 +20,33 @@ struct WorldFog {
     std::array<float, 3> colour{.51f, .58f, .655f};
     bool operator==(const WorldFog&) const = default;
 };
+/// How the painter clips the atmosphere. This never changes the transfer or simulation plan.
+enum class FogEdges { Low, Sdf, Native, Adaptive };
+/// Shared command-line key and human-readable label for one mode.
+struct FogEdgeChoice {
+    FogEdges mode;
+    const char* key;
+    const char* label;
+};
+inline constexpr std::array fogEdgeModes{FogEdgeChoice{FogEdges::Low, "low", "Low"},
+                                         FogEdgeChoice{FogEdges::Sdf, "sdf", "SDF"},
+                                         FogEdgeChoice{FogEdges::Native, "native", "Native"},
+                                         FogEdgeChoice{FogEdges::Adaptive, "adaptive", "Adaptive"}};
+/// Null for an invalid mode received from a tool.
+constexpr const FogEdgeChoice* fogEdgeChoice(FogEdges mode) {
+    for (const auto& choice : fogEdgeModes) {
+        if (choice.mode == mode) {
+            return &choice;
+        }
+    }
+    return nullptr;
+}
 /// Controls for Aether's target planner and light transfer on the play plane.
 struct WorldQuality {
     int profile = 1, step = 0, lightLimit = 128, outputWidth = 384, memoryMiB = 64;
     bool shadows = true, level = true, actors = true, vegetation = true, sun = true, reuse = true;
     prkos::aether::ShadowMethod method = prkos::aether::ShadowMethod::Rhrc;
+    FogEdges edges = FogEdges::Adaptive;
     float coverage = 1, thinKeep = .5f, sharpness = 6, sigmaPlane = 1.2f, scatter = 2;
     bool operator==(const WorldQuality&) const = default;
 };
@@ -38,6 +61,10 @@ struct WorldGeometry {
     std::span<const std::vector<Ring>> structures{};
     const geometry::Daylight* daylight{};
 };
+/// Visit half-open horizontal spans in contour compositing order (row, left, right, solid).
+/// Optical and display masks share the same clipping, winding and building cut rules.
+void projectSolids(const WorldGeometry& geometry, const GridMap& map,
+                   const std::function<void(int, int, int, bool)>& write);
 struct MaskSettings {
     bool level = true;       ///< Static optical shadows. Collision and front cover are independent.
     float opacity = 1;       ///< Zero disables optical shadows only.
