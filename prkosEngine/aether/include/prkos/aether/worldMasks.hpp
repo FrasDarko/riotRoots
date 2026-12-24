@@ -1,0 +1,64 @@
+/// @file
+/// @brief Projection of immutable geometry and moving silhouettes into a frame's optical masks.
+/// @code
+/// WorldMasks masks({ground.rock, ground.taken, ground.structures, daylight.get()});
+/// Obstacles inputs = masks.prepare(plan, frame, actors, settings);
+/// @endcode
+#pragma once
+#include "prkos/aether/gpuPlan.hpp"
+#include "prkos/geometry/daylight.hpp"
+#include "prkos/geometry/shapes.hpp"
+
+#include <memory>
+
+namespace prkos::aether {
+/// World-space atmosphere. Positive gradients increase density below the reference height.
+struct WorldFog {
+    float density{}, gradient{}, smoke = 1;
+    double referenceY{};
+    std::array<float, 3> colour{.51f, .58f, .655f};
+    bool operator==(const WorldFog&) const = default;
+};
+/// Controls for Aether's target planner and light transfer on the play plane.
+struct WorldQuality {
+    int profile = 1, step = 0, lightLimit = 128, outputWidth = 384, memoryMiB = 64;
+    bool shadows = true, level = true, actors = true, vegetation = true, sun = true, reuse = true;
+    prkos::aether::ShadowMethod method = prkos::aether::ShadowMethod::Rhrc;
+    float coverage = 1, thinKeep = .5f, sharpness = 6, sigmaPlane = 1.2f, scatter = 2;
+    bool operator==(const WorldQuality&) const = default;
+};
+/// World and tools use the same sizing rules, independent of the window resolution.
+TargetPlan worldTargets(const FrameContext& frame, const WorldQuality& quality);
+
+/// Borrowed for the lifetime of a world. Each solid uses even-odd fill. Subtract the cuts once,
+/// then union the structures (non-zero winding, including their openings).
+struct WorldGeometry {
+    std::span<const std::shared_ptr<const SolidRegion>> rock{};
+    std::span<const Ring> cuts{};
+    std::span<const std::vector<Ring>> structures{};
+    const geometry::Daylight* daylight{};
+};
+struct MaskSettings {
+    bool level = true;       ///< Static optical shadows. Collision and front cover are independent.
+    float opacity = 1;       ///< Zero disables optical shadows only.
+    WorldPoint towardsSun{}; ///< Projected direction. Zero disables the sun field.
+    Rgb sunlight{};
+    std::span<const WorldPoint> apertures{}; ///< Lamp openings in moving silhouettes only.
+};
+/// A world's static contours stay cached on a world-fixed lattice until the grid changes.
+/// All returned spans stay valid until the next call. The same masks feed both simulation and rendering.
+class WorldMasks {
+public:
+    explicit WorldMasks(WorldGeometry world = {}) : geometry(world) {}
+    Obstacles prepare(const TargetPlan& plan, std::uint64_t frame, std::span<const ObstacleShape> moving,
+                      const MaskSettings& settings = {});
+
+private:
+    WorldGeometry geometry;
+    GridMap map;
+    Grid<float> solid, light, collision, front, sky, daylight, sun;
+    void rasterise();
+    void stamp(const ObstacleShape& shape);
+    void castSun(WorldPoint direction);
+};
+} // namespace prkos::aether

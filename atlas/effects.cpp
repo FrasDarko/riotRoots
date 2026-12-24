@@ -22,6 +22,7 @@ unsigned long long number(Id id) {
 void Runtime::State::loadEffects() {
     if (!effects) {
         effects = std::make_unique<Preview>(assets);
+        effects->defaults(base.fog, base.quality, base.wind);
         auto it = std::ranges::find(effects->ids, "furnace-burst");
         if (it != effects->ids.end()) {
             definition = int(it - effects->ids.begin());
@@ -68,114 +69,19 @@ void Runtime::State::exercise(Id tick) {
     }
 }
 bool Runtime::State::prepareLighting(bool wait) {
-    if (lightingGpu) {
-        return lightingGpu->ready();
-    }
-    if (!warming.valid()) {
-        auto* device = SDL_GetGPURendererDevice(renderer);
-        if (!device) {
-            lightingError = "Aether needs the SDL GPU renderer.";
-            return false;
-        }
-        warming = std::async(std::launch::async, [device, shaders = assets / "shaders/aether"] {
-            return std::make_unique<prkos::render::AetherGpu>(device, shaders);
-        });
-    }
-    if (!wait && warming.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+    if (!air) {
         return false;
     }
-    lightingGpu = warming.get();
-    if (!lightingGpu->ready()) {
-        lightingError = lightingGpu->error();
-        return false;
-    }
-    return true;
+    const bool ready = air->warm(wait);
+    lightingError = air->last.error;
+    return ready;
 }
-void Runtime::State::drawFog(const fx::FrameProducts& products) {
+prkos::render::AdditionalEffects Runtime::State::advanceEffects(fx::FrameContext c, Id tick) {
     auto& pool = *effects;
-    const auto& plan = pool.targets();
-    const auto& q = pool.quality();
-    const auto size = plan.composite.map.size;
-    if (!prepareLighting()) {
-        return;
-    }
-    if (!densityTexture || densityTexture->w != size.width || densityTexture->h != size.height) {
-        densityTexture.reset(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET,
-                                               size.width, size.height));
-        if (!densityTexture ||
-            !SDL_SetTextureBlendMode(densityTexture.get(), SDL_BLENDMODE_BLEND_PREMULTIPLIED)) {
-            lightingError = SDL_GetError();
-            densityTexture.reset();
-            return;
-        }
-    }
-    auto* layer = static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(
-        SDL_GetTextureProperties(densityTexture.get()), SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER, nullptr));
-    if (!layer) {
-        lightingError = "No GPU texture for the Aether layer.";
-        return;
-    }
-    // The SDL pass below owns sprites and ribbons. Send their light and density to Aether once.
-    optical.frame = products.frame;
-    optical.visible = products.visible;
-    optical.simulated = products.simulated;
-    optical.sources = products.sources;
-    optical.splats = products.splats;
-    // Authored flashes and splats are HDR. Match their exposure to the SDR preview lamps.
-    constexpr float exposure = .02f;
-    for (auto& source : optical.sources) {
-        if (source.id > Preview::maxLights) {
-            source.intensity *= exposure;
-        }
-    }
-    for (auto& splat : optical.splats) {
-        splat.emission = splat.emission * exposure;
-        splat.density *= pool.fog().smoke;
-        splat.occlusion *= q.shadows ? q.coverage : 0;
-    }
-    prkos::render::AetherGpuOptions options;
-    options.readBack = false;
-    options.reuseLighting = q.reuse;
-    options.localLights = q.localLights;
-    options.display.target = layer;
-    options.display.deferWait = options.display.overlay = true;
-    options.smokeScale = .17f * pool.fog().smoke;
-    options.smokeCeiling = .53f * pool.fog().smoke;
-    const auto blockers = pool.blockers();
-    const prkos::render::AetherShadowBox box{pool.wall.centre, pool.wall.halfSize};
-    if (blockers.light.empty()) {
-        options.shadowBoxes = std::span<const prkos::render::AetherShadowBox>{};
-    } else if (!q.level && q.coverage == 1 && pool.obstacle) {
-        options.shadowBoxes = std::span(&box, 1);
-    }
-    auto result = lightingGpu->render(plan, optical, blockers, &pool.medium(), pool.lighting(), options);
-    if (!result.ok) {
-        lightingError = result.error;
-        return;
-    }
-    local = result.localLights;
-    reused = result.lightingReused;
-    pixelShadows = result.pixelShadows;
-    transferRan = result.reference.transferRan;
-    residentBytes = result.residentBytes;
-    lightingError.clear();
-    SDL_RenderTexture(renderer, densityTexture.get(), nullptr, nullptr);
-}
-void Runtime::State::compose(const Scene& scene, std::optional<prkos::collision::SolidQuery> solid) {
-    auto start = SDL_GetTicksNS();
-    const auto& camera = scene.camera;
-    const auto& view = scene.viewport;
-    const auto project = [&](prkos::WorldPoint p) { return camera.project(p, view); };
-    const double scale = camera.pixelsPerMeter(view);
-    fx::FrameContext c{};
-    c.frame = frame.key.frame;
     c.elapsedSeconds = dt;
     c.paused = dt == 0;
-    c.current = {camera, view};
-    c.output = {view.pixelWidth, view.pixelHeight};
-    auto& pool = *effects;
-    const auto& products =
-        pool.advance(c, int(controls.get(F::Budget)), recorder.live(), frame.revision, solid);
+    const auto& products = pool.advance(c, int(controls.get(F::Budget)), recorder.live(), frame.revision,
+                                        &air->inputs, &air->plan);
     auto sum = [](const auto& a) { return std::accumulate(a.begin(), a.end(), 0u); };
     frame.active = unsigned(pool.stats.particles);
     frame.born = sum(pool.stats.born);
@@ -185,68 +91,27 @@ void Runtime::State::compose(const Scene& scene, std::optional<prkos::collision:
     if (scenario && frame.requested >= 4) {
         SDL_Log(
             "ATLAS trace world=%llu frame=%llu tick=%llu request=%u granted=%u born=%u capacity=%u policy=%u",
-            number(frame.key.world), number(c.frame), number(scene.tick), frame.requested, frame.granted,
+            number(frame.key.world), number(c.frame), number(tick), frame.requested, frame.granted,
             frame.born, frame.rejected, frame.requested - frame.granted);
     }
-    SDL_BlendMode blend{};
-    SDL_GetRenderDrawBlendMode(renderer, &blend);
-    Uint8 r{}, g{}, b{}, a{};
-    SDL_GetRenderDrawColor(renderer, &r, &g, &b, &a);
-    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    local = reused = pixelShadows = transferRan = false;
-    if (pool.hasFog() && !pool.solo) {
-        drawFog(products);
+    prkos::render::AdditionalEffects extra{&products, &pool.medium(), bool(stress.saved), {}};
+    if (const auto* item = pool.find(pool.solo)) {
+        extra.solo = item->serial;
     }
     for (const auto& sprite : products.sprites) {
         auto serial = std::uint32_t(sprite.sortKey >> 40);
         auto owner =
             std::ranges::find_if(pool.items, [&](auto& i) { return i.handle && i.serial == serial; });
-        const auto p = project(sprite.position);
-        const auto w = float(sprite.size.x * scale), h = float(sprite.size.y * scale);
-        SDL_FRect rect{float(p.x) - w * float(sprite.anchor.x), float(p.y) - h * float(sprite.anchor.y), w,
-                       h};
         if (owner != pool.items.end()) {
             owner->left = std::min(owner->left, sprite.position.x - sprite.size.x * .5);
             owner->top = std::min(owner->top, sprite.position.y - sprite.size.y * .5);
             owner->right = std::max(owner->right, sprite.position.x + sprite.size.x * .5);
             owner->bottom = std::max(owner->bottom, sprite.position.y + sprite.size.y * .5);
         }
-        if ((pool.solo && (owner == pool.items.end() || pool.solo != owner->handle)) || rect.x + w < 0 ||
-            rect.y + h < 0 || rect.x > float(view.pixelWidth) || rect.y > float(view.pixelHeight)) {
+        if ((extra.solo && *extra.solo != serial) ||
+            !products.visible.expanded(std::max(sprite.size.x, sprite.size.y) * .5)
+                 .contains(sprite.position.x, sprite.position.y)) {
             continue;
-        }
-        SDL_Texture* image = nullptr;
-        SDL_FRect src{};
-        if (sprite.texture >= 0) {
-            auto& texture = sprite.effect->textures[size_t(sprite.texture)];
-            auto [it, load] = textures.try_emplace(texture.path);
-            if (load && texture.path.starts_with("effects/") &&
-                texture.path.find("..") == std::string::npos) {
-                prkos::platform::SdlOwner<SDL_Surface, SDL_DestroySurface> surface(
-                    SDL_LoadPNG((assets / texture.path).string().c_str()));
-                if (surface) {
-                    it->second.reset(SDL_CreateTextureFromSurface(renderer, surface.get()));
-                }
-            }
-            image = it->second.get();
-            if (image) {
-                auto uv = fx::frameRect(texture, sprite.frame.a, {image->w, image->h});
-                float iw = float(image->w), ih = float(image->h);
-                src = {uv.u0 * iw, uv.v0 * ih, (uv.u1 - uv.u0) * iw, (uv.v1 - uv.v0) * ih};
-            }
-        }
-        auto colour = sprite.colour;
-        if (image) {
-            const bool add = sprite.blend == fx::Blend::Additive;
-            SDL_SetTextureBlendMode(image, add ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND);
-            SDL_SetTextureColorModFloat(image, colour.r, colour.g, colour.b);
-            SDL_SetTextureAlphaModFloat(image, add ? 1 : colour.a);
-            SDL_RenderTextureRotated(renderer, image, &src, &rect, double(sprite.rotationRad) * 57.29578,
-                                     nullptr, SDL_FLIP_NONE);
-        } else {
-            SDL_SetRenderDrawColorFloat(renderer, colour.r, colour.g, colour.b,
-                                        sprite.blend == fx::Blend::Additive ? 1 : colour.a);
-            SDL_RenderFillRect(renderer, &rect);
         }
         ++frame.visible;
         if (owner != pool.items.end()) {
@@ -255,29 +120,11 @@ void Runtime::State::compose(const Scene& scene, std::optional<prkos::collision:
     }
     pool.segments = 0;
     for (const auto& ribbon : products.ribbons) {
-        if (pool.solo && pool.find(pool.solo)->serial != ribbon.serial) {
-            continue;
-        }
-        SDL_SetRenderDrawColorFloat(renderer, ribbon.colour.r, ribbon.colour.g, ribbon.colour.b, 1);
-        for (size_t j = 1; j < ribbon.points.size(); ++j) {
-            auto p = project(ribbon.points[j - 1]), q = project(ribbon.points[j]);
-            SDL_RenderLine(renderer, float(p.x), float(p.y), float(q.x), float(q.y));
-            ++pool.segments;
+        if ((!extra.solo || *extra.solo == ribbon.serial) && !ribbon.points.empty()) {
+            pool.segments += int(ribbon.points.size() - 1);
         }
     }
-    if (pool.obstacle) {
-        auto p = project(pool.wall.centre);
-        auto half = pool.wall.halfSize;
-        SDL_FRect rect{float(p.x - half.x * scale), float(p.y - half.y * scale), float(half.x * 2 * scale),
-                       float(half.y * 2 * scale)};
-        SDL_SetRenderDrawColor(renderer, 41, 57, 79, 255);
-        SDL_RenderFillRect(renderer, &rect);
-        SDL_SetRenderDrawColor(renderer, 116, 169, 210, 255);
-        SDL_RenderRect(renderer, &rect);
-    }
-    SDL_SetRenderDrawColor(renderer, r, g, b, a);
-    SDL_SetRenderDrawBlendMode(renderer, blend);
-    frame.effects = double(SDL_GetTicksNS() - start) * 1e-6;
+    return extra;
 }
 void Runtime::State::debugDraw(const Scene& scene) {
     auto& cam = scene.camera;
@@ -288,6 +135,13 @@ void Runtime::State::debugDraw(const Scene& scene) {
         return ImVec2{float(p.x * view.windowWidth / view.pixelWidth),
                       float(p.y * view.windowHeight / view.pixelHeight)};
     };
+    if (effects && effects->obstacle) {
+        const auto& w = effects->wall;
+        const auto a = project(w.centre.x - w.halfSize.x, w.centre.y - w.halfSize.y);
+        const auto b = project(w.centre.x + w.halfSize.x, w.centre.y + w.halfSize.y);
+        list->AddRectFilled(a, b, IM_COL32(41, 57, 79, 255));
+        list->AddRect(a, b, IM_COL32(116, 169, 210, 255));
+    }
     if (controls.get(F::LockView)) {
         if (!reference) {
             heldView = liveView;
@@ -495,7 +349,7 @@ void Runtime::State::aether() {
         ui::EndDisabled();
 #endif
         ui::TextDisabled("GPU simulation unavailable");
-        ui::TextWrapped("Aether runs fog and light transfer on the GPU. SDL draws sprites and ribbons.");
+        ui::TextWrapped("One GPU pass sequence combines the world lights, fog, sprites and ribbons.");
         ui::EndTabItem();
     }
     if (ui::BeginTabItem("Stress")) {
@@ -506,7 +360,7 @@ void Runtime::State::aether() {
 }
 void Runtime::State::qualityPanel() {
     auto q = effects->quality();
-    const auto& plan = effects->targets();
+    const auto& plan = air ? air->plan : effects->targets();
     constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
     section("Aether  /  light transfer");
     bool changed = ui::Checkbox("Shadows", &q.shadows);
@@ -520,14 +374,21 @@ void Runtime::State::qualityPanel() {
     ui::EndDisabled();
     changed |= ui::SliderFloat("Sigma plane", &q.sigmaPlane, 0, 10, "%.2f", clamp);
     changed |= ui::SliderFloat("Scatter gain", &q.scatter, 0, 10, "%.2f", clamp);
-    int method = q.localLights ? 1 : 0;
-    if (ui::Combo("Method", &method, "R-HRC\0Local / auto\0")) {
-        q.localLights = method == 1;
-        changed = true;
+    if (ui::BeginCombo("Method", fx::shadowChoice(q.method)->label)) {
+        for (const auto& choice : fx::shadowMethods) {
+            if (ui::Selectable(choice.label, q.method == choice.method)) {
+                q.method = choice.method;
+                changed = true;
+            }
+        }
+        ui::EndCombo();
     }
-    if (q.localLights) {
-        ui::TextWrapped("Up to four disc lights. Other sources use R-HRC.");
+    if (q.method != fx::ShadowMethod::Rhrc) {
+        ui::TextWrapped("Local rays support four discs. Other scenes use R-HRC.");
     }
+    changed |= ui::Checkbox("Animated casters", &q.actors);
+    changed |= ui::Checkbox("Vegetation", &q.vegetation);
+    changed |= ui::Checkbox("Sun and moon", &q.sun);
     changed |= ui::Checkbox("Reuse unchanged lighting", &q.reuse);
     section("Quality  /  Aether planner");
     changed |= ui::Combo("Profile", &q.profile, "Low\0Medium\0High\0Ultra\0");
@@ -547,14 +408,14 @@ void Runtime::State::qualityPanel() {
             ui::EndCombo();
         }
     };
-    constexpr int grids[]{64, 96, 128, 192, 256, 384, 512}, widths[]{128, 192, 256, 384, 512, 768},
-        budgets[]{8, 16, 32, 64, 128, 256};
+    constexpr int grids[]{64, 96, 128, 160, 192, 256, 384, 512},
+        widths[]{128, 192, 256, 320, 384, 448, 512, 640, 768}, budgets[]{8, 16, 32, 64, 128, 256};
     limit("Light grid cap", q.lightLimit, grids, "cells");
     limit("Fog resolution", q.outputWidth, widths, "px");
     limit("Memory budget", q.memoryMiB, budgets, "MiB");
     ui::PopItemWidth();
     if (ui::Button("Reset quality")) {
-        q = {};
+        q = base.quality;
         changed = true;
     }
     if (changed) {
@@ -563,29 +424,34 @@ void Runtime::State::qualityPanel() {
         message = reason(controls.post(cmd));
     }
     section("Current frame");
-    if (warming.valid()) {
+    if (air && air->warming()) {
         ui::TextDisabled("Preparing Aether GPU...");
     } else if (!lightingError.empty()) {
         ui::TextWrapped("%s", lightingError.c_str());
-    } else if (effects->solo || !effects->hasFog()) {
+    } else if (effects->solo || !air || !plan.composite.used()) {
         ui::TextWrapped("%s", effects->solo ? "Solo hides the fog."
                                             : "Raise Density in Fog & lights to see shadows.");
     } else if (!plan.transferOn) {
         ui::TextWrapped("%s", plan.transferOff.c_str());
-    } else if (transferRan) {
+    } else if (air->last.reference.transferRan) {
+        const auto& result = air->last;
         ui::TextColored(mint, "%s  /  %d x %d%s",
-                        pixelShadows ? "Local per pixel"
-                        : local      ? "Local"
-                                     : "R-HRC",
-                        plan.light.map.size.width, plan.light.map.size.height, reused ? "  reused" : "");
+                        result.pixelShadows ? "Local per pixel" : fx::shadowChoice(result.shadows)->label,
+                        plan.light.map.size.width, plan.light.map.size.height,
+                        result.lightingReused ? "  reused" : "");
+        if (result.fallback) {
+            ui::TextColored(amber, "Fallback for unsupported lights or emissions");
+        }
     } else {
-        ui::TextDisabled("Ambient fog. Add a light.");
+        ui::TextDisabled("No local transfer this frame");
     }
-    if (plan.composite.used()) {
+    if (air && plan.composite.used()) {
+        ui::Text("World lights %zu   Animated capsules %zu", air->lights, air->casters);
+        ui::Text("Vegetation groups %zu", air->plantCasters);
         ui::Text("Density %d x %d   Flow %d x %d", plan.simulation.mediumDensity.width,
                  plan.simulation.mediumDensity.height, plan.simulation.mediumVelocity.width,
                  plan.simulation.mediumVelocity.height);
-        ui::Text("GPU %.1f MiB   FX %.2f ms CPU", double(residentBytes) / 1048576, frame.effects);
+        ui::Text("GPU %.1f MiB   FX %.2f ms CPU", double(air->last.residentBytes) / 1048576, frame.effects);
         if (!plan.limitedBy.empty()) {
             ui::TextWrapped("%s", plan.limitedBy.c_str());
         }
@@ -597,7 +463,7 @@ void Runtime::State::setLight(int index, PointLight light) {
     message = reason(controls.post(cmd));
 }
 void Runtime::State::environment() {
-    if (warming.valid()) {
+    if (air && air->warming()) {
         ui::TextDisabled("Preparing Aether GPU...");
     } else if (!lightingError.empty()) {
         ui::TextWrapped("%s", lightingError.c_str());
@@ -634,7 +500,7 @@ void Runtime::State::environment() {
     changed |= ui::ColorEdit3("Fog colour", fog.colour.data(), colourFlags);
     ui::SameLine();
     if (ui::SmallButton("Reset fog")) {
-        fog = {};
+        fog = base.fog;
         changed = true;
     }
     if (changed) {
@@ -975,7 +841,7 @@ void Runtime::State::advanceStress() {
     auto& run = stress;
     if (!run.stage) {
         if (!prepareLighting()) {
-            if (!warming.valid()) {
+            if (!(air && air->warming())) {
                 stopStress("Aether GPU unavailable");
             }
             return;
@@ -995,6 +861,10 @@ void Runtime::State::advanceStress() {
         }
         if (last.ms > 250 || last.rejected || effects->stats.capacityOverflows ||
             beginNs - run.started > 15000000000ull) {
+            SDL_Log("ATLAS stress limit frame=%llu elapsed=%.3f work=%.2f sim=%.2f prepare=%.2f effects=%.2f "
+                    "render=%.2f present=%.2f rejected=%u overflows=%d",
+                    number(last.key.frame), run.elapsed, last.ms, last.simulation, last.prepare, last.effects,
+                    last.render, last.present, last.rejected, int(effects->stats.capacityOverflows));
             stopStress("Safety stop");
             return;
         }

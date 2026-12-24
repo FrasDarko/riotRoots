@@ -546,7 +546,12 @@ ReferenceFrame renderReference(const TargetPlan& plan, const FrameProducts& prod
             const Rgb l = frame.transferRan ? upsampleLight(light, transfer.coverage, transfer.map, p,
                                                             lightCoverageAt(obstacles, p), settings.edges)
                                             : Rgb{};
-            film.at(i, j) = asPaint(fogFilm(settings.look, rho, front.at(i, j), l), settings.look.bloomScale);
+            auto look = settings.look;
+            if (!obstacles.sky.empty()) {
+                look.ambient = look.ambient * obstacles.sky.sample(p);
+            }
+            const auto sun = obstacles.sunlight * obstacles.sun.sample(p);
+            film.at(i, j) = asPaint(fogFilm(look, rho, front.at(i, j), l + sun), look.bloomScale);
         }
     }
 

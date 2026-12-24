@@ -20,7 +20,7 @@ prkos_engine_module(render
 #   in (both with the noises of spaceNoise.glsl).
 #
 #   Aether's passes (prkosEngine/aether/shaders, with aetherRandom.glsl and rhrc.glsl) go to <output>/aether/
-#   when the aether module is in the build; nothing runs them yet (see prkosEngine/aether/README.md).
+#   for the game and effect workbench (see prkosEngine/aether/README.md).
 #
 #   Example:
 #       prkos_compile_shaders(game_shaders "${CMAKE_BINARY_DIR}/bin/assets/shaders")

@@ -436,7 +436,7 @@ struct PainterlyRenderer::Impl {
     /// The capsules of modelsCasting (as many as Lattice::casters and Lattice::capsules let in), for each
     /// of them the sphere round its capsules, where they lie in `capsules` and the box around it as drawn,
     /// and for each of modelsShown its index among them or -1.
-    std::vector<Capsule> capsules;
+    std::vector<Capsule> capsules, optical;
     struct Shadower {
         std::array<double, 3> centre{};
         double radius{};
@@ -1934,6 +1934,32 @@ PainterlyRenderer::PainterlyRenderer(SDL_GPUDevice* device, SDL_Renderer* render
                                      const std::filesystem::path& assets)
     : impl(std::make_unique<Impl>(device, renderer, assets)) {}
 PainterlyRenderer::~PainterlyRenderer() = default;
+void PainterlyRenderer::opticalCasters(std::span<const ModelInstance> models, const Bounds& area, double rise,
+                                       std::vector<aether::ObstacleShape>& out) {
+    if (!impl->modelPass) {
+        return;
+    }
+    const auto project = [rise](const std::array<double, 3>& p) {
+        return WorldPoint{p[0], p[1] - rise * p[2]};
+    };
+    for (const auto& model : models) {
+        const auto bounds = impl->modelPass->reach(model, rise);
+        if (!bounds || bounds->left > area.right || bounds->right < area.left || bounds->top > area.bottom ||
+            bounds->bottom < area.top) {
+            continue;
+        }
+        impl->optical.clear();
+        impl->modelPass->capsules(model, impl->optical);
+        for (const auto& c : impl->optical) {
+            out.push_back({.kind = aether::ObstacleKind::Segment,
+                           .centre = project(c.a),
+                           .to = project(c.b),
+                           .radius = c.radius,
+                           .collides = false});
+        }
+    }
+}
+
 void PainterlyRenderer::compositeCached() {
     requireGpu(SDL_RenderTexture(impl->renderer, impl->canvas.get(), nullptr, nullptr),
                "Composite painterly canvas");
@@ -2003,8 +2029,8 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
     }
     const auto any = [](const auto& triangles) { return triangles && !triangles->empty(); };
     const bool buildings = any(level.buildings) || any(level.buildingsBehind);
-    if (level.rock.empty() && !buildings && !level.behindModels && !level.beforeFrontGrass && !level.grass &&
-        impl->modelsShown.empty()) {
+    if (level.rock.empty() && !buildings && !level.behindModels && !level.beforeFrontGrass &&
+        !level.atmosphere && !level.grass && impl->modelsShown.empty()) {
         stats.targetBytes = impl->targetBytes();
         return stats;
     }
@@ -2066,21 +2092,23 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
         first = false;
     }
     drawBuildings(impl->buildingsSet);
-    auto flowers = [&](SDL_GPUTexture* image) {
+    auto overlay = [&](SDL_GPUTexture* image, float brightness, bool scaled = false) {
         if (!image) {
             return;
         }
         auto* pass = impl->beginPass(cmd, first);
         SDL_BindGPUGraphicsPipeline(pass, impl->underlay.get());
-        SDL_GPUTextureSamplerBinding source{image, impl->nearestSampler.get()};
+        SDL_GPUTextureSamplerBinding source{image,
+                                            scaled ? impl->rockSampler.get() : impl->nearestSampler.get()};
         SDL_BindGPUFragmentSamplers(pass, 0, &source, 1);
-        const std::array<float, 4> lightScale{level.layerLight};
+        const std::array<float, 4> lightScale{brightness, scaled ? 1.f / viewport.pixelWidth : 0.f,
+                                              scaled ? 1.f / viewport.pixelHeight : 0.f};
         SDL_PushGPUFragmentUniformData(cmd, 0, lightScale.data(), sizeof(lightScale));
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
         SDL_EndGPURenderPass(pass);
         first = false;
     };
-    flowers(underlay);
+    overlay(underlay, level.layerLight);
     auto grass = [&](bool front) {
         if (!level.grass) {
             return;
@@ -2122,7 +2150,8 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
         SDL_EndGPURenderPass(pass);
         first = false;
     }
-    flowers(frontFlowers);
+    overlay(level.atmosphere, 1, true);
+    overlay(frontFlowers, level.layerLight);
     grass(true);
     impl->submit(cmd, synchronize, start, stats);
     return stats;

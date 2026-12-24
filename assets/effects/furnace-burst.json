@@ -63,7 +63,7 @@
     }
   ],
   "lights": [
-    {"id": "flash", "radius": 0.35, "colour": [1, 0.62, 0.3], "intensity": {"param": "power", "scale": 60},
+    {"id": "flash", "alsoIn3D": true, "radius": 0.35, "colour": [1, 0.62, 0.3], "intensity": {"param": "power", "scale": 60},
      "overTime": [[0, 1], [0.3, 0.6], [1, 0]], "duration": 0.6}
   ],
   "medium": [

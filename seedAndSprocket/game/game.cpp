@@ -201,6 +201,12 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
       painter(requireGpu(graphics), graphics.renderer(), prkos::platform::assetRoot()),
       terrainLayer(requireGpu(graphics), prkos::platform::assetRoot()),
       world(prepared ? std::move(*prepared) : World(levelToLoad(requested))),
+      air(requireGpu(graphics), prkos::platform::assetRoot(),
+          {world.ground().rock, world.ground().taken, world.ground().structures, world.daylight().get()}),
+      effects(prkos::platform::assetRoot()),
+      particles(
+          effects,
+          {.stepSeconds = stepSeconds, .maxSteps = 8, .particleCapacity = 4096, .instanceCapacity = 128}),
       levelArena(world.ground(), world.bounds(), startOf(requested)),
       seedKinds(play::loadSeedKinds(prkos::platform::assetRoot() / "seeds" / "kinds.json", behaviours)),
       session(levelArena.arena(), tuning, seedKinds, behaviours, setupOf(requested)),
@@ -208,15 +214,24 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
       pods(&painter), cast(wardrobe, machines, pods), scripted(session.actions().set),
       shadowSteps({.pixels = requested.features.shadowSteps ? requested.shadowStepPixels : 0,
                    .depth = prkos::terrainUnitsPerMetre}),
-      quality(options)
+      quality(options, options.fog ? *options.fog > 0
+                                   : world.atmosphere().density > 0 || world.atmosphere().gradient != 0)
 #ifdef PRKOS_ATLAS
       ,
       diagnostics(window.handle(), graphics.renderer(), prkos::platform::assetRoot(),
-                  1000. / options.targetFps.value_or(60), options.atlasMode, levelToLoad(requested))
+                  1000. / options.targetFps.value_or(60), options.atlasMode, levelToLoad(requested), &air)
 #endif
 {
     SDL_Log("Arena of %d x %d cells ready in %.1f ms, %.2f MiB", levelArena.columns(), levelArena.rows(),
             levelArena.buildMs(), static_cast<double>(levelArena.bytes()) / (1024 * 1024));
+
+    if (options.aether) {
+        effects.stageFolder(prkos::platform::assetRoot() / "effects");
+        effects.commit();
+        if (options.fog.value_or(world.atmosphere().density) > 0 || world.atmosphere().gradient) {
+            air.warm(false);
+        }
+    }
 
     // Prepare static vegetation alongside the skins. No GPU objects leave the main thread.
     const auto startPlants = SDL_GetTicksNS();
@@ -416,10 +431,12 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
         day.emplace(options.daySeconds.value_or(0), options.dayStart);
     }
     if (options.lamps) {
-        lanterns.emplace(levelArena, session.batterCount() > 0
-                                         ? levelArena.toMetres(session.batter(0).drawnPosition)
-                                         : levelArena.toMetres({session.crawler(0).drawnPose().position.x,
-                                                                session.crawler(0).drawnPose().position.y}));
+        lanterns.emplace(levelArena,
+                         session.batterCount() > 0
+                             ? levelArena.toMetres(session.batter(0).drawnPosition)
+                             : levelArena.toMetres({session.crawler(0).drawnPose().position.x,
+                                                    session.crawler(0).drawnPose().position.y}),
+                         world.atmosphere().lamps);
     }
     if (const auto& terrain = world.terrain()) {
         // the layer keeps the terrain alive through an aliasing pointer to its scene
@@ -521,7 +538,6 @@ int Game::runWorld() {
         const auto viewport = window.viewport();
         SDL_Log("Probe viewport %dx%d", viewport.pixelWidth, viewport.pixelHeight);
     }
-    size_t frameId = 0;
     // A timed replay starts at the same simulation step on every adapter. Keep the
     // pose fixed while pipelines compile, tiles settle and the device warms up.
     if (!options.probe.empty() && SDL_getenv("PRKOS_PROBE_WARMUP")) {
@@ -906,6 +922,7 @@ void Game::runSession(double frameSeconds) {
     }
     session.step(frameSeconds,
                  std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
+    playEffects();
     if (vegetation && !vegetation->patches.empty()) {
         std::array<prkos::paint::GrassContact, prkos::paint::GrassMotion::actors> feet{};
         size_t used = 0;
@@ -1086,12 +1103,9 @@ bool Game::draw(double alpha) {
         lanterns->gather(session, lanternCarrier(), cast, levelArena.originM(), look.perspective.rise,
                          view.center, look.lamps);
     }
-#ifdef PRKOS_ATLAS
     if (!lanterns) {
         look.lamps.clear();
     }
-    diagnostics.addLights(look.lamps);
-#endif
     prkos::paint::Backdrop level{.rock = terrainLayer.quads(), .daylight = world.daylight()};
     world.buildings().show(level);
     prkos::paint::GrassPass grass;
@@ -1153,6 +1167,7 @@ bool Game::draw(double alpha) {
     if (measureGrass) {
         lab.cpu = (SDL_GetTicksNS() - grassBegin) * 1e-6;
     }
+    level.atmosphere = drawEffects(view, viewport, level.grass);
     drawn = painter.draw(view, viewport, look, options.synchronize, level, cast.instances());
     if (measureGrass) {
         grassBegin = SDL_GetTicksNS();
@@ -1169,7 +1184,8 @@ bool Game::draw(double alpha) {
     if (measureGrass) {
         lab.cpu += drawn.grassMs + (SDL_GetTicksNS() - grassBegin) * 1e-6;
     }
-    Lanterns::drawGlows(renderer, view, viewport, look.lamps);
+    Lanterns::drawGlows(renderer, view, viewport, look.lamps,
+                        level.atmosphere && air.last.reference.transferRan);
     if (options.grassMode == "reveal")
         labShutter(viewport.pixelWidth, viewport.pixelHeight);
 
@@ -1183,11 +1199,7 @@ bool Game::draw(double alpha) {
                           vegetation ? int(vegetation->field.flowerCount) : 0,
                           vegetation ? int(vegetation->field.cells.size()) : 0, look.nearBuildings,
                           options.features.quality && (options.frames == 0 || options.targetFps),
-                          bool(vegetation), session.fixedSteps()},
-                         [this](double x, double y) {
-                             const auto p = levelArena.toUnits({x, y});
-                             return levelArena.solid(p.x, p.y);
-                         });
+                          bool(vegetation), session.fixedSteps()});
         look.inspect = nullptr;
         look.occlusion = normalMode;
         if (vegetation) {

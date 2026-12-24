@@ -16,10 +16,14 @@ int stepOf(Detail detail) {
 Detail detailOf(int step) {
     return Detail(int(Detail::Full) - step);
 }
-constexpr std::size_t shadowSetting = 0, rockSetting = 1;
+constexpr std::size_t shadowSetting = 0, rockSetting = 1, airSetting = 2;
+const char* description(std::size_t setting, int step) {
+    constexpr std::array steps{"0", "1", "2", "3", "4", "5", "6"};
+    return setting == airSetting ? steps.at(std::size_t(step)) : prkos::paint::detailName(detailOf(step));
+}
 } // namespace
 
-Quality::Quality(const Options& options)
+Quality::Quality(const Options& options, bool atmosphere)
     : governs(options.features.quality && (options.frames == 0 || options.targetFps)),
       governor({.targetMs = 1000 / options.targetFps.value_or(60)},
                {{.name = "shadows",
@@ -29,7 +33,11 @@ Quality::Quality(const Options& options)
                 {.name = "rock",
                  .answers = prkos::sokrat::Strain::Picture,
                  .best = stepOf(options.detail),
-                 .least = std::max(stepOf(options.detail), stepOf(options.leastDetail))}}) {}
+                 .least = std::max(stepOf(options.detail), stepOf(options.leastDetail))},
+                {.name = "aether",
+                 .answers = prkos::sokrat::Strain::Picture,
+                 .best = 0,
+                 .least = options.aether && atmosphere ? prkos::aether::qualitySteps - 1 : 0}}) {}
 
 bool Quality::follow(const prkos::sokrat::QualityFrame& frame) {
     if (!governs) {
@@ -38,8 +46,8 @@ bool Quality::follow(const prkos::sokrat::QualityFrame& frame) {
     const QualityDecision* decision = governor.follow(frame);
     if (const auto* known = governor.outcome()) {
         SDL_Log("Quality, %s %s: 95 of 100 frames within %.1f ms, %.1f before",
-                governor.settings()[known->setting].name.c_str(),
-                prkos::paint::detailName(detailOf(known->to)), known->afterMs, known->beforeMs);
+                governor.settings()[known->setting].name.c_str(), description(known->setting, known->to),
+                known->afterMs, known->beforeMs);
     }
     if (!decision) {
         return false;
@@ -50,9 +58,8 @@ bool Quality::follow(const prkos::sokrat::QualityFrame& frame) {
 #endif
     SDL_Log("Quality, %s %s -> %s after %.1f s (%s): 95 of 100 frames within %.1f ms, expected %s%.1f",
             governor.settings()[decision->setting].name.c_str(),
-            prkos::paint::detailName(detailOf(decision->from)),
-            prkos::paint::detailName(detailOf(decision->to)), decision->atSeconds,
-            prkos::sokrat::reasonName(decision->reason), decision->beforeMs,
+            description(decision->setting, decision->from), description(decision->setting, decision->to),
+            decision->atSeconds, prkos::sokrat::reasonName(decision->reason), decision->beforeMs,
             decision->expectedMs > 0 ? "" : "less than ",
             decision->expectedMs > 0 ? decision->expectedMs : decision->beforeMs);
     return true;
@@ -64,12 +71,14 @@ Detail Quality::rock() const {
 Detail Quality::shadows() const {
     return detailOf(governor.value(shadowSetting));
 }
+int Quality::aetherStep() const {
+    return governor.value(airSetting);
+}
 std::string Quality::lowered() const {
     std::string text;
     for (std::size_t i = 0; i < governor.settings().size(); ++i) {
         if (governor.value(i) > governor.settings()[i].best) {
-            text += "  " + governor.settings()[i].name + " " +
-                    prkos::paint::detailName(detailOf(governor.value(i)));
+            text += "  " + governor.settings()[i].name + " " + description(i, governor.value(i));
         }
     }
     return text;

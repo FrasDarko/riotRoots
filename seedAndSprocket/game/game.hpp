@@ -32,6 +32,7 @@
 #include "prkos/platform/graphicsDevice.hpp"
 #include "prkos/platform/inputDevices.hpp"
 #include "prkos/platform/window.hpp"
+#include "prkos/render/atmosphere.hpp"
 #include "prkos/render/terrainLayer.hpp"
 #include "prkos/runtime/vegetationScene.hpp"
 #include "prkos/sokrat/lightSteps.hpp"
@@ -157,6 +158,17 @@ private:
     prkos::paint::PainterlyRenderer painter;
     prkos::paint::TerrainLayer terrainLayer;
     World world;
+    prkos::render::Atmosphere air;
+    prkos::aether::EffectLibrary effects;
+    prkos::aether::EffectSystem particles;
+    prkos::aether::ViewState previousFxView{};
+    double effectsTime{};
+    size_t frameId{}; ///< Shared with the recorder even when Aether skipped earlier frames.
+    bool previousFx{};
+    bool queuedFx{}, reportedFx{}, failedFx{};
+    void playEffects();
+    SDL_GPUTexture* drawEffects(const prkos::Camera& view, const prkos::Viewport& viewport,
+                                const prkos::paint::GrassPass* grass);
     std::optional<prkos::paint::VegetationScene> vegetation;
     std::future<prkos::paint::VegetationScene> plantingJob;
     prkos::input::ActionScript crawlerScript;

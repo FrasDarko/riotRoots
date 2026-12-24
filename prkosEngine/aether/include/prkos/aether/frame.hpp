@@ -76,7 +76,8 @@ struct LightSource {
     /// Radius of the housing around a directional source. The masks are cleared only inside it, so it must
     /// cover the lamp's own body: a body drawn beyond it closes the opening.
     double housingM = .12;
-    bool opaque = false; ///< The emitting surface blocks light that arrives from elsewhere.
+    bool alsoIn3D = false; ///< Also offer this effect source to the scene material renderer.
+    bool opaque = false;   ///< The emitting surface blocks light that arrives from elsewhere.
 };
 
 /// @brief A simple shape that blocks light, collides, or hides the medium.
@@ -110,6 +111,9 @@ struct Obstacles {
     CoverageMask light;           ///< C: blocks light in the plane.
     CoverageMask collision;       ///< Particles and the medium do not enter it.
     CoverageMask front;           ///< M_front: stands in front of the medium for the camera.
+    CoverageMask sky{};           ///< Fraction of ambient sky light in the medium. Empty means open sky.
+    CoverageMask sun{};           ///< Visibility of the common parallel light on the play plane.
+    Rgb sunlight{};               ///< Radiance of the sun or moon before occlusion.
     std::uint64_t validFrame = 0; ///< The frame the masks were made for; older ones are used and reported.
 };
 

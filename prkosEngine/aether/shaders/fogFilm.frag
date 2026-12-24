@@ -15,6 +15,8 @@ layout(set = 2, binding = 2) uniform sampler2D light;     // RGB: received light
 layout(set = 2, binding = 3) uniform sampler2D coverage;  // R: coverage as the transfer saw it
 layout(set = 2, binding = 4) uniform sampler2D lightMask; // R: the caller's light mask (borrowed)
 layout(set = 2, binding = 5) uniform sampler2D frontMask; // R: what stands in front of the medium (borrowed)
+layout(set = 2, binding = 6) uniform sampler2D skyMask;
+layout(set = 2, binding = 7) uniform sampler2D sunMask;
 struct Disc {
     vec4 place; // world centre and radius
     vec4 power; // RGB intensity divided by 2 pi
@@ -29,6 +31,9 @@ layout(set = 3, binding = 0, std140) uniform Look {
     vec4 transferArea; // left, top, width, height
     vec4 lightMaskArea;
     vec4 frontMaskArea;
+    vec4 skyArea;
+    vec4 sunArea;
+    vec4 sunlight;
     vec4 view;         // sigmaView, depth D, scatter gain, sharpness of the edge weights
     vec4 ambient;      // rgb, output pixel width in metres
     vec4 scatter;      // rgb: scatter colour, extinction per metre
@@ -130,5 +135,7 @@ void main() {
     }
     const float tView = exp(-view.x * rho * view.y);
     const float a = (1.0 - tView) * (1.0 - front);
-    film = vec4((ambient.rgb + scatter.rgb * view.z * max(l, vec3(0))) * a, a);
+    float sky = skyArea.z > 0.0 ? sampleOr0(skyMask, skyArea, p) : 1.0;
+    l += sunlight.rgb * sampleOr0(sunMask, sunArea, p);
+    film = vec4((ambient.rgb * sky + scatter.rgb * view.z * max(l, vec3(0))) * a, a);
 }

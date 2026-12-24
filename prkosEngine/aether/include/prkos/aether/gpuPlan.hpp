@@ -48,9 +48,44 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace prkos::aether {
+/// Requested strategy for shadows in the medium. Auto chooses a supported method per frame.
+/// The engine owns capability checks. A content or UI choice never discards incompatible sources.
+enum class ShadowMethod { Automatic, Rhrc, Local };
+struct ShadowChoice {
+    ShadowMethod method;
+    const char* key;
+    const char* label;
+};
+inline constexpr std::array shadowMethods{ShadowChoice{ShadowMethod::Automatic, "auto", "Automatic"},
+                                          ShadowChoice{ShadowMethod::Rhrc, "rhrc", "R-HRC"},
+                                          ShadowChoice{ShadowMethod::Local, "local", "Local rays"}};
+constexpr const ShadowChoice* shadowChoice(ShadowMethod method) {
+    for (const auto& choice : shadowMethods) {
+        if (choice.method == method) {
+            return &choice;
+        }
+    }
+    return nullptr;
+}
+/// Select a concrete method before allocating passes. Diagnostic views require the reference transfer.
+constexpr ShadowMethod selectShadows(ShadowMethod request, bool localSupported, bool diagnostics) {
+    switch (request) {
+    case ShadowMethod::Automatic:
+    case ShadowMethod::Local:
+        if (localSupported && !diagnostics) {
+            return ShadowMethod::Local;
+        }
+        break;
+    case ShadowMethod::Rhrc:
+        break;
+    }
+    return ShadowMethod::Rhrc;
+}
+
 enum class GpuFormat { Rgba16F, Rg16F, R16F, R8, Buffer };
 /// @return Bytes per texel (0 for buffers).
 int formatBytes(GpuFormat f);
@@ -93,7 +128,7 @@ inline constexpr int maxGpuEmitters = 1024;
 /// @brief The passes and resources of a frame planned by `planTargets`.
 /// @param gpuParticles Capacity of the GPU particle buffer; 0: all particles stay on the CPU.
 /// Local lighting traces a small number of disc lights directly, with no hierarchy buffers.
-GpuPlan planGpu(const TargetPlan& plan, int gpuParticles, bool localLights = false);
+GpuPlan planGpu(const TargetPlan& plan, int gpuParticles, ShadowMethod method = ShadowMethod::Rhrc);
 
 /// @brief Whether an emitter's particles have only visual consequences and may be simulated on the GPU:
 /// drawn as sprites, no events or lights depend on them, no sticking, world space.

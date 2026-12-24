@@ -75,6 +75,28 @@ swings, North is the aerial, the left shoulder walks, the right shoulder throws,
 switches. With one batter it joins the keyboard's player; with `--batters 2` (or `--crawlers 2`) the first
 gamepad plays the second one.
 
+## Aether in play
+
+The game loads the staged effect library with each world. Strikes produce sparks and seed bursts
+use `furnace-burst`. Gameplay owns the events and time. Pausing the session freezes its effects.
+The [optional ATLAS panels](../atlas/README.md) keep their own preview instances and budgets.
+
+```sh
+build/release/bin/seed-and-sprocket --meadow-lab --fog .19 --aether-shadows auto
+build/atlas/bin/seed-and-sprocket --atlas panels --fog .22 --aether-shadows rhrc
+```
+
+`--fog D` selects uniform density from 0 to 3, overriding the level gradient. `--aether-shadows`
+accepts `auto` (default), `rhrc` and `local`. Local rays support up to four compatible disc lamps.
+More lights, line sources and luminous particles use R-HRC. The selection applies to fog lighting.
+Materials use the painter's own shadows and up to four lamps, including tagged effect lights.
+`--no-aether` disables level fog and gameplay effects. `--no-lamps` removes scene lanterns.
+
+The optional [level record](../prkosEngine/level/README.md#atmosphere) sets colour, density, wind and
+lamps. Placed lamps replace automatic posts and the carried lantern remains. With no fog, smoke or
+effects the game skips optical rendering. SOKRAT can reduce resolution and transfer quality in
+interactive foggy levels. In ATLAS, **Quality** shows the method that actually ran.
+
 ## Layout
 
 ```

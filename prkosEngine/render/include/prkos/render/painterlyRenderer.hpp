@@ -12,6 +12,7 @@
 ///   painter.draw(camera, viewport, look, false, level, models);
 /// @endcode
 #pragma once
+#include "prkos/aether/frame.hpp"
 #include "prkos/geometry/camera.hpp"
 #include "prkos/geometry/daylight.hpp"
 #include "prkos/geometry/perspective.hpp"
@@ -29,6 +30,7 @@
 #include <span>
 #include <vector>
 struct SDL_GPUDevice;
+struct SDL_GPUTexture;
 struct SDL_Renderer;
 struct SDL_Texture;
 namespace prkos::paint {
@@ -58,6 +60,8 @@ struct Lamp {
     /// The model that carries it (an index into PainterlyRenderer::draw's models), or -1: its light passes
     /// the hand that holds it, so that model casts no shadow of it.
     int carrier = -1;
+    std::uint64_t id{};   ///< Stable across camera sorting, below the effect source range.
+    double radiusM = .05; ///< Radius in the optical plane.
     bool operator==(const Lamp&) const = default;
 };
 /// The most lamps that light a frame: the first of Appearance::lamps that are on and reach the view.
@@ -246,6 +250,8 @@ struct Backdrop {
     SDL_Texture* behindModels = nullptr;
     /// Low blooms sit in front of actors, with their roots covered by the nearest grass.
     SDL_Texture* beforeFrontGrass = nullptr;
+    /// Premultiplied Aether image at its own resolution, in front of actors and behind near plants.
+    SDL_GPUTexture* atmosphere = nullptr;
     float layerLight = 1;
     const GrassPass* grass = nullptr; ///< Optional direct draws on both sides of the characters.
 };
@@ -267,6 +273,9 @@ public:
     /// @brief Composite the previous picture into the current SDL render target.
     /// @pre The last draw had something to draw, and its level, camera, extent and appearance still match.
     void compositeCached();
+    /// Append the posed model capsules intersecting the medium, independently of surface shadow limits.
+    void opticalCasters(std::span<const ModelInstance> models, const Bounds& area, double rise,
+                        std::vector<aether::ObstacleShape>& out);
     /// @brief Queue a transparent rear-to-front colour pass followed by composition on the SDL renderer.
     /// @param camera Metric centre and positive zoom of the preview.
     /// @param viewport Positive drawable pixel extent, independent of logical window coordinates.

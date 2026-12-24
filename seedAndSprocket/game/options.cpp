@@ -87,6 +87,9 @@ std::string usage() {
            "  --day S       run a day in S seconds (default fixed summer dawn); 0 uses level light\n"
            "  --day-start F start at F of the day: 0 sunrise, .25 noon, .5 sunset, .75 midnight (default "
            ".01)\n"
+           "  --fog D       override level fog density, from 0 to 3\n"
+           "  --aether-shadows METHOD   auto, rhrc or local (default auto)\n"
+           "  --no-aether   disable game atmosphere and gameplay effects\n"
            "  --no-lamps    no lanterns along the ground and none in the batter's hand\n"
            "  --hidden      do not show the window\n"
            "  --sync        wait for the GPU every frame, so that --frames times its work too\n"
@@ -353,6 +356,21 @@ Options parseOptions(int argc, char** argv) {
             if (options.shadowStepPixels <= 0) {
                 throw std::invalid_argument("--shadow-step needs more than zero pixels");
             }
+        } else if (argument == "--fog") {
+            options.fog = numberAfter("--fog", argc, argv, i);
+            if (!(*options.fog >= 0 && *options.fog <= 3)) {
+                throw std::invalid_argument("--fog needs a density from 0 to 3");
+            }
+        } else if (argument == "--no-aether") {
+            options.aether = false;
+        } else if (argument == "--aether-shadows") {
+            const auto method = textAfter("--aether-shadows", "a method", argc, argv, i);
+            const auto& choices = prkos::aether::shadowMethods;
+            const auto choice = std::ranges::find(choices, method, &prkos::aether::ShadowChoice::key);
+            if (choice == choices.end()) {
+                throw std::invalid_argument("--aether-shadows needs auto, rhrc or local");
+            }
+            options.shadowMethod = choice->method;
         } else if (argument == "--no-lamps") {
             options.lamps = false;
         } else if (argument == "--sync") {

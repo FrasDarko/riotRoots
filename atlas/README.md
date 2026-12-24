@@ -1,8 +1,8 @@
 # ATLAS
 
-ATLAS is the optional in-game development console for Seed & Sprocket. The game has no authored
-gameplay emitters yet. The console runs a private instance of the engine's CPU Aether simulation
-on the play plane, with staged effect assets, the current game camera and a bounded preview pool.
+ATLAS is the optional in-game development console for Seed & Sprocket. The console runs a bounded
+preview pool independently of the game's Aether instances. The pools share the world masks, camera,
+lamps and optical solve. Stress runs isolate their effect products and density.
 The SOKRAT quality governor and renderer continue to own their respective decisions.
 
 ## Run
@@ -97,9 +97,11 @@ when reducing the mask, and **Edge sharpness** controls light filtering near sil
 **Sigma plane** sets extinction along the plane. **Scatter gain** changes the light visible in fog.
 These controls leave the game's surface shadows alone.
 
-The default method uses Aether's GPU R-HRC transfer. **Local / auto** requests direct shadows
-for up to four disc lights. Aether chooses R-HRC for unsupported emitters and can evaluate
-simple opaque boxes per pixel in uniform fog. **Current frame** shows which path ran.
+**Automatic** chooses local rays for up to four compatible disc lights. **Local rays** requests
+that method explicitly and reports a fallback when a scene needs R-HRC, for example when a spark
+adds emission. **R-HRC** always requests the full transfer. Simple opaque boxes in uniform fog may
+use per-pixel evaluation. **Current frame** shows the actual method and world counts.
+**Animated casters**, **Vegetation** and **Sun and moon** control their contributions to the fog.
 The Low to Ultra profiles and steps 0 to 6 feed Aether's target planner and particle simulation.
 Step 6 leaves ambient fog. Light grid and memory limits can reduce the requested resolution.
 Changing grid size clears smoke history. **Reset quality** preserves the fog and lamps.
@@ -137,7 +139,7 @@ to its writer. The optional bridge uses a bounded single-producer, single-consum
 | Model selection | `prkosEngine/render/src/painterlyRenderer.cpp` placeModels | game | after projection, before submission | bounds, depth, colour and caster flags | copy up to 64 models when inspecting | Available |
 | Effect definitions | `prkosEngine/aether/src/library.cpp` EffectLibrary::stage, commit | game | first opening and explicit reload | definition ID, schema | parsing and texture invalidation on change | Available |
 | Budget and births | `prkosEngine/aether/src/system.cpp` EffectSystem::emit and `prkosEngine/sokrat/include/prkos/sokrat/emission.hpp` EmissionBudget::request | game | before allocation, then after birth | FX tick, request, handle generation, protected or limited grant, capacity loss | one decision per batch in preview | Available |
-| Effect outputs | `atlas/effects.cpp` State::compose and `prkosEngine/aether/src/system.cpp` EffectSystem::finishFrame | game | after CPU stepping | sprites, trails, density, submitted count | SDL textures and Aether's planned grids | Available |
+| Effect outputs | `prkosEngine/render/src/atmosphere.cpp` Atmosphere::draw and `prkosEngine/aether/src/system.cpp` EffectSystem::finishFrame | game | after CPU stepping | sprites, trails, density, submitted count | GPU textures and Aether's planned grids | Available |
 | System counters | `atlas/metrics.hpp` metrics, `atlas/runtime.cpp` Runtime::draw | game | 8 Hz snapshots, camera each frame | scene, vegetation, lights, actors, renderer | numeric copy and panel read | Available |
 | GPU duration | `tools/atlas/timer.cpp` collect and `atlas/runtime.cpp` State::pollGpu | render | delayed, no wait | device period, original frame and world | opt-in pool of 128 timestamp pairs | Available on supported Vulkan iGPU |
 | Export | `atlas/recorder.cpp` Recorder::save | writer | bank swap | monotonic ns, ms, counts, revisions | two fixed banks and buffered file I/O | Available |
@@ -148,7 +150,7 @@ to its writer. The optional bridge uses a bounded single-producer, single-consum
 The CPU work signal includes UI and present, so the quality governor can react to inspection.
 A hold excludes samples until release. A colour override leaves frustum and shadow rules intact.
 One frame can contain zero or several FX ticks. Each request is unique within a world and
-preview session. Submission counts do not measure pixel visibility. The preview uses SDL
-sprites, lines and CPU density. Aether renders the fog layer on the same GPU device as the game.
+preview session. Submission counts do not measure pixel visibility. Aether draws sprites,
+ribbons and fog into a shared floating-point layer before the painter draws foreground grass.
 Pipeline preparation runs on a worker. The workbench owns full HDR display and bloom.
 GPU query spans are aggregates. No duration is attributed to a single emitter.

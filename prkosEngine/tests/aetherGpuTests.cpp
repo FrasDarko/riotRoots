@@ -120,6 +120,9 @@ void transfer(Bench& bench) {
     products.sources.push_back(bar);
     const Wall wall({-1, -1, 17, 10}, true);
     Obstacles obstacles;
+    obstacles.sun = wall.mask;
+    obstacles.sky = wall.mask;
+    obstacles.sunlight = {.4f, .3f, .2f};
     obstacles.light = wall.mask;
     ReferenceSettings settings;
     settings.keepViews = true;
@@ -174,7 +177,7 @@ void playback(Bench& bench) {
     Wall wall({-1, -1, 17, 10}, false);
     Obstacles obstacles;
     obstacles.light = wall.mask;
-    render::AetherGpuOptions options{.reuseLighting = true, .localLights = true};
+    render::AetherGpuOptions options{.reuseLighting = true, .shadows = prkos::aether::ShadowMethod::Local};
     const auto draw = [&] {
         auto f = bench.gpu->render(plan, products, obstacles, &fog, {}, options);
         require(f.ok, "playback failed: " + f.error);
@@ -182,7 +185,8 @@ void playback(Bench& bench) {
     };
     const auto blocked = draw();
     const auto same = draw();
-    require(blocked.localLights && !blocked.lightingReused && same.lightingReused &&
+    require(blocked.shadows == prkos::aether::ShadowMethod::Local && !blocked.lightingReused &&
+                same.lightingReused &&
                 relativeL1(same.reference.output, blocked.reference.output, paintDiff) == 0,
             "an unchanged shadow must survive the next frame exactly");
     std::fill(wall.values.begin(), wall.values.end(), 0.f);
@@ -205,16 +209,24 @@ void playback(Bench& bench) {
     spark.centre = {6.5, 4.5};
     spark.emission = {1, .5f, .25f};
     products.splats.push_back(spark);
-    require(!draw().localLights, "a luminous particle needs the full transfer");
+    require(draw().fallback, "a luminous particle needs the full transfer");
+    options.shadows = ShadowMethod::Automatic;
+    require(draw().shadows == ShadowMethod::Rhrc, "automatic transfer includes the luminous particle");
     products.splats.clear();
+    const auto restored = draw();
+    require(restored.shadows == ShadowMethod::Local && !restored.lightingReused &&
+                relativeL1(restored.reference.output, open.reference.output, paintDiff) < .001,
+            "automatic transfer switches back to the original disc light when the spark dies");
+    options.shadows = ShadowMethod::Local;
     products.sources.resize(5, lamp);
-    require(!draw().localLights, "the fifth lamp must not be dropped");
+    require(draw().fallback, "the fifth lamp must not be dropped");
     products.sources.resize(1);
     products.sources.front().shape = SourceShape::Segment;
     products.sources.front().to = {13, 4.5};
     const auto full = draw();
     const auto reused = draw();
-    require(!full.localLights && !full.lightingReused && reused.lightingReused &&
+    require(full.shadows == prkos::aether::ShadowMethod::Rhrc && !full.lightingReused &&
+                reused.lightingReused &&
                 relativeL1(reused.reference.output, full.reference.output, paintDiff) == 0,
             "a segment must use the full transfer and still allow reuse");
     options.keepViews = true;
@@ -239,8 +251,9 @@ void pixelShadows(Bench& bench) {
     products.sources.push_back({.position = {3, 4.5}, .radius = .02, .intensity = 20});
     std::array boxes{render::AetherShadowBox{{8, 2.2}, {.2, 2.25}},
                      render::AetherShadowBox{{8, 6.8}, {2.25, .2}, {0, 1}}};
-    render::AetherGpuOptions options{
-        .reuseLighting = true, .localLights = true, .shadowBoxes = std::span(boxes)};
+    render::AetherGpuOptions options{.reuseLighting = true,
+                                     .shadows = prkos::aether::ShadowMethod::Local,
+                                     .shadowBoxes = std::span(boxes)};
     ReferenceSettings settings;
     settings.look.ambient = {};
     settings.look.sigmaPlane = 0;
