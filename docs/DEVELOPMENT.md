@@ -31,7 +31,7 @@ Linux is the development platform. You need:
 | clang-format, clang-tidy | formatting and naming checks | optional; targets appear when found |
 | MinGW-w64 (`x86_64-w64-mingw32-g++`) | Windows build | optional |
 
-Dear ImGui (used by Foundry only) is downloaded on first configure and verified by hash. To build
+Dear ImGui (used by the tools and the optional ATLAS overlay) is downloaded on first configure and verified by hash. To build
 offline, unpack v1.91.9b into `.local/imgui-1.91.9b` or pass `-DPRKOS_IMGUI_DIR=<path>`.
 
 Nothing is installed system-wide by the build, and no third-party source or binary is committed.
@@ -44,6 +44,7 @@ media they need into `build/<preset>/bin/assets/`.
 | Preset | Use it for | Build type |
 | --- | --- | --- |
 | `release` | everyday work and measurements | `RelWithDebInfo` |
+| `atlas` | [in-game diagnostics](../atlas/README.md) and acceptance tests | `RelWithDebInfo` |
 | `debug` | stepping in a debugger, assertions | `Debug` |
 | `asan` | hunting memory and undefined-behaviour bugs | `Debug` + AddressSanitizer + UBSan |
 | `shipping` | what players get | `Release` + link-time optimisation |
@@ -59,6 +60,10 @@ Options (all `-D<name>=ON|OFF` at configure time):
 
 | Option | Default | Meaning |
 | --- | --- | --- |
+| `PRKOS_ATLAS` | OFF | build the optional in-game console |
+| `PRKOS_ATLAS_DEEP` | OFF | enable time-limited visual diagnostics and optional Vulkan timestamps |
+| `PRKOS_ATLAS_BRIDGE` | OFF | enable opt-in local snapshot export |
+| `PRKOS_SHIPPING` | OFF | exclude ATLAS and its instrumentation |
 | `PRKOS_BUILD_FOUNDRY` | ON | build the editor |
 | `PRKOS_BUILD_GAME` | ON | build the game |
 | `PRKOS_BUILD_NURSERY` | ON | build the plant workbench |

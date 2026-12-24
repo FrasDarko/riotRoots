@@ -146,7 +146,13 @@ Game::Game(const Options& requested)
       pods(&painter), cast(wardrobe, machines, pods), scripted(session.actions().set),
       shadowSteps({.pixels = requested.features.shadowSteps ? requested.shadowStepPixels : 0,
                    .depth = prkos::terrainUnitsPerMetre}),
-      quality(options) {
+      quality(options)
+#ifdef PRKOS_ATLAS
+      ,
+      diagnostics(window.handle(), graphics.renderer(), prkos::platform::assetRoot(),
+                  1000. / options.targetFps.value_or(60), options.atlasMode)
+#endif
+{
     SDL_Log("Arena of %d x %d cells ready in %.1f ms, %.2f MiB", levelArena.columns(), levelArena.rows(),
             levelArena.buildMs(), static_cast<double>(levelArena.bytes()) / (1024 * 1024));
 
@@ -473,6 +479,10 @@ int Game::run() {
         }
         SDL_Log("Settled for %.2f seconds", double(SDL_GetTicksNS() - ready) * 1e-9);
     }
+    // Stop a timed external probe once its wall-clock interval is complete. A frame bound remains
+    // mandatory so a broken clock cannot grow the buffer indefinitely.
+    const char* probeDuration = options.probe.empty() ? nullptr : SDL_getenv("PRKOS_PROBE_SECONDS");
+    const auto probeSeconds = probeDuration ? std::clamp(SDL_atoi(probeDuration), 0, 120) : 0;
     const bool paced = !options.probe.empty() && SDL_getenv("PRKOS_PROBE_60HZ");
     Uint64 lastSample = SDL_GetTicksNS();
     const Uint64 began = SDL_GetTicksNS();
@@ -492,9 +502,33 @@ int Game::run() {
         // that its pictures are the same everywhere; so does the camera that follows it.
         // A bounded run (--frames) plays only on the frames it counts, so that the picture after N frames is
         // the same however long the rock took to paint meanwhile.
-        const bool playing = options.frames == 0 || lastFrameComplete;
+        bool playing = options.frames == 0 || lastFrameComplete;
         // A route is there to show what real time does to the picture, so it follows the real clock.
-        const double playSeconds = options.demo && !route ? demoFrameSeconds : elapsed;
+        double playSeconds = options.demo && !route ? demoFrameSeconds : elapsed;
+#ifdef PRKOS_ATLAS
+        if (diagnostics.active()) {
+            diagnostics.begin(frameId + 1, session.fixedSteps(), elapsed);
+            if (diagnostics.fly() && !beforeFlight) {
+                beforeFlight = camera;
+                camera.fly();
+                camera.stopTravelling();
+            }
+            if (!diagnostics.fly() && beforeFlight) {
+                camera = *beforeFlight;
+                beforeFlight.reset();
+            }
+            if (diagnostics.active()) {
+                playSeconds = diagnostics.time(playing ? playSeconds : 0);
+                playing = playing && playSeconds > 0;
+                if (!playing && diagnostics.fly()) {
+                    const auto saved = simulatedSeconds;
+                    simulate(elapsed);
+                    simulatedSeconds = saved;
+                }
+            }
+        }
+#endif
+
         if (playing) {
             runSession(playSeconds);
         }
@@ -504,6 +538,11 @@ int Game::run() {
             accumulator -= stepSeconds;
         }
 
+#ifdef PRKOS_ATLAS
+        if (diagnostics.active()) {
+            diagnostics.simulationDone();
+        }
+#endif
         if (window.minimized()) {
             quality.follow({.counts = false});
             SDL_Delay(50); // nothing to draw; do not spin
@@ -574,6 +613,15 @@ int Game::run() {
             running = false;
         }
         const Uint64 done = SDL_GetTicksNS();
+
+#ifdef PRKOS_ATLAS
+        if (diagnostics.active()) {
+            diagnostics.end(double(done - now) * 1e-6);
+        }
+#endif
+        if (probeSeconds > 0 && done - began >= Uint64(probeSeconds) * 1000000000ull) {
+            running = false;
+        }
         countFrame(done, static_cast<double>(done - now) * 1e-6);
         if (playing) { // (a bounded run waits for the rock without playing)
             followLoad(playSeconds, static_cast<double>(done - now) * 1e-6);
@@ -607,6 +655,10 @@ int Game::run() {
         }
     }
     if (options.frames > 0) {
+
+#ifdef PRKOS_ATLAS
+        diagnostics.report();
+#endif
         reportTimings();
     }
     if (!options.probe.empty()) {
@@ -688,6 +740,12 @@ int Game::reportRoute() const {
 bool Game::handleEvents() {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
+
+#ifdef PRKOS_ATLAS
+        if (diagnostics.event(event)) {
+            continue;
+        }
+#endif
         inputDevices.handle(event);
         switch (event.type) {
         case SDL_EVENT_QUIT:
@@ -968,6 +1026,18 @@ bool Game::draw(double alpha) {
     if (options.grassLab) {
         labPoll();
     }
+
+#ifdef PRKOS_ATLAS
+    const auto normalMode = look.occlusion;
+    const bool normalOverdraw = vegetation && vegetation->grass.overdraw;
+    if (diagnostics.active()) {
+        look.occlusion = diagnostics.mode(normalMode);
+        look.inspect = diagnostics.inspection();
+        if (vegetation && diagnostics.overdraw()) {
+            vegetation->grass.overdraw = true;
+        }
+    }
+#endif
     if (vegetation) {
         vegetation->place(view, viewport,
                           options.grassLab && !options.capture.empty() ? 2. : simulatedSeconds);
@@ -1028,6 +1098,25 @@ bool Game::draw(double alpha) {
     Lanterns::drawGlows(renderer, view, viewport, look.lamps);
     if (options.grassMode == "reveal")
         labShutter(viewport.pixelWidth, viewport.pixelHeight);
+
+#ifdef PRKOS_ATLAS
+    if (diagnostics.active()) {
+        diagnostics.draw({view, viewport, drawn, rock,
+                          diagnostics.panels() && vegetationRenderer ? vegetationRenderer->grassStats()
+                                                                     : prkos::paint::GrassStats{},
+                          quality.rock(), quality.shadows(), look.occlusion, look.gridColumns,
+                          options.rockMemoryMiB, session.batterCount() + session.crawlerCount(),
+                          vegetation ? int(vegetation->field.flowerCount) : 0,
+                          vegetation ? int(vegetation->field.cells.size()) : 0, look.nearBuildings,
+                          options.features.quality && (options.frames == 0 || options.targetFps),
+                          bool(vegetation), session.fixedSteps()});
+        look.inspect = nullptr;
+        look.occlusion = normalMode;
+        if (vegetation) {
+            vegetation->grass.overdraw = normalOverdraw;
+        }
+    }
+#endif
     const bool finished = !world.terrain() || terrainLayer.complete();
     // a route's picture shows what was there at that moment, finished or not
     const bool wanted =
@@ -1050,9 +1139,19 @@ bool Game::draw(double alpha) {
         labOverlay();
     }
     if (frameRate.shown && options.frames == 0 &&
+#ifdef PRKOS_ATLAS
+        !diagnostics.active() &&
+#endif
+
         !route) { // a measurement's frames and captures stay as they were
         drawFrameRate(renderer);
     }
+
+#ifdef PRKOS_ATLAS
+    if (diagnostics.active()) {
+        diagnostics.presenting();
+    }
+#endif
     checkSdl(SDL_RenderPresent(renderer), "Present frame");
     return finished;
 }
@@ -1068,11 +1167,24 @@ void Game::followLoad(double seconds, double workMs) {
     // Not a moment of loading, a stall of the machine, the picture that is saved, or the way to another
     // character.
     const bool counts = seconds < longestFrameSeconds && !session.paused && !captured && !camera.travelling();
+
+#ifdef PRKOS_ATLAS
+    if (diagnostics.hold()) {
+        quality.follow({.counts = false});
+        return;
+    }
+#endif
     const auto& shadows = drawn.shadows;
     if (quality.follow({.seconds = seconds,
                         .workMs = workMs,
                         .shadowsCast = shadows.depth + shadows.rays > shadows.lattice / 8,
                         .counts = counts})) {
+
+#ifdef PRKOS_ATLAS
+        if (diagnostics.active()) {
+            diagnostics.decision(quality.latest);
+        }
+#endif
         terrainLayer.setDetail(quality.rock());
         look.shadowDetail = quality.shadows();
         if (vegetation)

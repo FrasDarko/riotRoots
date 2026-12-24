@@ -1,0 +1,112 @@
+# ATLAS
+
+ATLAS is the optional in-game development console for Seed & Sprocket. The game has no authored
+gameplay emitters yet. The console runs a private instance of the engine's CPU Aether simulation
+on the play plane, with staged effect assets, the current game camera and a bounded preview pool.
+The SOKRAT quality governor and renderer continue to own their respective decisions.
+
+## Run
+
+Use the repository's [Linux dependencies](../docs/DEVELOPMENT.md) and run from the workspace root.
+
+```sh
+cmake --preset atlas
+cmake --build --preset atlas -j4 --target seed-and-sprocket atlas-tests atlas-ui-tests atlas-preview-tests atlas-recorder-tests
+ctest --preset atlas -R '^atlas[.]'
+build/atlas/bin/seed-and-sprocket --atlas panels
+```
+
+For offline configuration pass `-DPRKOS_IMGUI_DIR=/path/to/imgui-1.91.9b`. The preset enables
+`PRKOS_ATLAS` and `PRKOS_ATLAS_DEEP`. The latter adds the timed grass diagnostic and support for
+the optional Linux timestamp provider. The snapshot bridge needs a separate opt-in. The
+`shipping` preset excludes all three, even with cached development options. See the
+[monitor and measurement tools](../tools/atlas/README.md) for profiling and binary checks.
+
+- **F8** opens or hides the panels. Closing the last one releases the overlay if no other work
+  remains. Active edits and previews leave an indicator. Recording alone uses the window title.
+  **F12** stops diagnostics at the next service boundary and restores the camera and settings.
+- **Systems** opens individual panels and the engine metrics window. **View** offers HUD, reset
+  layout, model inspection and the building coverage grid. Layout is per user and display scale.
+  A narrow window combines the side panels as tabs. Overrides live only in the world session.
+- **Pause** stops simulation while commands remain responsive. **Step** advances 1/120 s.
+  Free camera uses WASD or arrows and Q/E zoom. The reference option retains the original
+  camera rectangle and model visibility. The coverage grid always comes from the current view.
+  Repeated clicks cycle through overlapping bounds. Model slots are local to the render view.
+- **Profiler** shows CPU work in green, over-target columns in orange and measured GPU duration
+  in blue. Click a frame to freeze the chart, then inspect its decisions. **Live** resumes
+  display. The simulation keeps running. The console accepts commands such as `budget 4`,
+  `pause 1`, `step`, `scale 0.5`, `occlusion 2` (force off), `occlusion 0` (auto),
+  `reset-all` and `shutdown`. There is no shell interpreter.
+- **Capture** arms the recorder, sets the sustained trigger, adds a marker or exports the
+  current history immediately. A marker or spike keeps two more seconds within the bounded
+  ring. Default triggers are three consecutive work samples over 1.5 times the target or one
+  over twice the target. Each bank holds 3,600 frames and 8,192 emission events. Older rows
+  roll out at high frame rates. A worker writes `capture.json`, `frames.csv` and `events.jsonl`
+  under `atlas-captures/atlas-<timestamp>` in the working directory. Another export while writing
+  returns Busy. Shutdown joins a pending write. Each export is a read-only history.
+- Startup modes are `--atlas hud`, `--atlas panels`, `--atlas record`, `--atlas scenario` and
+  `--atlas stress`. Omit the option for dormant operation.
+
+## Follow one grant
+
+1. Use **Aether → Emitters**, select `furnace-burst`, seed 42, then **Centre** or **Spawn at
+   pointer** and click in the world. Pick its bounds or its row. The same selection feeds
+   **SOKRAT → Decisions**. A row links to the frame, and the tooltip gives the request,
+   priority, limit, revision and both causes of lost births.
+2. Enter `budget 4` in the profiler console. Click **Burst** to restart the selected effect.
+   Open **Particles** to compare active particles, update count, submissions and births.
+   The limit applies per Aether fixed tick across the preview group. Priority zero and
+   non-thinnable effects are protected. The simulation still enforces its own hard capacity.
+3. Change **sparks** and replay the burst. Hover a slider to compare the authored default
+   with the effective value. **R** clears one edit. **Reload** reads the staged asset in
+   `build/atlas/bin/assets/effects` and revalidates edits by parameter name, unit and limits.
+   **Copy JSON Patch** copies a guarded diff of defaults for author review. Save permanent
+   changes separately in [MichelsonMorley](../michelsonMorley/README.md).
+4. **Stop emission** lets live particles expire. **Kill preview** also releases the handle.
+   **Solo** isolates sprite and ribbon submissions and hides shared fog. The other instances
+   continue simulating. The test wall interacts with the CPU medium and covers the image.
+   **Reset Aether** removes parameter changes and solo. **Reset SOKRAT** removes policy
+   overrides. **F12** also clears previews and ends any stress test.
+
+The stress tab uses a separate pool, seed 42 plus instance index, and four stages of 1.5
+simulation seconds. Each stage increases copies of one burst, capped by the authored maximum,
+24 instances and 2,048 particles. Capacity trouble, a frame over 250 ms, a 15 s deadline or
+Stop ends the test. The original preview pool is restored. Hold quality isolates the
+governor. AUTO follows the launch settings, so use `--target-fps 60` for a bounded AUTO run.
+
+```sh
+PRKOS_ATLAS_CAPTURE=1 build/atlas/bin/seed-and-sprocket --hidden --demo --atlas scenario --frames 78 --size 1920 1080
+build/atlas/bin/seed-and-sprocket --hidden --demo --atlas stress --frames 400 --size 1920 1080
+build/atlas/bin/seed-and-sprocket assets/levels/examples/set-in-rock.json --occlusion on --atlas panels
+```
+
+## Integration map
+
+Paths are relative to the repository root. Game and rendering currently run on the same thread.
+The main thread owns the UI, snapshots and command queue. The recorder transfers a frozen bank
+to its writer. The optional bridge uses a bounded single-producer, single-consumer mailbox.
+
+| Function | File and symbol | Owner thread | Read or write boundary | Source metric or identity | Additional cost | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| World and input | `seedAndSprocket/game/game.cpp` Game::handleEvents, Game::run | game | events, before fixed ticks | session.fixedSteps, render frame, world epoch | key ownership, bounded queue when awake | Available |
+| Simulation and flight | `seedAndSprocket/game/game.cpp` Game::simulate, Game::runSession | game | before drawing | fixed time, camera, elapsed time | saved camera when flying | Available |
+| Composition | `toolkit/src/uiContext.cpp` UiContext::begin, finish and `atlas/runtime.cpp` Runtime::draw | game | after scene and glows, before present | ImGui draw data, display scale | one UI frame when visible | Available |
+| Quality | `seedAndSprocket/game/quality.cpp` Quality::follow and `game.cpp` Game::followLoad | game | after work and present, before limiter | p95, reason, old and new detail | copy transitions only | Available |
+| Building visibility | `prkosEngine/render/src/painterlyRenderer.cpp` drawBuildings and `prkosEngine/sokrat/include/prkos/sokrat/occlusion.hpp` OcclusionMask::inspect | game | colour pass | candidates, hits, rejections, test time | proof grid up to 160 × 96 bytes on request | Available |
+| Model selection | `prkosEngine/render/src/painterlyRenderer.cpp` placeModels | game | after projection, before submission | bounds, depth, colour and caster flags | copy up to 64 models when inspecting | Available |
+| Effect definitions | `prkosEngine/aether/src/library.cpp` EffectLibrary::stage, commit | game | first opening and explicit reload | definition ID, schema | parsing and texture invalidation on change | Available |
+| Budget and births | `prkosEngine/aether/src/system.cpp` EffectSystem::emit and `prkosEngine/sokrat/include/prkos/sokrat/emission.hpp` EmissionBudget::request | game | before allocation, then after birth | FX tick, request, handle generation, protected or limited grant, capacity loss | one decision per batch in preview | Available |
+| Effect outputs | `atlas/effects.cpp` State::compose and `prkosEngine/aether/src/system.cpp` EffectSystem::finishFrame | game | after CPU stepping | sprites, trails, density, submitted count | preview only, SDL textures and 96 × 54 density | Available |
+| System counters | `atlas/metrics.hpp` metrics, `atlas/runtime.cpp` Runtime::draw | game | 8 Hz snapshots, camera each frame | scene, vegetation, lights, actors, renderer | numeric copy and panel read | Available |
+| GPU duration | `tools/atlas/timer.cpp` collect and `atlas/runtime.cpp` State::pollGpu | render | delayed, no wait | device period, original frame and world | opt-in pool of 128 timestamp pairs | Available on supported Vulkan iGPU |
+| Export | `atlas/recorder.cpp` Recorder::save | writer | bank swap | monotonic ns, ms, counts, revisions | two fixed banks and buffered file I/O | Available |
+| Backend allocations, GPU passes, residency | `toolkit/src/uiContext.cpp` UiContext::finish and SDL graphics device | render | driver submission | logical draw bytes only | backend hooks needed | Needs instrumentation |
+| Independent terrain masks and lighting parity | `prkosEngine/render/src/painterlyRenderer.cpp` drawBuildings | render | transient pass | no retained terrain debug texture | pass-local capture needed | Needs instrumentation |
+| GPU particles, per-body time and audio | `atlas/metrics.hpp` metrics, `prkosEngine/aether/src/system.cpp` EffectSystem::step | game | none | N/A | none | Unsupported |
+
+The CPU work signal includes UI and present, so the quality governor can react to inspection.
+A hold excludes samples until release. A colour override leaves frustum and shadow rules intact.
+One frame can contain zero or several FX ticks. Each request is unique within a world and
+preview session. Submission counts do not measure pixel visibility. The preview uses SDL
+sprites, lines and CPU density. The workbench owns the full HDR and R-HRC lighting path.
+GPU query spans are aggregates. No duration is attributed to a single emitter.

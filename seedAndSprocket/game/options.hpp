@@ -60,6 +60,10 @@ struct Features {
 };
 /// @brief What the player or a script asked for on the command line.
 struct Options {
+#ifdef PRKOS_ATLAS
+    std::string atlasMode;
+#endif
+
     std::filesystem::path level; ///< Level to load. Empty selects the default staged level.
     bool grassLab = false, fullGrass = false, meadowLab = false;
     std::string grassMode, grassTest;

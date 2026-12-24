@@ -84,6 +84,24 @@ struct OcclusionWork {
     double cpuMs{};
     size_t candidates{}, hidden{}, cellTests{}, peakBytes{}, overflow{}, hits{}, allocations{};
 };
+
+#ifdef PRKOS_INSPECT_VIEW
+/// Filled only when requested. All model bounds already include the depth-dependent rise.
+struct ViewInspection {
+    struct Model {
+        std::size_t index;
+        std::uint32_t asset;
+        std::array<double, 4> box;
+        double depth;
+        bool shown, shadow;
+    };
+    std::array<Model, 64> models{};
+    std::size_t count{}, omitted{};
+    bool requestMask{};
+    std::array<std::uint8_t, 160 * 96> coverage{};
+    int columns{}, rows{};
+};
+#endif
 /// @brief How a view is drawn. Buildings, models and rock are lit by one light, the level's: its sun
 /// (Perspective::sunDeg, as the terrain painter lights the rock: sunlight()) and its ambient light (the
 /// rock's, TerrainShading::light), or the sky's (SkyLight), and by the lamps, and shadow each other in it.
@@ -119,6 +137,10 @@ struct Appearance {
     Occlusion occlusion = Occlusion::Off;
     int gridColumns = 160;
     int segmentMetres = 2;
+
+#ifdef PRKOS_INSPECT_VIEW
+    ViewInspection* inspect{}; ///< Borrowed until draw returns.
+#endif
     bool operator==(const Appearance&) const = default;
 };
 /// @brief The light of PainterlyRenderer::drawModels, for models drawn without a level (a tool's test

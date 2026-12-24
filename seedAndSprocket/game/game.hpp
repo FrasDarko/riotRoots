@@ -16,6 +16,10 @@
 ///   return game.run();              // returns the process exit code when the window closes
 /// @endcode
 #pragma once
+
+#ifdef PRKOS_ATLAS
+#include "atlas/runtime.hpp"
+#endif
 #include "arena/levelArena.hpp"
 #include "game/dayCycle.hpp"
 #include "game/lanterns.hpp"
@@ -216,5 +220,10 @@ private:
         double workMs{}, worstMs{};
         std::array<char, 128> text{};
     } frameRate;
+#ifdef PRKOS_ATLAS
+    std::optional<FreeCamera> beforeFlight;
+    atlas::Runtime diagnostics;
+
+#endif
 };
 } // namespace seedAndSprocket

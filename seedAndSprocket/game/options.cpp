@@ -57,6 +57,10 @@ std::string usage() {
            "  --meadow-layers 111111   Ground, short, edge, tall, rosettes, flowers\n"
            "  --grass-lod 0..3  --meadow-shadow off|vertex|fragment  --meadow-cross  --meadow-single\n"
            "  --no-meadow-contact  --no-meadow-wind   Additional modes: depth, overdraw, cycle, reload\n"
+
+#ifdef PRKOS_ATLAS
+           "  --atlas panels|hud|record|scenario|stress   F8 toggle, F12 stop diagnostics\n"
+#endif
            "  --frames N    stop after N frames and print frame timings (no frame limit; play is held\n"
            "                to 120 frames a second)\n"
            "  --capture F   with --frames or --route: save the last frame as a PNG picture\n"
@@ -254,6 +258,19 @@ Options parseOptions(int argc, char** argv) {
             options.probeImages = textAfter("--probe-images", "an existing directory", argc, argv, i);
         } else if (argument == "--sweep") {
             options.sweep = true;
+
+#ifdef PRKOS_ATLAS
+        } else if (argument == "--atlas") {
+            if (++i >= argc) {
+                throw std::invalid_argument("--atlas needs a mode");
+            }
+            options.atlasMode = argv[i];
+            if (options.atlasMode != "panels" && options.atlasMode != "hud" &&
+                options.atlasMode != "record" && options.atlasMode != "scenario" &&
+                options.atlasMode != "stress") {
+                throw std::invalid_argument("Unknown ATLAS mode");
+            }
+#endif
         } else if (argument == "--frames") {
             if (i + 1 >= argc) {
                 throw std::invalid_argument("--frames needs a number");
@@ -436,8 +453,11 @@ Options parseOptions(int argc, char** argv) {
         }
     }
     if ((!options.probe.empty() || !options.probeImages.empty() || options.sweep) &&
-        (options.frames < 1 || options.frames > 12000 || (options.sweep && !options.focus))) {
-        throw std::invalid_argument("Profiling needs --frames 1..12000 and --sweep needs --focus");
+        (options.frames < 1 ||
+         options.frames > (options.probeImages.empty() && !options.sweep ? 120000 : 12000) ||
+         (options.sweep && !options.focus))) {
+        throw std::invalid_argument(
+            "Profiling needs --frames 1..120000 (12000 with images or sweep) and --sweep needs --focus");
     }
     constexpr std::string_view modes[]{"off",   "base",  "one",      "two",    "wind",  "close",
                                        "wire",  "mask",  "seams",    "joined", "cut",   "fragments",

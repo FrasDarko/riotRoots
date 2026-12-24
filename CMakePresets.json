@@ -26,6 +26,11 @@
             "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
         },
         {
+            "name": "atlas",
+            "inherits": "release",
+            "cacheVariables": { "PRKOS_ATLAS": "ON", "PRKOS_ATLAS_DEEP": "ON" }
+        },
+        {
             "name": "shipping",
             "displayName": "Shipping",
             "description": "Fully optimized, link-time optimized build without debug symbols",
@@ -33,6 +38,7 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
                 "PRKOS_ENABLE_LTO": "ON",
+                "PRKOS_SHIPPING": "ON",
                 "PRKOS_BUILD_PROBES": "OFF"
             }
         },
@@ -61,6 +67,7 @@
         }
     ],
     "buildPresets": [
+        { "name": "atlas", "configurePreset": "atlas" },
         { "name": "debug", "configurePreset": "debug" },
         { "name": "release", "configurePreset": "release" },
         { "name": "shipping", "configurePreset": "shipping" },
@@ -68,6 +75,7 @@
         { "name": "windows", "configurePreset": "windows" }
     ],
     "testPresets": [
+        { "name": "atlas", "inherits": "base", "configurePreset": "atlas" },
         {
             "name": "base",
             "hidden": true,

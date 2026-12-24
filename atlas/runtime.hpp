@@ -1,0 +1,70 @@
+/// @file
+/// @brief Optional development overlay. The game owns one per world, on its SDL thread.
+/// @code
+/// atlas::Runtime console(window, renderer, assets, 16.67, "panels");
+/// console.begin(frame, tick, elapsed);
+/// // ... console.draw(scene) before present, console.end(...) afterwards.
+/// @endcode
+#pragma once
+#include "atlas/core.hpp"
+#include "prkos/render/grass.hpp"
+#include "prkos/render/painterlyRenderer.hpp"
+#include "prkos/render/terrainLayer.hpp"
+#include "prkos/sokrat/quality.hpp"
+#include <filesystem>
+#include <memory>
+
+namespace atlas {
+namespace paint = prkos::paint;
+struct Scene {
+    prkos::Camera camera;
+    prkos::Viewport viewport;
+    paint::RenderStats draw;
+    paint::TerrainLayerStats terrain;
+    paint::GrassStats grass;
+    paint::Detail rock, shadow;
+    paint::Occlusion occlusion;
+    int grid{}, memoryMiB{}, actors{}, flowers{}, cells{};
+    bool nearBuildings{}, adaptive{}, vegetation{};
+    Id tick{};
+};
+/// Input ownership survives closing a panel until the corresponding release.
+struct Input {
+    std::array<bool, SDL_SCANCODE_COUNT> keys{};
+    std::array<bool, 256> buttons{};
+    bool capture(const SDL_Event& event, bool keyboard, bool mouse);
+};
+class Runtime {
+public:
+    Runtime(SDL_Window* window, SDL_Renderer* renderer, const std::filesystem::path& assets, double target,
+            std::string_view mode);
+    ~Runtime();
+    bool event(const SDL_Event& event);
+    bool active() const;
+    bool panels() const;
+    void begin(Id frame, Id tick, double elapsed);
+    double time(double seconds);
+    bool fly() const;
+    bool hold() const;
+    bool overdraw() const;
+    paint::Occlusion mode(paint::Occlusion original) const;
+    void decision(const prkos::sokrat::QualityDecision& value);
+    paint::ViewInspection* inspection();
+    void simulationDone();
+    void draw(const Scene& scene);
+    void presenting();
+    void end(double workMs);
+    void report() const;
+
+private:
+    struct State;
+    std::unique_ptr<State> state;
+    Input input;
+    SDL_Window* window;
+    SDL_Renderer* renderer;
+    std::filesystem::path assets;
+    double target;
+    Id epoch;
+    void wake(std::string_view mode);
+};
+} // namespace atlas

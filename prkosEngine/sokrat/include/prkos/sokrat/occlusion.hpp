@@ -30,6 +30,17 @@ public:
     unsigned visits() const {
         return tests;
     }
+
+#ifdef PRKOS_INSPECT_VIEW
+    /// Read the current proof grid into a caller-owned diagnostic buffer. Never used for culling.
+    void inspect(std::array<std::uint8_t, 160 * 96>& cells, int& columns, int& lines) const {
+        columns = cols;
+        lines = cols ? rows : 0;
+        for (int i = 0; i < columns * lines; ++i) {
+            cells[std::size_t(i)] = grid[std::size_t(i)].order ? 1 : 0;
+        }
+    }
+#endif
     static constexpr unsigned limit = 100000;
 
 private:

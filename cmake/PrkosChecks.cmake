@@ -7,6 +7,8 @@
 include_guard(GLOBAL)
 
 file(GLOB_RECURSE prkos_sources CONFIGURE_DEPENDS
+    "${CMAKE_SOURCE_DIR}/tools/atlas/*.cpp"
+    "${CMAKE_SOURCE_DIR}/atlas/*.cpp" "${CMAKE_SOURCE_DIR}/atlas/*.hpp"
     "${CMAKE_SOURCE_DIR}/prkosEngine/*.cpp" "${CMAKE_SOURCE_DIR}/prkosEngine/*.hpp"
     "${CMAKE_SOURCE_DIR}/foundry/*.cpp" "${CMAKE_SOURCE_DIR}/foundry/*.hpp"
     "${CMAKE_SOURCE_DIR}/seedAndSprocket/*.cpp" "${CMAKE_SOURCE_DIR}/seedAndSprocket/*.hpp"
