@@ -1024,6 +1024,7 @@ void EffectSystem::finishFrame(const FrameContext& frame, const FrameInputs& inp
             s.directional = l.directional;
             s.directionRad = l.directionRad + in->transform.rotationRad;
             s.apertureRad = l.apertureRad;
+            s.alsoIn3D = l.alsoIn3D;
             s.opaque = l.opaque;
             products.sources.push_back(s);
         }

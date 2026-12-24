@@ -315,7 +315,7 @@ FieldDefault defaultOf(NodeKind kind, std::string_view key) {
             {"apertureDeg", is(degrees(l.apertureRad))},
             {"followEmitter", noted("none: sits at its offset")},
             {"opaque", is(l.opaque)},
-            {"alsoIn3D", is(l.alsoIn3D, "a hint for the 3D renderer, not passed on")},
+            {"alsoIn3D", is(l.alsoIn3D, "also light game surfaces with this disc, outside the workbench")},
         };
         if (const auto found = table.find(key); found != table.end()) {
             return found->second;

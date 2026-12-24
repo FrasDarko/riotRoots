@@ -211,7 +211,8 @@ struct GpuPreview::State {
         options.readBack = true;
         options.keepViews = job.settings.keepViews;
         options.reuseLighting = job.reuseLighting;
-        options.localLights = job.localLights;
+        options.shadows =
+            job.localLights ? prkos::aether::ShadowMethod::Automatic : prkos::aether::ShadowMethod::Rhrc;
         ShadowBoxes boxes;
         if (job.localLights) {
             options.shadowBoxes = shadowBoxes(job, boxes);
@@ -254,7 +255,7 @@ struct GpuPreview::State {
         t.readBackMs = frame.readBackMs;
         t.residentBytes = frame.residentBytes;
         t.lightingReused = frame.lightingReused;
-        t.localLights = frame.localLights;
+        t.localLights = frame.shadows == prkos::aether::ShadowMethod::Local;
         t.pixelShadows = frame.pixelShadows;
         for (const prkos::render::AetherPassTime& p : frame.passes) {
             t.passes.push_back({p.name, p.ms, p.dispatches});

@@ -37,6 +37,9 @@ public:
     const std::shared_ptr<const prkos::LevelTerrain>& terrain() const {
         return generatedTerrain;
     }
+    const prkos::LevelAtmosphere& atmosphere() const {
+        return document.atmosphere;
+    }
     /// @return The saved planting policy. Preview visibility never enters a level file.
     const prkos::LevelVegetation& vegetation() const {
         return document.vegetation;

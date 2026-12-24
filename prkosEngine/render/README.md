@@ -5,6 +5,7 @@ and a camera, and a different game can feed it its own data.
 
 | Header | Gives you |
 | --- | --- |
+| `prkos/render/atmosphere.hpp` | `render::Atmosphere` prepares shared masks, combines effect pools and draws one premultiplied GPU image for `paint::Backdrop::atmosphere`. The instance belongs to one world. |
 | `prkos/render/painterlyRenderer.hpp` | `prkos::paint::PainterlyRenderer`: draws a level on the SDL GPU device. `Backdrop` is what it draws: the rock, the daylight in its caves, and the buildings set into it (`BuildingVertex`) with what they take of it. `Appearance` sets the level's view and sun or the sky's light (`SkyLight`: a day that passes), the shadows, the lamps (`Lamp`: point lights) and the inspection channel (`View`). |
 | `prkos/render/field.hpp` | `prkos::paint::FieldRenderer` draws a vegetation field into a transparent SDL texture. Use `mossOverlay` with `soil` off to tint existing rock. Upload the immutable geometry, instances and R8 moss mask once per edit. Each frame submits contiguous visible ranges and per-plane uniforms. |
 | `prkos/render/plant.hpp` | `prkos::paint::PlantPreview` draws a static flower mesh into a transparent SDL texture using four animated joints. |

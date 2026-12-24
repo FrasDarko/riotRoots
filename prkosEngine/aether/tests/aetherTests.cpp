@@ -16,6 +16,7 @@
 #include "prkos/aether/retire.hpp"
 #include "prkos/aether/system.hpp"
 #include "prkos/aether/transfer.hpp"
+#include "prkos/aether/worldMasks.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -713,6 +714,49 @@ void streams() {
 
 /// The GPU's plan lists the passes the plan needs, frees nothing it borrowed and shares memory only
 /// between resources whose uses do not overlap.
+void worldMasks() {
+    const auto plan = planTargets({.profile = Profile::Low}, {320, 180}, {0, 0, 16, 9}, 1);
+    auto rock = std::make_shared<const prkos::SolidRegion>(
+        prkos::solidRegion({{0, 3}, {16, 3}, {16, 9}, {0, 9}}, {{{12, 4}, {14, 4}, {14, 6}, {12, 6}}}));
+    std::vector<std::shared_ptr<const prkos::SolidRegion>> terrain{rock};
+    std::vector<prkos::Ring> cuts{{{4, 2}, {10, 2}, {10, 8}, {4, 8}}};
+    std::vector<std::vector<prkos::Ring>> structures{
+        {{{4, 2}, {10, 2}, {10, 8}, {4, 8}}, {{4.3, 2.3}, {4.3, 7.7}, {9.7, 7.7}, {9.7, 2.3}}}};
+    WorldMasks masks({terrain, cuts, structures});
+    const MaskSettings sky{.towardsSun = {0, -1}, .sunlight = {1, 1, 1}};
+    auto room = masks.prepare(plan, 1, {}, sky);
+    require(room.validFrame == 1 && room.light.sample({2, 5}) == 1 && room.light.sample({13, 5}) == 0,
+            "terrain and holes");
+    require(room.light.sample({5, 5}) == 0 && room.light.sample({4.15, 5}) > .95 &&
+                room.front.sample({4.15, 5}) > .95 && room.collision.sample({4.15, 5}) > .95,
+            "subtract envelope then restore the building walls");
+    require(room.sun.sample({6, 6}) < .01 && room.sun.sample({2, 2}) > .99, "roof shadows in open air");
+    ObstacleShape actor{
+        .kind = ObstacleKind::Segment, .centre = {2, .5}, .to = {2, 1.3}, .radius = .2, .collides = false};
+    auto active = masks.prepare(plan, 2, {&actor, 1}, sky);
+    require(active.light.sample({2, 1}) > .99 && active.sun.sample({2, 2}) < .01 &&
+                active.collision.sample({2, 1}) == 0 && active.front.sample({2, 1}) == 0,
+            "actor casts without sealing the air");
+    actor.centre.x = actor.to.x = 3;
+    auto moved = masks.prepare(plan, 3, {&actor, 1}, sky);
+    require(moved.sun.sample({2, 2}) > .99 && moved.sun.sample({3, 2}) < .01, "no stale actor shadow");
+    auto open = masks.prepare(plan, 4, {}, {.opacity = 0});
+    require(open.light.empty() && open.collision.sample({2, 5}) == 1, "disabling shadows preserves walls");
+    const auto actorsOnly = masks.prepare(plan, 5, {&actor, 1}, {.level = false});
+    require(actorsOnly.light.sample({2, 5}) == 0 && actorsOnly.light.sample({3, 1}) > .99 &&
+                actorsOnly.front.sample({2, 5}) == 1 && actorsOnly.collision.sample({2, 5}) == 1,
+            "turning off level shadows keeps walls in front of fog and out of particle paths");
+    const std::array<prkos::WorldPoint, 2> openings{{{3, 1}, {2, 5}}};
+    const auto carried = masks.prepare(plan, 6, {&actor, 1}, {.apertures = openings});
+    require(carried.light.sample({3, 1}) == 0 && carried.light.sample({2, 5}) == 1,
+            "a carried lamp may open its own silhouette but never a wall");
+    require(selectShadows(ShadowMethod::Automatic, true, false) == ShadowMethod::Local &&
+                selectShadows(ShadowMethod::Local, false, false) == ShadowMethod::Rhrc &&
+                selectShadows(ShadowMethod::Rhrc, true, false) == ShadowMethod::Rhrc &&
+                selectShadows(ShadowMethod::Local, true, true) == ShadowMethod::Rhrc,
+            "solver selection");
+}
+
 void gpuPlan() {
     const TargetPlan plan = planTargets({}, {1920, 1080}, {0, 0, 32, 18}, 2);
     const GpuPlan gpu = planGpu(plan, 0);
@@ -773,6 +817,7 @@ int main(int argc, char** argv) {
                                                   {"composition", composition},
                                                   {"housing", housing},
                                                   {"random", streams},
+                                                  {"worldMasks", worldMasks},
                                                   {"gpuPlan", gpuPlan}};
     try {
         const auto rule = rules.find(argc > 1 ? argv[1] : "");

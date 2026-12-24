@@ -42,6 +42,7 @@ bool Input::capture(const SDL_Event& event, bool keyboard, bool mouse) {
 Runtime::State::State(Runtime& runtime)
     : window(runtime.window), renderer(runtime.renderer), assets(runtime.assets), target(runtime.target),
       controls(runtime.epoch), recorder("atlas-captures") {
+    air = runtime.atmosphere;
     const auto name = runtime.level.generic_u8string();
     level.current.assign(name.begin(), name.end());
 #ifdef PRKOS_ATLAS_DEEP
@@ -49,8 +50,9 @@ Runtime::State::State(Runtime& runtime)
 #endif
 }
 Runtime::Runtime(SDL_Window* w, SDL_Renderer* r, const std::filesystem::path& root, double ms,
-                 std::string_view startup, const std::filesystem::path& currentLevel)
-    : window(w), renderer(r), assets(root), level(currentLevel), target(ms) {
+                 std::string_view startup, const std::filesystem::path& currentLevel,
+                 prkos::render::Atmosphere* atmosphereValue)
+    : window(w), renderer(r), assets(root), level(currentLevel), target(ms), atmosphere(atmosphereValue) {
     static Id serial = 0;
     epoch = ++serial;
     if (!startup.empty()) {
@@ -239,7 +241,9 @@ Status Runtime::State::apply(const Command& cmd) {
         data << in.rdbuf();
         auto result = effects->reload(data.str(), name);
         if (result == Status::Applied) {
-            textures.clear();
+            if (air) {
+                air->reloadPictures();
+            }
         }
         return result;
     }
@@ -397,23 +401,56 @@ void Runtime::simulationDone() {
     }
     s.frame.simulation = double(SDL_GetTicksNS() - s.beginNs) * 1e-6 - s.frame.commands;
 }
-void Runtime::addLights(std::vector<paint::Lamp>& lamps) const {
-    if (!state || !state->effects) {
-        return;
+bool Runtime::editEnvironment(prkos::render::Environment& env, std::vector<paint::Lamp>& lamps) {
+    if (!state) {
+        return false;
+    }
+    auto& s = *state;
+    s.base = env;
+    if (!s.effects || !atmosphere) {
+        return false;
+    }
+    auto& pool = *s.effects;
+    if (!s.stress.saved) {
+        pool.defaults(env.fog, env.quality, env.wind);
+    }
+    if (!(s.previewing() || pool.stats.instances || pool.obstacle || pool.overrides() ||
+          pool.medium().hasSmoke())) {
+        return false;
+    }
+    env.quality = pool.quality();
+    env.fog = pool.fog();
+    if (pool.obstacle) {
+        env.wall = pool.wall;
     }
     static_assert(Preview::maxLights == paint::maxLamps);
     std::array<paint::Lamp, paint::maxLamps> added{};
     size_t count = 0;
     for (const auto& light : state->effects->lights) {
         if (light && light->strength > 0) {
-            added[count++] = {light->position, light->reachM, light->strength, light->colour};
+            added[count++] = {.position = light->position,
+                              .reachM = light->reachM,
+                              .strength = light->strength,
+                              .colour = light->colour,
+                              .id = 0x4000000000000000ull + std::uint64_t(&light - pool.lights.data()),
+                              .radiusM = light->radiusM};
         }
     }
     if (count) {
         lamps.insert(lamps.begin(), added.begin(), added.begin() + std::ptrdiff_t(count));
     }
+    return true;
 }
-void Runtime::draw(const Scene& scene, std::optional<prkos::collision::SolidQuery> solid) {
+prkos::render::AdditionalEffects Runtime::preview(const fx::FrameContext& frame, Id tick) {
+    return state->advanceEffects(frame, tick);
+}
+void Runtime::effectsDone(double ms) {
+    if (state && atmosphere) {
+        state->frame.effects = ms;
+        state->lightingError = atmosphere->last.error;
+    }
+}
+void Runtime::draw(const Scene& scene) {
     auto& s = *state;
     auto now = SDL_GetTicksNS();
     auto& f = s.frame;
@@ -422,11 +459,6 @@ void Runtime::draw(const Scene& scene, std::optional<prkos::collision::SolidQuer
     f.prepare = scene.terrain.prepareMs;
     f.render = scene.draw.frameMs;
     f.hidden = unsigned(scene.draw.occlusion.hidden);
-    if (s.effects && (s.previewing() || s.effects->stats.instances || s.effects->obstacle ||
-                      s.effects->hasFog() || s.effects->overrides())) {
-        s.compose(scene, solid);
-        now = SDL_GetTicksNS();
-    }
     if (s.visible()) {
         if (!s.snapshotNs || now - s.snapshotNs >= 125000000) {
             s.snapshot = scene;

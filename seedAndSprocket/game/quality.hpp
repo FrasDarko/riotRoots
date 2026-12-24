@@ -4,7 +4,8 @@
 /// coarsest
 /// (`--least-detail`, `--least-shadow-detail`). Between them prkos::sokrat::QualityGovernor chooses by how
 /// long the frames take, one step at a time, and every change is written to the log with its reason and what
-/// came of it. By default only the shadows may go down, to half: what the rock shows is not made softer
+/// came of it. A level with fog can also reduce Aether through its six steps. By default surface
+/// shadows may go down to half. The rock stays at its selected detail
 /// unless the player allows it. The quality is fixed with `--without quality` and, so that pictures and
 /// measurements stay the same, in a run of `--frames` unless it names a `--target-fps`.
 ///
@@ -28,11 +29,12 @@
 namespace seedAndSprocket {
 class Quality {
 public:
-    explicit Quality(const Options& options);
-    /// @brief Take in a frame. @return Whether rock() or shadows() changed.
+    explicit Quality(const Options& options, bool atmosphere = false);
+    /// @brief Take in a frame. @return Whether rock(), shadows() or aetherStep() changed.
     bool follow(const prkos::sokrat::QualityFrame& frame);
     prkos::paint::Detail rock() const;
     prkos::paint::Detail shadows() const;
+    int aetherStep() const;
     /// @return What is coarser than the player wants, for the frame rate in the corner; empty: nothing.
     std::string lowered() const;
 #ifdef PRKOS_ATLAS

@@ -737,6 +737,29 @@ Json written(const LevelDocument& doc) {
     if (doc.perspective != Perspective{}) {
         saved["view"] = {{"rise", doc.perspective.rise}, {"sunDeg", doc.perspective.sunDeg}};
     }
+    const auto& air = doc.atmosphere;
+    auto& block = saved["atmosphereV1"] = Json::object();
+    const LevelAtmosphere defaults{};
+    if (air.density != 0)
+        block["density"] = air.density;
+    if (air.gradient != 0)
+        block["gradient"] = air.gradient;
+    if (air.referenceY != 0)
+        block["referenceY"] = air.referenceY;
+    if (air.colour != defaults.colour)
+        block["colour"] = air.colour;
+    if (air.wind != defaults.wind)
+        block["wind"] = {{"x", air.wind.x}, {"y", air.wind.y}};
+    block["lamps"] = Json::array();
+    for (const auto& lamp : air.lamps) {
+        block["lamps"].push_back({{"id", idText(lamp.id)},
+                                  {"x", lamp.position.x},
+                                  {"y", lamp.position.y},
+                                  {"colour", lamp.colour},
+                                  {"strength", lamp.strength},
+                                  {"reachM", lamp.reachM},
+                                  {"radiusM", lamp.radiusM}});
+    }
     saved["vegetationV1"] = plantingJson(doc.vegetation);
     saved["buildingsV1"] = buildingsJson(doc.buildingRooms, doc.buildingStyle, doc.buildingOpenings,
                                          doc.buildingTunnels, doc.buildingPlatforms);
@@ -789,6 +812,11 @@ void keepUnknown(Json& saved, const Json& original, const Json& understood) {
 /// @brief Take the parts that say nothing out of a level about to be saved.
 void tidy(Json& saved) {
     // Drop an unmodified block, keeping any future properties that keepUnknown put back.
+    auto& air = saved.at("atmosphereV1");
+    if (air.at("lamps").empty())
+        air.erase("lamps");
+    if (air.empty())
+        saved.erase("atmosphereV1");
     auto& planting = saved.at("vegetationV1");
     const auto defaults = plantingJson({});
     for (auto& [key, value] : defaults.items()) {
@@ -850,8 +878,8 @@ Id LevelDocument::allocateId(std::string_view prefix) {
         auto has = [&](const auto& group) {
             return std::any_of(group.begin(), group.end(), [&](const auto& item) { return item.id == id; });
         };
-        return retainedIds.contains(id) || has(buildingRooms) || has(buildingTunnels) ||
-               has(buildingPlatforms) || (terrain && has(terrain->curves));
+        return retainedIds.contains(id) || has(atmosphere.lamps) || has(buildingRooms) ||
+               has(buildingTunnels) || has(buildingPlatforms) || (terrain && has(terrain->curves));
     };
     for (;;) {
         ensure(nextId < UINT64_MAX, "Object ID range exhausted");
@@ -886,6 +914,20 @@ void LevelDocument::validate() const {
         for (const auto& curve : terrain->curves) {
             ids.insert(curve.id);
         }
+    }
+    const auto validColour = [](const auto& c) {
+        return std::ranges::all_of(c, [](float value) { return value >= 0 && value <= 1; });
+    };
+    const auto& a = atmosphere;
+    ensure(a.density >= 0 && a.density <= 3 && std::abs(a.gradient) <= 1 && std::isfinite(a.referenceY) &&
+               validColour(a.colour) && std::abs(a.wind.x) <= 100 && std::abs(a.wind.y) <= 100,
+           "Invalid level atmosphere");
+    for (const auto& lamp : a.lamps) {
+        ensure(!lamp.id.empty() && ids.insert(lamp.id).second && std::isfinite(lamp.position.x) &&
+                   std::isfinite(lamp.position.y) && validColour(lamp.colour) && lamp.strength >= 0 &&
+                   lamp.strength <= 10 && lamp.radiusM >= .01 && lamp.radiusM <= 1 && lamp.reachM >= .1 &&
+                   lamp.reachM <= 20,
+               "Invalid or duplicate level lamp");
     }
     const auto validateWindows = [](const std::vector<buildings::Window>& windows) {
         for (const auto& window : windows) {
@@ -949,6 +991,38 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         doc.perspective.sunDeg = view.value("sunDeg", doc.perspective.sunDeg);
         ensure(doc.perspective.valid(), "The view's rise or sun angle is outside its range");
     }
+    if (raw.contains("atmosphereV1")) {
+        const auto& record = raw.at("atmosphereV1");
+        ensure(record.is_object(), "atmosphereV1 must be an object");
+        auto& a = doc.atmosphere;
+        const auto colour = [](const Json& object, std::array<float, 3> fallback) {
+            if (!object.contains("colour"))
+                return fallback;
+            const auto& c = object.at("colour");
+            ensure(c.is_array() && c.size() == 3, "Expected three colour components");
+            return c.get<std::array<float, 3>>();
+        };
+        a.density = record.value("density", a.density);
+        a.gradient = record.value("gradient", a.gradient);
+        a.referenceY = record.value("referenceY", a.referenceY);
+        a.colour = colour(record, a.colour);
+        if (record.contains("wind"))
+            a.wind = point(record.at("wind"));
+        for (const auto& lamp : array(record, "lamps")) {
+            LevelLamp l;
+            l.id = owner(lamp);
+            l.position = point(lamp);
+            l.colour = colour(lamp, l.colour);
+            l.reachM = lamp.value("reachM", l.reachM);
+            l.strength = lamp.value("strength", l.strength);
+            l.radiusM = lamp.value("radiusM", l.radiusM);
+            a.lamps.push_back(l);
+        }
+        std::ranges::move(unknownFields(record,
+                                        {"density", "gradient", "referenceY", "wind", "colour", "lamps"},
+                                        "atmosphereV1."),
+                          std::back_inserter(doc.preservedFields));
+    }
     if (raw.contains("vegetationV1")) {
         const auto& record = raw.at("vegetationV1");
         ensure(record.is_object(), "vegetationV1 must be an object");
@@ -1002,7 +1076,7 @@ LevelDocument LevelDocument::parse(std::string_view json) {
     }
     // `generation` was the header of earlier files: names of generators, no objects.
     std::ranges::move(unknownFields(raw, {"version", "units", "generation", "nextObjectId", "view", "terrain",
-                                          "buildingsV1", "vegetationV1"}),
+                                          "buildingsV1", "vegetationV1", "atmosphereV1"}),
                       std::back_inserter(doc.preservedFields));
     std::ranges::sort(doc.preservedFields);
     doc.validate();

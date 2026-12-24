@@ -176,12 +176,13 @@ struct FilmBox {
     Vec4 bounds, axis;
 };
 struct LookBlock {
-    Vec4 visible, densityArea, transferArea, lightMaskArea, frontMaskArea, view, ambient, scatter, atmosphere;
+    Vec4 visible, densityArea, transferArea, lightMaskArea, frontMaskArea, skyArea, sunArea, sunlight, view,
+        ambient, scatter, atmosphere;
     IVec4 grids;
     std::array<FilmDisc, 4> discs{};
     std::array<FilmBox, maxShadowBoxes> boxes{};
 };
-static_assert(sizeof(LookBlock) == 16 * (10 + 2 * 4 + 2 * 8));
+static_assert(sizeof(LookBlock) == 16 * (13 + 2 * 4 + 2 * 8));
 struct LayerBlock {
     IVec4 mode;
     Vec4 look, groupMap;
@@ -242,7 +243,7 @@ bool canShadeFilm(const AetherGpuOptions& options, const aether::FrameProducts& 
     if (!options.shadowBoxes || options.shadowBoxes->size() > maxShadowBoxes ||
         (!obstacles.light.empty() && options.shadowBoxes->empty()) || !obstacles.shapes.empty() ||
         (medium && (medium->hasSmoke() || medium->settings().atmosphereGradient != 0)) ||
-        !products.splats.empty()) {
+        !products.splats.empty() || (options.extraSmoke && options.extraSmoke->hasSmoke())) {
         return false;
     }
     return std::ranges::none_of(products.sources, [](const auto& s) { return s.opaque || s.directional; });
@@ -411,7 +412,7 @@ struct AetherGpu::State {
         Texture texture;
         aether::GridSize size{};
         std::vector<float> previous;
-    } lightMask, frontMask;
+    } lightMask, frontMask, skyMask, sunMask;
     // One live frame. Compare the actual shader inputs, never the addresses of borrowed spans.
     // Density history bypasses reuse. The film and the sprites are always current.
     bool masksValid = false, lightingValid = false;
@@ -599,7 +600,7 @@ struct AetherGpu::State {
         }
         const Shader full = shader("aetherFullscreen.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 0);
         {
-            const Shader f = shader("fogFilm.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 0, 1);
+            const Shader f = shader("fogFilm.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 8, 0, 1);
             SDL_GPUColorTargetDescription d{};
             d.format = rgba;
             film = graphics(full, f, std::span(&d, 1), SDL_GPU_PRIMITIVETYPE_TRIANGLELIST);
@@ -806,6 +807,8 @@ void AetherGpu::releaseTargets() {
     state->backdropSize = state->blurSize = {};
     state->lightMask.previous = {};
     state->frontMask.previous = {};
+    state->skyMask.previous = {};
+    state->sunMask.previous = {};
     state->textures.clear();
     state->buffers.clear();
     state->byName.clear();
@@ -842,10 +845,13 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
         const Clock::time_point recordStart = Clock::now();
         const bool diagnostics = options.keepViews || options.timePasses;
         LightsBlock lights{};
-        out.localLights = options.localLights && !diagnostics && plan.transferOn &&
-                          settings.fog == aether::FogMode::Transfer && plan.light.map.valid() &&
-                          directLights(plan.light.map, products, lights);
-        out.plan = aether::planGpu(plan, 0, out.localLights);
+        const bool supportsLocal = options.shadows != aether::ShadowMethod::Rhrc && !diagnostics &&
+                                   plan.transferOn && settings.fog == aether::FogMode::Transfer &&
+                                   plan.light.map.valid() && directLights(plan.light.map, products, lights);
+        out.shadows = aether::selectShadows(options.shadows, supportsLocal, diagnostics);
+        out.fallback = options.shadows != aether::ShadowMethod::Automatic && out.shadows != options.shadows;
+        const bool local = out.shadows == aether::ShadowMethod::Local;
+        out.plan = aether::planGpu(plan, 0, out.shadows);
         s.prepare(out.plan);
         out.residentBytes = s.resident;
         if (!obstacles.shapes.empty()) {
@@ -863,8 +869,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                                  std::ranges::any_of(products.splats, [](const aether::FieldSplat& f) {
                                      return f.emission.peak() > 0;
                                  });
-        out.pixelShadows =
-            out.localLights && transferPlanned && canShadeFilm(options, products, obstacles, medium);
+        out.pixelShadows = local && transferPlanned && canShadeFilm(options, products, obstacles, medium);
         const bool runTransfer = !out.pixelShadows && settings.fog == aether::FogMode::Transfer &&
                                  transferPlanned && (diagnostics || hasEmission);
         const bool reuse = options.reuseLighting && !diagnostics;
@@ -876,7 +881,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
         out.reference.transferRan = runTransfer || out.pixelShadows;
         if (out.pixelShadows) {
             out.notes.push_back("local lighting: per-pixel box shadows in uniform fog");
-        } else if (out.localLights) {
+        } else if (local) {
             out.notes.push_back("local lighting: direct disc shadows during playback");
         }
 
@@ -908,6 +913,8 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
         const bool maskChanged =
             s.uploadMask(lightMask, s.lightMask, staging, textureUploads, oldMasks, reuse);
         s.uploadMask(obstacles.front, s.frontMask, staging, textureUploads, oldMasks, reuse);
+        s.uploadMask(obstacles.sky, s.skyMask, staging, textureUploads, oldMasks, reuse);
+        s.uploadMask(obstacles.sun, s.sunMask, staging, textureUploads, oldMasks, reuse);
         const bool hasLightMask = !lightMask.empty(), hasFrontMask = !obstacles.front.empty();
         const aether::PlaneRect lightMaskArea =
             hasLightMask ? paddedArea(obstacles.light) : aether::PlaneRect{};
@@ -916,7 +923,11 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
 
         bool hasDensity = false;
         aether::PlaneRect densityArea{};
-        if (medium && medium->hasSmoke() && medium->density().size.cells() > 0 && fog) {
+        const auto* extra = options.extraSmoke;
+        const bool combine = medium && extra && extra->hasSmoke() &&
+                             extra->density().size == medium->density().size &&
+                             extra->densityGrid().map.area == medium->densityGrid().map.area;
+        if (medium && (medium->hasSmoke() || combine) && medium->density().size.cells() > 0 && fog) {
             const aether::GridSize size = medium->density().size;
             if (!s.densityTexture || !(s.densitySize == size)) {
                 s.densityTexture =
@@ -927,8 +938,11 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
             staging.resize(offset + size.cells() * 2);
             auto* h = reinterpret_cast<std::uint16_t*>(staging.data() + offset);
             for (std::size_t k = 0; k < medium->density().cells.size(); ++k) {
-                h[k] = toHalf(std::min(std::max(medium->density().cells[k] * options.smokeScale, 0.f),
-                                       options.smokeCeiling));
+                h[k] = toHalf(std::min(
+                    std::max((medium->density().cells[k] + (combine ? extra->density().cells[k] : 0.f)) *
+                                 options.smokeScale,
+                             0.f),
+                    options.smokeCeiling));
             }
             textureUploads.push_back({s.densityTexture.get(), {offset, size}});
             hasDensity = true;
@@ -1412,7 +1426,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                  },
                  1});
 
-            if (out.localLights) {
+            if (local) {
                 steps.push_back(
                     {"local lights",
                      [&, tsize, transmittance](SDL_GPUCommandBuffer* cmd) {
@@ -1429,7 +1443,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                      1});
             }
         }
-        if (runTransfer && !out.lightingReused && !out.localLights) {
+        if (runTransfer && !out.lightingReused && !local) {
             const aether::GridMap tmap = plan.light.map;
             const aether::GridSize tsize = tmap.size;
             SDL_GPUTexture* transmittance = s.texture("transmittance");
@@ -1555,6 +1569,9 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                      u.transferArea = splatMap.valid() ? rectOf(splatMap.area) : Vec4{0, 0, 0, 0};
                      u.lightMaskArea = hasLightMask ? rectOf(lightMaskArea) : Vec4{0, 0, 0, 0};
                      u.frontMaskArea = hasFrontMask ? rectOf(frontMaskArea) : Vec4{0, 0, 0, 0};
+                     u.skyArea = obstacles.sky.empty() ? Vec4{} : rectOf(paddedArea(obstacles.sky));
+                     u.sunArea = obstacles.sun.empty() ? Vec4{} : rectOf(paddedArea(obstacles.sun));
+                     u.sunlight = {obstacles.sunlight.r, obstacles.sunlight.g, obstacles.sunlight.b, 0};
                      const aether::FogLook& look = settings.look;
                      u.view = {look.sigmaView, look.depthM, look.scatterGain, settings.edges.sharpness};
                      u.ambient = {look.ambient.r, look.ambient.g, look.ambient.b, 0};
@@ -1573,13 +1590,16 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                      SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);
                      SDL_BindGPUGraphicsPipeline(pass, s.film.get());
                      SDL_GPUTexture* coverageTex = lightTex ? s.texture("coverage") : s.zeroR8.get();
-                     const std::array samplers{bind(densityTex),
-                                               bind(splatMap.valid() ? instant : s.zeroR8.get()),
-                                               bind(lightTex ? lightTex : s.zeroRgba.get()),
-                                               bind(coverageTex),
-                                               bind(lightMaskTex),
-                                               bind(frontMaskTex)};
-                     SDL_BindGPUFragmentSamplers(pass, 0, samplers.data(), 6);
+                     const std::array samplers{
+                         bind(densityTex),
+                         bind(splatMap.valid() ? instant : s.zeroR8.get()),
+                         bind(lightTex ? lightTex : s.zeroRgba.get()),
+                         bind(coverageTex),
+                         bind(lightMaskTex),
+                         bind(frontMaskTex),
+                         bind(obstacles.sky.empty() ? s.zeroR8.get() : s.skyMask.texture.get()),
+                         bind(obstacles.sun.empty() ? s.zeroR8.get() : s.sunMask.texture.get())};
+                     SDL_BindGPUFragmentSamplers(pass, 0, samplers.data(), 8);
                      SDL_PushGPUFragmentUniformData(cmd, 0, &u, sizeof u);
                      SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
                      SDL_EndGPURenderPass(pass);

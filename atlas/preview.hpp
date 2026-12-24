@@ -9,7 +9,6 @@
 #include "atlas/core.hpp"
 #include "prkos/aether/reference.hpp"
 #include "prkos/aether/system.hpp"
-#include "prkos/collision/solidQuery.hpp"
 #include "prkos/sokrat/emission.hpp"
 #include <filesystem>
 namespace atlas {
@@ -50,10 +49,10 @@ class Preview final : private fx::EmissionObserver {
     PreviewQuality tuning{};
     bool setQuality(const PreviewQuality& value);
     fx::TargetPlan plan;
-    fx::Grid<float> coverage;
-    fx::GridMap maskMap;
-    bool maskedLevel{};
-    void prepareMask(std::optional<prkos::collision::SolidQuery> solid);
+    fx::WorldMasks standalone;
+    fx::Obstacles masks{};
+    Fog initialFog{};
+    PreviewQuality initialQuality{};
 
 public:
     static constexpr int maxInstances = 24;
@@ -68,6 +67,8 @@ public:
     }
     std::array<std::optional<PointLight>, maxLights> lights{};
     explicit Preview(const std::filesystem::path& root, int particles = 2048);
+    /// Follow world changes unless that setting has an explicit local override.
+    void defaults(const Fog& fog, const PreviewQuality& quality, prkos::WorldPoint wind);
     Id session{};
     std::vector<std::string> ids;
     std::array<Item, maxInstances> items{};
@@ -103,7 +104,8 @@ public:
     Status startStage(std::span<const int> copies, int groups, prkos::WorldPoint origin);
     Status reload(std::string_view text, std::string_view name);
     const fx::FrameProducts& advance(const fx::FrameContext& context, int allowance, History& history,
-                                     Id config = 1, std::optional<prkos::collision::SolidQuery> solid = {});
+                                     Id config = 1, const fx::FrameInputs* world = nullptr,
+                                     const fx::TargetPlan* targets = nullptr);
     const fx::Medium& medium() const {
         return system.medium();
     }

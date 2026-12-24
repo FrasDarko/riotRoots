@@ -76,3 +76,26 @@ document.save("my-level.json");
   so the terrain is never saved cut. A window is saved as its rectangle, its kind and the values that differ from that
   kind's; one without a kind is a plain opening.
 - `generateTerrain` and `castBuildings` may run on any thread.
+
+## Atmosphere
+
+`LevelDocument::atmosphere` is optional in version 3 files. An untouched record is omitted.
+This example shows the top-level property to add to an existing level.
+
+```json
+{
+  "atmosphereV1": {
+    "density": 0.17, "gradient": 0.055, "referenceY": 19,
+    "colour": [0.36, 0.45, 0.54], "wind": {"x": 0.13, "y": 0},
+    "lamps": [
+      {"id": "aqua", "x": 36.4, "y": 20.3, "colour": [0.065, 0.81, 1],
+       "strength": 2.9, "radiusM": 0.1, "reachM": 5.1}
+    ]
+  }
+}
+```
+
+Use level metres, wind in metres per second and RGB components from 0 to 1. Density ranges
+from 0 to 3. A positive gradient increases density below `referenceY`. Each lamp needs an ID
+unique across the level and a position. The other fields have defaults. Shadow methods, quality,
+generated silhouettes and simulation state belong to the runtime.

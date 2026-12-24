@@ -40,9 +40,16 @@ void environmentAndStress(const std::filesystem::path& root, History& history) {
     const auto revision = controls.revision();
     controls.drain(0, [&](auto& cmd) { return preview.apply(cmd); });
     CHECK(controls.revision() > revision && preview.quality() == quality.quality);
-    auto wall = [](double x, double) { return x > .6 && x < 1.4; };
+    std::vector<std::vector<prkos::Ring>> structures{{{{.6, -10}, {1.4, -10}, {1.4, 10}, {.6, 10}}}};
+    fx::WorldMasks masks({.structures = structures});
+    const auto lamps = products.sources;
     auto lightBehind = [&] {
-        const auto& p = preview.advance(frame, 128, history, controls.revision(), wall);
+        const auto target = fx::worldTargets(frame, preview.quality());
+        fx::FrameInputs inputs{};
+        inputs.sources = lamps;
+        inputs.obstacles =
+            masks.prepare(target, frame.frame, {}, {.opacity = preview.quality().shadows ? 1.f : 0.f});
+        const auto& p = preview.advance(frame, 128, history, controls.revision(), &inputs, &target);
         const auto& plan = preview.targets();
         const auto settings = preview.lighting();
         CHECK(plan.transferOn && plan.light.map.size.width <= 96);
@@ -119,6 +126,16 @@ void environmentAndStress(const std::filesystem::path& root, History& history) {
     CHECK(!preview.overrides() && !preview.hasFog() && !preview.lights[0] &&
           preview.quality() == PreviewQuality{});
     CHECK(!preview.medium().atmosphereAt({0, 3}));
+    PreviewQuality governed;
+    governed.step = 2;
+    preview.defaults({.density = .2f}, governed, {-.7, .4});
+    CHECK(!preview.overrides() && preview.quality().step == 2 && preview.medium().settings().wind.x == -.7);
+    CHECK(preview.apply(quality) == Status::Applied);
+    governed.step = 3;
+    preview.defaults({.density = .2f}, governed, {-.7, .4});
+    CHECK(preview.quality() == quality.quality);
+    CHECK(preview.apply(controls.make(Field::ResetModule, 0, {}, int(Module::Aether))) == Status::Applied);
+    CHECK(!preview.overrides() && preview.quality().step == 3 && preview.fog().density == .2f);
 }
 int main(int argc, char** argv) {
     CHECK(argc == 2);

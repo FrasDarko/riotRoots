@@ -113,7 +113,7 @@ int formatBytes(GpuFormat f) {
     return 0;
 }
 
-GpuPlan planGpu(const TargetPlan& plan, int gpuParticles, bool localLights) {
+GpuPlan planGpu(const TargetPlan& plan, int gpuParticles, ShadowMethod method) {
     Builder b;
     const GridSize density = plan.density.map.size, velocity = plan.velocity.map.size;
     const GridSize transfer = plan.light.map.size, out = plan.composite.map.size;
@@ -184,7 +184,7 @@ GpuPlan planGpu(const TargetPlan& plan, int gpuParticles, bool localLights) {
                 .groups = b.over(transfer),
                 .reads = {dens, instant, occlusion, lightMask},
                 .writes = {emission, through, coverage}});
-        if (localLights) {
+        if (method == ShadowMethod::Local) {
             b.pass({.name = "local lights",
                     .shader = "localLight.comp",
                     .groups = b.over(transfer),
@@ -242,7 +242,9 @@ GpuPlan planGpu(const TargetPlan& plan, int gpuParticles, bool localLights) {
     // (composite.frag): each ordered group of soft elements drawn into `soft` and laid on, the film's halves
     // between the layers, sharp elements straight onto the output (into `sharp` first when the profile draws
     // them smaller than the output).
-    std::vector<int> filmReads{dens, frontMask};
+    const int sky = b.texture("sky availability", GpuFormat::R8, {}, false, true);
+    const int sun = b.texture("parallel visibility", GpuFormat::R8, {}, false, true);
+    std::vector<int> filmReads{dens, frontMask, sky, sun};
     if (light >= 0) {
         filmReads.insert(filmReads.end(), {instant, light, coverage, lightMask});
     }

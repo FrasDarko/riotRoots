@@ -16,6 +16,7 @@
 #include "prkos/level/levelTerrain.hpp"
 #include "prkos/procgen/buildings/buildings.hpp"
 #include "prkos/procgen/buildings/material.hpp"
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -26,6 +27,21 @@
 #include <vector>
 
 namespace prkos {
+/// Authored in level metres. A missing atmosphere keeps legacy levels clear.
+struct LevelLamp {
+    Id id;
+    WorldPoint position{};
+    std::array<float, 3> colour{1, .78f, .52f};
+    double strength = 1, reachM = 4, radiusM = .05;
+    bool operator==(const LevelLamp&) const = default;
+};
+struct LevelAtmosphere {
+    double density{}, gradient{}, referenceY{};
+    std::array<float, 3> colour{.51f, .58f, .655f};
+    WorldPoint wind{.3, 0};
+    std::vector<LevelLamp> lamps;
+    bool operator==(const LevelAtmosphere&) const = default;
+};
 /// @brief Authored planting policy. The editor's preview switch is always local to its window.
 /// A named Nursery assembly, garden or library lives next to the level or in the staged vegetation directory.
 struct LevelVegetation {
@@ -50,6 +66,7 @@ struct LevelDocument {
     /// How the level is seen: the view angle and the sun of the rock and the buildings alike. Saved as
     /// `view` when it differs from the default.
     Perspective perspective{};
+    LevelAtmosphere atmosphere{}; ///< Fog, wind and placed lights. No derived masks.
     LevelVegetation vegetation{}; ///< Omitted when unchanged. No derived plants or view state.
     /// Rooms of the buildings, each cast in one piece with what it touches (prkos/procgen/buildings), as
     /// drawn, with their windows; saved with `buildingStyle`, `buildingOpenings`, `buildingTunnels` and

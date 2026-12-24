@@ -7,6 +7,7 @@
 /// @endcode
 #pragma once
 #include "prkos/aether/handles.hpp"
+#include "prkos/aether/worldMasks.hpp"
 #include "prkos/geometry/camera.hpp"
 #include "prkos/sokrat/emission.hpp"
 
@@ -93,20 +94,8 @@ enum class Status {
     Cancelled
 };
 const char* reason(Status result);
-/// World-space atmosphere. Positive gradients increase density below the reference height.
-struct Fog {
-    float density{}, gradient{}, smoke = 1;
-    double referenceY{};
-    std::array<float, 3> colour{.51f, .58f, .655f};
-    bool operator==(const Fog&) const = default;
-};
-/// Controls for Aether's target planner and light transfer on the play plane.
-struct PreviewQuality {
-    int profile = 1, step = 0, lightLimit = 128, outputWidth = 384, memoryMiB = 64;
-    bool shadows = true, level = true, localLights = false, reuse = true;
-    float coverage = 1, thinKeep = .5f, sharpness = 6, sigmaPlane = 1.2f, scatter = 2;
-    bool operator==(const PreviewQuality&) const = default;
-};
+using Fog = prkos::aether::WorldFog;
+using PreviewQuality = prkos::aether::WorldQuality;
 /// One editable point light on the play plane, shared by the scene and the medium.
 struct PointLight {
     prkos::WorldPoint position{};

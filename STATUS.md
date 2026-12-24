@@ -4,6 +4,11 @@ One page: what works, what is in progress, what is missing. Update it when that 
 
 ## Works
 
+- Seed & Sprocket runs Aether in both builds. Hits make sparks and bursts use the furnace effect.
+  Levels can supply fog, wind and lamps through `atmosphereV1`. The renderer combines the game and
+  ATLAS preview with one GPU lighting pass over terrain, buildings, posed actors and vegetation.
+  Automatic selection uses local rays for compatible lights and R-HRC for more complex emission.
+
 - The [ATLAS console](atlas/README.md) in the optional `atlas` preset adds SOKRAT inspection,
   level loading, Aether fog, lights, shadow and quality controls, budget and capacity tracing,
   auto-scaling frame history, recording and simultaneous multi-effect stress tests.
@@ -195,9 +200,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
 
 - Vegetation is decorative. Crawler activation and persistent plant interactions are still missing.
 
-- Gameplay levels and characters do not yet create Aether effects. The in-game ATLAS sandbox
-  uses CPU simulation, GPU light transfer and SDL composition. MichelsonMorley owns full HDR display. GPU
-  particles, per-pass GPU attribution and physical residency counters remain unavailable.
+- Foundry has no inspector for atmosphere records yet. Game fog uses a projected play plane and
+  the surface renderer accepts four lamps. MichelsonMorley owns full HDR display and bloom.
+  GPU particles, per-pass GPU attribution and physical residency counters remain unavailable.
 - Gameplay beyond batting: no enemies, pickups, progression, sound or scores. Levels have no spawn
   points yet.
 - Puppetworks does not save tunings (edits live until it closes) and the game reads no tuning file.

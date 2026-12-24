@@ -79,6 +79,21 @@ if(BUILD_TESTING)
     add_test(NAME seed-and-sprocket.rejects-unknown-option COMMAND seed-and-sprocket --no-such-option)
     set_tests_properties(seed-and-sprocket.rejects-unknown-option PROPERTIES
         PASS_REGULAR_EXPRESSION "unknown option '--no-such-option'")
+    add_test(NAME seed-and-sprocket.aether-rejects-unknown-method
+             COMMAND seed-and-sprocket --aether-shadows missing)
+    set_tests_properties(seed-and-sprocket.aether-rejects-unknown-method PROPERTIES
+        PASS_REGULAR_EXPRESSION "aether-shadows needs")
+    add_test(NAME seed-and-sprocket.aether-world
+             COMMAND seed-and-sprocket --hidden --demo --meadow-lab --fog .19 --aether-shadows auto
+                --day-start .06 --size 640 360 --frames 5)
+    set_tests_properties(seed-and-sprocket.aether-world PROPERTIES LABELS gui
+        PASS_REGULAR_EXPRESSION "Aether world method=local requested=auto transfer=1 lights=3 capsules=[1-9][0-9]* plants=[1-9]"
+        FAIL_REGULAR_EXPRESSION "Aether failed")
+    add_test(NAME seed-and-sprocket.aether-rhrc
+             COMMAND seed-and-sprocket --hidden --demo --fog .22 --aether-shadows rhrc --size 640 360 --frames 3)
+    set_tests_properties(seed-and-sprocket.aether-rhrc PROPERTIES LABELS gui
+        PASS_REGULAR_EXPRESSION "Aether world method=rhrc requested=rhrc transfer=1 lights=[1-9][0-9]* capsules=[1-9]"
+        FAIL_REGULAR_EXPRESSION "Aether failed")
     # Every example level with characters in it, a few frames, no window. They need a GPU (label gui).
     file(GLOB example_levels "${PROJECT_SOURCE_DIR}/assets/levels/examples/*.json")
     add_test(NAME seed-and-sprocket.meadow-lab

@@ -102,7 +102,7 @@ struct AetherGpuOptions {
     bool readBack = true;       ///< Copy the output into `reference.output`.
     bool keepViews = false;     ///< Also read the transfer's images, the light and the film (as keepViews).
     bool reuseLighting = false; ///< Live view only. Diagnostics and pass timing always recompute.
-    bool localLights = false;   ///< Trace up to four discs directly. Other emitters need R-HRC.
+    aether::ShadowMethod shadows = aether::ShadowMethod::Rhrc; ///< Requested light transfer strategy.
     /// Optional complete geometry of the light mask, borrowed for this call. With local lights in
     /// uniform fog the film can resolve these shadows per output pixel. Null uses the usual grid.
     std::optional<std::span<const AetherShadowBox>> shadowBoxes{};
@@ -110,6 +110,8 @@ struct AetherGpuOptions {
     AetherGpuDisplay display{};
     /// Optional gain and ceiling for the persistent smoke upload. Leave the simulation unchanged.
     float smokeScale = 1, smokeCeiling = 65504;
+    /// Optional smoke from an independent preview on the same lattice. Never changes simulation state.
+    const aether::Medium* extraSmoke = nullptr;
 };
 
 /// @brief One measured submission: a pass or the whole frame.
@@ -132,8 +134,9 @@ struct AetherGpuFrame {
     std::vector<std::string> notes{};     ///< What this frame left out, and why.
     bool ok = false;
     bool lightingReused = false; ///< The previous frame supplied the identical light and coverage.
-    bool localLights = false;    ///< Direct shadows actually drawn, including reuse of their result.
-    bool pixelShadows = false;   ///< Visibility evaluated at the output resolution in the film.
+    aether::ShadowMethod shadows = aether::ShadowMethod::Rhrc; ///< Selected strategy, also on reuse.
+    bool fallback = false;     ///< An explicitly requested strategy could not handle the frame.
+    bool pixelShadows = false; ///< Visibility evaluated at the output resolution in the film.
     std::string error{};
 };
 

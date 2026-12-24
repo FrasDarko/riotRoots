@@ -37,23 +37,22 @@ void Preview::setFog(const Fog& settings) {
     system.medium().configure(config);
 }
 void Preview::copyEnvironment(const Preview& source) {
-    setFog(source.fog());
-    setQuality(source.quality());
+    defaults(source.fog(), source.quality(), source.medium().settings().wind);
     lights = source.lights;
     obstacle = source.obstacle;
     wall = source.wall;
 }
 bool Preview::setQuality(const PreviewQuality& value) {
-    if (!(value.profile >= 0 && value.profile <= int(fx::Profile::Ultra) && value.step >= 0 &&
-          value.step < fx::qualitySteps && value.lightLimit >= 64 && value.lightLimit <= 512 &&
-          value.outputWidth >= 128 && value.outputWidth <= 768 && value.memoryMiB >= 8 &&
-          value.memoryMiB <= 256 && value.coverage >= 0 && value.coverage <= 1 && value.thinKeep >= 0 &&
-          value.thinKeep <= 1 && value.sharpness >= 0 && value.sharpness <= 32 && value.sigmaPlane >= 0 &&
-          value.sigmaPlane <= 10 && value.scatter >= 0 && value.scatter <= 10)) {
+    if (!(fx::shadowChoice(value.method) && value.profile >= 0 && value.profile <= int(fx::Profile::Ultra) &&
+          value.step >= 0 && value.step < fx::qualitySteps && value.lightLimit >= 64 &&
+          value.lightLimit <= 512 && value.outputWidth >= 128 && value.outputWidth <= 768 &&
+          value.memoryMiB >= 8 && value.memoryMiB <= 256 && value.coverage >= 0 && value.coverage <= 1 &&
+          value.thinKeep >= 0 && value.thinKeep <= 1 && value.sharpness >= 0 && value.sharpness <= 32 &&
+          value.sigmaPlane >= 0 && value.sigmaPlane <= 10 && value.scatter >= 0 && value.scatter <= 10)) {
         return false;
     }
     tuning = value;
-    maskMap = {};
+    masks = {};
     return true;
 }
 fx::ReferenceSettings Preview::lighting() const {
@@ -67,38 +66,21 @@ fx::ReferenceSettings Preview::lighting() const {
     return settings;
 }
 fx::Obstacles Preview::blockers() const {
-    fx::Obstacles masks{};
-    if (maskMap.valid()) {
-        masks.light = {maskMap, coverage.cells};
-    }
-    masks.validFrame = frameId;
     return masks;
 }
-void Preview::prepareMask(std::optional<prkos::collision::SolidQuery> solid) {
-    const bool terrain = tuning.level && solid.has_value();
-    if (!plan.transferOn || !tuning.shadows || !tuning.coverage || (!terrain && !obstacle) || !hasFog() ||
-        solo) {
-        maskMap = {};
-        return;
+void Preview::defaults(const Fog& fogValue, const PreviewQuality& qualityValue, prkos::WorldPoint wind) {
+    if (fog() == initialFog && fogValue != initialFog) {
+        setFog(fogValue);
     }
-    // Aether reduces this finer mask with thinKeep. Reuse it until the lattice, level or wall changes.
-    const auto& map = plan.light.map;
-    const fx::GridSize size{2 * map.size.width, 2 * map.size.height};
-    if (maskMap.area == map.area && maskMap.size == size && terrain == maskedLevel) {
-        return;
+    if (tuning == initialQuality && qualityValue != initialQuality) {
+        setQuality(qualityValue);
     }
-    maskedLevel = terrain;
-    maskMap = {map.area, size};
-    coverage.reset(size);
-    for (int y = 0; y < size.height; ++y) {
-        for (int x = 0; x < size.width; ++x) {
-            const auto p = maskMap.cellCentre(x, y);
-            if ((obstacle && std::abs(p.x - wall.centre.x) <= wall.halfSize.x &&
-                 std::abs(p.y - wall.centre.y) <= wall.halfSize.y) ||
-                (terrain && (*solid)(p.x, p.y))) {
-                coverage.at(x, y) = tuning.coverage;
-            }
-        }
+    initialFog = fogValue;
+    initialQuality = qualityValue;
+    if (wind != medium().settings().wind) {
+        auto config = medium().settings();
+        config.wind = wind;
+        system.medium().configure(config);
     }
 }
 bool Preview::hasFog() const {
@@ -158,7 +140,7 @@ Status Preview::startStage(std::span<const int> copies, int groups, prkos::World
     return Status::Applied;
 }
 int Preview::overrides() const {
-    int n = int(bool(solo)) + int(fog() != Fog{}) + int(tuning != PreviewQuality{});
+    int n = int(bool(solo)) + int(fog() != initialFog) + int(tuning != initialQuality);
     n += int(std::ranges::count_if(lights, [](auto& light) { return light.has_value(); }));
     for (auto& i : items) {
         if (i.handle) {
@@ -291,8 +273,8 @@ Status Preview::apply(const Command& c) {
         return Status::Applied;
     }
     if (c.field == F::ResetAll || (c.field == F::ResetModule && c.index == int(Module::Aether))) {
-        setFog({});
-        setQuality({});
+        setFog(initialFog);
+        setQuality(initialQuality);
         lights = {};
         solo = {};
         for (auto& i : items) {
@@ -337,7 +319,7 @@ Status Preview::apply(const Command& c) {
         return Status::Applied;
     }
     if (c.field == F::Obstacle) {
-        maskMap = {};
+        masks = {};
         obstacle = !obstacle;
         wall.centre = c.position;
         return Status::Applied;
@@ -409,7 +391,8 @@ Status Preview::apply(const Command& c) {
     return Status::Applied;
 }
 const fx::FrameProducts& Preview::advance(const fx::FrameContext& context, int allowance, History& history,
-                                          Id config, std::optional<prkos::collision::SolidQuery> solid) {
+                                          Id config, const fx::FrameInputs* world,
+                                          const fx::TargetPlan* targets) {
     output = &history;
     granted = 0;
     frameId = context.frame;
@@ -426,38 +409,31 @@ const fx::FrameProducts& Preview::advance(const fx::FrameContext& context, int a
     }
     fx::FrameInputs inputs{};
     std::array<fx::LightSource, maxLights> sources{};
-    size_t count = 0;
-    for (size_t j = 0; j < lights.size(); ++j) {
-        if (lights[j] && lights[j]->strength > 0) {
-            const auto& l = *lights[j];
-            sources[count++] = {.id = j + 1,
-                                .position = l.position,
-                                .radius = l.radiusM,
-                                .colour = {l.colour[0], l.colour[1], l.colour[2]},
-                                .intensity = l.strength};
+    plan = targets ? *targets : fx::worldTargets(context, tuning);
+    if (world) {
+        inputs = *world;
+    } else {
+        size_t count = 0;
+        for (size_t j = 0; j < lights.size(); ++j) {
+            if (lights[j] && lights[j]->strength > 0) {
+                const auto& l = *lights[j];
+                sources[count++] = {.id = j + 1,
+                                    .position = l.position,
+                                    .radius = l.radiusM,
+                                    .colour = {l.colour[0], l.colour[1], l.colour[2]},
+                                    .intensity = l.strength};
+            }
         }
+        inputs.sources = std::span(sources).first(count);
+        const auto shapes = obstacle ? std::span(&wall, 1) : std::span<fx::ObstacleShape>{};
+        inputs.obstacles =
+            standalone.prepare(plan, frameId, shapes,
+                               {.level = tuning.level, .opacity = tuning.shadows ? tuning.coverage : 0.f});
     }
-    inputs.sources = std::span(sources).first(count);
-    if (obstacle) {
-        inputs.obstacles.shapes = {&wall, 1};
-        inputs.obstacles.validFrame = context.frame;
-    }
-    const auto view = fx::visibleRect(context.current);
-    auto frame = context;
-    // Keep the margin and output bounded while flying close to the play plane.
-    frame.marginM = std::min(context.marginM, view.width() * .25);
-    const double scale =
-        double(tuning.outputWidth) / std::max({1, context.output.width, context.output.height});
-    const fx::GridSize outputSize{std::max(1, int(std::lround(context.output.width * scale))),
-                                  std::max(1, int(std::lround(context.output.height * scale)))};
-    plan = fx::planTargets({.profile = fx::Profile(tuning.profile),
-                            .memoryBytes = std::uint64_t(tuning.memoryMiB) << 20,
-                            .transferLimit = {tuning.lightLimit, tuning.lightLimit}},
-                           outputSize, view, frame.marginM, tuning.step);
+    masks = inputs.obstacles;
     system.setQuality(plan.simulation);
-    const auto& products = system.beginFrame(frame, inputs);
+    const auto& products = system.beginFrame(context, inputs);
     output = nullptr;
-    prepareMask(solid);
     stats = system.telemetry();
     updates = system.updates;
     peak = std::max(stats.particles, peak);
@@ -485,7 +461,7 @@ void Preview::clear() {
     selected = solo = {};
     stats = {};
     obstacle = false;
-    maskMap = {};
+    masks = {};
     peak = updates = 0;
 }
 } // namespace atlas

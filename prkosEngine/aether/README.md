@@ -76,7 +76,7 @@ Missing inputs are safe: no sources, no extra light; no obstacles, open space; n
 - `AetherGpuOptions::reuseLighting` keeps the light, coverage and instant density for matching inputs.
   A changed grid, light mask, source, optical parameter or splat triggers a new transfer. Dynamic smoke
   also requires a fresh solve. The film and the ordered layers are always drawn with the current front mask.
-- `AetherGpuOptions::localLights` allows direct, harder shadows for up to four discs with centres on the
+- `AetherGpuOptions::shadows` selects a method. `Local` and `Automatic` allow direct shadows for up to four discs with centres on the
   grid. A ray samples transmittance once per cell along its dominant axis. Segments, boxes, emissive
   particles and larger sets of lights use R-HRC. Diagnostics and individual pass timings always run the
   full solver. The GPU frame reports the solver and whether it reused its lighting.
@@ -94,12 +94,19 @@ The module is part of `prkos_engine` (`prkos::aether`, below `core`, `math` and 
 `tools/checkLayers.py`). Its shaders are compiled with the renderer's (`prkos_compile_shaders`, into
 `shaders/aether/`) and run by `prkos::render::AetherGpu` (`prkos/render/aetherGpu.hpp`): the passes of
 `planGpu` on SDL3 GPU, from the same inputs as `renderReference`, read back into the same types. Its test
-(`engine.render.aether-gpu`) holds every stage to the CPU reference. MichelsonMorley is the one program
-that runs it so far; the game does not use Aether yet.
+(`engine.render.aether-gpu`) holds every stage to the CPU reference. The game and MichelsonMorley
+run these passes. The game uses `render::Atmosphere` to share the optical scene with ATLAS. Only
+MichelsonMorley has a full HDR display and bloom. Pass timings include the wait for the GPU fence.
 
-To draw it in the game, the game's renderer needs an HDR target to put Aether's output on, one owner of
-bloom, and the game's masks as textures. SDL3 GPU has no timer queries: `AetherGpu` measures a pass from
-its submission until its fence signals, an upper bound of its GPU time, and says so.
+`WorldMasks` caches the solid contours, building cuts, structures and daylight on the target grid.
+Moving segments can attenuate light without changing particle collisions or hiding fog. A projected
+sun or moon sweep supplies direct visibility independently of the method used for nearby lamps.
+`shadowMethods` lists the stable method keys. `selectShadows` chooses a supported method before
+`planGpu` allocates its passes. An explicit unsupported request reports a fallback and keeps all
+sources. New methods need a capability check, a plan and matching renderer passes.
+
+A disc light with `alsoIn3D` can illuminate game surfaces if it is omnidirectional and fits in the
+renderer's light budget. The world lamps enter the optical solve once even with two effect pools.
 
 ## Not yet
 
@@ -110,4 +117,3 @@ its submission until its fence signals, an upper bound of its GPU time, and says
   curves over life are not on the GPU. All particles run on the CPU.
 - The textures' maps (emission, density, occlusion) are validated but the CPU reference uses a soft disc
   for splats; textured splats are for the GPU's splat pass.
-- `alsoIn3D` lights are not handed to the renderer's 3D lights.

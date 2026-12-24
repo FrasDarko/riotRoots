@@ -20,6 +20,7 @@
 ///   seed-and-sprocket --version
 /// @endcode
 #pragma once
+#include "prkos/aether/gpuPlan.hpp"
 #include "prkos/render/detail.hpp"
 
 #include "prkos/geometry/shapes.hpp"
@@ -105,7 +106,10 @@ struct Options {
     std::optional<double> daySeconds;
     /// The hour play starts at, as a share of the day: 0 sunrise, .25 noon, .5 sunset, .75 midnight.
     double dayStart = .01; ///< A summer morning around 05:30, sun 3.6 degrees above the horizon.
-    bool lamps = true;     ///< Lanterns hang along the ground and the batter carries one (Lanterns).
+    std::optional<double> fog;
+    prkos::aether::ShadowMethod shadowMethod = prkos::aether::ShadowMethod::Automatic;
+    bool aether = true;
+    bool lamps = true; ///< Lanterns hang along the ground and the batter carries one (Lanterns).
     /// Wait for the GPU to finish each frame, so that the frame timings hold its work (a measurement).
     bool synchronize = false;
     /// Follow this camera route (Route::named) from `focus` on, or the characters where the route leads no
