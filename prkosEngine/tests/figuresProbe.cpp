@@ -114,7 +114,7 @@ int compareSkins(Studio& studio, paint::PainterlyRenderer& painter, const std::f
             character::readSkinInfo(sources / "items/bat/skins" /
                                     (itemSkin == info.items.end() ? "design-b" : itemSkin->second)),
             {.body = &body});
-        w.modelHandle = painter.uploadModel(*w.model);
+        w.modelHandle = painter.uploadModel(*w.model, w.skin->shadowJoints());
         w.batHandle = painter.uploadModel(w.bat);
         std::cout << skinId << ": " << w.model->triangleCount() << " triangles, " << w.model->joints.size()
                   << " joints, " << w.model->images.size() << " images\n";
@@ -206,9 +206,9 @@ int run(int argc, char** argv) {
             std::make_shared<const model::Model>(character::skinModel(crawlerInfo, {.crawler = &rig}));
         const character::BipedSkin her(batter, body, {.jointOfBone = batterInfo.jointOfBone});
         const character::CrawlerSkin it(machine, rig);
-        const paint::ModelHandle herHandle = painter.uploadModel(*batter);
+        const paint::ModelHandle herHandle = painter.uploadModel(*batter, her.shadowJoints());
         const paint::ModelHandle batHandle = painter.uploadModel(bat);
-        const paint::ModelHandle itsHandle = painter.uploadModel(*machine);
+        const paint::ModelHandle itsHandle = painter.uploadModel(*machine, it.shadowJoints());
         std::cout << "the batter: " << batter->triangleCount() << " triangles, " << batter->joints.size()
                   << " joints; the bat: " << bat.triangleCount()
                   << "; the Crawler: " << machine->triangleCount() << " triangles, " << machine->joints.size()
@@ -247,7 +247,13 @@ int run(int argc, char** argv) {
         };
         const double u = unitsPerMetre;
 
+        const auto checkShadow = [&](std::size_t limit) {
+            std::vector<aether::ObstacleShape> shapes;
+            painter.opticalCasters(shown, {-10, 10, -10, 10}, Perspective{}.rise, shapes);
+            check(!shapes.empty() && shapes.size() <= limit, "Fit only the main shadow capsules");
+        };
         pose(emptyHanded, figurePoses::aPose(emptyHanded, -1.3 * u), false);
+        checkShadow(15); // head, chest, pelvis and three segments per limb
         {
             biped::Pose turned;
             turned.joints[biped::UpperarmR] = turned.joints[biped::UpperarmL] = {0, 45, 0};
@@ -302,6 +308,7 @@ int run(int argc, char** argv) {
             }
         }
         crawl(rest);
+        checkShadow(1 + 4 * crawler::legCount);
         crawl(figurePoses::crawled(rig, 1.0, 0, Perspective{}.rise));
         picture("crawler", Camera{{0, -0.55}, 16 / 5.6});
         crawl(figurePoses::crawled(rig, 0.6, 0, Perspective{}.rise));

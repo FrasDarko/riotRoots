@@ -365,7 +365,8 @@ struct PainterlyRenderer::Impl {
         int ox{}, oy{};                ///< Its corner in texels of the level, a multiple of 16.
         Area core;                     ///< Where the sun's shadow is cast, in texels of the level.
         Area seen;                     ///< The view, in texels of the level.
-        Area lampView;                 ///< Where the lamps' shadows are cast, in texels of the lattice.
+        Area lampView;                 ///< Visible lattice for model samples within each lamp's reach.
+        std::vector<Area> lampAreas;   ///< Receivers inside it, including filtering margins.
         double x0{}, y0{}, perMetre{}; ///< Its corner in level metres; texels per metre.
         sokrat::ScaleSteps scales;     ///< The texels per metre while the view zooms.
         /// How the sun casts the shadows (TerrainShading::shadowRay): the ray, its bias; the nearest depth
@@ -1644,7 +1645,7 @@ struct PainterlyRenderer::Impl {
                 block[11 + 4 * i] = float(carrier(lamps[i]));
             }
             texelPass(cmd, lampModelShadow, l.lampShaded.get(), l.w, l.h,
-                      {kept.depth.get(), l.lampSoft.get()}, block, std::span(&l.lampView, 1), stats);
+                      {kept.depth.get(), l.lampSoft.get()}, block, l.lampAreas, stats);
         }
         l.modelsCast = true;
     }
@@ -1718,6 +1719,14 @@ struct PainterlyRenderer::Impl {
             Area{vx, vy, vx + int((b.x - a.x) * l.perMetre) + 7, vy + int((b.y - a.y) * l.perMetre) + 7}.meet(
                 {0, 0, l.w, l.h});
         l.lampView = view;
+        l.lampAreas.clear();
+        if (view.empty()) {
+            return;
+        }
+        // Projecting a sphere stretches its vertical radius by the length of (1, rise).
+        // Rewrite the blur taps and the four neighbouring samples even for a moving lamp.
+        const double stretch = std::hypot(1., rise);
+        constexpr int margin = Lattice::soften + 1;
         std::array<float, 24> towards{l.ray[3],    float(l.nearest),      float(l.w),
                                       float(l.h),  float(1 / l.perMetre), float(1 / l.unitsPerMetre),
                                       float(rise), float(lamps.size())};
@@ -1726,16 +1735,42 @@ struct PainterlyRenderer::Impl {
             towards[9 + 4 * i] = float((lamps[i].position.y - l.y0) * l.perMetre);
             towards[10 + 4 * i] = float(lampDepth());
             towards[11 + 4 * i] = lamps[i].reachM;
+            const double x = towards[8 + 4 * i], y = towards[9 + 4 * i];
+            const double r = lamps[i].reachM * l.perMetre;
+            const auto bound = [](double value, int lo, int hi) {
+                return int(std::clamp(value, double(lo), double(hi)));
+            };
+            const Area area{bound(std::floor(x - r) - margin, view.x0, view.x1),
+                            bound(std::floor(y - r * stretch) - margin, view.y0, view.y1),
+                            bound(std::ceil(x + r) + margin, view.x0, view.x1),
+                            bound(std::ceil(y + r * stretch) + margin, view.y0, view.y1)};
+            if (!area.empty()) {
+                l.lampAreas.push_back(area);
+            }
+        }
+        if (l.lampAreas.empty()) {
+            return;
+        }
+        if (l.lampAreas.size() > 1) {
+            l.lampAreas = tidy(std::move(l.lampAreas), view);
+            long long covered = 0;
+            for (const auto& area : l.lampAreas) {
+                covered += area.size();
+            }
+            // Avoid extra draws when the lamps already fill most of the view.
+            if (covered * 4 >= view.size() * 3) {
+                l.lampAreas.assign(1, view);
+            }
         }
         texelPass(cmd, lampMarch, l.lampHits.get(), l.w, l.h,
-                  {kept.depth.get(), kept.min4.get(), kept.min16.get()}, towards, std::span(&view, 1), stats);
+                  {kept.depth.get(), kept.min4.get(), kept.min16.get()}, towards, l.lampAreas, stats);
         // along the rows into `lampSoft`, then along the columns back into `lampHits`, which then trade
         // places
         for (const float axis : {0.f, 1.f}) {
             texelPass(cmd, lampSoften, (axis == 0 ? l.lampSoft : l.lampHits).get(), l.w, l.h,
                       {(axis == 0 ? l.lampHits : l.lampSoft).get()},
-                      std::array<float, 4>{float(l.w), float(l.h), float(Lattice::soften), axis},
-                      std::span(&view, 1), stats);
+                      std::array<float, 4>{float(l.w), float(l.h), float(Lattice::soften), axis}, l.lampAreas,
+                      stats);
         }
         std::swap(l.lampHits, l.lampSoft);
         l.lampsCast = true;
@@ -1964,12 +1999,12 @@ void PainterlyRenderer::compositeCached() {
     requireGpu(SDL_RenderTexture(impl->renderer, impl->canvas.get(), nullptr, nullptr),
                "Composite painterly canvas");
 }
-ModelHandle PainterlyRenderer::uploadModel(const model::Model& model) {
+ModelHandle PainterlyRenderer::uploadModel(const model::Model& model, std::span<const int> shadowJoints) {
     if (!impl->modelPass) {
         impl->modelPass =
             std::make_unique<ModelPass>(impl->device, impl->assets / "shaders", impl->depthFormat);
     }
-    return impl->modelPass->upload(model);
+    return impl->modelPass->upload(model, shadowJoints);
 }
 ModelHandle PainterlyRenderer::uploadMaps(const model::Model& material) {
     if (!impl->modelPass) {

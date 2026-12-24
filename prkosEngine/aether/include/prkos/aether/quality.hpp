@@ -65,6 +65,8 @@ struct Budget {
     /// Optional upper bound on the actual light grid, including the margin and lattice slack.
     /// Zero size keeps the profile. Does not change the simulation or the sprite targets.
     GridSize transferLimit{};
+    /// Resolution from which the profile sizes its density and velocity fields. Empty follows output.
+    GridSize mediumOutput{};
 };
 
 /// @brief One logical image of a frame.

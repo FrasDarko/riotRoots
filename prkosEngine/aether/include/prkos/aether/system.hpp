@@ -64,6 +64,7 @@ struct SystemSettings {
     /// preview (MichelsonMorley) sets this to restart them with the new one instead.
     bool restartChangedLayouts = false;
     MediumSettings medium{};
+    bool idleFlow = true; ///< Keep velocity available to external readers even without particles or smoke.
 };
 
 /// @brief What a quality profile lets the simulation keep (see quality.hpp for the whole profile).

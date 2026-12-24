@@ -318,11 +318,13 @@ public:
                            SDL_Texture* destination = nullptr);
     /// @brief Upload a model once: its vertices and triangles, and its images decoded (PNG) with mipmaps.
     /// @details Takes about as long as decoding its images (tens of milliseconds for a character with six
-    /// 1024 x 1024 maps); call it when a level or a character loads, never in the frame loop. The model is
-    /// not retained: the renderer keeps only what is on the GPU.
+    /// 1024 x 1024 maps). Call it when a level or a character loads, never in the frame loop. The renderer
+    /// retains the GPU resources, bounds and fitted capsules. Both inputs are borrowed for this call.
     /// @throws std::runtime_error naming the model when it has more than maxModelJoints joints, an index or
-    /// a joint out of range, or an image that cannot be decoded.
-    ModelHandle uploadModel(const model::Model& model);
+    /// a joint out of range, an invalid shadow mapping, or an image that cannot be decoded.
+    /// @param shadowJoints Optional shadow capsule owner for each joint. A joint index groups its
+    /// vertices under that owner's transform, -1 omits them. Empty fits automatically per joint.
+    ModelHandle uploadModel(const model::Model& model, std::span<const int> shadowJoints = {});
     /// Upload the images of one shared material for ModelInstance::maps. Release with releaseModel.
     ModelHandle uploadMaps(const model::Model& material);
     /// @brief Free a model's GPU resources (once the GPU no longer uses them). Its handle is not used again;

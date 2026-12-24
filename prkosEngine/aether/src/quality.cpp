@@ -3,6 +3,7 @@
 #include "prkos/aether/transfer.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <string>
 
@@ -33,10 +34,34 @@ GridMap covering(const PlaneRect& area, GridSize output, double share) {
 
 /// A grid of `cellM` cells on the plane's lattice that covers `area`; two cells of slack let the fixed size
 /// cover the area wherever the lattice falls (see placeOnLattice).
+GridSize latticeSize(const PlaneRect& area, double cellM) {
+    return {std::clamp(int(std::ceil(area.width() / cellM)) + 2, 1, maxCells),
+            std::clamp(int(std::ceil(area.height() / cellM)) + 2, 1, maxCells)};
+}
+
 GridMap onLattice(const PlaneRect& area, double cellM) {
-    const GridSize size{std::clamp(int(std::ceil(area.width() / cellM)) + 2, 1, maxCells),
-                        std::clamp(int(std::ceil(area.height() / cellM)) + 2, 1, maxCells)};
-    return placeOnLattice(area, size, cellM).map;
+    return placeOnLattice(area, latticeSize(area, cellM), cellM).map;
+}
+
+// A few extra cells can double the padded length of a whole cascade. On capped grids allow up
+// to 1/16 of a level's width in slack. Fit square cells to both axes, including the margin.
+double fitCascade(const PlaneRect& area, double cellM) {
+    const auto size = latticeSize(area, cellM);
+    const auto fit = [cellM](double length, int cells) {
+        const int boundary = int(std::bit_floor(unsigned(cells)));
+        if (cells == boundary || boundary < minTransferCells || cells - boundary > boundary / 16) {
+            return cellM;
+        }
+        return std::nextafter(length / (boundary - 2), 2 * cellM);
+    };
+    const double fitted = std::max(fit(area.width(), size.width), fit(area.height(), size.height));
+    if (fitted > cellM) {
+        const auto next = latticeSize(area, fitted);
+        if (std::min(next.width, next.height) >= minTransferCells) {
+            return fitted;
+        }
+    }
+    return cellM;
 }
 
 /// Metres per cell of an image given `share` of the output across the visible width, on the ladder.
@@ -124,12 +149,13 @@ TargetPlan planTargets(const Budget& budget, GridSize output, const PlaneRect& v
     plan.soft = {.name = "soft", .map = covering(visible, output, spec.soft), .bytesPerCell = 8};
     plan.composite = {.name = "composite", .map = covering(visible, output, 1), .bytesPerCell = 8};
     // Fields that persist cover the margin too, on the plane's lattice; each keeps its last state.
+    const GridSize medium = budget.mediumOutput.cells() ? budget.mediumOutput : output;
     plan.density = {.name = "density",
-                    .map = onLattice(plan.extended, fieldCell(visible, output, spec.density)),
+                    .map = onLattice(plan.extended, fieldCell(visible, medium, spec.density)),
                     .bytesPerCell = 2,
                     .copies = 2};
     plan.velocity = {.name = "velocity",
-                     .map = onLattice(plan.extended, fieldCell(visible, output, spec.velocity)),
+                     .map = onLattice(plan.extended, fieldCell(visible, medium, spec.velocity)),
                      .bytesPerCell = 4,
                      .copies = 2};
     // The CPU medium runs at half the GPU's fields in each direction: it serves particles that follow the
@@ -180,7 +206,8 @@ TargetPlan planTargets(const Budget& budget, GridSize output, const PlaneRect& v
         }
     }
     for (int rung = transferRungs;; ++rung) {
-        const double cellM = baseCell * std::pow(sqrt2, rung - transferRungs);
+        const double wanted = baseCell * std::pow(sqrt2, rung - transferRungs);
+        const double cellM = budget.transferLimit.cells() ? fitCascade(plan.extended, wanted) : wanted;
         const GridMap map = onLattice(plan.extended, cellM);
         const std::uint64_t images = map.size.cells() * perTransferCell;
         const std::uint64_t levels = transferBytes(map.size);

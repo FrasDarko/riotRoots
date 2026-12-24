@@ -396,10 +396,17 @@ void Runtime::State::qualityPanel() {
     ui::TextDisabled("0 = full profile, 6 = ambient only");
     const auto limit = [&](const char* name, int& value, std::span<const int> values, const char* unit) {
         char label[32];
-        std::snprintf(label, sizeof label, "%d %s", value, unit);
+        const auto describe = [&](int n) {
+            if (n == 0) {
+                std::snprintf(label, sizeof label, "Match fog");
+            } else {
+                std::snprintf(label, sizeof label, "%d %s", n, unit);
+            }
+        };
+        describe(value);
         if (ui::BeginCombo(name, label)) {
             for (int n : values) {
-                std::snprintf(label, sizeof label, "%d %s", n, unit);
+                describe(n);
                 if (ui::Selectable(label, value == n)) {
                     value = n;
                     changed = true;
@@ -409,9 +416,10 @@ void Runtime::State::qualityPanel() {
         }
     };
     constexpr int grids[]{64, 96, 128, 160, 192, 256, 384, 512},
-        widths[]{128, 192, 256, 320, 384, 448, 512, 640, 768}, budgets[]{8, 16, 32, 64, 128, 256};
+        widths[]{0, 128, 192, 256, 320, 384, 448, 512, 640, 768}, budgets[]{8, 16, 32, 64, 128, 256};
     limit("Light grid cap", q.lightLimit, grids, "cells");
-    limit("Fog resolution", q.outputWidth, widths, "px");
+    limit("Fog resolution", q.outputWidth, std::span(widths).subspan(1), "px");
+    limit("Smoke and flow", q.simulationWidth, widths, "px");
     if (ui::BeginCombo("Fog edges", fx::fogEdgeChoice(q.edges)->label)) {
         for (const auto& choice : fx::fogEdgeModes) {
             if (ui::Selectable(choice.label, q.edges == choice.mode)) {

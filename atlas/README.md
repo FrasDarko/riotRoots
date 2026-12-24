@@ -103,8 +103,11 @@ adds emission. **R-HRC** always requests the full transfer. Simple opaque boxes 
 use per-pixel evaluation. **Current frame** shows the actual method and world counts.
 **Animated casters**, **Vegetation** and **Sun and moon** control their contributions to the fog.
 The Low to Ultra profiles and steps 0 to 6 feed Aether's target planner and particle simulation.
-Step 6 leaves ambient fog. Light grid and memory limits can reduce the requested resolution.
-Changing grid size clears smoke history. **Reset quality** preserves the fog and lamps.
+Step 6 leaves ambient fog. **Light grid cap** limits lighting, **Fog resolution** sizes the final
+image, and **Smoke and flow** sets the reference resolution for density and velocity before profile
+scaling. **Match fog** follows the image size. Check the actual field dimensions in **Current frame**.
+The memory budget can reduce the light grid. Changing just the light grid leaves smoke history
+intact. **Reset quality** preserves the fog and lamps.
 
 **Fog edges** changes the final cut against terrain, holes and building walls independently of
 **Fog resolution** and the light grid. **Adaptive** stores detailed coverage near edges only and

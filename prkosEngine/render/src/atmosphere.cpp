@@ -29,6 +29,7 @@ float decoded(std::uint8_t v, fx::ColourSpace space) {
 struct FogCache {
     fx::WorldGeometry world;
     fx::GridSize window;
+    WorldPoint pan{};
     fx::GridMap map;
     fx::FogEdges requested{}, active{};
     paint::Texture cover, pages;
@@ -53,16 +54,17 @@ struct FogCache {
             return;
         }
         if (requested == mode && fx::coversView(map, view, window)) {
-            const double dx = std::min(view.left - map.area.left, map.area.right - view.right);
-            const double dy = std::min(view.top - map.area.top, map.area.bottom - view.bottom);
-            if (dx >= view.width() * .055 && dy >= view.height() * .055) {
+            // Start the next job while the current mask can still cover two more frames.
+            const double dx = pan.x < 0 ? view.left - map.area.left : map.area.right - view.right;
+            const double dy = pan.y < 0 ? view.top - map.area.top : map.area.bottom - view.bottom;
+            if (dx >= std::max(view.width() * .055, 2 * std::abs(pan.x)) &&
+                dy >= std::max(view.height() * .055, 2 * std::abs(pan.y))) {
                 return;
             }
         }
         pending = mode;
-        job = std::async(std::launch::async, [geometry = world, grid = fx::fogEdgeMap(view, window), mode] {
-            return fx::makeFogMask(geometry, grid, mode);
-        });
+        job = std::async(std::launch::async, [geometry = world, grid = fx::fogEdgeMap(view, window, pan),
+                                              mode] { return fx::makeFogMask(geometry, grid, mode); });
     }
 
     bool resolve(SDL_GPUDevice* device, fx::PlaneRect view, fx::FogEdges mode) {
@@ -175,6 +177,11 @@ struct Atmosphere::State {
 Atmosphere::Atmosphere(SDL_GPUDevice* device, const std::filesystem::path& assets, fx::WorldGeometry world)
     : state(std::make_unique<State>(device, assets, world)) {}
 Atmosphere::~Atmosphere() = default;
+void Atmosphere::preloadPictures(const fx::EffectDefinition& effect) {
+    for (const auto& texture : effect.textures) {
+        state->picture(texture);
+    }
+}
 void Atmosphere::reloadPictures() {
     state->pictures.clear();
 }
@@ -290,6 +297,8 @@ void Atmosphere::begin(const fx::FrameContext& frame, const Environment& env,
     plan = fx::worldTargets(frame, q);
     edges = {};
     s.cache.window = frame.output;
+    const auto current = frame.current.camera.center, previous = frame.previous.camera.center;
+    s.cache.pan = frame.cameraCut ? WorldPoint{} : WorldPoint{current.x - previous.x, current.y - previous.y};
     if (q.edges == fx::FogEdges::Low) {
         s.cache.release();
         s.foreground.reset();
@@ -337,7 +346,8 @@ void Atmosphere::begin(const fx::FrameContext& frame, const Environment& env,
                                  .opacity = q.shadows ? q.coverage : 0.f,
                                  .towardsSun = {sun[0], sun[1] + look.perspective.rise * sun[2]},
                                  .sunlight = rgb(sky.directColour) * (daylight ? .22f * sky.direct : 0.f),
-                                 .apertures = s.apertures};
+                                 .apertures = s.apertures,
+                                 .deferFront = q.edges != fx::FogEdges::Low};
     inputs.sources = s.sources;
     inputs.obstacles = s.masks.prepare(plan, frame.frame, s.shapes, masks);
     s.settings = {};
@@ -475,6 +485,8 @@ paint::AtmosphereLayer Atmosphere::draw(paint::Appearance& look, const fx::Frame
         edges.bytes = s.cache.bytes;
         edges.detailed = s.cache.detailed;
         edges.tiles = s.cache.tiles;
+    } else if (rear && obstacles.front.empty()) {
+        obstacles.front = s.masks.frontCover();
     }
     AetherGpuOptions options;
     options.readBack = false;
@@ -486,6 +498,7 @@ paint::AtmosphereLayer Atmosphere::draw(paint::Appearance& look, const fx::Frame
     options.display.target = layer.image;
     options.display.foreground = layer.foreground;
     options.display.overlay = options.display.deferWait = true;
+    options.display.directOverlay = true;
     options.smokeScale = .17f * env.fog.smoke;
     options.smokeCeiling = .53f * env.fog.smoke;
     options.extraSmoke = second;

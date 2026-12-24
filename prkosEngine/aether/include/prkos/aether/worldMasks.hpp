@@ -1,7 +1,8 @@
 /// @file
 /// @brief Projection of immutable geometry and moving silhouettes into a frame's optical masks.
 /// @code
-/// WorldMasks masks({ground.rock, ground.taken, ground.structures, daylight.get()});
+/// auto walks = std::span(ground.walks).first(ground.rockWalkCount);
+/// WorldMasks masks({ground.rock, ground.taken, ground.structures, daylight.get(), walks});
 /// Obstacles inputs = masks.prepare(plan, frame, actors, settings);
 /// @endcode
 #pragma once
@@ -44,6 +45,8 @@ constexpr const FogEdgeChoice* fogEdgeChoice(FogEdges mode) {
 /// Controls for Aether's target planner and light transfer on the play plane.
 struct WorldQuality {
     int profile = 1, step = 0, lightLimit = 128, outputWidth = 384, memoryMiB = 64;
+    /// Long side in pixels before the profile scales smoke and flow. Zero follows outputWidth.
+    int simulationWidth = 0;
     bool shadows = true, level = true, actors = true, vegetation = true, sun = true, reuse = true;
     prkos::aether::ShadowMethod method = prkos::aether::ShadowMethod::Rhrc;
     FogEdges edges = FogEdges::Adaptive;
@@ -60,10 +63,13 @@ struct WorldGeometry {
     std::span<const Ring> cuts{};
     std::span<const std::vector<Ring>> structures{};
     const geometry::Daylight* daylight{};
+    std::span<const Path> rockWalks{}; ///< Walkable rock tops, excluding building floors.
 };
+/// Gameplay for light and collision, Front for the final cut against the visible faces.
+enum class SolidProjection { Gameplay, Front };
 /// Visit half-open horizontal spans in contour compositing order (row, left, right, solid).
 /// Optical and display masks share the same clipping, winding and building cut rules.
-void projectSolids(const WorldGeometry& geometry, const GridMap& map,
+void projectSolids(const WorldGeometry& geometry, GridMap map, SolidProjection projection,
                    const std::function<void(int, int, int, bool)>& write);
 struct MaskSettings {
     bool level = true;       ///< Static optical shadows. Collision and front cover are independent.
@@ -71,6 +77,7 @@ struct MaskSettings {
     WorldPoint towardsSun{}; ///< Projected direction. Zero disables the sun field.
     Rgb sunlight{};
     std::span<const WorldPoint> apertures{}; ///< Lamp openings in moving silhouettes only.
+    bool deferFront = false;                 ///< The compositor may already have a higher-resolution cover.
 };
 /// A world's static contours stay cached on a world-fixed lattice until the grid changes.
 /// All returned spans stay valid until the next call. The same masks feed both simulation and rendering.
@@ -79,12 +86,14 @@ public:
     explicit WorldMasks(WorldGeometry world = {}) : geometry(world) {}
     Obstacles prepare(const TargetPlan& plan, std::uint64_t frame, std::span<const ObstacleShape> moving,
                       const MaskSettings& settings = {});
+    /// Fetch the static fallback after prepare deferred it. Moving covers always populate Obstacles::front.
+    CoverageMask frontCover();
 
 private:
     WorldGeometry geometry;
     GridMap map;
-    Grid<float> solid, light, collision, front, sky, daylight, sun;
-    void rasterise();
+    Grid<float> solid, light, collision, staticFront, front, sky, daylight, sun;
+    void rasterise(const GridMap& next);
     void stamp(const ObstacleShape& shape);
     void castSun(WorldPoint direction);
 };

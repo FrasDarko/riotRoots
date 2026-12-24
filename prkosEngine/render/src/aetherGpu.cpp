@@ -24,16 +24,15 @@ double msSince(Clock::time_point t0) {
     return std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
 }
 
-// Only the changed rectangle of an animated backdrop needs half conversion and upload.
-SDL_Rect changedPixels(const aether::Grid<aether::Rgb>& image, const aether::Grid<aether::Rgb>* last) {
-    const int w = image.size.width, h = image.size.height;
-    if (!last || last->size != image.size) {
+// Bound changes in a contiguous strip of a mask or backdrop before conversion and upload.
+template <class T> SDL_Rect changedPixels(const T* image, const T* last, int w, int h) {
+    if (!last) {
         return {0, 0, w, h};
     }
     int left = w, top = h, right = 0, bottom = 0;
     for (int j = 0; j < h; ++j) {
-        const auto* row = &image.at(0, j);
-        const auto* old = &last->at(0, j);
+        const auto* row = image + std::size_t(j) * std::size_t(w);
+        const auto* old = last + std::size_t(j) * std::size_t(w);
         if (std::memcmp(row, old, std::size_t(w) * sizeof(*row)) == 0) {
             continue;
         }
@@ -392,7 +391,7 @@ struct AetherGpu::State {
     Texture backdrop, horizontal, vertical;
     aether::GridSize backdropSize{}, blurSize{};
     std::shared_ptr<const aether::Grid<aether::Rgb>> lastBackdrop;
-    Graphics splat, film, sprite, composite;
+    Graphics splat, film, sprite, composite, spriteOverlay, compositeOverlay;
     Sampler linear, nearest;
     Texture zeroR8, zeroRgba;
 
@@ -400,7 +399,8 @@ struct AetherGpu::State {
     std::uint64_t planKey = 0;
     aether::GpuPlan gpu{};
     std::vector<Texture> textures; ///< By resource index (empty for buffers and aliases).
-    std::vector<Buffer> buffers;   ///< By resource index.
+    std::vector<SDL_GPUTextureUsageFlags> textureUsage; ///< Includes the uses of all aliases.
+    std::vector<Buffer> buffers;                        ///< By resource index.
     std::map<std::string, int> byName;
     std::uint64_t resident = 0;
     // Extra targets when the plan has no transfer but the fog needs the splats' instant density.
@@ -611,10 +611,16 @@ struct AetherGpu::State {
             const Shader v = shader("sprite.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 1);
             const Shader f = shader("sprite.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1, 1);
             sprite = graphics(v, f, over, SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP);
+            const Shader overlay = shader("spriteOverlay.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1, 1);
+            spriteOverlay =
+                graphics(v, overlay, std::span(over).first<1>(), SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP);
         }
         {
             const Shader f = shader("composite.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 0, 1);
             composite = graphics(full, f, over, SDL_GPU_PRIMITIVETYPE_TRIANGLELIST);
+            const Shader overlay = shader("compositeOverlay.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 1);
+            compositeOverlay =
+                graphics(full, overlay, std::span(over).first<1>(), SDL_GPU_PRIMITIVETYPE_TRIANGLELIST);
         }
 
         SDL_GPUSamplerCreateInfo s{};
@@ -662,15 +668,21 @@ struct AetherGpu::State {
             return;
         }
         lightingValid = false;
-        textures.clear();
-        buffers.clear();
+        // Zooming can resize one lattice every frame. Keep the matching targets, including the
+        // full-size film and sprite layers, when only the density or light grid changed.
+        const auto previous = std::move(gpu.resources);
+        const auto oldNames = std::move(byName);
+        auto oldTextures = std::move(textures);
+        auto oldBuffers = std::move(buffers);
+        const auto oldUsage = std::move(textureUsage);
+        planKey = 0;
         byName.clear();
         resident = 0;
         gpu = plan;
         textures.resize(plan.resources.size());
         buffers.resize(plan.resources.size());
         // The usage of a texture with aliases is what all of them need.
-        std::vector<SDL_GPUTextureUsageFlags> usage(plan.resources.size(), 0);
+        textureUsage.assign(plan.resources.size(), 0);
         for (std::size_t i = 0; i < plan.resources.size(); ++i) {
             const aether::GpuResource& r = plan.resources[i];
             byName.emplace(r.name, int(i));
@@ -679,7 +691,7 @@ struct AetherGpu::State {
                 root = plan.resources[std::size_t(root)].aliasOf;
             }
             if (r.format != aether::GpuFormat::Buffer) {
-                usage[std::size_t(root)] |= usageOf(r.name);
+                textureUsage[std::size_t(root)] |= usageOf(r.name);
             }
         }
         for (std::size_t i = 0; i < plan.resources.size(); ++i) {
@@ -687,52 +699,105 @@ struct AetherGpu::State {
             if (r.borrowed || r.aliasOf >= 0 || r.firstPass < 0) {
                 continue;
             }
+            if (const auto it = oldNames.find(r.name); it != oldNames.end()) {
+                const auto j = std::size_t(it->second);
+                const auto& old = previous[j];
+                if (old.format == r.format && old.size == r.size && old.bytes == r.bytes &&
+                    oldUsage[j] == textureUsage[i]) {
+                    textures[i] = std::move(oldTextures[j]);
+                    buffers[i] = std::move(oldBuffers[j]);
+                }
+            }
             if (r.format == aether::GpuFormat::Buffer) {
-                buffers[i] = makeBuffer(std::uint32_t(std::min<std::uint64_t>(r.bytes, 0xffffffffu)),
-                                        SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ |
-                                            SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE);
+                if (!buffers[i]) {
+                    buffers[i] = makeBuffer(std::uint32_t(std::min<std::uint64_t>(r.bytes, 0xffffffffu)),
+                                            SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ |
+                                                SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE);
+                }
                 resident += r.bytes;
             } else if (r.size.cells() > 0) {
-                textures[i] = makeTexture(sdlFormat(r.format), r.size, usage[i]);
+                if (!textures[i]) {
+                    textures[i] = makeTexture(sdlFormat(r.format), r.size, textureUsage[i]);
+                }
                 resident += r.size.cells() * std::uint64_t(texelBytes(sdlFormat(r.format)));
             }
         }
         planKey = key;
     }
 
-    /// Upload with a zero border as CoverageMask::sample expects. Return true for a changed texture.
-    bool
-    uploadMask(const aether::CoverageMask& mask, Mask& into, std::vector<std::uint8_t>& staging,
-               std::vector<std::pair<SDL_GPUTexture*, std::pair<std::uint32_t, aether::GridSize>>>& uploads,
-               bool reuse = false, bool remember = false) {
+    struct TextureUpload {
+        SDL_GPUTexture* texture;
+        std::uint32_t offset;
+        aether::GridSize size;
+        int x = 0, y = 0;
+    };
+
+    /// A new texture needs the zero border used by CoverageMask::sample. Later writes touch only
+    /// the interior. Compare before quantization to keep the lighting cache conservative.
+    bool uploadMask(const aether::CoverageMask& mask, Mask& into, std::vector<std::uint8_t>& staging,
+                    std::vector<TextureUpload>& uploads, bool reuse = false, bool remember = false) {
         if (mask.empty()) {
             into.previous.clear();
             return false;
         }
-        const aether::GridSize padded{mask.map.size.width + 2, mask.map.size.height + 2};
-        if (reuse && into.size == padded && std::ranges::equal(into.previous, mask.values)) {
-            return false;
+        const auto [w, h] = mask.map.size;
+        const aether::GridSize padded{w + 2, h + 2};
+        const bool current = reuse && into.size == padded && into.previous.size() == mask.values.size();
+        // One rectangle per horizontal strip bounds command count even for scattered changes.
+        constexpr int maxRegions = 12;
+        std::array<SDL_Rect, maxRegions> regions{};
+        int count = 0;
+        std::size_t changed = 0;
+        if (current) {
+            const int rows = std::max(16, (h + maxRegions - 1) / maxRegions);
+            for (int y = 0; y < h; y += rows) {
+                const auto first = std::size_t(y) * std::size_t(w);
+                auto rect = changedPixels(mask.values.data() + first, into.previous.data() + first, w,
+                                          std::min(rows, h - y));
+                if (rect.w) {
+                    rect.y += y;
+                    regions[std::size_t(count++)] = rect;
+                    changed += std::size_t(rect.w) * std::size_t(rect.h);
+                }
+            }
+            if (!count) {
+                return false;
+            }
         }
-        if (remember) {
-            into.previous.assign(mask.values.begin(), mask.values.end());
+        // A broad change (typically a zoom) is cheaper as one contiguous transfer.
+        const bool full = !current || changed * 2 >= mask.map.size.cells();
+        if (full) {
+            regions[0] = {0, 0, w, h};
+            count = 1;
+            if (remember) {
+                into.previous.assign(mask.values.begin(), mask.values.end());
+            }
         }
-        if (!into.texture || !(into.size == padded)) {
+        if (!into.texture || into.size != padded) {
             into.texture = makeTexture(SDL_GPU_TEXTUREFORMAT_R8_UNORM, padded, SDL_GPU_TEXTUREUSAGE_SAMPLER);
             into.size = padded;
         }
-        const std::uint32_t offset = std::uint32_t(staging.size());
-        staging.resize(staging.size() + padded.cells(), 0);
-        std::uint8_t* out = staging.data() + offset;
-        for (int j = 0; j < mask.map.size.height; ++j) {
-            for (int i = 0; i < mask.map.size.width; ++i) {
-                const float v = std::clamp(
-                    mask.values[std::size_t(j) * std::size_t(mask.map.size.width) + std::size_t(i)], 0.f,
-                    1.f);
-                out[std::size_t(j + 1) * std::size_t(padded.width) + std::size_t(i + 1)] =
-                    std::uint8_t(std::lround(v * 255));
+        for (const auto& rect : std::span(regions).first(std::size_t(count))) {
+            const auto size = full ? padded : aether::GridSize{rect.w, rect.h};
+            const auto offset = std::uint32_t((staging.size() + 3) & ~std::size_t(3));
+            staging.resize(offset + size.cells(), 0);
+            auto* target = staging.data() + offset + (full ? padded.width + 1 : 0);
+            for (int j = 0; j < rect.h; ++j) {
+                const auto first = std::size_t(rect.y + j) * std::size_t(w) + std::size_t(rect.x);
+                const auto* row = mask.values.data() + first;
+                if (!full && remember) {
+                    std::copy_n(row, rect.w, into.previous.data() + first);
+                }
+                for (int i = 0; i < rect.w; ++i) {
+                    const float v = std::min(1.f, std::max(0.f, row[i]));
+                    // Keep one fractional bit for half-up rounding, so the loop can vectorize.
+                    target[i] = std::uint8_t((int(v * 510.f) + 1) >> 1);
+                }
+                target += size.width;
             }
+            uploads.push_back(
+                {into.texture.get(), offset, size, full ? 0 : rect.x + 1, full ? 0 : rect.y + 1});
         }
-        uploads.push_back({into.texture.get(), {offset, padded}});
         return true;
     }
 };
@@ -851,7 +916,10 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
         out.shadows = aether::selectShadows(options.shadows, supportsLocal, diagnostics);
         out.fallback = options.shadows != aether::ShadowMethod::Automatic && out.shadows != options.shadows;
         const bool local = out.shadows == aether::ShadowMethod::Local;
-        out.plan = aether::planGpu(plan, 0, out.shadows);
+        const auto& display = options.display;
+        const bool direct =
+            display.target && display.overlay && display.directOverlay && !options.readBack && !diagnostics;
+        out.plan = aether::planGpu(plan, 0, out.shadows, direct);
         s.prepare(out.plan);
         out.residentBytes = s.resident;
         if (!obstacles.shapes.empty()) {
@@ -908,13 +976,16 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
 
         // ---- What is uploaded: masks, the medium's density, the splats, the sprites, new atlases.
         std::vector<std::uint8_t> staging;
-        std::vector<std::pair<SDL_GPUTexture*, std::pair<std::uint32_t, aether::GridSize>>> textureUploads;
+        std::vector<State::TextureUpload> textureUploads;
         const auto lightMask = out.pixelShadows ? aether::CoverageMask{} : obstacles.light;
         const bool maskChanged =
             s.uploadMask(lightMask, s.lightMask, staging, textureUploads, oldMasks, reuse);
         s.uploadMask(obstacles.front, s.frontMask, staging, textureUploads, oldMasks, reuse);
         s.uploadMask(obstacles.sky, s.skyMask, staging, textureUploads, oldMasks, reuse);
         s.uploadMask(obstacles.sun, s.sunMask, staging, textureUploads, oldMasks, reuse);
+        for (const auto& region : textureUploads) {
+            out.maskUploadBytes += region.size.cells();
+        }
         const bool hasLightMask = !lightMask.empty(), hasFrontMask = !obstacles.front.empty();
         const aether::PlaneRect lightMaskArea =
             hasLightMask ? paddedArea(obstacles.light) : aether::PlaneRect{};
@@ -944,7 +1015,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                              0.f),
                     options.smokeCeiling));
             }
-            textureUploads.push_back({s.densityTexture.get(), {offset, size}});
+            textureUploads.push_back({s.densityTexture.get(), offset, size});
             hasDensity = true;
             densityArea = medium->densityGrid().map.area;
         }
@@ -1237,7 +1308,6 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
             }
             atlasUploads.push_back({s.atlases.at(key).texture.get(), {offset, {pic.width, pic.height}}});
         }
-        const auto& display = options.display;
         SDL_Rect dirty{};
         std::uint32_t backdropOffset = 0;
         const bool updateBackdrop =
@@ -1247,7 +1317,9 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
             if (image.size != outSize || image.cells.size() != outSize.cells()) {
                 throw std::runtime_error("the display backdrop must match the composite grid");
             }
-            dirty = changedPixels(image, s.lastBackdrop.get());
+            const auto* old =
+                s.lastBackdrop && s.lastBackdrop->size == outSize ? s.lastBackdrop->cells.data() : nullptr;
+            dirty = changedPixels(image.cells.data(), old, outSize.width, outSize.height);
             s.lastBackdrop.reset(); // only remember the upload once its fence has signalled
             if (s.backdropSize != outSize) {
                 s.backdrop = s.makeTexture(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, outSize,
@@ -1328,8 +1400,8 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                 to.d = 1;
                 SDL_UploadToGPUTexture(copy, &from, &to, false);
             };
-            for (const auto& [t, at] : textureUploads) {
-                textureUpload(t, at.first, at.second);
+            for (const auto& region : textureUploads) {
+                textureUpload(region.texture, region.offset, region.size, region.x, region.y);
             }
             for (const auto& [t, at] : atlasUploads) {
                 textureUpload(t, at.first, at.second);
@@ -1454,84 +1526,77 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
             for (int o = 0; o < 2; ++o) {
                 const int main = o == 0 ? tsize.width : tsize.height;
                 const int cross = o == 0 ? tsize.height : tsize.width;
-                const int n = aether::nextPowerOfTwo(std::max(main, 1));
-                const int rows = cross + 1;
+                const auto axisPlan = aether::transferMemory(main, cross);
+                const int n = axisPlan.mainLength, rows = axisPlan.crossLength;
                 if (n == 1 || cross <= 0) {
                     continue;
                 }
                 const std::string axis = o == 0 ? " x" : " y";
-                const auto records = [n, rows](int m) {
-                    return std::uint64_t(n / m) * std::uint64_t(2 * m + 1) * std::uint64_t(rows);
-                };
-                std::map<int, std::uint32_t> offset;
-                std::uint64_t at = 0;
-                for (int m = 1; m < n; m *= 2) {
-                    offset[m] = std::uint32_t(at);
-                    at += records(m);
-                }
+                const auto records = [main, rows](int m) { return aether::transferLevel(main, rows, m); };
                 const int flag = o == 0 ? 0 : 1;
                 steps.push_back(
                     {"leaves" + axis,
-                     [&, n, rows, main, cross, flag, upBuf, transmittance](SDL_GPUCommandBuffer* cmd) {
-                         const RhrcBlock u{{n, rows, main, cross}, {flag, 0, 0, 0}, {}};
+                     [&, rows, main, cross, flag, upBuf, transmittance, records](SDL_GPUCommandBuffer* cmd) {
+                         const auto leaves = records(1).upRecords;
+                         const RhrcBlock u{{int(leaves), rows, main, cross}, {flag, 0, 0, 0}, {}};
                          const SDL_GPUStorageBufferReadWriteBinding rw{upBuf, false, 0, 0, 0};
                          SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, &rw, 1);
                          SDL_BindGPUComputePipeline(pass, s.leaves.get());
                          const std::array samplers{bind(emission), bind(transmittance)};
                          SDL_BindGPUComputeSamplers(pass, 0, samplers.data(), 2);
                          SDL_PushGPUComputeUniformData(cmd, 0, &u, sizeof(IVec4) * 2);
-                         SDL_DispatchGPUCompute(pass, Uint32((std::uint64_t(n) * 3 * rows + 63) / 64), 1, 1);
+                         SDL_DispatchGPUCompute(pass, Uint32((leaves + 63) / 64), 1, 1);
                          SDL_EndGPUComputePass(pass);
                      },
                      1});
-                int ups = 0;
-                for (int m = 1; 2 * m < n; m *= 2) {
-                    ++ups;
-                }
+                // Compact levels are contiguous. Walk the offsets forward when writing, then
+                // backward when reading, without allocating an offset table for each axis.
                 steps.push_back(
                     {"up" + axis,
-                     [&, n, rows, offset, upBuf, records](SDL_GPUCommandBuffer* cmd) {
+                     [&, n, rows, upBuf, records](SDL_GPUCommandBuffer* cmd) {
+                         std::uint64_t offset = 0;
                          for (int m = 1; 2 * m < n; m *= 2) {
-                             const RhrcBlock u{
-                                 {n, rows, m, 0}, {int(offset.at(m)), int(offset.at(2 * m)), 0, 0}, {}};
+                             const auto parent = records(2 * m);
+                             const auto next = offset + records(m).upRecords;
+                             const RhrcBlock u{{int(parent.upRecords), rows, m, parent.blocks},
+                                               {int(offset), int(next), 0, 0},
+                                               {}};
+                             offset = next;
                              const SDL_GPUStorageBufferReadWriteBinding rw{upBuf, false, 0, 0, 0};
                              SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, &rw, 1);
                              SDL_BindGPUComputePipeline(pass, s.up.get());
                              SDL_PushGPUComputeUniformData(cmd, 0, &u, sizeof(IVec4) * 2);
-                             SDL_DispatchGPUCompute(pass, Uint32((records(2 * m) + 63) / 64), 1, 1);
+                             SDL_DispatchGPUCompute(pass, Uint32((parent.upRecords + 63) / 64), 1, 1);
                              SDL_EndGPUComputePass(pass);
                          }
                      },
-                     ups});
-                int downs = 0;
-                for (int m = n / 2; m >= 1; m /= 2) {
-                    ++downs;
-                }
+                     axisPlan.levels - 1});
                 steps.push_back(
                     {"down" + axis,
-                     [&, n, rows, offset, upBuf, downA, downB, records](SDL_GPUCommandBuffer* cmd) {
-                         int level = 0;
-                         for (int m = 1; m < n / 2; m *= 2) {
-                             ++level; // log2(n / 2)
-                         }
+                     [&, n, rows, axisPlan, upBuf, downA, downB, records](SDL_GPUCommandBuffer* cmd) {
+                         auto offset = axisPlan.upRecords;
+                         int level = axisPlan.levels - 1;
                          for (int m = n / 2; m >= 1; m /= 2, --level) {
                              // Levels 1, 4, 16 ... go to A, 2, 8, 32 ... to B; the parent is in the other
                              // one.
                              SDL_GPUBuffer* child = level % 2 == 0 ? downA : downB;
                              SDL_GPUBuffer* parent = level % 2 == 0 ? downB : downA;
                              const bool top = 2 * m == n;
-                             const RhrcBlock u{{n, rows, m, top ? 1 : 0}, {int(offset.at(m)), 0, 0, 0}, {}};
+                             const auto size = records(m);
+                             offset -= size.upRecords;
+                             const RhrcBlock u{
+                                 {n, rows, m, top ? 1 : 0}, {int(offset), int(size.downRecords), 0, 0}, {}};
                              const SDL_GPUStorageBufferReadWriteBinding rw{child, false, 0, 0, 0};
                              SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, &rw, 1);
                              SDL_BindGPUComputePipeline(pass, s.down.get());
                              SDL_GPUBuffer* reads[2] = {upBuf, parent};
                              SDL_BindGPUComputeStorageBuffers(pass, 0, reads, 2);
                              SDL_PushGPUComputeUniformData(cmd, 0, &u, sizeof(IVec4) * 2);
-                             SDL_DispatchGPUCompute(pass, Uint32((records(m) + 63) / 64), 1, 1);
+                             SDL_DispatchGPUCompute(pass, Uint32((size.downRecords + 63) / 64), 1, 1);
                              SDL_EndGPUComputePass(pass);
                          }
                      },
-                     downs});
+                     axisPlan.levels});
                 const int add = lightWritten ? 1 : 0;
                 lightWritten = true;
                 steps.push_back(
@@ -1607,7 +1672,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                  1});
         }
 
-        SDL_GPUTexture* compositeTex = s.texture("composite");
+        SDL_GPUTexture* compositeTex = direct ? display.target : s.texture("composite");
         SDL_GPUTexture* bloomTex = s.texture("bloom");
         SDL_GPUTexture* softTex = s.texture("soft");
         SDL_GPUTexture* softBloomTex = s.texture("soft bloom");
@@ -1636,7 +1701,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                  };
                  const auto drawSprites = [&](SDL_GPURenderPass* pass, const std::vector<Draw>& draws,
                                               const aether::GridMap& target) {
-                     SDL_BindGPUGraphicsPipeline(pass, s.sprite.get());
+                     SDL_BindGPUGraphicsPipeline(pass, (direct ? s.spriteOverlay : s.sprite).get());
                      SDL_GPUBuffer* b = s.sprites.get();
                      SDL_BindGPUVertexStorageBuffers(pass, 0, &b, 1);
                      SDL_BindGPUFragmentStorageBuffers(pass, 0, &b, 1);
@@ -1660,7 +1725,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                          c.load_op = clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
                          c.store_op = SDL_GPU_STOREOP_STORE;
                      }
-                     return SDL_BeginGPURenderPass(cmd, t.data(), 2, nullptr);
+                     return SDL_BeginGPURenderPass(cmd, t.data(), direct ? 1 : 2, nullptr);
                  };
                  const auto compositeOnto = [&](SDL_GPURenderPass* pass, int mode, SDL_GPUTexture* a,
                                                 SDL_GPUTexture* b, const aether::GridMap& from) {
@@ -1671,10 +1736,11 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                                    float(outMap.area.height() / from.area.height()),
                                    float((outMap.area.left - from.area.left) / from.area.width()),
                                    float((outMap.area.top - from.area.top) / from.area.height())};
-                     SDL_BindGPUGraphicsPipeline(pass, s.composite.get());
-                     const std::array samplers{bind(a ? a : s.zeroRgba.get()), bind(b ? b : s.zeroRgba.get()),
-                                               bind(fog && filmTex ? filmTex : s.zeroRgba.get())};
-                     SDL_BindGPUFragmentSamplers(pass, 0, samplers.data(), 3);
+                     SDL_BindGPUGraphicsPipeline(pass, (direct ? s.compositeOverlay : s.composite).get());
+                     const auto film = bind(fog && filmTex ? filmTex : s.zeroRgba.get());
+                     const std::array samplers{bind(a ? a : s.zeroRgba.get()),
+                                               direct ? film : bind(b ? b : s.zeroRgba.get()), film};
+                     SDL_BindGPUFragmentSamplers(pass, 0, samplers.data(), direct ? 2 : 3);
                      SDL_PushGPUFragmentUniformData(cmd, 0, &u, sizeof u);
                      SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
                  };
@@ -1734,7 +1800,8 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                              c.load_op = SDL_GPU_LOADOP_CLEAR;
                              c.store_op = SDL_GPU_STOREOP_STORE;
                          }
-                         SDL_GPURenderPass* group = SDL_BeginGPURenderPass(cmd, t.data(), 2, nullptr);
+                         SDL_GPURenderPass* group =
+                             SDL_BeginGPURenderPass(cmd, t.data(), direct ? 1 : 2, nullptr);
                          drawSprites(group, draws, map);
                          SDL_EndGPURenderPass(group);
                          output = beginOutput(false);
@@ -1749,7 +1816,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
         // Both shaders scale bloom independently of colour. Skip a black bloom image.
         const bool hasBloom = (fog && settings.look.bloomScale != 0) ||
                               std::ranges::any_of(sprites, [](const auto& r) { return r.flags.y != 0; });
-        if (display.target && display.overlay) {
+        if (display.target && display.overlay && !direct) {
             steps.push_back({"overlay",
                              [&](SDL_GPUCommandBuffer* cmd) {
                                  SDL_GPUBlitInfo copy{};
@@ -1762,7 +1829,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                                  SDL_BlitGPUTexture(cmd, &copy);
                              },
                              1});
-        } else if (display.target) {
+        } else if (display.target && !display.overlay) {
             // Only clients asking for a display texture need these pipelines and scratch images.
             if (!s.display) {
                 s.display = s.compute("display.comp", 3, 0, 1, 0, 8, 8);
@@ -2129,7 +2196,7 @@ AetherMediumStep AetherGpu::stepMedium(const aether::Medium& from, const AetherM
 
         // Uploads: the medium's pushes and density, the walls, the smoke sources.
         std::vector<std::uint8_t> staging;
-        std::vector<std::pair<SDL_GPUTexture*, std::pair<std::uint32_t, aether::GridSize>>> textureUploads;
+        std::vector<State::TextureUpload> textureUploads;
         {
             const std::uint32_t offset = std::uint32_t(staging.size());
             staging.resize(staging.size() + lastPush.size.cells() * 4);
@@ -2138,7 +2205,7 @@ AetherMediumStep AetherGpu::stepMedium(const aether::Medium& from, const AetherM
                 h[2 * k] = toHalf(float(lastPush.cells[k].x));
                 h[2 * k + 1] = toHalf(float(lastPush.cells[k].y));
             }
-            textureUploads.push_back({m.lastPush.get(), {offset, lastPush.size}});
+            textureUploads.push_back({m.lastPush.get(), offset, lastPush.size});
         }
         {
             const std::uint32_t offset = std::uint32_t(staging.size());
@@ -2147,7 +2214,7 @@ AetherMediumStep AetherGpu::stepMedium(const aether::Medium& from, const AetherM
             for (std::size_t k = 0; k < lastDensity.cells.size(); ++k) {
                 h[k] = toHalf(std::max(lastDensity.cells[k], 0.f));
             }
-            textureUploads.push_back({m.lastDensity.get(), {offset, lastDensity.size}});
+            textureUploads.push_back({m.lastDensity.get(), offset, lastDensity.size});
         }
         const bool hasWalls = in.walls && !in.walls->empty();
         if (hasWalls) {
@@ -2226,16 +2293,18 @@ AetherMediumStep AetherGpu::stepMedium(const aether::Medium& from, const AetherM
 
         const auto recordUploads = [&](SDL_GPUCommandBuffer* cmd) {
             SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-            for (const auto& [t, at] : textureUploads) {
+            for (const auto& region : textureUploads) {
                 SDL_GPUTextureTransferInfo src{};
                 src.transfer_buffer = m.upload.get();
-                src.offset = at.first;
-                src.pixels_per_row = Uint32(at.second.width);
-                src.rows_per_layer = Uint32(at.second.height);
+                src.offset = region.offset;
+                src.pixels_per_row = Uint32(region.size.width);
+                src.rows_per_layer = Uint32(region.size.height);
                 SDL_GPUTextureRegion dst{};
-                dst.texture = t;
-                dst.w = Uint32(at.second.width);
-                dst.h = Uint32(at.second.height);
+                dst.texture = region.texture;
+                dst.x = Uint32(region.x);
+                dst.y = Uint32(region.y);
+                dst.w = Uint32(region.size.width);
+                dst.h = Uint32(region.size.height);
                 dst.d = 1;
                 SDL_UploadToGPUTexture(copy, &src, &dst, false);
             }

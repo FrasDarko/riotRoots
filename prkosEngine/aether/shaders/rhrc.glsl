@@ -1,9 +1,13 @@
 // The records and branches of the R-HRC levels, shared by rhrcLeaves, rhrcUp, rhrcDown and rhrcResolve.
 // The CPU reference is prkos/aether/transfer.hpp; the indices, branches and weights here are the same.
 //
-// An up record (16 bytes): L.rg | L.b R.r | R.gb as half floats, T as a float.
-// A down record (7 floats): I_L.rgb, I_R.rgb, M.
+// Both records use 16 bytes. Store the two RGB triples as half floats and keep the last scalar
+// (transmittance T on the way up, measure M on the way down) at full precision.
 // Within a level of length m a record (block, d, y) sits at (block * (2m + 1) + d + m) * rows + y.
+
+// Incoming light is weighted by the top measure before storage. Shift the exponent by six bits
+// to keep faint contributions above the half-float floor. Undo this once in resolve.
+const float rhrcIncomingScale = 64.0;
 
 // Integer floor division and a non-negative remainder, b > 0: floorDiv and positiveMod of transfer.hpp.
 // Only non-negative operands are divided (GLSL leaves % undefined for negative ones), and never through a

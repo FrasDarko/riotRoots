@@ -58,6 +58,10 @@ public:
         return model_;
     }
 
+    /// @return The joint carrying each joint's shadow geometry, or -1 for omitted details.
+    /// Only the body and main leg segments cast capsules.
+    std::vector<int> shadowJoints() const;
+
     /// @brief The palette for a pose of the rig this skin was bound to.
     void pose(const crawler::Pose& pose, SkinPose& out) const;
 

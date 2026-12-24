@@ -47,6 +47,16 @@ prkos::paint::AtmosphereLayer Game::drawEffects(const prkos::Camera& view, const
     env.quality.step = quality.aetherStep();
     env.quality.outputWidth = widths.at(std::size_t(env.quality.step));
     env.quality.lightLimit = limits.at(std::size_t(env.quality.step));
+    // At overview scale keep the light cascade within 128 cells. The display mask still uses
+    // the full viewport. Separate thresholds avoid reallocating targets when the zoom settles.
+    const auto visible = fx::visibleRect({view, viewport});
+    wideAtmosphere = visible.width() >= (wideAtmosphere ? 40. : 48.);
+    if (wideAtmosphere) {
+        env.quality.outputWidth = std::min(env.quality.outputWidth, 512);
+        env.quality.lightLimit = std::min(env.quality.lightLimit, 128);
+    }
+    // Keep fine fog edges and sprites while limiting the persistent fields stepped during bursts.
+    env.quality.simulationWidth = std::min(env.quality.outputWidth, wideAtmosphere ? 384 : 512);
     bool preview = false;
 #ifdef PRKOS_ATLAS
     preview = diagnostics.editEnvironment(env, look.lamps);
@@ -67,7 +77,6 @@ prkos::paint::AtmosphereLayer Game::drawEffects(const prkos::Camera& view, const
     frame.output = {viewport.pixelWidth, viewport.pixelHeight};
     frame.elapsedSeconds = seconds;
     frame.paused = seconds == 0;
-    const auto visible = fx::visibleRect(frame.current);
     frame.cameraCut = !visible.expanded(visible.width())
                            .contains(frame.previous.camera.center.x, frame.previous.camera.center.y);
     frame.marginM = std::min(4.5, visible.width() * .5);

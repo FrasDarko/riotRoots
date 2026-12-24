@@ -8,6 +8,7 @@
 #include <cstring>
 #include <fstream>
 #include <future>
+#include <span>
 #include <stdexcept>
 
 namespace seedAndSprocket {
@@ -202,11 +203,13 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
       terrainLayer(requireGpu(graphics), prkos::platform::assetRoot()),
       world(prepared ? std::move(*prepared) : World(levelToLoad(requested))),
       air(requireGpu(graphics), prkos::platform::assetRoot(),
-          {world.ground().rock, world.ground().taken, world.ground().structures, world.daylight().get()}),
-      effects(prkos::platform::assetRoot()),
-      particles(
-          effects,
-          {.stepSeconds = stepSeconds, .maxSteps = 8, .particleCapacity = 4096, .instanceCapacity = 128}),
+          {world.ground().rock, world.ground().taken, world.ground().structures, world.daylight().get(),
+           std::span(world.ground().walks).first(world.ground().rockWalkCount)}),
+      effects(prkos::platform::assetRoot()), particles(effects, {.stepSeconds = stepSeconds,
+                                                                 .maxSteps = 8,
+                                                                 .particleCapacity = 4096,
+                                                                 .instanceCapacity = 128,
+                                                                 .idleFlow = false}),
       levelArena(world.ground(), world.bounds(), startOf(requested)),
       seedKinds(play::loadSeedKinds(prkos::platform::assetRoot() / "seeds" / "kinds.json", behaviours)),
       session(levelArena.arena(), tuning, seedKinds, behaviours, setupOf(requested)),
@@ -225,12 +228,19 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
     SDL_Log("Arena of %d x %d cells ready in %.1f ms, %.2f MiB", levelArena.columns(), levelArena.rows(),
             levelArena.buildMs(), static_cast<double>(levelArena.bytes()) / (1024 * 1024));
 
+    std::future<void> pictures;
     if (options.aether) {
         effects.stageFolder(prkos::platform::assetRoot() / "effects");
         effects.commit();
-        if (options.fog.value_or(world.atmosphere().density) > 0 || world.atmosphere().gradient) {
-            air.warm(false);
-        }
+        air.warm(false);
+        // Hits can be the first Aether draw even on a level without fog. Decode alongside the skins.
+        pictures = std::async(std::launch::async, [this] {
+            for (const auto* id : {"furnace-burst", "spark-burst"}) {
+                if (const auto effect = effects.find(id)) {
+                    air.preloadPictures(*effect);
+                }
+            }
+        });
     }
 
     // Prepare static vegetation alongside the skins. No GPU objects leave the main thread.
@@ -324,6 +334,9 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
                                                           session.crawler(0).drawnPose().position.y});
         camera.focus({start.x, start.y - lookAboveFeetM}, followWidthM);
         followed = session.controls().driven(0);
+    }
+    if (pictures.valid()) {
+        pictures.get();
     }
     if (plants.valid()) {
         auto assets = prkos::platform::assetRoot();

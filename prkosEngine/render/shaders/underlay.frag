@@ -25,7 +25,8 @@ float solidCover(vec2 p) {
     }
     if (illumination.w > 1.5) {
         float d = textureLod(cover, cell / (size * 4.), 0.).r;
-        return clamp(.5 + (d - .5) * 8. / mapping.x, 0., 1.);
+        // The silhouette is halfway through the fade, just like fogCover on the CPU.
+        return smoothstep(0., 1., d);
     }
     return textureLod(cover, cell / size, 0.).r;
 }
@@ -38,7 +39,7 @@ void main() {
             float solid = solidCover(gl_FragCoord.xy);
             if (flags.x > 0.) {
                 vec2 d = min(gl_FragCoord.xy - wall.xy, wall.zw - gl_FragCoord.xy);
-                solid = max(solid, flags.x * clamp(min(d.x,d.y) + .5, 0., 1.));
+                solid = max(solid, flags.x * smoothstep(-6., 6., min(d.x,d.y)));
             }
             pixel *= 1. - solid;
             if (flags.y > .5) {

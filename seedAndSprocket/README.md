@@ -77,8 +77,9 @@ gamepad plays the second one.
 
 ## Aether in play
 
-The game loads the staged effect library with each world. Strikes produce sparks and seed bursts
-use `furnace-burst`. Gameplay owns the events and time. Pausing the session freezes its effects.
+The game loads the effect library and decodes the hit and burst sprite sheets while preparing
+each world. Strikes produce sparks and seed bursts use `furnace-burst`. Gameplay owns the events
+and time. Pausing the session freezes its effects.
 The [optional ATLAS panels](../atlas/README.md) keep their own preview instances and budgets.
 
 ```sh
@@ -99,6 +100,13 @@ The optional [level record](../prkosEngine/level/README.md#atmosphere) sets colo
 lamps. Placed lamps replace automatic posts and the carried lantern remains. With no fog, smoke or
 effects the game skips optical rendering. SOKRAT can reduce resolution and transfer quality in
 interactive foggy levels. In ATLAS, **Quality** shows the method that actually ran.
+
+At full quality the game draws the fog image at up to 768 pixels on its long side. It sizes smoke
+and flow from a separate 512-pixel reference before profile scaling. At 48 m of visible width the
+game caps the fog image at 512 pixels, the simulation reference at 384 pixels and the light grid
+at 128 cells per axis. These caps release below 40 m to avoid switching back and forth near the
+threshold. Lower quality limits still apply. The adaptive edge mask keeps the window's resolution.
+ATLAS can override the game defaults for comparisons.
 
 ## Layout
 

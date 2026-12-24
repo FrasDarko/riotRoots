@@ -165,6 +165,7 @@ private:
     double effectsTime{};
     size_t frameId{}; ///< Shared with the recorder even when Aether skipped earlier frames.
     bool previousFx{};
+    bool wideAtmosphere{};
     bool queuedFx{}, reportedFx{}, failedFx{};
     void playEffects();
     prkos::paint::AtmosphereLayer drawEffects(const prkos::Camera& view, const prkos::Viewport& viewport,

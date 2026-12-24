@@ -798,7 +798,8 @@ void EffectSystem::step(double dt, const FrameInputs& inputs) {
 
     // 3. The medium, with the pushes of this step and the smoke particles put out in the last one.
     if (quality.medium) {
-        fluid.step(dt, systemTime, pushes, splatsThisStep, inputs.obstacles.collision);
+        fluid.step(dt, systemTime, pushes, splatsThisStep, inputs.obstacles.collision,
+                   config.idleFlow || !particles.empty());
     }
 
     // 4. Particles read the finished medium. Their events wait in a queue until the loop is done.

@@ -22,7 +22,9 @@ layout(location = 4) flat in vec4 flags;
 layout(location = 5) in vec2 targetUv;
 layout(location = 6) flat in int index;
 layout(location = 0) out vec4 pixel;
+#ifndef OVERLAY
 layout(location = 1) out vec4 bloom;
+#endif
 layout(set = 2, binding = 0) uniform sampler2D atlas;     // premultiplied linear (decoded at load)
 layout(set = 2, binding = 1) uniform sampler2D frontMask; // R: what stands in front of the medium
 layout(set = 2, binding = 2, std430) readonly buffer Sprites {
@@ -64,5 +66,7 @@ void main() {
         discard;
     }
     pixel = c;
+#ifndef OVERLAY
     bloom = vec4(c.rgb * flags.y, c.a);
+#endif
 }

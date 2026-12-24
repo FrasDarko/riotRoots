@@ -92,6 +92,9 @@ struct AetherGpuDisplay {
     /// Optional overlay colour target (RGBA16F, composite size) for Front groups only.
     /// The caller can then mask the rear image once at display resolution.
     SDL_GPUTexture* foreground = nullptr;
+    /// The overlay target is a composite-sized RGBA16F colour attachment. Allow drawing directly
+    /// into it when no readback or diagnostic views need the two internal outputs.
+    bool directOverlay = false;
 };
 
 /// @brief Opaque rectangle in plane metres. The local positive x axis is a unit vector.
@@ -134,6 +137,7 @@ struct AetherGpuFrame {
     double uploadMs = 0;                  ///< Masks, density, splat and sprite lists (CPU time to record).
     double readBackMs = 0;                ///< Copying the output back (with `readBack`).
     std::uint64_t residentBytes = 0;      ///< Textures and buffers the runner holds for this plan.
+    std::size_t maskUploadBytes = 0;      ///< R8 mask texels uploaded this frame, including any border.
     std::vector<std::string> notes{};     ///< What this frame left out, and why.
     bool ok = false;
     bool lightingReused = false; ///< The previous frame supplied the identical light and coverage.

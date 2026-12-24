@@ -52,7 +52,7 @@ void Wardrobe::load(int index) {
     try {
         auto model = std::make_shared<const prkos::model::Model>(ch::skinModel(info, {.body = &body_}));
         o.skin.emplace(model, body_, ch::BindingOptions{.jointOfBone = info.jointOfBone});
-        o.model = painter_->uploadModel(*model);
+        o.model = painter_->uploadModel(*model, o.skin->shadowJoints());
         if (const auto item = info.items.find("bat"); item != info.items.end()) {
             const ch::SkinInfo bat = ch::readSkinInfo(assets_ / "items/bat/skins" / item->second);
             o.bat = painter_->uploadModel(ch::skinModel(bat, {.body = &body_}));

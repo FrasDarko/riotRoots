@@ -95,7 +95,7 @@ enum class Order { Gather, Scatter };
 
 /// @brief The light each cell receives, linear RGB, per metre of cell (independent of resolution).
 /// @param cellM Size of a cell, metres (cells are square).
-/// @note CPU reference: memory and time grow as N log N per row (`transferMemory`); for tests, tools and
+/// @note CPU reference: memory and time grow as N log N per row. For tests, tools and
 /// small previews, not for frames of a game.
 Grid<Rgb> transferLight(const TransferImage& image, double cellM, Order order = Order::Gather);
 
@@ -107,22 +107,43 @@ Grid<Rgb> transferOneOrientation(const TransferImage& image, Order order);
 /// the edges (0.450 in the reference normalisation). For tests.
 Grid<float> transferMeasure(GridSize size);
 
-/// @brief What one orientation of the transfer needs, counted in records (one record: L, R as RGB and T).
+/// Only blocks touching the grid need incoming light. Up also stores one black sibling when the
+/// last block is unpaired. This preserves padded R-HRC at the boundary without solving empty blocks.
+struct TransferLevel {
+    int blocks;
+    std::uint64_t upRecords, downRecords;
+};
+constexpr TransferLevel transferLevel(int main, int rows, int length) {
+    const int blocks = (main + length - 1) / length;
+    const auto stride = std::uint64_t(2 * length + 1) * std::uint64_t(rows);
+    return {blocks, std::uint64_t(blocks + blocks % 2) * stride, std::uint64_t(blocks) * stride};
+}
+
+/// @brief Storage for one orientation of the GPU transfer.
 struct TransferMemory {
     int mainLength = 0;          ///< N: the main axis, padded to a power of two.
     int crossLength = 0;         ///< Cross axis plus the absorbing row.
     std::uint64_t upRecords = 0; ///< Levels 1 to N/2, all kept until the down pass reads them.
-    std::uint64_t largestLevel = 0;
-    std::uint64_t upBytes = 0;   ///< At `bytesPerRecord`.
-    std::uint64_t downBytes = 0; ///< Two levels of incoming light and measure, at `bytesPerDown`.
+    std::uint64_t leafRecords = 0, largestLevel = 0, largestDown = 0;
+    int levels = 0;
+    std::uint64_t upBytes = 0;                    ///< At `bytesPerRecord`.
+    std::uint64_t downABytes = 0, downBBytes = 0; ///< Largest even and odd levels of incoming light.
+    std::uint64_t downBytes = 0;                  ///< Both buffers at `bytesPerDown`.
 };
-/// @param main Cells along the main axis; @param cross Cells across it.
-/// @param bytesPerRecord 16: RGB of L and R in half floats and T in a float, or 28 in floats.
-/// @param bytesPerDown 28: I_L and I_R in floats and M.
-TransferMemory transferMemory(int main, int cross, int bytesPerRecord = 16, int bytesPerDown = 28);
-/// @return The larger of the two orientations' needs for a grid, in bytes (they run one after the other and
-/// share their buffers).
-std::uint64_t transferBytes(GridSize size, int bytesPerRecord = 16, int bytesPerDown = 28);
+/// One uvec4 in rhrc.glsl holds two RGB triples in half floats and a full precision scalar.
+inline constexpr int transferRecordBytes = 16;
+/// @param main Cells along the main axis. @param cross Cells across it.
+TransferMemory transferMemory(int main, int cross, int bytesPerRecord = transferRecordBytes,
+                              int bytesPerDown = transferRecordBytes);
+/// Both orientations reuse these buffers. The largest up and down allocations can be on different axes.
+struct TransferBuffers {
+    TransferMemory x, y;
+    std::uint64_t up, downA, downB;
+};
+TransferBuffers transferBuffers(GridSize size, int bytesPerRecord = transferRecordBytes,
+                                int bytesPerDown = transferRecordBytes);
+std::uint64_t transferBytes(GridSize size, int bytesPerRecord = transferRecordBytes,
+                            int bytesPerDown = transferRecordBytes);
 
 /// @return The smallest power of two not below n (n >= 1).
 constexpr int nextPowerOfTwo(int n) {

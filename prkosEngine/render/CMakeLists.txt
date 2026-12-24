@@ -87,6 +87,15 @@ function(prkos_compile_shaders target output_dir)
                     "${PRKOS_AETHER_SHADER_DIR}/rhrc.glsl" VERBATIM)
             list(APPEND outputs "${output_dir}/aether/${name}.spv")
         endforeach()
+        foreach(name IN ITEMS sprite composite)
+            set(overlay "${output_dir}/aether/${name}Overlay.frag.spv")
+            add_custom_command(OUTPUT "${overlay}"
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}/aether"
+                COMMAND "${GLSLANG_VALIDATOR}" --quiet -V -DOVERLAY=1
+                    "${PRKOS_AETHER_SHADER_DIR}/${name}.frag" -o "${overlay}"
+                DEPENDS "${PRKOS_AETHER_SHADER_DIR}/${name}.frag" VERBATIM)
+            list(APPEND outputs "${overlay}")
+        endforeach()
     endif()
     add_custom_target(${target} ALL DEPENDS ${outputs})
 endfunction()

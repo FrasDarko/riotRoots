@@ -98,6 +98,12 @@ if(BUILD_TESTING)
     set_tests_properties(seed-and-sprocket.aether-rhrc PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Aether world method=rhrc requested=rhrc transfer=1 lights=[1-9][0-9]* capsules=[1-9]"
         FAIL_REGULAR_EXPRESSION "Aether failed")
+    add_test(NAME seed-and-sprocket.aether-overview
+             COMMAND seed-and-sprocket --hidden --focus 32 14 64 --sweep --fog .22 --aether-shadows rhrc
+                --size 1280 720 --frames 12)
+    set_tests_properties(seed-and-sprocket.aether-overview PROPERTIES LABELS gui
+        PASS_REGULAR_EXPRESSION "Aether world method=rhrc requested=rhrc transfer=1 .*grid=128x"
+        FAIL_REGULAR_EXPRESSION "Aether failed")
     # Every example level with characters in it, a few frames, no window. They need a GPU (label gui).
     file(GLOB example_levels "${PROJECT_SOURCE_DIR}/assets/levels/examples/*.json")
     add_test(NAME seed-and-sprocket.meadow-lab

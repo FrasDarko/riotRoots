@@ -21,7 +21,7 @@ struct Builder {
         r.name = name;
         r.format = format;
         r.size = size;
-        r.bytes = size.cells() * std::uint64_t(formatBytes(format)) * (history ? 2 : 1);
+        r.bytes = borrowed ? 0 : size.cells() * std::uint64_t(formatBytes(format)) * (history ? 2 : 1);
         r.history = history;
         r.borrowed = borrowed;
         plan.resources.push_back(r);
@@ -113,7 +113,7 @@ int formatBytes(GpuFormat f) {
     return 0;
 }
 
-GpuPlan planGpu(const TargetPlan& plan, int gpuParticles, ShadowMethod method) {
+GpuPlan planGpu(const TargetPlan& plan, int gpuParticles, ShadowMethod method, bool directOverlay) {
     Builder b;
     const GridSize density = plan.density.map.size, velocity = plan.velocity.map.size;
     const GridSize transfer = plan.light.map.size, out = plan.composite.map.size;
@@ -191,42 +191,26 @@ GpuPlan planGpu(const TargetPlan& plan, int gpuParticles, ShadowMethod method) {
                     .reads = {through},
                     .writes = {light}});
         } else {
-            // Both orientations share the records: the larger one sets the size.
-            const TransferMemory x = transferMemory(transfer.width, transfer.height);
-            const TransferMemory y = transferMemory(transfer.height, transfer.width);
-            const int up = b.buffer("transfer up levels", std::max(x.upBytes, y.upBytes));
-            const std::uint64_t leaves =
-                std::max(std::uint64_t(x.mainLength) * 3 * std::uint64_t(x.crossLength),
-                         std::uint64_t(y.mainLength) * 3 * std::uint64_t(y.crossLength));
-            // The down pass alternates between two buffers: levels of length 1, 4, 16 ... in A (the leaves
-            // are the largest level), 2, 8, 32 ... in B (the level of length 2 is the largest of those).
-            const auto second = [](const TransferMemory& t) {
-                return t.mainLength > 2 ? std::uint64_t(t.mainLength / 2) * 5 * std::uint64_t(t.crossLength)
-                                        : 0;
-            };
-            const int downA = b.buffer("transfer down A", leaves * 28);
-            const int downB = b.buffer("transfer down B", std::max(second(x), second(y)) * 28);
-            for (const auto& [name, t] : {std::pair{"x", x}, std::pair{"y", y}}) {
-                int levels = 0;
-                for (int m = 1; m < t.mainLength; m *= 2) {
-                    ++levels;
-                }
-                const int leafRecords = t.mainLength * 3 * t.crossLength;
+            const auto buffers = transferBuffers(transfer);
+            const int up = b.buffer("transfer up levels", buffers.up);
+            const int downA = b.buffer("transfer down A", buffers.downA);
+            const int downB = b.buffer("transfer down B", buffers.downB);
+            for (const auto& [name, t] : {std::pair{"x", buffers.x}, std::pair{"y", buffers.y}}) {
                 b.pass({.name = std::string("leaves ") + name,
                         .shader = "rhrcLeaves.comp",
-                        .groups = {groupsFor(leafRecords, groupLength), 1, 1},
+                        .groups = {groupsFor(int(t.leafRecords), groupLength), 1, 1},
                         .reads = {emission, through},
                         .writes = {up}});
                 b.pass({.name = std::string("up ") + name,
                         .shader = "rhrcUp.comp",
                         .groups = {groupsFor(int(t.largestLevel), groupLength), 1, 1},
-                        .repeat = std::max(levels - 1, 0),
+                        .repeat = std::max(t.levels - 1, 0),
                         .reads = {up},
                         .writes = {up}});
                 b.pass({.name = std::string("down ") + name,
                         .shader = "rhrcDown.comp",
-                        .groups = {groupsFor(leafRecords, groupLength), 1, 1},
-                        .repeat = levels,
+                        .groups = {groupsFor(int(t.largestDown), groupLength), 1, 1},
+                        .repeat = t.levels,
                         .reads = {up, downA, downB},
                         .writes = {downA, downB}});
                 b.pass({.name = std::string("resolve ") + name,
@@ -255,20 +239,29 @@ GpuPlan planGpu(const TargetPlan& plan, int gpuParticles, ShadowMethod method) {
             .reads = filmReads,
             .writes = {film}});
     const int soft = b.texture("soft", GpuFormat::Rgba16F, plan.soft.map.size);
-    const int softBloom = b.texture("soft bloom", GpuFormat::Rgba16F, plan.soft.map.size);
-    const int composite = b.texture("composite", GpuFormat::Rgba16F, out);
-    const int bloom = b.texture("bloom", GpuFormat::Rgba16F, out);
-    std::vector<int> groupTargets{soft, softBloom};
+    std::vector<int> groupTargets{soft};
+    if (!directOverlay) {
+        groupTargets.push_back(b.texture("soft bloom", GpuFormat::Rgba16F, plan.soft.map.size));
+    }
+    const int composite = b.texture("composite", GpuFormat::Rgba16F, out, false, directOverlay);
+    const int bloom = directOverlay ? -1 : b.texture("bloom", GpuFormat::Rgba16F, out);
     if (!(plan.sharp.map.size == out)) {
         groupTargets.push_back(b.texture("sharp", GpuFormat::Rgba16F, plan.sharp.map.size));
-        groupTargets.push_back(b.texture("sharp bloom", GpuFormat::Rgba16F, plan.sharp.map.size));
+        if (!directOverlay) {
+            groupTargets.push_back(b.texture("sharp bloom", GpuFormat::Rgba16F, plan.sharp.map.size));
+        }
     }
     std::vector<int> layerReads = groupTargets;
     layerReads.insert(layerReads.end(), {film, frontMask});
     std::vector<int> layerWrites = groupTargets;
-    layerWrites.insert(layerWrites.end(), {composite, bloom});
+    layerWrites.push_back(composite);
+    if (!directOverlay) {
+        layerWrites.push_back(bloom);
+    }
     b.pass({.name = "layers",
-            .shader = "sprite.vert + sprite.frag, aetherFullscreen.vert + composite.frag",
+            .shader = directOverlay
+                          ? "sprite.vert + spriteOverlay.frag, aetherFullscreen.vert + compositeOverlay.frag"
+                          : "sprite.vert + sprite.frag, aetherFullscreen.vert + composite.frag",
             .kind = GpuPassKind::Graphics,
             .reads = layerReads,
             .writes = layerWrites});

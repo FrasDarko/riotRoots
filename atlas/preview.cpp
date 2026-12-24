@@ -46,10 +46,11 @@ bool Preview::setQuality(const PreviewQuality& value) {
     if (!(fx::shadowChoice(value.method) && fx::fogEdgeChoice(value.edges) && value.profile >= 0 &&
           value.profile <= int(fx::Profile::Ultra) && value.step >= 0 && value.step < fx::qualitySteps &&
           value.lightLimit >= 64 && value.lightLimit <= 512 && value.outputWidth >= 128 &&
-          value.outputWidth <= 768 && value.memoryMiB >= 8 && value.memoryMiB <= 256 && value.coverage >= 0 &&
-          value.coverage <= 1 && value.thinKeep >= 0 && value.thinKeep <= 1 && value.sharpness >= 0 &&
-          value.sharpness <= 32 && value.sigmaPlane >= 0 && value.sigmaPlane <= 10 && value.scatter >= 0 &&
-          value.scatter <= 10)) {
+          value.outputWidth <= 768 &&
+          (value.simulationWidth == 0 || (value.simulationWidth >= 128 && value.simulationWidth <= 768)) &&
+          value.memoryMiB >= 8 && value.memoryMiB <= 256 && value.coverage >= 0 && value.coverage <= 1 &&
+          value.thinKeep >= 0 && value.thinKeep <= 1 && value.sharpness >= 0 && value.sharpness <= 32 &&
+          value.sigmaPlane >= 0 && value.sigmaPlane <= 10 && value.scatter >= 0 && value.scatter <= 10)) {
         return false;
     }
     tuning = value;

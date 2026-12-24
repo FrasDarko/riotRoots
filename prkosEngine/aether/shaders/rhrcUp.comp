@@ -9,22 +9,27 @@ layout(set = 1, binding = 0, std430) buffer Up {
     uvec4 up[];
 };
 layout(set = 2, binding = 0, std140) uniform Level {
-    ivec4 shape; // n, rows, m (child length), unused
+    ivec4 shape; // output records, rows, m (child length), active parent blocks
     ivec4 place; // child level offset, parent level offset (records); unused; unused
 };
 #include "rhrc.glsl"
 
 void main() {
-    const int n = shape.x, rows = shape.y, m = shape.z;
+    const int rows = shape.y, m = shape.z;
     const int span = 4 * m + 1; // offsets of the parent: -2m .. 2m
     const uint id = gl_GlobalInvocationID.x;
-    if (id >= uint((n / (2 * m)) * span * rows)) {
+    if (id >= uint(shape.x)) {
         return;
     }
     const int y = int(id % uint(rows));
     const int rest = int(id / uint(rows));
     const int d = rest % span - 2 * m;
     const int p = rest / span;
+    // An unpaired block needs a black sibling. Its children are absent from the compact level.
+    if (p >= shape.w) {
+        up[uint(place.y) + id] = uvec4(0);
+        return;
+    }
     ivec3 a, b;
     vec3 w;
     const int count = rhrcBranches(d, m, a, b, w);
@@ -40,5 +45,5 @@ void main() {
         r += w[k] * (rb + tb * ra);
         t += w[k] * ta * tb;
     }
-    up[uint(place.y) + rhrcIndex(p, d, y, 2 * m, rows)] = rhrcPack(l, r, t);
+    up[uint(place.y) + id] = rhrcPack(l, r, t);
 }

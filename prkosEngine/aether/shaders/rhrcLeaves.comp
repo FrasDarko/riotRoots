@@ -1,8 +1,8 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 // R-HRC, leaves (m = 1) of one orientation: L = R = S and T of the cell, for d = -1, 0, 1. The main axis
-// is padded to n, the cross axis has one extra row; both are black and opaque.
-// One thread per leaf record. Dispatch: ceil(n * 3 * rows / 64) groups.
+// has a black sibling when odd. The cross axis has one extra black, opaque row.
+// One thread per leaf record.
 layout(local_size_x = 64) in;
 layout(set = 0, binding = 0) uniform sampler2D emission;      // RGB: S (transferInputs.comp).
 layout(set = 0, binding = 1) uniform sampler2D transmittance; // R: T.
@@ -10,15 +10,15 @@ layout(set = 1, binding = 0, std430) writeonly buffer Up {
     uvec4 up[];
 };
 layout(set = 2, binding = 0, std140) uniform Orientation {
-    ivec4 shape; // n (main, padded), rows (cross + 1), main length in use, cross length in use
+    ivec4 shape; // record count, rows (cross + 1), main length in use, cross length in use
     ivec4 place; // 1: main axis is the image's y; level offset (records); unused; unused
 };
 #include "rhrc.glsl"
 
 void main() {
-    const int n = shape.x, rows = shape.y;
+    const int rows = shape.y;
     const uint id = gl_GlobalInvocationID.x;
-    if (id >= uint(n * 3 * rows)) {
+    if (id >= uint(shape.x)) {
         return;
     }
     const int y = int(id % uint(rows));
