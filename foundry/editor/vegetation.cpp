@@ -58,7 +58,7 @@ void LevelEditor::vegetationControls() {
         ImGui::TextDisabled("%zu cells   /   %zu blades", plants->field.cells.size(),
                             plants->field.sourceCount);
     }
-    if (ImGui::Button("Grass Patch...")) {
+    if (ImGui::Button("Meadow / Grass Patch...")) {
         showGrassEditor();
         ImGui::CloseCurrentPopup();
     }

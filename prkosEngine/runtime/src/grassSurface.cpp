@@ -22,6 +22,19 @@ std::vector<Path> grassWalks(const BuiltGround& ground) {
     result.insert(result.end(), ground.walks.begin() + ground.rockWalkCount, ground.walks.end());
     return result;
 }
+void reserveClearings(grass::Patch& p, std::span<const Bounds> bounds) {
+    for (auto& box : bounds) {
+        for (size_t j = 1; j < p.surface.line.size(); ++j) {
+            auto a = p.surface.line[j - 1], b = p.surface.line[j];
+            if (a.x >= box.right || b.x <= box.left || std::min(a.y, b.y) > box.bottom ||
+                std::max(a.y, b.y) < box.top) {
+                continue;
+            }
+            p.bed.gaps.push_back({std::max(a.arc, p.surface.arcAt(box.left)),
+                                  std::min(b.arc, p.surface.arcAt(box.right)), 0, 256});
+        }
+    }
+}
 grass::Surface grassSurface(const Path& path, double left, double right) {
     grass::Surface result;
     result.halfSpan = walkFrontM;

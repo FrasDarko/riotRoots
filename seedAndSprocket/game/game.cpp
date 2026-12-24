@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <stdexcept>
 
 namespace seedAndSprocket {
@@ -13,6 +14,9 @@ namespace {
 using prkos::platform::checkSdl;
 
 std::filesystem::path levelToLoad(const Options& options) {
+    if (options.meadowLab) {
+        return prkos::platform::assetRoot() / "levels/examples/nursery_meadow_lab.json";
+    }
     if (options.grassLab && options.level.empty()) {
         return prkos::platform::assetRoot() / "levels" / "examples" /
                (options.fullGrass ? "nursery_grass_lab_100m.json" : "nursery_grass_lab.json");
@@ -35,7 +39,7 @@ arena::StartOptions startOf(const Options& options) {
 play::SessionSetup setupOf(const Options& options) {
     // The keyboard drives batter 0 and Crawler 0; a second source (the first gamepad) the next ones, when
     // there are any. Alone, the pad joins the keyboard's source (see the constructor).
-    const bool second = options.batters >= 2 || options.crawlers >= 2;
+    const bool second = options.batters >= 2 || options.crawlers >= 2 || options.meadowCross;
     return {.batters = options.batters,
             .crawlers = options.crawlers,
             .sources = second ? 2 : 1,
@@ -65,6 +69,68 @@ std::uint64_t digestOfPoses(std::span<const prkos::paint::ModelInstance> instanc
 }
 } // namespace
 
+std::future<prkos::paint::VegetationScene> Game::preparePlants(const Options& request) {
+    auto planting = world.vegetation();
+    if (!planting.inGame || !world.terrain() || planting.density <= 0 ||
+        (!planting.grass && !planting.flowers && !planting.moss && planting.patches.empty()))
+        return {};
+    return std::async(std::launch::async, [this, planting = std::move(planting), request,
+                                           assets = prkos::platform::assetRoot(),
+                                           file = levelToLoad(request)]() mutable {
+        namespace g = prkos::grass;
+        for (auto& bed : planting.patches) {
+            if (!request.grassTest.empty() && request.grassTest != "walk")
+                bed.flowers = false;
+            if (request.meadowStyle == "legacy")
+                continue;
+            std::string name = request.meadowStyle == "off" ? "bujna" : request.meadowStyle;
+            bool study = bed.id.starts_with("study-");
+            if (study)
+                name = bed.id == "study-0" ? "pitoma" : bed.id == "study-2" ? "divlja" : "bujna";
+            if (bed.id == "finish")
+                name = "pitoma";
+            bed.style = name + ".grass.json";
+            bed.flowers = false;
+            if (bed.id == "first" || bed.id == "slope" || bed.id == "finish") {
+                bed.strokes.clear();
+                bed.region.reset();
+            } else if (!bed.region) {
+                // Keep deliberate holes, joins and narrow channels exactly as authored.
+                auto style = g::preset(name == "pitoma" ? 0 : name == "divlja" ? 2 : 1);
+                bed.region = style.profile->defaults;
+                bed.region->threshold = 256;
+                if (bed.id == "dense" || bed.id == "hundred") {
+                    bed.region->tall = 1;
+                    bed.region->visibility = 0;
+                }
+                if (bed.id == "west" || bed.id == "east")
+                    bed.region->landings = {0, bed.right - bed.left};
+            }
+        }
+        auto scene = prkos::paint::prepareVegetation(std::move(planting), world.terrain()->brief.seed,
+                                                     world.ground(), assets, file);
+        if (request.meadowLayers != "111111" || request.meadowSingle) {
+            for (auto& obj : scene.patches) {
+                auto& p = obj.patch;
+                if (!p.style.profile)
+                    continue;
+                p.oneRow = request.meadowSingle;
+                for (size_t i = 0; i < 6; ++i)
+                    p.style.profile->enabled[i] &= request.meadowLayers[i] == '1';
+                p.mesh();
+            }
+        }
+        // The level document owns the editable history. Only the two live editing
+        // demonstrations need a second copy after the mask and mesh are ready.
+        for (auto& obj : scene.patches) {
+            auto& bed = obj.patch.bed;
+            if (obj.patch.style.profile &&
+                (!request.grassLab || request.fullGrass || (bed.id != "bridge" && bed.id != "dense")))
+                decltype(bed.strokes){}.swap(bed.strokes);
+        }
+        return scene;
+    });
+}
 Game::Game(const Options& requested)
     : options(requested), window({.title = "Seed & Sprocket",
                                   .width = requested.width,
@@ -83,6 +149,10 @@ Game::Game(const Options& requested)
       quality(options) {
     SDL_Log("Arena of %d x %d cells ready in %.1f ms, %.2f MiB", levelArena.columns(), levelArena.rows(),
             levelArena.buildMs(), static_cast<double>(levelArena.bytes()) / (1024 * 1024));
+
+    // Prepare static vegetation alongside the skins. No GPU objects leave the main thread.
+    const auto startPlants = SDL_GetTicksNS();
+    auto plants = preparePlants(requested);
 
     // Both skins are selected by folder id, independent of the order on disk.
     const int skin = wardrobe.indexOf(options.skin);
@@ -108,6 +178,10 @@ Game::Game(const Options& requested)
     // Control sources: source 0 the keyboard, source 1 the first gamepad. With one source the gamepad's
     // buttons are added to it (any pad), so a lone player can use either.
     const play::PlayActions& actions = session.actions();
+    if (options.meadowCross) {
+        session.controls().assign(0, {{play::CharacterKind::Batter, 0}});
+        session.controls().assign(1, {{play::CharacterKind::Crawler, 0}});
+    }
     controls.assign(static_cast<std::size_t>(session.controls().sources()),
                     prkos::input::Controls(actions.set));
     for (std::size_t source = 0; source < controls.size(); ++source) {
@@ -119,7 +193,14 @@ Game::Game(const Options& requested)
         }
     }
     // The demo: a pitch is thrown and hit, then she runs and jumps.
-    if (options.grassTest == "walk") {
+    if (options.meadowCross) {
+        for (int i = 0; i < 5; ++i) {
+            double t = 2. * i;
+            demoScript.hold(actions.right, t, .65).hold(actions.left, t + 1, .65);
+            crawlerScript.hold(actions.left, t, .65).hold(actions.right, t + 1, .65);
+        }
+        demoScript.tap(actions.jump, 3.55, .24);
+    } else if (options.grassTest == "walk") {
         demoScript.hold(actions.right, 0, 100);
     } else {
         demoScript.tap(actions.throwSeed, 0.6);
@@ -161,23 +242,20 @@ Game::Game(const Options& requested)
         camera.focus({start.x, start.y - lookAboveFeetM}, followWidthM);
         followed = session.controls().driven(0);
     }
-    auto planting = world.vegetation();
-    // Timed grass routes isolate the two grass passes. Play and captures keep the flowers.
-    if (!options.grassTest.empty() && options.grassTest != "walk") {
-        for (auto& bed : planting.patches) {
-            bed.flowers = false;
-        }
-    }
-    if (planting.inGame && world.terrain() && planting.density > 0 &&
-        (planting.grass || planting.flowers || planting.moss || !planting.patches.empty())) {
+    if (plants.valid()) {
         auto assets = prkos::platform::assetRoot();
-        const auto startPlants = SDL_GetTicksNS();
-        vegetation.emplace(prkos::paint::prepareVegetation(planting, world.terrain()->brief.seed,
-                                                           world.ground(), assets, levelToLoad(requested)));
+        vegetation.emplace(plants.get());
         vegetationRenderer =
             std::make_unique<prkos::paint::VegetationRenderer>(graphics.gpu(), graphics.renderer(), assets);
         auto& grass = vegetation->grass;
         auto& mode = options.grassMode;
+        grass.forced = options.grassLod;
+        grass.depth = mode == "depth";
+        grass.overdraw = mode == "overdraw";
+        grass.receive = options.meadowShadow != "off";
+        grass.vertexShadow = options.meadowShadow == "vertex";
+        grass.interaction = options.meadowContact;
+        grass.wind = options.meadowWind;
         if (mode == "wire") {
             grass.wire = true;
         }
@@ -191,7 +269,7 @@ Game::Game(const Options& requested)
         if (mode == "base") {
             grass.strips = false;
         }
-        if (mode == "off") {
+        if (mode == "off" || options.meadowStyle == "off") {
             grass.enabled = false;
         }
         if (mode == "one") {
@@ -208,7 +286,32 @@ Game::Game(const Options& requested)
         if (mode == "close") {
             grass.forced = 0;
         }
-        vegetationRenderer->upload(*vegetation);
+        size_t cpu = 0, atlases = 0;
+        for (auto& item : vegetation->patches) {
+            if (!item.patch.style.profile)
+                continue;
+            cpu += item.storage();
+            if (item.atlas) {
+                bool first = true;
+                for (auto& prior : vegetation->patches) {
+                    if (&prior == &item)
+                        break;
+                    if (prior.atlas == item.atlas) {
+                        first = false;
+                        break;
+                    }
+                }
+                if (first)
+                    atlases += item.atlas->capacity();
+            }
+        }
+        if (cpu)
+            SDL_Log("Meadow before upload: %zu patch bytes, %zu shared atlas bytes", cpu, atlases);
+        vegetationRenderer->upload(*vegetation, true);
+        // Optional refinements and future brush edits reuse the resident texture.
+        for (auto& obj : vegetation->patches)
+            if (obj.patch.style.profile)
+                obj.atlas.reset();
         if (options.grassLab) {
             SDL_Log("Grass Lab ready %.3f ms", (SDL_GetTicksNS() - startPlants) * 1e-6);
             if (mode == "joined" || mode == "cut") {
@@ -226,13 +329,20 @@ Game::Game(const Options& requested)
                     patch.mask.pages.size(), 100 * patch.bare(0, patch.surface.line.back().arc),
                     static_cast<unsigned long long>(patch.mask.hash()));
         }
-        SDL_Log("Vegetation ready: %zu cells, %zu source blades", vegetation->field.cells.size(),
-                vegetation->field.sourceCount);
+        SDL_Log("Vegetation ready: %zu cells, %zu source blades, %zu flowers", vegetation->field.cells.size(),
+                vegetation->field.sourceCount, vegetation->field.flowerCount);
     }
     look.perspective = world.perspective();
     look.keepShadowDepth = options.features.shadowDepth;
     look.stepShadowScale = options.features.shadowScale;
     look.nearBuildings = options.features.nearBuildings;
+    using prkos::paint::Occlusion;
+    look.occlusion = options.occlusion == "adaptive"  ? Occlusion::Adaptive
+                     : options.occlusion == "on"      ? Occlusion::On
+                     : options.occlusion == "observe" ? Occlusion::Observe
+                                                      : Occlusion::Off;
+    look.gridColumns = options.grid;
+    look.segmentMetres = options.segment;
     look.shadowDetail = quality.shadows();
     if (!options.daySeconds || *options.daySeconds > 0) {
         day.emplace(options.daySeconds.value_or(0), options.dayStart);
@@ -325,6 +435,46 @@ int Game::run() {
         return 0;
     }
     clicked.reset(); // nothing was shown yet to click on
+    struct Probe {
+        size_t id, step;
+        double frame, interval;
+        prkos::paint::RenderStats draw;
+        double grass;
+        prkos::paint::GrassStats plants;
+        double latency;
+        bool enabled;
+    };
+    std::vector<Probe> samples;
+    long long* meter = nullptr;
+    if (!options.probe.empty()) {
+        samples.reserve(static_cast<size_t>(options.frames));
+        meter = static_cast<long long*>(
+            SDL_GetPointerProperty(SDL_GetGlobalProperties(), "prkos.profile.frame", nullptr));
+        const auto viewport = window.viewport();
+        SDL_Log("Probe viewport %dx%d", viewport.pixelWidth, viewport.pixelHeight);
+    }
+    size_t frameId = 0;
+    // A timed replay starts at the same simulation step on every adapter. Keep the
+    // pose fixed while pipelines compile, tiles settle and the device warms up.
+    if (!options.probe.empty() && SDL_getenv("PRKOS_PROBE_WARMUP")) {
+        const auto start = SDL_GetTicksNS();
+        const auto seconds = std::clamp(SDL_atoi(SDL_getenv("PRKOS_PROBE_WARMUP")), 0, 60);
+        Uint64 ready = 0;
+        while (!ready || SDL_GetTicksNS() - ready < Uint64(seconds) * 1000000000ull) {
+            if (!handleEvents()) {
+                return 1;
+            }
+            if (draw(0) && !ready) {
+                ready = SDL_GetTicksNS();
+            }
+            if (!ready && SDL_GetTicksNS() - start > 30000000000ull) {
+                throw std::runtime_error("Probe warmup timeout");
+            }
+        }
+        SDL_Log("Settled for %.2f seconds", double(SDL_GetTicksNS() - ready) * 1e-9);
+    }
+    const bool paced = !options.probe.empty() && SDL_getenv("PRKOS_PROBE_60HZ");
+    Uint64 lastSample = SDL_GetTicksNS();
     const Uint64 began = SDL_GetTicksNS();
     Uint64 presented = began;
     Uint64 previous = SDL_GetTicksNS();
@@ -369,7 +519,32 @@ int Game::run() {
                 labEdit(false);
             }
         }
+        if (vegetation && options.grassMode == "cycle" && playing) {
+            size_t step = frameMs.size();
+            if (step == 30 || step == 60)
+                labKey(SDLK_F7);
+            if (step % 40 == 0)
+                camera.place({step % 120 == 0 ? 4. : step % 120 == 40 ? 64. : 100., 0}, 8);
+            if (step == 80 && options.grassLab)
+                labEdit(false);
+        }
+        if (vegetation && options.grassMode == "reveal" && playing && options.grassLab &&
+            frameMs.size() == 32)
+            labEdit(false);
+        if (vegetation && options.grassMode == "reload" && playing && frameMs.size() == 30)
+            reloadPlants();
+        if (options.sweep) {
+            const double t = double(frameMs.size() % 30) / 29;
+            camera.place({options.focus->x + 4 * t, options.focus->y}, options.focusWidthM * (1 + .25 * t));
+        }
+        ++frameId;
+        if (meter) {
+            *meter = static_cast<long long>(frameId);
+        }
         const bool complete = draw(accumulator / stepSeconds);
+        if (meter) {
+            *meter = -1;
+        }
         if (complete && measure && !lab.warmup) {
             lab.warmup = SDL_GetTicksNS();
         }
@@ -383,7 +558,17 @@ int Game::run() {
                     {lab.cpu, lab.latency, vegetationRenderer->grassStats(), drawn.shadowDraws});
                 lab.latency = 0;
             }
-            frameMs.push_back(static_cast<double>(SDL_GetTicksNS() - now) * 1e-6);
+            const auto stamp = SDL_GetTicksNS();
+            frameMs.push_back(static_cast<double>(stamp - now) * 1e-6);
+            if (!options.probe.empty()) {
+                samples.push_back(
+                    {frameId, frameMs.size() - 1, frameMs.back(), double(stamp - lastSample) * 1e-6, drawn,
+                     lab.cpu + lab.motionMs,
+                     vegetationRenderer ? vegetationRenderer->grassStats() : prkos::paint::GrassStats{},
+                     lab.latency, vegetation && vegetation->grass.enabled});
+                lab.latency = 0;
+            }
+            lastSample = stamp;
         }
         if (lab.walked || (options.frames > 0 && static_cast<int>(frameMs.size()) >= options.frames)) {
             running = false;
@@ -412,8 +597,8 @@ int Game::run() {
             presented = done;
             running = running && simulatedSeconds < route->seconds();
         }
-        if (options.frames == 0) {
-            deadline += static_cast<Uint64>(1e9 / frameLimitHz);
+        if (options.frames == 0 || paced) {
+            deadline += static_cast<Uint64>(1e9 / (paced ? 60. : frameLimitHz));
             if (deadline > done) {
                 SDL_DelayPrecise(deadline - done);
             } else {
@@ -423,6 +608,36 @@ int Game::run() {
     }
     if (options.frames > 0) {
         reportTimings();
+    }
+    if (!options.probe.empty()) {
+        std::ofstream out(options.probe);
+        out << "frameId,simStep,viewId,cpuFrameMs,frameMs,cpuSubmitMs,draws,triangles,shadowDraws,"
+               "buildingTriangles,shadowBuildingTriangles,grassMs,cpuOccMs,candidates,hidden,cellTests,"
+               "peakBytes,overflow,hits,allocations,meadowBytes,meadowCpuBytes,residentPages,visiblePages,"
+               "lod0,lod1,lod2,lod3,strips,grassTriangles,grassDraws,contacts,rebuilt,uploadBytes,queue,"
+               "grassShadowDraws,atlasChanges,latencyMs,refinedPages,fallback,shadowFallback,enabled,"
+               "peakGrassBytes,stagingBytes,coldBytes";
+        out << "\n";
+        for (const auto& row : samples) {
+            const auto& d = row.draw;
+            out << row.id << ',' << row.step << ",0," << row.frame << ',' << row.interval << ',' << d.submitMs
+                << ',' << d.draws << ',' << d.vertices / 3 << ',' << d.shadowDraws << ','
+                << d.buildings.picture << ',' << d.buildings.depth << ',' << row.grass;
+            const auto& o = d.occlusion;
+            out << ',' << o.cpuMs << ',' << o.candidates << ',' << o.hidden << ',' << o.cellTests << ','
+                << o.peakBytes << ',' << o.overflow << ',' << o.hits << ',' << o.allocations;
+            auto& g = row.plants;
+            out << ',' << g.bytes << ',' << g.cpuBytes << ',' << g.resident << ',' << g.pages;
+            for (auto count : g.levels)
+                out << ',' << count;
+            out << ',' << g.spans << ',' << g.triangles << ',' << g.draws << ',' << g.contacts << ','
+                << g.rebuilt << ',' << g.uploads << ',' << g.queued << ',' << 0 << ',' << g.atlasChanges
+                << ',' << row.latency << ',' << g.refined << ',' << g.fallback << ',' << g.shadowFallback
+                << ',' << row.enabled << ',' << g.peak << ',' << g.pendingBytes << ',' << g.coldBytes << '\n';
+        }
+        if (!out) {
+            throw std::runtime_error("Cannot write probe CSV");
+        }
     }
     if (!options.playLog.empty()) {
         savePlay();
@@ -479,6 +694,9 @@ bool Game::handleEvents() {
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
             return false;
         case SDL_EVENT_KEY_DOWN:
+            if (event.key.key == SDLK_F10) {
+                look.occlusion = prkos::paint::Occlusion::Off;
+            }
             if (event.key.key == SDLK_ESCAPE) {
                 return false;
             }
@@ -548,6 +766,9 @@ void Game::runSession(double frameSeconds) {
         if (source == 0 && options.demo) {
             actionFrames[0] = scripted.update(demoScript.valuesAt(demoSeconds));
             demoSeconds += frameSeconds;
+        } else if (source == 1 && options.meadowCross) {
+            actionFrames[source] =
+                controls[source].update(crawlerScript.valuesAt(demoSeconds - frameSeconds));
         } else {
             actionFrames[source] = controls[source].update(devices);
         }
@@ -579,7 +800,9 @@ void Game::runSession(double frameSeconds) {
             }
             brush({pose.position.x, floor}, bot.state.driveVelocity.x, .98f);
         }
-        vegetation->grass.motion.advance(feet, frameSeconds);
+        auto start = SDL_GetTicksNS();
+        vegetation->grass.motion.advance(feet, frameSeconds, vegetation->patches);
+        lab.motionMs = (SDL_GetTicksNS() - start) * 1e-6;
     }
     if (options.grassTest == "walk") {
         auto pos = levelArena.toMetres(session.batter(0).drawnPosition);
@@ -740,7 +963,8 @@ bool Game::draw(double alpha) {
     prkos::paint::Backdrop level{.rock = terrainLayer.quads(), .daylight = world.daylight()};
     world.buildings().show(level);
     prkos::paint::GrassPass grass;
-    auto grassBegin = options.grassLab ? SDL_GetTicksNS() : 0;
+    bool measureGrass = options.grassLab || !options.probe.empty();
+    auto grassBegin = measureGrass ? SDL_GetTicksNS() : 0;
     if (options.grassLab) {
         labPoll();
     }
@@ -754,7 +978,7 @@ bool Game::draw(double alpha) {
             grass = vegetationRenderer->grassPass(*vegetation);
             level.grass = &grass;
         }
-        if (vegetation->view.walkSpan > 0) {
+        if (vegetation->view.walkSpan > 0 && (!options.grassLab || vegetation->grass.enabled)) {
             // Moving characters brush the foreground. This is purely visual and follows the drawn pose.
             auto& contacts = vegetation->view.contacts;
             contacts = {};
@@ -777,16 +1001,19 @@ bool Game::draw(double alpha) {
             }
             level.behindModels =
                 vegetationRenderer->drawField(*vegetation, view, viewport, prkos::vegetation::Plane::Back);
+            if (vegetation->view.meadow) {
+                level.beforeFrontGrass = vegetationRenderer->drawField(*vegetation, view, viewport);
+            }
         }
     }
-    if (options.grassLab) {
+    if (measureGrass) {
         lab.cpu = (SDL_GetTicksNS() - grassBegin) * 1e-6;
     }
     drawn = painter.draw(view, viewport, look, options.synchronize, level, cast.instances());
-    if (options.grassLab) {
+    if (measureGrass) {
         grassBegin = SDL_GetTicksNS();
     }
-    if (vegetation) {
+    if (vegetation && !vegetation->view.meadow && (!options.grassLab || vegetation->grass.enabled)) {
         auto* texture = vegetationRenderer->drawField(*vegetation, view, viewport);
         if (texture) {
             const auto illumination = level.layerLight;
@@ -795,21 +1022,29 @@ bool Game::draw(double alpha) {
             checkSdl(SDL_RenderTexture(renderer, texture, nullptr, nullptr), "Draw level vegetation");
         }
     }
-    if (options.grassLab) {
+    if (measureGrass) {
         lab.cpu += drawn.grassMs + (SDL_GetTicksNS() - grassBegin) * 1e-6;
     }
     Lanterns::drawGlows(renderer, view, viewport, look.lamps);
+    if (options.grassMode == "reveal")
+        labShutter(viewport.pixelWidth, viewport.pixelHeight);
     const bool finished = !world.terrain() || terrainLayer.complete();
     // a route's picture shows what was there at that moment, finished or not
     const bool wanted =
         route ? !captured && simulatedSeconds >= options.captureAt.value_or(route->seconds())
               : finished && options.frames > 0 && static_cast<int>(frameMs.size()) + 1 >= options.frames;
-    if (wanted && !options.capture.empty()) {
+    const bool validate = finished && !options.probeImages.empty();
+    if (validate || (wanted && !options.capture.empty())) {
         captured = true;
         prkos::platform::SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(
             SDL_RenderReadPixels(renderer, nullptr));
         checkSdl(pixels != nullptr, "Read frame for capture");
-        checkSdl(SDL_SavePNG(pixels.get(), options.capture.string().c_str()), "Save capture");
+        checkSdl(SDL_SavePNG(pixels.get(),
+                             (validate ? options.probeImages / (std::to_string(frameMs.size()) + ".png")
+                                       : options.capture)
+                                 .string()
+                                 .c_str()),
+                 "Save capture");
     }
     if (options.grassLab && lab.help) {
         labOverlay();
@@ -840,6 +1075,9 @@ void Game::followLoad(double seconds, double workMs) {
                         .counts = counts})) {
         terrainLayer.setDetail(quality.rock());
         look.shadowDetail = quality.shadows();
+        if (vegetation)
+            vegetation->grass.economical =
+                quality.rock() < options.detail || quality.shadows() < options.shadowDetail;
     }
 }
 

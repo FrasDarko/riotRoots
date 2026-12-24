@@ -40,3 +40,28 @@ bool hole = !cover.rest.empty();
 - **What is not known is not empty.** A place counts as empty only once its content was made and found
   empty; a late, cancelled or failed one is uncovered.
 - **Play never depends on it.** Physics, rules and the world's state do not ask what is prepared or shown.
+
+## Optional building occlusion
+
+`OcclusionMask` accepts physical screen coordinates from one orthographic pass, with normalized
+depth increasing away from the viewer. One opaque triangle must contain each whole padded cell.
+The stored triangle must be both later in draw order and strictly nearer than the entire candidate.
+Geometry that cannot supply these guarantees never writes the mask. Read
+`prkos/sokrat/occlusion.hpp` for a minimal call sequence.
+
+Only the camera building pass uses the filter. Its two immutable uploads own independent caches.
+Replacing an upload or changing the segment length discards its index. An exact match on the camera
+uniforms, target dimensions, depth mapping, grid and frustum runs permits reusing the compacted ranges.
+A cache miss rebuilds the full grid. Capacity exhaustion retains the untested geometry. A separate
+grass pass drawn after the buildings must never reuse this proof. Skin and shadow submissions always
+use their original ranges.
+
+### Meadow visibility
+
+The Grass Lab uses the existing 28, 9 and 3 pixel thresholds with 15% hysteresis.
+Meadow caps automatic detail at LOD 1. A forced LOD bypasses the cap. A reduced
+quality setting may choose the coarse silhouette for distant patches. The draw
+path tests expanded page bounds in level metres after clipping to the walk.
+A proof must belong to the same view and depth buffer. The level renderer starts
+grass with a fresh depth buffer, so the building mask cannot reject a grass page.
+Leaves never enter the occluder list.

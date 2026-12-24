@@ -49,7 +49,7 @@ void fragments(prkos::grass::Patch& p, bool active) {
 }
 } // namespace
 void Game::labEdit(bool dense, bool reset) {
-    if (!vegetation || options.fullGrass) {
+    if (!vegetation || options.fullGrass || plantingJob.valid()) {
         return;
     }
     if (dense) {
@@ -86,7 +86,33 @@ void Game::startEdit() {
                              return std::move(object);
                          });
 }
+void Game::reloadPlants() {
+    if (!plantingJob.valid() && !lab.job.valid() && !lab.pending)
+        plantingJob = preparePlants(options);
+}
 void Game::labPoll() {
+    if (plantingJob.valid()) {
+        if (plantingJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            return;
+        try {
+            auto next = plantingJob.get();
+            next.grass = vegetation->grass;
+            next.grass.enabled = options.meadowStyle != "off";
+            auto renderer = std::make_unique<prkos::paint::VegetationRenderer>(
+                graphics.gpu(), graphics.renderer(), prkos::platform::assetRoot());
+            renderer->upload(next, true);
+            for (auto& o : next.patches)
+                if (o.patch.style.profile)
+                    o.atlas.reset();
+            vegetation = std::move(next);
+            vegetationRenderer = std::move(renderer);
+            lab.bridge = 0;
+            lab.fragmented = false;
+            SDL_Log("Restored vegetation %s %s", options.meadowStyle.c_str(), options.meadowLayers.c_str());
+        } catch (const std::exception& e) {
+            SDL_Log("Vegetation reload failed: %s", e.what());
+        }
+    }
     if (!lab.pending) {
         if (!lab.job.valid() || lab.job.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             return;
@@ -116,7 +142,9 @@ void Game::labSave(bool load) {
     if (!vegetation || lab.job.valid() || lab.pending || !session.batterCount()) {
         return;
     }
-    auto slot = std::filesystem::path("grass-lab.checkpoint");
+    auto slot = std::filesystem::path(options.meadowStyle == "legacy"
+                                          ? "grass-lab.checkpoint"
+                                          : "meadow-" + options.meadowStyle + ".checkpoint");
     if (load) {
         std::ifstream in(slot);
         int state = 0;
@@ -153,7 +181,7 @@ void Game::labSave(bool load) {
         lab.bridge = state;
         lab.fragmented = fragment;
         vegetation->patches = std::move(objects);
-        vegetationRenderer->upload(*vegetation);
+        vegetationRenderer->restoreGrass(*vegetation);
         session.moveSpawn({play::CharacterKind::Batter, 0}, *spawn);
         camera.land();
         SDL_Log("Loaded checkpoint x %.3f, all %zu grass hashes match", pos.x, vegetation->patches.size());
@@ -182,6 +210,43 @@ bool Game::labKey(SDL_Keycode key) {
         return true;
     }
     switch (key) {
+    case SDLK_H:
+        if (!plantingJob.valid() && !lab.job.valid() && !lab.pending) {
+            auto& style = options.meadowStyle;
+            style = style == "legacy"   ? "bujna"
+                    : style == "bujna"  ? "divlja"
+                    : style == "divlja" ? "pitoma"
+                                        : "legacy";
+            options.meadowLayers = "111111";
+            reloadPlants();
+        }
+        break;
+    case SDLK_G:
+        if (!plantingJob.valid() && !lab.job.valid() && !lab.pending && options.meadowStyle != "legacy") {
+            auto& layers = options.meadowLayers;
+            auto at = layers == "111111" ? 0 : layers.find('1') + 1;
+            layers = at >= 6 ? "111111" : "000000";
+            if (at < 6)
+                layers[at] = '1';
+            reloadPlants();
+        }
+        break;
+    case SDLK_I:
+        v.interaction = !v.interaction;
+        break;
+    case SDLK_U:
+        v.receive = !v.receive;
+        break;
+    case SDLK_P:
+        v.depth = !v.depth;
+        break;
+    case SDLK_O: {
+        using Mode = prkos::paint::Occlusion;
+        look.occlusion = look.occlusion == Mode::Off       ? Mode::Observe
+                         : look.occlusion == Mode::Observe ? Mode::On
+                                                           : Mode::Off;
+        break;
+    }
     case SDLK_F1:
         lab.help = !lab.help;
         break;
@@ -230,11 +295,34 @@ bool Game::labKey(SDL_Keycode key) {
     }
     return true;
 }
+// An opaque foreground plate in the final compositor, with no depth shared with
+// buildings. The Grass Lab changes its bridge while the plate covers the centre.
+void Game::labShutter(int width, int height) {
+    size_t phase = frameMs.size() % 120;
+    float t = std::min(1.f, float(std::min(phase, 120 - phase)) / 27.f);
+    t = t * t * (3 - 2 * t);
+    float w = width * .69f, x = -w + (width + w) * .5f * t;
+    auto* out = graphics.renderer();
+    auto fill = [&](float a, float b, float dx, float dy, Uint8 r, Uint8 g, Uint8 blue) {
+        SDL_FRect rect{x + a, b, dx, dy};
+        SDL_SetRenderDrawColor(out, r, g, blue, 255);
+        SDL_RenderFillRect(out, &rect);
+    };
+    fill(0, 0, w, float(height), 37, 46, 48);
+    fill(6, 0, w - 12, float(height), 78, 93, 88);
+    for (int y = 0; y < height; y += 70) {
+        fill(9, float(y), w - 18, 3, 111, 123, 107);
+        fill(9, float(y + 65), w - 18, 4, 50, 62, 60);
+        for (float u : {20.f, w - 27})
+            fill(u, float(y + 30), 7, 7, 30, 39, 39);
+    }
+    fill(w - 12, 0, 6, float(height), 226, 166, 63);
+}
 void Game::labOverlay() {
     auto& s = vegetationRenderer->grassStats();
     int zone = std::max(0, int(std::ranges::upper_bound(zones, shown.center.x) - zones) - 1);
     auto* out = graphics.renderer();
-    SDL_FRect bg{8, 48, 595, 94};
+    SDL_FRect bg{8, 48, 670, 134};
     SDL_SetRenderDrawColor(out, 10, 26, 28, 230);
     SDL_RenderFillRect(out, &bg);
     SDL_SetRenderDrawColor(out, 214, 238, 156, 255);
@@ -248,6 +336,14 @@ void Game::labOverlay() {
     SDL_RenderDebugTextFormat(out, 18, 125,
                               "M mask  N wire  F1 hide  |  queue %zu pages  last edit %.2f ms  goal 118 m",
                               s.queued, lab.latency);
+    SDL_RenderDebugTextFormat(
+        out, 18, 142, "H %s   G layers %s    I touch %d   U shadow %d   P depth   O occlusion %d",
+        options.meadowStyle.c_str(), options.meadowLayers.c_str(), int(vegetation->grass.interaction),
+        int(vegetation->grass.receive), int(look.occlusion));
+    SDL_RenderDebugTextFormat(
+        out, 18, 159,
+        "%.2f MiB GPU   %.2f MiB CPU   %zu contacts   %zu fallback pages   F10 disables occlusion",
+        s.bytes / 1048576., s.cpuBytes / 1048576., s.contacts, s.fallback);
 }
 void Game::labReport() const {
     auto quantile = [](auto& values, double f) {

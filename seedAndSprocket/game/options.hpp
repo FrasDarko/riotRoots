@@ -61,8 +61,15 @@ struct Features {
 /// @brief What the player or a script asked for on the command line.
 struct Options {
     std::filesystem::path level; ///< Level to load. Empty selects the default staged level.
-    bool grassLab = false, fullGrass = false;
+    bool grassLab = false, fullGrass = false, meadowLab = false;
     std::string grassMode, grassTest;
+    std::string meadowStyle = "legacy", meadowLayers = "111111", meadowShadow = "fragment";
+    bool meadowWind = true, meadowContact = true, meadowCross = false, meadowSingle = false;
+    int grassLod = -1;
+    std::filesystem::path probe, probeImages;
+    bool sweep = false;
+    std::string occlusion = "off";
+    int grid = 160, segment = 2;
     int frames = 0;      ///< Stop after this many presented frames. Zero runs until the window closes.
     bool hidden = false; ///< Do not show the window (automated runs and benchmarks).
     std::filesystem::path capture; ///< Save the last presented frame here as PNG. Needs `frames` or `route`.

@@ -21,7 +21,16 @@ constexpr double grooveReach = 0.12;
 
 // Noise in the rock's bedding frame, independent of the pigment and the layout.
 enum BedChannel : std::uint32_t {
-    dip = 51, thickness, divisions, ripple, chips, grain, bank, ledge, tint, streak
+    dip = 51,
+    thickness,
+    divisions,
+    ripple,
+    chips,
+    grain,
+    bank,
+    ledge,
+    tint,
+    streak
 };
 
 // A fallen stone takes a short, tilted section of bedding with it. All its faces share the
@@ -228,8 +237,8 @@ Masks Masks::wornBy(double excavation, double erosion, double fresh) const {
 
 Detail detailAt(double pxPerMetre) {
     const auto weight = [pxPerMetre](double metres) { return smoothstep(0.8, 2.5, metres * pxPerMetre); };
-    return {weight(0.16),          weight(grooveReach), weight(0.7),
-            weight(EROSION.cellM), weight(0.09),        weight(0.04), 1 / std::max(pxPerMetre, 1.0)};
+    return {weight(0.16), weight(grooveReach),          weight(0.7), weight(EROSION.cellM), weight(0.09),
+            weight(0.04), 1 / std::max(pxPerMetre, 1.0)};
 }
 
 double erosionAt(const AirSample& air) {

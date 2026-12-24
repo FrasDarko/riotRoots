@@ -228,8 +228,8 @@ Border borderAt(std::uint32_t seed, double u, double v, double height) {
 
 // The plate and wall use the same chipped, bevelled hairline. Each surface supplies its
 // own density and directions, leaving the nearby open joint in control of its own rim.
-void hairlines(Sample& s, std::uint32_t seed, double u, double v, double cellHeight,
-               const Footprint& view, double strength, double patch, double clearance, double speck) {
+void hairlines(Sample& s, std::uint32_t seed, double u, double v, double cellHeight, const Footprint& view,
+               double strength, double patch, double clearance, double speck) {
     if (patch == 0) {
         return;
     }
@@ -260,8 +260,8 @@ void hairlines(Sample& s, std::uint32_t seed, double u, double v, double cellHei
 
 void microcracks(Sample& s, const Plate& plate, double u, double v, size_t layer, double seamGap,
                  const Cut& joint, double cutGap, const Footprint& view, double speck) {
-    const double strength = plate.microcracks * (plate.lower ? 0.64 : 1) *
-                            (1 - smoothstep(0.45, 1.2, view.pixel));
+    const double strength =
+        plate.microcracks * (plate.lower ? 0.64 : 1) * (1 - smoothstep(0.45, 1.2, view.pixel));
     if (strength == 0 || seamGap <= 0 || cutGap <= 0) {
         return;
     }
@@ -271,8 +271,8 @@ void microcracks(Sample& s, const Plate& plate, double u, double v, size_t layer
     const double zone = 0.67 * N(seed, u / 13, v / 10, 21) + 0.33 * N(seed, u / 4, v / 3.6, 22) +
                         0.33 * stress + 0.09 * (1 - smoothstep(0, 3, seamGap));
     const double patch = smoothstep(0.55, 0.82, zone);
-    hairlines(s, seed, u, v, v < 0 ? 5.8 : frontCellHeight, view, strength, patch,
-              std::min(seamGap, cutGap), speck);
+    hairlines(s, seed, u, v, v < 0 ? 5.8 : frontCellHeight, view, strength, patch, std::min(seamGap, cutGap),
+              speck);
 }
 
 // Keep the same fracture profile on the caps and on the original rock at ground level.

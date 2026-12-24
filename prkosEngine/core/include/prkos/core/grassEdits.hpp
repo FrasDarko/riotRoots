@@ -5,8 +5,10 @@
 ///   bed.gaps.push_back({1, 2, 0, .75});
 /// @endcode
 #pragma once
+#include "prkos/core/meadowRegion.hpp"
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -46,6 +48,7 @@ struct Bed {
     std::vector<std::array<double, 2>> widths;
     std::vector<Gap> gaps;
     std::vector<Stroke> strokes;
+    std::optional<MeadowRegion> region;
     bool operator==(const Bed&) const = default;
 };
 } // namespace prkos::grass

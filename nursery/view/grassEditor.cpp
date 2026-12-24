@@ -58,6 +58,12 @@ void GrassEditor::open(const std::filesystem::path& path) {
     preview.atlas = std::move(atlas);
     obsolete = baking.valid();
     atlasReady = true;
+    solo = -1;
+    if (style.profile && !current.style.profile) {
+        legacyPreview = current.bed;
+        current.bed.strokes.clear();
+    } else if (!style.profile && current.style.profile && legacyPreview)
+        current.bed = *legacyPreview;
     current.style = style;
     source = path;
     destination = path.string();
@@ -74,6 +80,11 @@ void GrassEditor::refresh() {
     auto& patch = preview.patch;
     meshDirty |= patch.style.repeatLength != doc.style.repeatLength;
     patch.style = doc.style;
+    if (patch.style.profile && solo >= 0 && !compare) {
+        auto& layers = patch.style.profile->enabled;
+        for (int i = 0; i < 6; ++i)
+            layers[i] = (i == solo);
+    }
     if (device && !renderer) {
         renderer = std::make_unique<prkos::paint::GrassRenderer>(device, screen, assets);
     }
@@ -98,6 +109,11 @@ void GrassEditor::refresh() {
     }
     if (mesh) {
         patch.bed = doc.bed;
+        if (patch.style.profile) {
+            patch.bed.region = patch.style.profile->defaults;
+        } else {
+            patch.bed.region.reset();
+        }
         patch.rebuild();
         meshDirty = false;
         lastBuild = ImGui::GetTime();
@@ -126,8 +142,10 @@ void GrassEditor::history(bool redo) {
     auto& next = from.back();
     auto& a = current.style;
     auto& b = next.style;
-    meshDirty |= compare || current.bed != next.bed || a.seed != b.seed || a.accentsPerM != b.accentsPerM;
-    atlasDirty |= compare || a.seed != b.seed || a.bladesPerRepeat != b.bladesPerRepeat;
+    meshDirty |= compare || current.bed != next.bed || a.profile != b.profile || a.seed != b.seed ||
+                 a.accentsPerM != b.accentsPerM;
+    atlasDirty |=
+        compare || a.profile != b.profile || a.seed != b.seed || a.bladesPerRepeat != b.bladesPerRepeat;
     for (auto f : g::parameters()) {
         if (a.*f.field != b.*f.field) {
             meshDirty |= f.cost == 'M';
@@ -142,7 +160,8 @@ void GrassEditor::history(bool redo) {
 void GrassEditor::sidebar() {
     heading("GRASS PATCH");
     for (auto& [name, key] : {std::pair{"Moss cushion", "moss"}, std::pair{"Ochre meadow", "meadow"},
-                              std::pair{"Wild tuft", "wild"}}) {
+                              std::pair{"Wild tuft", "wild"}, std::pair{"Meadow / Pitoma", "pitoma"},
+                              std::pair{"Meadow / Bujna", "bujna"}, std::pair{"Meadow / Divlja", "divlja"}}) {
         if (ImGui::Selectable(name, current.style.id == key, 0, {0, 26})) {
             open(preset(assets, key));
         }
@@ -179,7 +198,10 @@ void GrassEditor::sidebar() {
     ImGui::EndDisabled();
     if (ImGui::Button("Restore defaults")) {
         auto id = current.style.id;
-        current.style = {};
+        current.style = current.style.profile ? g::preset(id == "pitoma"   ? 0
+                                                          : id == "divlja" ? 2
+                                                                           : 1)
+                                              : g::Style{};
         current.style.id = id;
         meshDirty = atlasDirty = true;
     }
@@ -220,6 +242,8 @@ void GrassEditor::sidebar() {
     ImGui::Checkbox("Base", &view.base);
     ImGui::Checkbox("Strips", &view.strips);
     ImGui::Checkbox("Wireframe", &view.wire);
+    ImGui::Checkbox("Overdraw", &view.overdraw);
+    ImGui::Checkbox("Crawler", &crawler);
     ImGui::Checkbox("Page seams", &view.seams);
     ImGui::Checkbox("Depth", &view.depth);
     ImGui::Checkbox("Wind", &view.wind);
@@ -235,7 +259,7 @@ void GrassEditor::sidebar() {
 }
 void GrassEditor::properties(bool ground) {
     auto& s = current.style;
-    g::Style defaults;
+    g::Style defaults = s.profile ? g::preset(s.id == "pitoma" ? 0 : s.id == "divlja" ? 2 : 1) : g::Style{};
     auto reset = [&](auto& value, auto initial) {
         ImGui::SameLine();
         if (ImGui::SmallButton("R")) {
@@ -278,6 +302,12 @@ void GrassEditor::properties(bool ground) {
     }
     char prior = 'K';
     for (auto f : g::parameters()) {
+        if (s.profile && f.field == &g::Style::height)
+            continue;
+        if (s.profile && f.field == &g::Style::bladeWidth)
+            f.low = .005;
+        if (s.profile && (f.field == &g::Style::length || f.field == &g::Style::width))
+            f.high = 8;
         if (ground != (f.cost == 'G')) {
             continue;
         }
@@ -355,6 +385,143 @@ void GrassEditor::properties(bool ground) {
         ImGui::PopID();
     }
 }
+void GrassEditor::meadowSettings() {
+    auto& s = current.style;
+    auto& m = *s.profile;
+    auto& r = m.defaults;
+    const auto base = g::preset(s.id == "pitoma" ? 0 : s.id == "divlja" ? 2 : 1);
+    auto& b = *base.profile;
+    if (!ImGui::BeginTabBar("Meadow", ImGuiTabBarFlags_FittingPolicyScroll))
+        return;
+    static constexpr const char* names[] = {"Ground",   "Short grass", "Edge",     "Tall grass",
+                                            "Rosettes", "Flowers",     "Material", "Wind"};
+    for (int i = 0; i < 8; ++i) {
+        if (!ImGui::BeginTabItem(names[i]))
+            continue;
+        ImGui::PushID(i);
+        meshDirty |= ImGui::Checkbox("Enabled", &m.enabled[i]);
+        if (i < 6) {
+            ImGui::SameLine();
+            bool only = solo == i;
+            if (ImGui::Checkbox("Solo", &only)) {
+                solo = only ? i : -1;
+                meshDirty = true;
+            }
+        }
+        ImGui::SameLine();
+        bool reset = ImGui::Button("Reset");
+        if (reset) {
+            m.enabled[i] = true;
+            meshDirty = true;
+        }
+        auto slider = [&](const char* key, double& v, double initial, double lo, double hi) {
+            if (reset)
+                v = initial;
+            ImGui::SetNextItemWidth(154);
+            return ImGui::SliderScalar(key, ImGuiDataType_Double, &v, &lo, &hi, "%.3f",
+                                       ImGuiSliderFlags_AlwaysClamp);
+        };
+        auto ratio = [&](const char* label, double g::MeadowRegion::* field, double lo = 0, double hi = 1) {
+            meshDirty |= slider(label, r.*field, b.defaults.*field, lo, hi);
+        };
+        using R = g::MeadowRegion;
+        switch (i) {
+        case g::Ground:
+            ratio("Coverage", &R::ground);
+            if (reset) {
+                for (auto f : g::parameters())
+                    if (f.cost == 'G')
+                        s.*f.field = base.*f.field;
+                s.mossColor = base.mossColor;
+                s.soilColor = base.soilColor;
+            }
+            properties(true);
+            break;
+        case g::Short:
+            ratio("Coverage", &R::shortGrass);
+            break;
+        case g::Edge:
+            ratio("Coverage", &R::edge);
+            ratio("Overhang (m)", &R::overhang, .05, .30);
+            ratio("Irregularity", &R::irregularity);
+            break;
+        case g::Tall: {
+            if (reset) {
+                for (auto f : g::parameters())
+                    if (f.cost == 'M' || f.cost == 'A')
+                        s.*f.field = base.*f.field;
+                s.bladesPerRepeat = base.bladesPerRepeat;
+                atlasDirty = true;
+            }
+            ratio("Coverage", &R::tall);
+            ratio("Ground visibility", &R::visibility);
+            ratio("Nominal (m)", &R::height, .15, 1.1);
+            s.height = r.height;
+            meshDirty |= slider("Lower (m)", m.low, b.low, .1, s.height);
+            meshDirty |= slider("Upper (m)", m.high, b.high, s.height, 1.2);
+            m.low = std::min(m.low, s.height);
+            m.high = std::max(s.height, m.high);
+            ratio("Seed head (m)", &R::maximum, std::max(.30, m.high), 1.4);
+            r.maximum = std::max(r.maximum, m.high);
+            ratio("Head ratio", &R::heads, 0, .2);
+            meshDirty |= slider("Overlap", m.overlap, b.overlap, 0, .8);
+            atlasDirty |= slider("Curvature", m.curvature, b.curvature, 0, 1);
+            atlasDirty |= slider("Width variation", m.widthVariation, b.widthVariation, 0, 1);
+            double sum = 0;
+            size_t roots = 0;
+            for (auto& [key, slice] : preview.patch.slices)
+                for (auto& part : slice.strips[0])
+                    for (auto& v : part.vertices)
+                        if (v.v == 0 && v.u >= 0 && v.u < 8 && v.height > 0) {
+                            sum += v.height;
+                            ++roots;
+                        }
+            ImGui::Text("Mean sampled height %.3f m", roots ? sum / roots : 0.);
+            properties(false);
+            r.seed = s.seed;
+            r.colorVariation = s.tintVariation;
+            break;
+        }
+        case g::Rosettes:
+            ratio("Density", &R::rosettes);
+            ratio("Scale", &R::scale, .5, 1.5);
+            break;
+        case g::Flowers:
+            ratio("Density", &R::flowers);
+            break;
+        case g::Material:
+            if (reset) {
+                s.rootColor = base.rootColor;
+                s.midColor = base.midColor;
+                s.tipColor = base.tipColor;
+            }
+            for (auto [name, c, initial] : {std::tuple{"Deep shadow", &m.shadow, b.shadow},
+                                            {"Root", &s.rootColor, base.rootColor},
+                                            {"Middle", &s.midColor, base.midColor},
+                                            {"Tip", &s.tipColor, base.tipColor},
+                                            {"Sunlit", &m.sun, b.sun}}) {
+                if (reset)
+                    *c = initial;
+                float rgb[] = {float(*c >> 16) / 255, float((*c >> 8) & 255) / 255, float(*c & 255) / 255};
+                if (ImGui::ColorEdit3(name, rgb, ImGuiColorEditFlags_DisplayHex)) {
+                    *c = 0;
+                    for (float v : rgb)
+                        *c = (*c << 8) | unsigned(std::round(255 * std::clamp(v, 0.f, 1.f)));
+                }
+            }
+            slider("Contact", m.contact, b.contact, 0, 1);
+            break;
+        case g::Wind:
+            slider("Amplitude", s.windAmplitude, base.windAmplitude, 0, .30);
+            slider("Frequency (Hz)", s.frequency, base.frequency, 0, 1.5);
+            slider("Wavelength (m)", s.wavelength, base.wavelength, .5, 12);
+            break;
+        }
+        ImGui::PopID();
+        ImGui::EndTabItem();
+    }
+    ImGui::EndTabBar();
+}
 void GrassEditor::scene(float width, float height) {
     auto* list = ImGui::GetWindowDrawList();
     auto a = ImGui::GetCursorScreenPos();
@@ -390,6 +557,12 @@ void GrassEditor::scene(float width, float height) {
             }
         }
     };
+    double cx = 5.8 + .65 * std::sin(view.seconds * 1.7);
+    auto atGround = [&](double u) { return p.surface.project(p.surface.arcAt(u), .75, 1.5).y; };
+    std::array<prkos::paint::GrassContact, 2> feet{{{3.45f, float(atGround(3.45)), .32f, 0},
+                                                    {float(cx), float(atGround(cx)), crawler ? .47f : 0.f,
+                                                     float(1.105 * std::cos(view.seconds * 1.7))}}};
+    view.motion.advance(feet, frozen ? 0 : ImGui::GetIO().DeltaTime);
     layer(false);
     // A metre reference standing exactly on the character plane.
     double x = 3.45;
@@ -410,6 +583,13 @@ void GrassEditor::scene(float width, float height) {
     list->AddQuadFilled(point(-.185, 1.44), point(.185, 1.44), point(.13, .86), point(-.13, .86), ink);
     limb(0, 1.36, 0, 1.59, .12);
     list->AddCircleFilled(point(0, 1.62), float(.13 * view.scale), ink);
+    if (crawler) {
+        double y = atGround(cx);
+        list->AddEllipseFilled(at(cx, y - .28), {float(view.scale * .34), float(view.scale * .18)}, ink);
+        for (int i : {-2, -1, 1, 2})
+            list->AddLine(at(cx + .1 * i, y - .23), at(cx + .22 * i, y), ink, float(view.scale * .045));
+        list->AddText(at(cx - .42, y - .72), IM_COL32_WHITE, "Crawler");
+    }
     layer(true);
     list->AddText(point(.36, 1.73), IM_COL32_WHITE, "1.75 m");
     list->AddText({a.x + 12, a.y + 10}, IM_COL32_WHITE,
@@ -457,19 +637,46 @@ void GrassEditor::draw() {
         ImGui::BeginDisabled(compare);
         auto& p = preview.patch;
         if (!compare) {
-            p.bed = current.bed;
+            p.bed.strokes = current.bed.strokes;
+            p.bed.gaps = current.bed.gaps;
         }
         if (plan.draw(p, current.style, width, 143)) {
             current.bed = p.bed;
+            current.bed.region.reset();
             meshDirty = true;
         }
         ImGui::EndDisabled();
+        if (p.style.profile) {
+            heading("SECTION   /   FRONT TO BACK");
+            double arc = 3.45;
+            ImGui::SliderScalar("Arc", ImGuiDataType_Float, &section, &sectionStart, &sectionEnd, "%.2f m",
+                                ImGuiSliderFlags_AlwaysClamp);
+            arc = section;
+            auto origin = ImGui::GetCursorScreenPos();
+            auto* draw = ImGui::GetWindowDrawList();
+            double w = p.depth(arc);
+            float bottom = origin.y + 43;
+            draw->AddLine({origin.x, bottom}, {origin.x + width, bottom}, IM_COL32_WHITE);
+            for (auto& [key, slice] : p.slices)
+                for (auto& part : slice.strips[0])
+                    for (auto& v : part.vertices) {
+                        if (v.v != 0 || std::abs(v.s - arc) > .23)
+                            continue;
+                        float x = origin.x + width * v.depth;
+                        draw->AddLine({x, bottom}, {x, bottom - 34 * v.height}, IM_COL32(172, 220, 82, 245),
+                                      4);
+                    }
+            ImGui::Dummy({width, 46});
+            ImGui::Text("Width %.2f m   /   tall %.1f%%", w, p.tallFraction() * 100);
+        }
     }
     ImGui::EndChild();
     ImGui::SameLine();
     ImGui::BeginChild("settings", {0, h}, ImGuiChildFlags_Borders);
     ImGui::BeginDisabled(compare);
-    if (ImGui::BeginTabBar("Patch style")) {
+    if (current.style.profile)
+        meadowSettings();
+    else if (ImGui::BeginTabBar("Patch style")) {
         if (ImGui::BeginTabItem("Ground Cover")) {
             properties(true);
             ImGui::EndTabItem();

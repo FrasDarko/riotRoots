@@ -14,7 +14,7 @@ struct Plate {
     std::uint32_t seed{};
     double left{}, strength{}, microcracks{};
     bool lower{};
-    bool cracksOnly{}; // The ground strip keeps its own rock, edges and bedding.
+    bool cracksOnly{};                         // The ground strip keeps its own rock, edges and bedding.
     std::vector<double> lip;                   // Height at each whole unit along the plate.
     std::vector<double> offset;                // How far the deeper beds diverge from the lip.
     std::vector<double> beds;                  // Bottom of each bed in the unfolded surface.

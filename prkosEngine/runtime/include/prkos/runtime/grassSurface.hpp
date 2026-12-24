@@ -7,5 +7,6 @@
 namespace prkos::paint {
 /// Coalesce abutting plate runs of one continuous rock walk before assigning arc coordinates.
 std::vector<Path> grassWalks(const BuiltGround& ground);
+void reserveClearings(grass::Patch& patch, std::span<const Bounds> bounds);
 grass::Surface grassSurface(const Path& path, double left, double right);
 } // namespace prkos::paint

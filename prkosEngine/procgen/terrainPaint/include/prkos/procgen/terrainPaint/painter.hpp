@@ -222,12 +222,12 @@ private:
 
 /// @brief Sediment and fractures of OchreV1 walk plates. Only the painted surface changes.
 struct PlateDetail {
-    int layers = 4;             ///< Beds in a full cap (1..5). Thinner ledges carry fewer.
-    double spacing = 35;        ///< Mean distance between top fractures in world units (12..160).
-    double breakthrough = 0.30; ///< Chance to continue through each bedding plane (0..1).
-    double strength = 1;        ///< Relief and pigment together (0..1). Zero skips the pass.
-    std::uint32_t seed = 18;    ///< Vary just the plate details, keeping the terrain fixed.
-    double microcracks = 1;     ///< Fine fractures on walk plates, excluding the ground strip (0..1).
+    int layers = 4;               ///< Beds in a full cap (1..5). Thinner ledges carry fewer.
+    double spacing = 35;          ///< Mean distance between top fractures in world units (12..160).
+    double breakthrough = 0.30;   ///< Chance to continue through each bedding plane (0..1).
+    double strength = 1;          ///< Relief and pigment together (0..1). Zero skips the pass.
+    std::uint32_t seed = 18;      ///< Vary just the plate details, keeping the terrain fixed.
+    double microcracks = 1;       ///< Fine fractures on walk plates, excluding the ground strip (0..1).
     double groundMicrocracks = 0; ///< Independent strength for the ground strip (0..1).
 };
 

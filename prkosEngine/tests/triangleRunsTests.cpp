@@ -1,3 +1,5 @@
+#include "render/src/buildingFilter.hpp"
+#include "render/src/buildingRanges.hpp"
 // engine.render.triangle-runs: which triangles of a level's buildings a view is given. Every triangle whose
 // box reaches into the view is among them, also where it only touches it; they keep their order, none comes
 // twice, runs that follow each other are one; far fewer are given than there are. No GPU.
@@ -59,6 +61,47 @@ std::size_t check(const TriangleRuns& runs, std::span<const BuildingVertex> vert
     }
     return count;
 }
+void filtering() {
+    std::vector<BuildingVertex> mesh;
+    for (int i = 0; i < 128; ++i) {
+        mesh.insert(mesh.end(), {{1, 1, 3}, {1.1f, 1, 3}, {1, 1.1f, 3}});
+    }
+    mesh.insert(mesh.end(), {{0, 0, 1}, {10, 0, 1}, {0, 10, 1}});
+    const Run run{0, std::uint32_t(mesh.size())};
+    const std::span runs(&run, 1);
+    const BuildingView view{{5, 5, .2f, -.2f}, 0, 24, -4096, 1.f / 8192, 1280, 720, 160};
+    for (int i = 0; i < 100; ++i) {
+        auto f = std::make_unique<BuildingFilter>();
+        f->prepare(mesh, 2);
+        OcclusionWork stats;
+        require(f->filter(mesh, view, runs, stats) && stats.hidden == 1 && f->retained == 1 &&
+                    f->output[0] == Run{384, 3},
+                "one fully hidden range");
+        for (int trial = 0; trial < 60; ++trial) {
+            require(f->adaptiveTrial(), "initial trial");
+            f->benefit(false);
+        }
+        for (int missed = 0; missed < 29; ++missed) {
+            require(!f->adaptiveTrial(), "skip unproductive tests");
+        }
+        require(f->adaptiveTrial(), "new trial");
+        f->benefit(true);
+        require(f->adaptiveTrial(), "stay active after success");
+        auto visits = stats.cellTests;
+        require(f->filter(mesh, view, runs, stats) && stats.hits == 1 && stats.cellTests == visits,
+                "static view uses no cells");
+        auto moved = view;
+        moved.camera[0] = 100;
+        require(!f->filter(mesh, moved, runs, stats) && stats.hits == 1, "teleport");
+        const Run gap{0, 384};
+        require(!f->filter(mesh, view, std::span(&gap, 1), stats), "removed wall");
+        mesh.back().y = .1f;
+        f->prepare(mesh, 2);
+        require(!f->filter(mesh, view, runs, stats), "new geometry");
+        mesh.back().y = 10;
+    }
+    std::cout << "100 switches, 200 replacements, two caches " << sizeof(BuildingFilter) * 2 << " bytes\n";
+}
 void single() {
     const std::vector<BuildingVertex> one{{.x = 1, .y = 1}, {.x = 2, .y = 1}, {.x = 1, .y = 3}};
     const TriangleRuns runs(one);
@@ -80,6 +123,23 @@ void many() {
         level.insert(level.end(), building.begin(), building.end());
     }
     const TriangleRuns runs(level);
+    auto ranges = std::make_unique<BuildingRanges>();
+    for (double metres : {2., 4.}) {
+        ranges->prepare(level, metres);
+        size_t next = 0;
+        for (auto& range : std::span(ranges->spans).first(ranges->used)) {
+            require(range.first == next && range.count % 3 == 0 && range.proxy >= next &&
+                        range.proxy + 3 <= next + range.count,
+                    "ordered spans, real triangles");
+            for (const auto& v : std::span(level).subspan(next, range.count)) {
+                require(v.x >= range.left && v.x <= range.right && v.y >= range.top && v.y <= range.bottom &&
+                            v.depthM >= range.closest,
+                        "conservative bounds");
+            }
+            next += range.count;
+        }
+        require(next == level.size(), "whole mesh retained");
+    }
     const std::size_t all = level.size() / 3;
     std::vector<Run> found;
     runs.within(runs.bounds(), found);
@@ -103,6 +163,7 @@ void many() {
 
 int main() {
     try {
+        filtering();
         single();
         many();
     } catch (const std::exception& error) {

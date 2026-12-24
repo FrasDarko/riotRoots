@@ -27,6 +27,76 @@ std::vector<Uint8> read(SDL_Renderer* renderer, SDL_Texture* texture) {
     }
     return pixels;
 }
+void meadowGpu(GraphicsDevice& device) {
+    using namespace prkos;
+    paint::GrassRenderer renderer(device.gpu(), device.renderer(), assetRoot());
+    std::array<paint::GrassObject, 2> objects;
+    auto& p = objects[0].patch;
+    p.style = grass::preset(1);
+    p.surface.line = {{0, 0}, {9, 0}};
+    p.bed.region = p.style.profile->defaults;
+    p.bed.region->threshold = 0;
+    p.rebuild();
+    objects[0].atlas = std::make_shared<grass::Atlas>(grass::bake(p.style));
+    objects[1] = objects[0];
+    objects[1].y = -3;
+    renderer.upload(objects);
+    paint::GrassView view{1024, 420, 4, 0, 254, 0};
+    view.wind = false;
+    auto frame = [&] {
+        renderer.draw(objects, view, false);
+        return read(device.renderer(), renderer.draw(objects, view, true));
+    };
+    auto rest = frame();
+    check(renderer.stats().shadowFallback, "Missing lattice must be neutral");
+    const auto hash = p.mask.hash();
+    std::array<paint::GrassContact, 2> feet{{{3.8f, 0, .69f, 4}, {4.2f, 0, .98f, -4}}};
+    view.motion.advance(feet, .016, objects);
+    auto crossed = frame();
+    check(crossed != rest && renderer.stats().contacts == 2, "Opposed contacts missing");
+    view.interaction = false;
+    check(rest == frame(), "Interaction switch");
+    view.interaction = true;
+    for (auto& foot : feet)
+        foot.y = -3;
+    view.motion.advance(feet, .016, objects);
+    check(rest == frame(), "Other storey bent grass");
+    for (auto& foot : feet)
+        foot.y = 0;
+    view.motion.advance(feet, .02, objects);
+    view.forced = 0;
+    frame();
+    view.forced = -1;
+    check(frame() == crossed, "LOD lost contact");
+    view.motion.advance({}, .61, objects);
+    check(frame() == rest && p.mask.hash() == hash && !renderer.stats().uploads,
+          "Contact changed static geometry");
+    renderer.upload(objects, true);
+    for (int i = 0; i < 5; ++i) {
+        renderer.prepare(objects, view);
+        frame();
+        check(renderer.stats().uploads <= (256u << 10), "Meadow upload budget");
+    }
+    check(frame() == rest && !renderer.stats().uploads && renderer.stats().resident == 4,
+          "Streaming changed settled image");
+    check(renderer.stats().peak <= (64u << 20) && renderer.stats().cpuBytes <= (16u << 20),
+          "Meadow resident budget");
+    auto next = objects.front();
+    auto erase = grass::stamp(11, {}, 7.95, .75);
+    erase.erase = true;
+    next.patch.append(erase);
+    check(!renderer.stage(0, next, 1, 4096), "Partial revision should remain pending");
+    renderer.cancelStage();
+    check(frame() == rest, "Cancelled work replaced a valid revision");
+    for (int i = 0; !renderer.stage(0, next); ++i)
+        check(i < 30, "Update did not settle");
+    objects[0] = std::move(next);
+    for (int i = 0; i < 5; ++i) {
+        renderer.prepare(objects, view);
+        frame();
+    }
+    check(renderer.stats().uploads == 0, "Idle stream still uploads data");
+}
 void patchGpu(GraphicsDevice& device) {
     using namespace prkos;
     paint::GrassRenderer renderer(device.gpu(), device.renderer(), assetRoot());
@@ -219,6 +289,7 @@ int run() {
         return 77;
     }
     patchGpu(device);
+    meadowGpu(device);
     prkos::paint::FieldRenderer renderer(device.gpu(), device.renderer(), assetRoot());
     veg::Library library;
     auto field = veg::plantField(library, veg::meadow(true));

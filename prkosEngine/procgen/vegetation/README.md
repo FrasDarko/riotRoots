@@ -93,6 +93,32 @@ the automatic choice via `View::flowerDetail`. The `economical` flag scales auto
 Thresholds use 10% hysteresis. Four radial contacts share world space with the wind and act only
 on the matching plane. Growth uses the original surface arc, independent of the selected mesh.
 
+## Composed meadows
+
+The optional `meadow` array in a [garden](../../../assets/vegetation/meadow.garden.json) supplies one
+recipe for the beds that have flowers enabled while global flower planting is off. Other gardens
+retain their sparse back row. Each zone starts at `startM` metres along the bed. The first starts
+at zero, starts must be at least 0.25 m apart and the final zone extends to the end of the bed.
+Height (relative to the grass profile), density and bloom range from 0 to 1. Warmth ranges from
+−1 to 1. Provide one nonnegative weight up to 100 per assembly, in manifest order, with a positive
+sum. The loader normalises each row. A single zone is enough for a uniform recipe.
+
+[Meadow::sample](include/prkos/procgen/vegetation/meadow.hpp) blends adjacent zones and samples
+warped noise in local arc and fractional depth. The level seed, terrain seed, walk and bed ID
+determine the pattern. Moisture affects vigour. Density affects grass crowns, cover and flowers
+without changing a single painted mask bit. All grass detail levels sample the same fields.
+
+After the patch mesh is ready, `composeMeadow` scatters centres with a minimum spacing, then
+plants clustered species and outliers. It tests the exact brush samples, gaps, clearance and
+the projected grass silhouette before ranking flower heads for overlap across both planes.
+On the rear half of a bed, the middle and rear flowers reach up to 1 and 1.2 m respectively.
+On the front half they reach up to 0.55 m. The projected test estimates visibility at rest.
+Wind and contact still move the plants.
+
+`plantField` packs the accepted sites into the usual cell and species ranges. For meadows
+the distant bands group nearby heads in half-metre bins. The compiled grass and flower buffers
+are shared by all cameras. A new recipe, seed, terrain or painted bed requires a new preparation.
+
 ## Grass patches
 
 [grass.hpp](include/prkos/procgen/vegetation/grass.hpp) consumes the authored
@@ -145,3 +171,29 @@ with transparent runs encoded by a dash and a four-digit hex pixel count. The lo
 checks the content hash before publication. It validates old R8 and RG8 data before
 regenerating the current atlas for version 1 and 2 profiles. Beds referencing the same
 file in one scene share both the CPU atlas and its GPU texture.
+
+## Meadow profiles
+
+A version 5 Grass Patch profile adds six layer switches, material and wind switches,
+a bounded height envelope, the GrassMotion response and initial region values.
+The four blade groups, the broad-leaf rosette and the flower use independent mip
+chains in one array texture. The supplied profiles reference
+`assets/vegetation/meadow.rgba8`. Nursery exports include the same bytes inline.
+The checksum covers the canonical parameters and decoded bytes in both cases.
+
+A version 2 bed saves the region in local arc and depth coordinates. Each walk and
+plane owns its region. An empty outline spans the whole valid walk. The 256-bin
+histogram chooses a threshold once, weighted by valid 4 × 4 subsamples. Changing
+the seed, target, weights or outline in Foundry requests a new fill. Painting keeps
+the threshold fixed. Additive strokes join the tall mask before subtractive strokes
+remove samples from both layers. The distance transform runs on the completed union.
+The base texture carries ground and tall coverage in R and G, with canopy and root
+shading in B and A. A Grass Patch without a region retains its original mask format.
+
+In Game the base and coarse geometry are always available. The renderer prepares
+detail geometry before the level pass and may retain cold detail below its memory
+threshold. Camera cuts use the coarse mesh until the visible ranges arrive.
+The two sides draw in the existing order around the models. The grass shader samples
+the level shadow lattice at each root and fades the shadow towards the tip. It uses
+the existing 0.60 s history of foot contacts. These transient fields are absent from
+the level file and from the atlas.

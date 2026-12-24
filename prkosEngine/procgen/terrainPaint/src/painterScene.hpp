@@ -42,7 +42,7 @@ struct FaceInfo {
     /// Which maps of a contact layer are this face's (contact::FaceMap, StripMap): the prism's identity and
     /// the slot of a flat face; a wall's slot is wallSlot, the back's backSlot (no maps).
     int prism{-1}, slot{};
-    int plate{-1}; ///< Index into Data::plates for the top and front of a walk plate.
+    int plate{-1};         ///< Index into Data::plates for the top and front of a walk plate.
     std::uint32_t stone{}; ///< Bedding seed of a detached block and its sides, zero on intact rock.
     static constexpr int wallSlot = -1, backSlot = -2;
 };

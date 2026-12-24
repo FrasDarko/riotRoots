@@ -11,7 +11,7 @@ void LevelEditor::grassWindow() {
         return;
     }
     ImGui::SetNextWindowSize({655, 535}, ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Grass Patch", &patchesOpen)) {
+    if (!ImGui::Begin("Vegetation / Meadow and Grass Patch", &patchesOpen)) {
         ImGui::End();
         return;
     }
@@ -97,12 +97,19 @@ void LevelEditor::grassWindow() {
         return;
     }
     auto& bed = p.bed;
+    auto refresh = [&] {
+        auto size = bed.gaps.size();
+        prkos::paint::reserveClearings(p, settings.clearings);
+        p.rasterize();
+        bed.gaps.resize(size);
+    };
     bool changed = false;
     ImGui::Text("One style applies to all of %s on %s   /   x %.2f to %.2f m", bed.id.c_str(),
                 bed.walk.c_str(), bed.left, bed.right);
     ImGui::SetNextItemWidth(205);
     if (ImGui::BeginCombo("Profile", bed.style.c_str())) {
-        for (auto name : {"moss.grass.json", "meadow.grass.json", "wild.grass.json"}) {
+        for (auto name : {"moss.grass.json", "meadow.grass.json", "wild.grass.json", "pitoma.grass.json",
+                          "bujna.grass.json", "divlja.grass.json"}) {
             if (ImGui::Selectable(name, name == bed.style)) {
                 edit.style = name;
                 changed = true;
@@ -125,6 +132,18 @@ void LevelEditor::grassWindow() {
             auto local = file.parent_path() / edit.style;
             auto bundled = prkos::platform::assetRoot() / "vegetation" / edit.style;
             p.style = g::load(!file.empty() && std::filesystem::exists(local) ? local : bundled);
+            if (changed) {
+                if (p.style.profile) {
+                    auto defaults = p.style.profile->defaults;
+                    if (bed.region) {
+                        defaults.outline = bed.region->outline;
+                        defaults.landings = bed.region->landings;
+                    }
+                    bed.region = defaults;
+                    bed.flowers = false;
+                } else
+                    bed.region.reset();
+            }
             bed.style = edit.style;
             edit.error.clear();
         } catch (const std::exception& e) {
@@ -137,7 +156,7 @@ void LevelEditor::grassWindow() {
             ImGui::End();
             return;
         }
-        p.rasterize();
+        refresh();
         edit.reload = false;
     }
     if (bed.widths.empty()) {
@@ -155,7 +174,84 @@ void LevelEditor::grassWindow() {
     ImGui::SameLine();
     ImGui::Checkbox("Distance", &edit.plan.distance);
     ImGui::SameLine();
-    changed |= ImGui::Checkbox("Flowers", &bed.flowers);
+    if (!bed.region)
+        changed |= ImGui::Checkbox("Flowers", &bed.flowers);
+    else {
+        auto& m = *bed.region;
+        ImGui::Text("Tall target %.1f%% / actual %.1f%%   walk 0.50", 100 * m.target(),
+                    100 * p.tallFraction());
+        double length = p.surface.line.back().arc;
+        if (ImGui::Button("Whole surface")) {
+            m.outline.clear();
+            m.threshold = -1;
+            changed = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Fill visible interval")) {
+            double a = std::min(double(edit.plan.start), length), b = std::min(length, a + edit.plan.span);
+            m.outline = {{a, 0}, {b, 0}, {b, 256}, {a, 256}};
+            m.threshold = -1;
+            changed = true;
+        }
+        ImGui::SameLine();
+        int n = edit.plan.selected;
+        ImGui::BeginDisabled(n < 0 || n >= int(bed.strokes.size()) || !bed.strokes[n].polygon);
+        if (ImGui::Button("Use selected polygon")) {
+            m.outline.clear();
+            for (auto q : bed.strokes[n].path)
+                m.outline.push_back({q.s, q.d});
+            bed.strokes.erase(bed.strokes.begin() + n);
+            edit.plan.selected = -1;
+            m.threshold = -1;
+            changed = true;
+        }
+        ImGui::EndDisabled();
+        if (ImGui::CollapsingHeader("Meadow distribution and shadows")) {
+            for (auto f : g::regionFields) {
+                ImGui::SetNextItemWidth(220);
+                if (ImGui::SliderScalar(f.name, ImGuiDataType_Double, &(m.*f.field), &f.lo, &f.hi, "%.3f",
+                                        ImGuiSliderFlags_AlwaysClamp)) {
+                    if (f.field == &g::MeadowRegion::front || f.field == &g::MeadowRegion::back ||
+                        f.field == &g::MeadowRegion::clustering || f.field == &g::MeadowRegion::tall ||
+                        f.field == &g::MeadowRegion::visibility)
+                        m.threshold = -1;
+                    m.maximum = std::max(m.maximum, m.height);
+                    changed = true;
+                }
+            }
+            ImGui::Text("Front / back %.2f / %.2f", m.frontWeight(), 1 - m.frontWeight());
+            if (ImGui::InputScalar("Seed", ImGuiDataType_U32, &m.seed)) {
+                changed = true;
+                m.threshold = -1;
+            }
+            changed |= ImGui::Checkbox("Interaction", &m.interaction);
+            ImGui::SameLine();
+            changed |= ImGui::Checkbox("Receive shadows", &m.receive);
+            float rgb[] = {float(m.tint >> 16) / 255, float((m.tint >> 8) & 255) / 255,
+                           float(m.tint & 255) / 255};
+            if (ImGui::ColorEdit3("Shadow tint", rgb, ImGuiColorEditFlags_DisplayHex)) {
+                m.tint = 0;
+                for (float c : rgb)
+                    m.tint = (m.tint << 8) | unsigned(std::round(255 * std::clamp(c, 0.f, 1.f)));
+                changed = true;
+            }
+            if (ImGui::Button("Mark landing at interval start")) {
+                m.landings.push_back(edit.plan.start);
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Mark both ends")) {
+                m.landings = {0, length};
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Clear landings")) {
+                m.landings.clear();
+                changed = true;
+            }
+            ImGui::TextDisabled("Exclude locks a gap. Erase overrides all manual and automatic additions.");
+        }
+    }
     float l = float(p.style.length), w = float(p.style.width), angle = float(p.style.angle);
     ImGui::SetNextItemWidth(125);
     ImGui::SliderFloat("L", &l, .125f, 32, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
@@ -170,7 +266,7 @@ void LevelEditor::grassWindow() {
     p.style.angle = angle;
     changed |= edit.plan.draw(p, p.style, ImGui::GetContentRegionAvail().x - 6, 145);
     if (changed) {
-        p.rasterize();
+        refresh();
         edit.dirty = true;
     }
     if (edit.dirty && !edit.plan.dragging && !ImGui::IsAnyItemActive()) {

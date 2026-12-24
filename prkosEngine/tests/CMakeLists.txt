@@ -56,6 +56,8 @@ prkos_engine_test_program(level_daylight_tests levelDaylightTests.cpp LIBS prkos
 prkos_engine_test_program(level_buildings_tests levelBuildingsTests.cpp LIBS prkos::level)
 prkos_engine_test_program(detail_tests detailTests.cpp LIBS prkos::render)
 prkos_engine_test_program(engine_snapshot engineSnapshot.cpp LIBS prkos::runtime)
+prkos_engine_test_program(meadow_tests meadowTests.cpp LIBS prkos::runtime)
+add_test(NAME engine.vegetation.meadow COMMAND meadow_tests "${assets}")
 prkos_engine_test_program(building_scene_tests buildingSceneTests.cpp LIBS prkos::runtime)
 prkos_engine_test_program(identity_tests identityTests.cpp LIBS prkos::runtime)
 
@@ -193,3 +195,5 @@ add_test(NAME engine.snapshot COMMAND engine_snapshot check "${golden}" ${snapsh
 add_custom_target(update-snapshots
     COMMAND engine_snapshot write "${golden}" ${snapshot_inputs}
     COMMENT "Rewriting golden snapshots: review the diff before committing" VERBATIM)
+prkos_engine_test_program(occlusion_tests occlusionTests.cpp LIBS prkos::sokrat)
+add_test(NAME engine.sokrat.occlusion COMMAND occlusion_tests)

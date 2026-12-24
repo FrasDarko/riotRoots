@@ -128,6 +128,47 @@ std::vector<std::uint8_t> draw(PainterlyRenderer& painter, SDL_Renderer* rendere
     return readBack(renderer);
 }
 
+// A wall is inserted, removed and reinserted while the camera moves. Require an actual
+// reduction on the GPU path: two identical pictures with no omitted ranges prove little.
+void occlusionPictures(PainterlyRenderer& painter, SDL_Renderer* renderer) {
+    std::vector<BuildingVertex> mesh;
+    auto triangle = [&](float x, float y, float width, float depth) {
+        for (auto point : {WorldPoint{x, y}, WorldPoint{x + width, y}, WorldPoint{x, y + width}}) {
+            mesh.push_back({float(point.x), float(point.y), depth, {0, 0, 127, 127}, {}});
+        }
+    };
+    for (int i = 0; i < 128; ++i) {
+        triangle(4, 4, .5f, 3);
+    }
+    const auto rear = std::make_shared<const std::vector<BuildingVertex>>(mesh);
+    triangle(0, 0, 16, 1);
+    const auto wall = std::make_shared<const std::vector<BuildingVertex>>(mesh);
+    const Viewport viewport{SIZE, SIZE, SIZE, SIZE};
+    for (int frame = 0; frame < 30; ++frame) {
+        bool open = frame % 3 == 1;
+        const Camera camera{{7.5 + frame / 30., 8}, 1};
+        Backdrop level{.rock = {}, .buildings = open ? rear : wall};
+        const auto picture = [&](Occlusion mode) {
+            Appearance look;
+            look.gridColumns = 96;
+            look.occlusion = mode;
+            requireGpu(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0) && SDL_RenderClear(renderer),
+                       "Clear target");
+            const auto stats = painter.draw(camera, viewport, look, true, level, {});
+            if (mode == Occlusion::On &&
+                (stats.occlusion.hidden != size_t(!open) || stats.buildings.picture != (open ? 128u : 1u))) {
+                fail("wrong camera submission after a moving wall");
+            }
+            return readBack(renderer);
+        };
+        const auto reference = picture(Occlusion::Off);
+        if (reference != picture(Occlusion::On) ||
+            std::ranges::all_of(reference, [](auto x) { return x == 0; })) {
+            fail("occlusion changed lit pixels");
+        }
+    }
+    std::cout << "30 paired wall views, 20 real omissions, 10 reveals\n";
+}
 /// How many channels of two pictures differ, and by how much at most.
 struct Apart {
     size_t channels = 0;
@@ -829,6 +870,7 @@ int main(int argc, char** argv) {
         requireGpu(target != nullptr && SDL_SetRenderTarget(renderer, target), "Create the target");
         {
             PainterlyRenderer painter(device, renderer, argv[3]);
+
             tp::PaintContext context;
             Appearance unshadowed;
             unshadowed.shadows = false;
@@ -1330,6 +1372,10 @@ int main(int argc, char** argv) {
             }
             SDL_SetRenderTarget(renderer, target);
             SDL_DestroyTexture(wide);
+        }
+        {
+            PainterlyRenderer testRenderer(device, renderer, argv[3]);
+            occlusionPictures(testRenderer, renderer);
         }
         SDL_DestroyTexture(target);
         SDL_DestroyRenderer(renderer);

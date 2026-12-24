@@ -1,3 +1,4 @@
+#include "buildingFilter.hpp"
 #include "ceramicTile.hpp"
 #include "gpuResources.hpp"
 #include "modelPass.hpp"
@@ -264,6 +265,9 @@ SDL_GPURenderPass* latticePass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* textur
 }
 } // namespace
 struct PainterlyRenderer::Impl {
+    // Optional queue profiler identifies the two existing grass passes.
+    int* grassMarker =
+        static_cast<int*>(SDL_GetPointerProperty(SDL_GetGlobalProperties(), "prkos.profile.grass", nullptr));
     SDL_GPUDevice* device;
     SDL_Renderer* renderer;
     std::filesystem::path assets;
@@ -290,6 +294,8 @@ struct PainterlyRenderer::Impl {
         Buffer vertices;
         Uint32 count{};
         TriangleRuns runs;
+        std::unique_ptr<BuildingFilter> filter;
+        int segmentMetres{};
         std::shared_ptr<const std::vector<BuildingVertex>> shown;
     };
     BuildingSet buildingsSet, buildingsBehind;
@@ -782,7 +788,8 @@ struct PainterlyRenderer::Impl {
     /// (building.vert), in a target whose centre and scale `frame` holds, its depths from `zLo` on.
     /// @return How many.
     size_t drawBuildingTriangles(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const BuildingSet& set,
-                                 const std::array<float, 4>& frame, double zLo, RenderStats& stats) {
+                                 const std::array<float, 4>& frame, double zLo, RenderStats& stats,
+                                 std::span<const TriangleRuns::Run> selected = {}) {
         const std::array<float, 12> place{frame[0],
                                           frame[1],
                                           frame[2],
@@ -797,11 +804,12 @@ struct PainterlyRenderer::Impl {
         const SDL_GPUBufferBinding vertices{set.vertices.get(), 0};
         SDL_BindGPUVertexBuffers(pass, 0, &vertices, 1);
         size_t drawn = 0;
-        for (const auto& run : runsNear) { // in their order, which is the picture's
+        for (const auto& run : selected.empty() ? std::span<const TriangleRuns::Run>(runsNear)
+                                                : selected) { // in their order, which is the picture's
             SDL_DrawGPUPrimitives(pass, run.count, 1, run.first, 0);
             drawn += run.count;
         }
-        stats.draws += runsNear.size();
+        stats.draws += selected.empty() ? runsNear.size() : selected.size();
         stats.vertices += drawn;
         return drawn / 3;
     }
@@ -980,7 +988,25 @@ struct PainterlyRenderer::Impl {
             {skin.used ? skin.slopes.get() : noTexture.get(),
              skin.used ? skin.sampler.get() : nearestSampler.get()}};
         SDL_BindGPUFragmentSamplers(pass, 0, maps, 6);
-        stats.buildings.picture += drawBuildingTriangles(cmd, pass, set, frame, zLo, stats);
+        std::span<const TriangleRuns::Run> selected;
+        if (set.filter) {
+            const auto start = SDL_GetTicksNS();
+            const BuildingView view{frame,      float(lattice.frontZ),    float(lattice.unitsPerMetre),
+                                    float(zLo), float(1 / Lattice::span), width,
+                                    height,     look.gridColumns};
+            const bool adaptive = look.occlusion == Occlusion::Adaptive;
+            if (!adaptive || set.filter->adaptiveTrial()) {
+                const bool hidden = set.filter->filter(*set.shown, view, runsNear, stats.occlusion);
+                if (adaptive) {
+                    set.filter->benefit(hidden);
+                }
+                if (hidden && look.occlusion != Occlusion::Observe) {
+                    selected = std::span(set.filter->output).first(set.filter->retained);
+                }
+            }
+            stats.occlusion.cpuMs += double(SDL_GetTicksNS() - start) * 1e-6;
+        }
+        stats.buildings.picture += drawBuildingTriangles(cmd, pass, set, frame, zLo, stats, selected);
     }
     /// Make room for a lattice of w x h texels.
     /// @return True when its textures were made anew: what they kept is gone.
@@ -1948,12 +1974,13 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
     }
     const auto any = [](const auto& triangles) { return triangles && !triangles->empty(); };
     const bool buildings = any(level.buildings) || any(level.buildingsBehind);
-    if (level.rock.empty() && !buildings && !level.behindModels && !level.grass &&
+    if (level.rock.empty() && !buildings && !level.behindModels && !level.beforeFrontGrass && !level.grass &&
         impl->modelsShown.empty()) {
         stats.targetBytes = impl->targetBytes();
         return stats;
     }
     auto* underlay = canvasTexture(level.behindModels, viewport);
+    auto* frontFlowers = canvasTexture(level.beforeFrontGrass, viewport);
     const auto start = SDL_GetTicksNS();
     impl->resize(viewport.pixelWidth, viewport.pixelHeight);
     stats.targetBytes = impl->targetBytes();
@@ -1961,6 +1988,29 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
     requireGpu(cmd != nullptr, "Acquire material command");
     impl->nearBuildings = look.nearBuildings;
     impl->showBuildings(level, stats);
+    for (auto* set : {&impl->buildingsSet, &impl->buildingsBehind}) {
+        if (look.occlusion == Occlusion::Off || !look.nearBuildings || !set->count) {
+            set->filter.reset();
+        } else {
+            if (!set->filter || set->segmentMetres != look.segmentMetres) {
+                const auto started = SDL_GetTicksNS();
+                if (!set->filter) {
+                    set->filter.reset(new (std::nothrow) BuildingFilter);
+                    ++stats.occlusion.allocations;
+                }
+                if (set->filter) {
+                    set->segmentMetres = look.segmentMetres;
+                    set->filter->prepare(*set->shown, look.segmentMetres);
+                } else {
+                    ++stats.occlusion.overflow;
+                }
+                stats.occlusion.cpuMs += double(SDL_GetTicksNS() - started) * 1e-6;
+            }
+            if (set->filter) {
+                stats.occlusion.peakBytes += sizeof(BuildingFilter);
+            }
+        }
+    }
     impl->keepSkin(cmd, level, camera, viewport, look, view, stats);
     const auto beforeShadows = stats.draws;
     impl->castShadows(cmd, level, camera, viewport, stats);
@@ -1987,29 +2037,47 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
         first = false;
     }
     drawBuildings(impl->buildingsSet);
-    if (underlay) {
+    auto flowers = [&](SDL_GPUTexture* image) {
+        if (!image) {
+            return;
+        }
         auto* pass = impl->beginPass(cmd, first);
         SDL_BindGPUGraphicsPipeline(pass, impl->underlay.get());
-        SDL_GPUTextureSamplerBinding source{underlay, impl->nearestSampler.get()};
+        SDL_GPUTextureSamplerBinding source{image, impl->nearestSampler.get()};
         SDL_BindGPUFragmentSamplers(pass, 0, &source, 1);
         const std::array<float, 4> lightScale{level.layerLight};
         SDL_PushGPUFragmentUniformData(cmd, 0, lightScale.data(), sizeof(lightScale));
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
         SDL_EndGPURenderPass(pass);
         first = false;
-    }
+    };
+    flowers(underlay);
     auto grass = [&](bool front) {
         if (!level.grass) {
             return;
         }
         const auto t = SDL_GetTicksNS();
         auto& g = *level.grass;
+        if (impl->grassMarker)
+            *impl->grassMarker = front ? 2 : 1;
         auto* pass = g.view->enabled ? impl->beginPass(cmd, first, true) : nullptr;
-        g.renderer->record(cmd, pass, g.objects, *g.view, front, level.layerLight);
+        GrassLight sun;
+        auto& lattice = impl->lattice;
+        if (lattice.cast) {
+            auto strengths = Impl::levelLight(level);
+            float a = strengths[0] * impl->skyTints[3], d = strengths[1] * impl->skyTints[7];
+            sun = {impl->sunShadows().get(),   lattice.sets[lattice.current].depth.get(),
+                   impl->nearestSampler.get(), impl->latticeBlock({}),
+                   float(lattice.frontZ),      float(2 * impl->gameplayDepthM * lattice.unitsPerMetre),
+                   d / std::max(.0001f, a + d)};
+        }
+        g.renderer->record(cmd, pass, g.objects, *g.view, front, level.layerLight, sun);
         if (pass) {
             SDL_EndGPURenderPass(pass);
             first = false;
         }
+        if (impl->grassMarker)
+            *impl->grassMarker = 0;
         stats.grassMs += (SDL_GetTicksNS() - t) * 1e-6;
     };
     grass(false);
@@ -2025,6 +2093,7 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
         SDL_EndGPURenderPass(pass);
         first = false;
     }
+    flowers(frontFlowers);
     grass(true);
     impl->submit(cmd, synchronize, start, stats);
     return stats;

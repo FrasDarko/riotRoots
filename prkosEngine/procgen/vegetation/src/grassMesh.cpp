@@ -26,6 +26,7 @@ using Run = std::vector<Section>;
 struct Quality {
     int rows;
     int vertices;
+    int spacing = 0;
 };
 constexpr Quality quality[] = {{3, 3}, {2, 2}, {1, 2}};
 // Start with whole occupied intervals. A narrow crossing is assigned to one band only.
@@ -97,8 +98,33 @@ Run column(const Patch& p, int x, int rows) {
             double n = noise(s / style.variationScale, d / style.variationScale, style.seed);
             double h =
                 style.height * std::lerp(style.edgeHeight, 1., crown) * (1 + style.heightVariation * n);
+            if (style.profile && p.bed.region) {
+                auto& region = *p.bed.region;
+                auto& profile = *style.profile;
+                double scale = region.height / style.height;
+                double full = region.height *
+                              (1 + style.heightVariation * noise(s / style.variationScale,
+                                                                 d / style.variationScale, region.seed));
+                full *= 1 + .15 * std::max(0., noise(s / 2.5, d / .85, region.seed + 413));
+                full = std::clamp(full, profile.low * scale, std::min(region.maximum, profile.high * scale));
+                double weight = d < .5 * w ? region.frontWeight() : 1 - region.frontWeight();
+                h = full * std::lerp(style.edgeHeight, 1., crown) * p.landing(s) * (.65 + .55 * weight);
+                h = std::min(h, d < .5 * w ? .49 : region.maximum);
+                if (weight == 0)
+                    continue;
+            }
             if (band != primary) {
                 h *= smooth((span - .18) / .12);
+            }
+            if (!p.meadow.zones.empty()) {
+                double z = d / w;
+                auto f = p.meadow.sample(s, z);
+                // Keep a low verge in front of the actors and let blooms break the skyline.
+                double reach = .55 + .52 * smooth((z - .18) / .48);
+                h *= f.height * reach * (1 - .30 * f.bloom) * smooth(f.density / .55);
+                if (z < .5) {
+                    h = std::min(h, .50);
+                }
             }
             if (h > .0001) {
                 out.push_back({x, band, lo, hi, d, e, h});
@@ -111,7 +137,7 @@ Run column(const Patch& p, int x, int rows) {
 std::vector<Run> assemble(const Patch& p, int begin, int end, int rows) {
     std::vector<Run> runs;
     std::vector<size_t> active;
-    int padding = rootSpacing(p.style, p.mask.resolution);
+    int padding = p.style.profile ? p.mask.resolution : rootSpacing(p.style, p.mask.resolution);
     for (int x = begin - 2 - padding; x <= end + 2 + padding; ++x) {
         auto next = column(p, x, rows);
         std::vector<size_t> links(next.size(), SIZE_MAX);
@@ -179,7 +205,7 @@ void link(Mesh& m, unsigned i, unsigned n) {
 // Each occupied part of a world bin supplies one root. The bin bounds
 // constrain the root only. The blades of adjacent crowns overlap freely.
 void crowns(const Patch& p, const Run& run, int start, int end, Quality q, std::array<Mesh, 2>& parts) {
-    int step = rootSpacing(p.style, p.mask.resolution);
+    int step = q.spacing ? q.spacing : rootSpacing(p.style, p.mask.resolution);
     int stagger = run.front().band * step * 2 / 5;
     bool started[2]{};
     for (size_t first = 0, next; first < run.size(); first = next) {
@@ -203,6 +229,14 @@ void crowns(const Patch& p, const Run& run, int start, int end, Quality q, std::
             continue;
         }
         auto v = vertex(p, anchor);
+        if (!p.meadow.zones.empty()) {
+            auto f = p.meadow.sample(v.s, v.depth);
+            // Thin whole crowns, leaving their low cover intact. Use world bins across pages.
+            if (noise(anchor.column, anchor.band, p.meadow.seed + 67) * .5 + .5 > f.density + .16) {
+                continue;
+            }
+            v.shade = float(f.warmth + .22 * v.shade);
+        }
         int plane = v.depth < .5f;
         auto& mesh = parts[plane];
         if (!started[plane]) {
@@ -218,8 +252,16 @@ void crowns(const Patch& p, const Run& run, int start, int end, Quality q, std::
         double support = std::min(1., (next - first) * 1.65 / step);
         radius *= std::sqrt(support * std::min(1., anchor.height / p.style.height));
         v.height *= float((.72 + .28 * support) * (1. + .07 * variation(47)));
-        v.shade += float(.7 * variation(51));
+        v.shade += float((p.meadow.zones.empty() ? .7 : .16) * variation(51));
         int layer = std::min(atlasLayers - 1, int((variation(53) + 1) * .5 * atlasLayers));
+        if (p.style.profile && p.bed.region) {
+            auto& m = *p.style.profile;
+            auto& r = *p.bed.region;
+            double weight = plane ? r.frontWeight() : 1 - r.frontWeight();
+            radius = std::min(radius, step * p.mask.q() * .5 / (1 - m.overlap)) * (.8 + .4 * weight);
+            v.height = std::min(v.height, float(plane ? .50 : r.maximum));
+            layer = std::min(3, int(2 * (1 + variation(53))));
+        }
         double sign = variation(59) > 0 ? 1 : -1;
         // A chord can lift the root off a crest. Pin its centre to the
         // sampled ground when the ends are asymmetric or the slope breaks.
@@ -281,7 +323,7 @@ void orderByDepth(Mesh& mesh) {
 // The thin base uses a material mask with neighbour gutters. Follow every walk break
 // and depth change without tessellating individual occupied cells.
 void moss(const Patch& p, Slice& slice, int begin, int end, int rows) {
-    auto& m = p.mask;
+    auto& m = p.bed.region ? p.cover : p.mask;
     auto& mesh = slice.base;
     double q = m.q();
     int x0 = end, x1 = begin, y0 = rows, y1 = 0;
@@ -291,10 +333,23 @@ void moss(const Patch& p, Slice& slice, int begin, int end, int rows) {
     for (int x = begin - 1; x <= end; ++x) {
         for (int y = -1; y <= rows; ++y) {
             int index = 4 * ((y + 1) * slice.pitch + x - begin + 1);
-            int c = m.coverage(x, y);
+            const int coverage = m.coverage(x, y);
+            int c = coverage;
+            if (c && p.bed.region) {
+                auto& r = *p.bed.region;
+                if ((1 + noise((x + .5) * q / .6, (y + .5) * q / .3, r.seed + 17)) * .5 > r.ground)
+                    c = 0;
+            }
+            if (c && !p.meadow.zones.empty()) {
+                double arc = (x + .5) * q;
+                auto f = p.meadow.sample(arc, (y + .5) * q / p.depth(arc));
+                c = int(c * smooth(f.density / .69));
+            }
             slice.pixels[index] = std::uint8_t(c);
-            slice.pixels[index + 1] = std::uint8_t(255 * smooth(m.distance(x, y) / p.style.edgeWidth));
-            if (c && x >= begin && x < end && y >= 0 && y < rows) {
+            slice.pixels[index + 1] = p.bed.region
+                                          ? std::uint8_t(p.mask.coverage(x, y))
+                                          : std::uint8_t(255 * smooth(m.distance(x, y) / p.style.edgeWidth));
+            if (coverage && x >= begin && x < end && y >= 0 && y < rows) {
                 x0 = std::min(x0, x);
                 x1 = std::max(x1, x + 1);
                 y0 = std::min(y0, y);
@@ -317,6 +372,8 @@ void moss(const Patch& p, Slice& slice, int begin, int end, int rows) {
     slice.bottom = -1e8;
     // Include the longest accent and the maximum wind deflection for tall grass.
     double margin = std::max(1., p.style.height * (1 + p.style.heightVariation) * 1.22 * 1.30);
+    if (p.bed.region)
+        margin = std::max(margin, 3.);
     for (double s : knots) {
         double w = p.depth(s);
         for (int y : {y0, y1}) {
@@ -381,6 +438,120 @@ void rootShade(const Patch& p, int index, Slice& slice) {
         }
     }
 }
+// All cuts share the same atlas and the two existing draw ranges.
+// The edge encodes downward height, with a projected front offset on the shared walk.
+void ornaments(const Patch& p, int index, int lod, std::array<Mesh, 2>& parts) {
+    const auto& m = *p.style.profile;
+    const auto& r = *p.bed.region;
+    double begin = index * 8, end = std::min(begin + 8, p.surface.line.back().arc);
+    auto q = p.mask.q();
+    auto sample = [&](int n, unsigned salt) { return .5 + .5 * noise(n, 0, r.seed + salt); };
+    auto occupied = [&](double s, double u) {
+        return p.allowed(s, u * p.depth(s)) && p.cover.bits(int(s / q), int(u * p.depth(s) / q)) != 0;
+    };
+    auto card = [&](double s, double u, double h, double width, int layer, double shade) {
+        if (!occupied(s, u))
+            return;
+        auto& mesh = parts[u < .5];
+        auto pos = p.surface.project(s, p.depth(s) * u, p.depth(s));
+        unsigned base = unsigned(mesh.vertices.size());
+        for (int side : {-1, 1}) {
+            double reach = 0;
+            while (reach < width * .5) {
+                double next = std::min(reach + q * .5, width * .5);
+                if (!occupied(s + side * next, u))
+                    break;
+                reach = next;
+            }
+            auto foot =
+                p.surface.project(s + side * reach, u * p.depth(s + side * reach), p.depth(s + side * reach));
+            for (int j : {0, 1}) {
+                mesh.vertices.push_back({float(pos.x), float(pos.y), float(foot.x - pos.x),
+                                         float((foot.y - pos.y) * (1 - j)), float(s), float(j),
+                                         float(std::abs(u - .5) * p.depth(s)), 1, float(shade), float(h),
+                                         float(2 * layer + (side + 1) / 2), float(u)});
+            }
+        }
+        link(mesh, base, 2);
+        ++mesh.spans;
+    };
+    for (int n = index * 16; n < (index + 1) * 16; ++n) {
+        double start = .5 * n;
+        if (start >= end)
+            break;
+        double s = start + .11 + .28 * sample(n, 168);
+        if (m.enabled[Short] && lod < 2 && sample(n, 170) < r.shortGrass * r.ground)
+            card(s, .035, .05 + .07 * sample(n, 171), .60, n % 4, .2);
+        if (m.enabled[Edge] && sample(n, 182) < r.edge) {
+            auto& mesh = parts[1];
+            double D = std::clamp(r.overhang * (.53 + r.irregularity * (sample(n, 183) - .5)), .05, .30);
+            std::set<double> cuts{start, std::min(start + .5, end)};
+            if (start + .25 < end)
+                cuts.insert(start + .25);
+            for (auto& k : p.surface.line)
+                if (k.arc > start && k.arc < start + .5)
+                    cuts.insert(k.arc);
+            // Split at any masked cell boundary to avoid bridging a cut.
+            for (double x = start + q; x < start + .5 && x < end; x += q)
+                if (occupied(x - .5 * q, 0) != occupied(x + .5 * q, 0))
+                    cuts.insert(x);
+            auto it = cuts.begin();
+            double a = *it;
+            for (++it; it != cuts.end(); ++it) {
+                double b = *it;
+                if (occupied((a + b) * .5, 0)) {
+                    unsigned base = unsigned(mesh.vertices.size());
+                    for (double arc : {a, b}) {
+                        auto root = p.surface.project(arc, 0, p.depth(arc));
+                        for (double t : {0., .45, 1.}) {
+                            double down = D * t * t + .06 * std::sin(1.57079632679 * t) * p.surface.halfSpan;
+                            mesh.vertices.push_back({float(root.x), float(root.y), 0, float(down), float(arc),
+                                                     float(t), 1, 1, -.38f, 0,
+                                                     float(2 * (n % 4) + 2 * (arc - start)), 0});
+                        }
+                    }
+                    link(mesh, base, 3);
+                    ++mesh.spans;
+                }
+                a = b;
+            }
+        }
+        if (lod < 2 && m.enabled[Rosettes] && sample(n, 199) < r.rosettes && p.landing(s) > .95)
+            card(s, .70 + .28 * sample(n, 203), std::clamp((.55 + .50 * sample(n, 202)) * r.scale, .5, 1.2),
+                 (.59 + .17 * sample(n, 207)) * r.scale, 4, -.14 + .32 * sample(n, 204));
+    }
+    if (lod == 2)
+        return;
+    for (int n = index * 64; n < (index + 1) * 64; ++n) {
+        double s = (n + .2 + .6 * sample(n, 511)) / 8.;
+        if (s >= end)
+            break;
+        if (m.enabled[Flowers] && sample(n, 512) < r.flowers) {
+            double u = sample(n, 513) > .50 ? .12 : .61;
+            card(s, u, .18 + .17 * sample(n, 514), .16, 5, 2 * sample(n, 515) - 1);
+        }
+        if (m.enabled[Tall] && sample(n, 610) < r.heads && p.landing(s) > .99) {
+            auto list = column(p, int(s / q), 2);
+            if (list.empty())
+                continue;
+            auto v = vertex(p, list.back());
+            auto& mesh = parts[v.depth < .5f];
+            unsigned at = unsigned(mesh.vertices.size());
+            v.height = float(std::min(r.maximum, double(v.height) * 1.62));
+            v.u = -1;
+            for (float side : {-.007f, .007f}) {
+                v.offsetX = side;
+                v.v = 0;
+                mesh.vertices.push_back(v);
+                v.offsetX = side * 1.6f + .015f;
+                v.v = 1;
+                mesh.vertices.push_back(v);
+            }
+            link(mesh, at, 2);
+            ++mesh.accents;
+        }
+    }
+}
 } // namespace
 void Patch::mesh(bool all) {
     std::map<int, int> columns;
@@ -405,6 +576,16 @@ void Patch::mesh(bool all) {
         for (int lod = 0; lod < 3; ++lod) {
             auto& meshes = slice.strips[lod];
             auto q = quality[lod];
+            if (style.profile && bed.region) {
+                q.rows = lod == 2 || oneRow ? 1 : 2;
+                q.spacing = int(mask.resolution * (lod == 0 ? .20 : lod == 1 ? .25 : .50) + .5);
+                ornaments(*this, index, lod, meshes);
+                if (!style.profile->enabled[Tall]) {
+                    for (auto& row : meshes)
+                        orderByDepth(row);
+                    continue;
+                }
+            }
             auto runs = assemble(*this, begin, end, q.rows);
             auto score = [](const Run& r) {
                 double sum = 0;
@@ -423,7 +604,7 @@ void Patch::mesh(bool all) {
                 }
                 crowns(*this, run, begin, end, q, meshes);
             }
-            if (lod == 0 && style.accentsPerM) {
+            if (!style.profile && lod == 0 && style.accentsPerM) {
                 auto& part = meshes[0];
                 for (int n = index * 8 * style.accentsPerM; n < (index + 1) * 8 * style.accentsPerM; ++n) {
                     int x = int((n + .5) * mask.resolution / style.accentsPerM);
@@ -455,6 +636,13 @@ void Patch::mesh(bool all) {
     // Both neighbours must have their final geometry before shading the seam.
     for (auto& [index, slice] : slices) {
         if (slice.revision == mask.revision) {
+            if (style.profile) {
+                for (auto& qualityRows : slice.strips)
+                    for (auto& part : qualityRows) {
+                        part.vertices.shrink_to_fit();
+                        part.indices.shrink_to_fit();
+                    }
+            }
             rootShade(*this, index, slice);
         }
     }

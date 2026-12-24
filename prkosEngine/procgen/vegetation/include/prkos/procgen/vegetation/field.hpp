@@ -8,6 +8,7 @@
 /// @endcode
 #pragma once
 #include "prkos/procgen/vegetation/assembly.hpp"
+#include "prkos/procgen/vegetation/meadow.hpp"
 #include <map>
 #include <span>
 
@@ -32,6 +33,7 @@ struct Garden {
     };
     Library library;
     std::vector<Flower> assemblies;
+    std::vector<MeadowZone> meadow{};
 };
 /// Prepare one assembly or a bounded manifest of sibling assemblies, once per level edit.
 Garden loadGarden(const std::filesystem::path& path, std::span<const construction::Material> materials);
@@ -56,6 +58,11 @@ struct Knot {
     double depth = .22;    ///< Thickness available for moss on existing rock.
     bool plantNext = true; ///< False keeps the following arc interval bare without renumbering roots.
 };
+/// @brief One preselected flower. The projected offset is relative to the walk in metres.
+struct FlowerSite {
+    double arc, offset, scale, warmth;
+    std::size_t model;
+};
 /// @brief One uninterrupted left-to-right polyline. Give separated spans distinct surface IDs.
 struct Surface {
     std::uint64_t owner{}, id{};
@@ -63,10 +70,11 @@ struct Surface {
     std::vector<Knot> knots;
     double moisture = .75;
     bool flowers = true;
-    double density = 1;        ///< Proportion of the surface to plant, in seeded half-metre patches.
-    double flowerChance = .65; ///< Probability per half-metre flower site.
-    double grassDensity = 1;   ///< Proportion of half-metre intervals carrying grass.
-    bool mossAcross = false;   ///< Grow patches throughout the atlas, without a vertical falloff.
+    double density = 1;              ///< Proportion of the surface to plant, in seeded half-metre patches.
+    double flowerChance = .65;       ///< Probability per half-metre flower site.
+    double grassDensity = 1;         ///< Proportion of half-metre intervals carrying grass.
+    bool mossAcross = false;         ///< Grow patches throughout the atlas, without a vertical falloff.
+    std::vector<FlowerSite> sites{}; ///< Sorted meadow sites in place of random half-metre samples.
 };
 /// @brief A solid boundary or the corners of a rectangular clearing, in metres.
 struct Segment {
@@ -150,6 +158,7 @@ struct View {
     double walkSpan = 0;      ///< Projected width of a shared walk. Both rows then track the terrain at 1:1.
     std::array<Grass, 3> previous{};
     std::array<std::vector<bool>, 3> detailed;
+    bool meadow = false; ///< Flower phase also encodes local palette warmth on planted beds.
 };
 /// @brief Camera for one plane in metres and pixels per metre.
 struct Projection {

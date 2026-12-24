@@ -286,6 +286,10 @@ void profiles(const std::filesystem::path& folder, const std::filesystem::path& 
         rejected = true;
     }
     check(rejected && load(scratch).height == Style{}.height, "invalid profile replaced last valid one");
+    prkos::sokrat::GrassVisibility proof;
+    prkos::Bounds view{0, 16, 0, 9};
+    check(proof.visible({1, 3, 2, 4}, view, 80, .5) && !proof.visible({18, 21, 0, 1}, view, 80, .5),
+          "Grass frustum or missing proof");
     auto lod = prkos::sokrat::grassLod;
     check(lod(28, -1, false) == 0 && lod(9, -1, false) == 1 && lod(3, -1, false) == 2 &&
               lod(2.99, -1, false) == 3,

@@ -36,7 +36,7 @@ std::string featureNames() {
 
 std::string usage() {
     return "usage: seed-and-sprocket [level.json] [--detail quarter|half|full] [--focus x y widthM] "
-           "[--grass-lab | --grass-100m] [--grass-mode MODE] [--frames N] "
+           "[--meadow-lab | --grass-lab | --grass-100m] [--grass-mode MODE] [--frames N] "
            "[--capture file.png] [--hidden] [--size W H] [--shadow-detail quarter|half|full] "
            "[--target-fps F] [--least-detail D] [--least-shadow-detail D] [--spawn x y] "
            "[--crawler-spawn x y] [--batters N] [--crawlers N] "
@@ -47,9 +47,16 @@ std::string usage() {
            "[--help]\n"
            "\n"
            "  level.json    a level saved from Foundry (default: the staged example level)\n"
+           "  --occlusion off|observe|on|adaptive [--occ-grid 96|128|160] [--occ-4m]  F10 disables at once\n"
+           "  --probe CSV [--probe-images DIR] [--sweep]  bounded frame diagnostics\n"
            "  --grass-lab    Nursery / Grass Lab. --grass-100m loads its flat control. F1 shows controls.\n"
+           "  --meadow-lab   Play the 30 m Nursery meadow with four connected planting zones.\n"
            "  --grass-mode   off, base, one, two, wind, close, wire, mask, seams, joined, cut or fragments\n"
            "  --grass-test   normal, dense, stress, seam, edit or walk\n"
+           "  --meadow-style legacy|off|pitoma|bujna|divlja   Apply to Grass Lab or a level with beds\n"
+           "  --meadow-layers 111111   Ground, short, edge, tall, rosettes, flowers\n"
+           "  --grass-lod 0..3  --meadow-shadow off|vertex|fragment  --meadow-cross  --meadow-single\n"
+           "  --no-meadow-contact  --no-meadow-wind   Additional modes: depth, overdraw, cycle, reload\n"
            "  --frames N    stop after N frames and print frame timings (no frame limit; play is held\n"
            "                to 120 frames a second)\n"
            "  --capture F   with --frames or --route: save the last frame as a PNG picture\n"
@@ -183,9 +190,40 @@ Options parseOptions(int argc, char** argv) {
             options.version = true;
         } else if (argument == "--help" || argument == "-h") {
             options.help = true;
+        } else if (argument == "--meadow-lab") {
+            options.meadowLab = true;
         } else if (argument == "--grass-lab" || argument == "--grass-100m") {
             options.grassLab = true;
             options.fullGrass = argument == "--grass-100m";
+        } else if (argument == "--meadow-style") {
+            auto& style = options.meadowStyle;
+            style = textAfter("--meadow-style", "a style", argc, argv, i);
+            if (style != "legacy" && style != "pitoma" && style != "bujna" && style != "divlja" &&
+                style != "off")
+                throw std::invalid_argument("Unknown meadow style");
+            options.grassLab = true;
+        } else if (argument == "--meadow-layers") {
+            auto& layers = options.meadowLayers;
+            layers = textAfter("--meadow-layers", "six bits", argc, argv, i);
+            if (layers.size() != 6 || layers.find_first_not_of("01") != std::string::npos)
+                throw std::invalid_argument("Expected six layer bits");
+        } else if (argument == "--meadow-shadow") {
+            auto& mode = options.meadowShadow;
+            mode = textAfter("--meadow-shadow", "a method", argc, argv, i);
+            if (mode != "off" && mode != "vertex" && mode != "fragment")
+                throw std::invalid_argument("Unknown shadow receiver");
+        } else if (argument == "--meadow-cross") {
+            options.grassLab = options.demo = options.meadowCross = true;
+        } else if (argument == "--meadow-single") {
+            options.meadowSingle = true;
+        } else if (argument == "--no-meadow-contact") {
+            options.meadowContact = false;
+        } else if (argument == "--no-meadow-wind") {
+            options.meadowWind = false;
+        } else if (argument == "--grass-lod") {
+            options.grassLod = countAfter("--grass-lod", argc, argv, i);
+            if (options.grassLod > 3)
+                throw std::invalid_argument("Expected grass LOD 0 to 3");
         } else if (argument == "--grass-test") {
             options.grassLab = true;
             options.grassTest = textAfter("--grass-test", "a route", argc, argv, i);
@@ -193,6 +231,29 @@ Options parseOptions(int argc, char** argv) {
             options.grassMode = textAfter("--grass-mode", "a mode", argc, argv, i);
         } else if (argument == "--hidden") {
             options.hidden = true;
+        } else if (argument == "--occlusion") {
+            auto& m = options.occlusion;
+            m = textAfter("--occlusion", "off, observe or on", argc, argv, i);
+            if (m != "off" && m != "observe" && m != "on" && m != "adaptive") {
+                throw std::invalid_argument("Invalid occlusion mode");
+            }
+        } else if (argument == "--occ-grid") {
+            const auto grid = textAfter("--occ-grid", "96, 128 or 160", argc, argv, i);
+            if (grid == "96") {
+                options.grid = 96;
+            } else if (grid == "128") {
+                options.grid = 128;
+            } else if (grid != "160") {
+                throw std::invalid_argument("Invalid grid");
+            }
+        } else if (argument == "--occ-4m") {
+            options.segment = 4;
+        } else if (argument == "--probe") {
+            options.probe = textAfter("--probe", "a CSV file", argc, argv, i);
+        } else if (argument == "--probe-images") {
+            options.probeImages = textAfter("--probe-images", "an existing directory", argc, argv, i);
+        } else if (argument == "--sweep") {
+            options.sweep = true;
         } else if (argument == "--frames") {
             if (i + 1 >= argc) {
                 throw std::invalid_argument("--frames needs a number");
@@ -332,6 +393,8 @@ Options parseOptions(int argc, char** argv) {
         }
         options.demo = options.demo || !leads; // the script changes the characters
     }
+    if (options.meadowCross && (options.crawlers != 1 || options.batters != 1))
+        throw std::invalid_argument("--meadow-cross needs one batter and one Crawler");
     if (options.crawlerSpawn && options.crawlers == 0) {
         throw std::invalid_argument("--crawler-spawn needs a Crawler");
     }
@@ -339,6 +402,20 @@ Options parseOptions(int argc, char** argv) {
         options.level.filename() == "nursery_grass_lab_100m.json") {
         options.grassLab = true;
         options.fullGrass = options.level.filename() == "nursery_grass_lab_100m.json";
+    }
+    if (options.meadowLab && (options.grassLab || !options.level.empty())) {
+        throw std::invalid_argument("--meadow-lab already selects a level");
+    }
+    if (options.meadowLab) {
+        if (!explicitDay) {
+            options.dayStart = .22;
+        }
+        if (!options.spawn) {
+            options.spawn = prkos::WorldPoint{3.8, -1};
+            if (options.crawlers > 0 && !options.crawlerSpawn) {
+                options.crawlerSpawn = prkos::WorldPoint{6.2, -1};
+            }
+        }
     }
     if (!options.grassTest.empty()) {
         auto& t = options.grassTest;
@@ -358,8 +435,13 @@ Options parseOptions(int argc, char** argv) {
             options.focusWidthM = t == "stress" ? 2 : 8;
         }
     }
-    constexpr std::string_view modes[]{"off",  "base", "one",   "two",    "wind", "close",
-                                       "wire", "mask", "seams", "joined", "cut",  "fragments"};
+    if ((!options.probe.empty() || !options.probeImages.empty() || options.sweep) &&
+        (options.frames < 1 || options.frames > 12000 || (options.sweep && !options.focus))) {
+        throw std::invalid_argument("Profiling needs --frames 1..12000 and --sweep needs --focus");
+    }
+    constexpr std::string_view modes[]{"off",   "base",  "one",      "two",    "wind",  "close",
+                                       "wire",  "mask",  "seams",    "joined", "cut",   "fragments",
+                                       "cycle", "depth", "overdraw", "reload", "reveal"};
     if (!options.grassMode.empty() && std::ranges::find(modes, options.grassMode) == std::end(modes)) {
         throw std::invalid_argument("Unknown grass mode");
     }

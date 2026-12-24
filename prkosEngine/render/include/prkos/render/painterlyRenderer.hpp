@@ -77,6 +77,13 @@ struct SkyLight {
     std::array<float, 3> directColour{1, 1, 1}, ambientColour{1, 1, 1};
     bool operator==(const SkyLight&) const = default;
 };
+/// Off allocates nothing. Observe reports the same decisions as On without changing the submission.
+enum class Occlusion { Off, Observe, On, Adaptive };
+/// Per-frame counters for the optional camera pass. Bytes include the entire reserved capacity.
+struct OcclusionWork {
+    double cpuMs{};
+    size_t candidates{}, hidden{}, cellTests{}, peakBytes{}, overflow{}, hits{}, allocations{};
+};
 /// @brief How a view is drawn. Buildings, models and rock are lit by one light, the level's: its sun
 /// (Perspective::sunDeg, as the terrain painter lights the rock: sunlight()) and its ambient light (the
 /// rock's, TerrainShading::light), or the sky's (SkyLight), and by the lamps, and shadow each other in it.
@@ -109,6 +116,9 @@ struct Appearance {
     /// Hand the GPU only those triangles of the buildings that lie near what is drawn. The picture is the
     /// same without; off, all of them are drawn in every pass: to compare with.
     bool nearBuildings = true;
+    Occlusion occlusion = Occlusion::Off;
+    int gridColumns = 160;
+    int segmentMetres = 2;
     bool operator==(const Appearance&) const = default;
 };
 /// @brief The light of PainterlyRenderer::drawModels, for models drawn without a level (a tool's test
@@ -169,6 +179,7 @@ struct RenderStats {
     size_t shadowDraws{}; ///< Draw submissions during castShadows.
     ShadowWork shadows{};
     BuildingWork buildings{};
+    OcclusionWork occlusion{};
 };
 /// @brief A vertex of the buildings set into the rock (Backdrop::buildings), three to a triangle.
 struct BuildingVertex {
@@ -211,6 +222,8 @@ struct Backdrop {
     terrain::paint::ochre::Settling settling{};
     /// Optional viewport-sized, premultiplied GPU image composited between scenery and actors.
     SDL_Texture* behindModels = nullptr;
+    /// Low blooms sit in front of actors, with their roots covered by the nearest grass.
+    SDL_Texture* beforeFrontGrass = nullptr;
     float layerLight = 1;
     const GrassPass* grass = nullptr; ///< Optional direct draws on both sides of the characters.
 };

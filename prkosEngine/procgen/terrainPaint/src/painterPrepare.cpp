@@ -327,9 +327,9 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material, const
             // The block keeps its grain when the view changes or a different prism is inserted.
             const auto& ring = p.front.front();
             const auto& origin = scene.visual.originM;
-            const auto seed = core::ihash(std::round(origin[0] * visual::unitsPerMetre + ring[0]),
-                                          std::round(origin[1] * visual::unitsPerMetre + ring[1]),
-                                          scene.noiseSeed);
+            const auto seed =
+                core::ihash(std::round(origin[0] * visual::unitsPerMetre + ring[0]),
+                            std::round(origin[1] * visual::unitsPerMetre + ring[1]), scene.noiseSeed);
             for (size_t i = firstFace; i < d.faces.size(); ++i) {
                 d.faces[i].stone = seed == 0 ? 1 : seed;
             }

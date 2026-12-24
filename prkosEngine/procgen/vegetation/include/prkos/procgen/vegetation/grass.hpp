@@ -8,12 +8,23 @@
 /// @endcode
 #pragma once
 #include "prkos/core/grassEdits.hpp"
+#include "prkos/procgen/vegetation/meadow.hpp"
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <set>
 #include <span>
 
 namespace prkos::grass {
+enum Layer { Ground, Short, Edge, Tall, Rosettes, Flowers, Material, Wind };
+struct MeadowStyle {
+    MeadowRegion defaults;
+    double low = .35, high = .85, overlap = .40, curvature = .75, widthVariation = .30;
+    double contact = 1;
+    std::uint32_t shadow = 0x214b20, sun = 0xe0ef58;
+    std::array<bool, 8> enabled{true, true, true, true, true, true, true, true};
+    bool operator==(const MeadowStyle&) const = default;
+};
 /// Profile parameters are independent of stroke history.
 struct Style : Brush {
     std::string id = "meadow";
@@ -33,8 +44,10 @@ struct Style : Brush {
            groundFade = .72, edgeBreakup = .85, tileSize = .96, detailContrast = 1.22;
     int accentsPerM = 0;
     double windAmplitude = .052, frequency = .26, wavelength = 1.7;
+    std::optional<MeadowStyle> profile;
     bool operator==(const Style&) const = default;
 };
+Style preset(int index);
 /// Shared domains for sliders, import and invalidation. K brush, M mesh, A atlas, U blade or G ground
 /// uniform.
 struct Parameter {
@@ -61,6 +74,9 @@ Atlas bake(const Style& style);
 /// Store a validated snapshot including the prepared atlas and content checksum.
 void save(const Style& style, const std::filesystem::path& file);
 Style load(const std::filesystem::path& file, Atlas* atlas = nullptr);
+/// One worker's cache, discarded at the end of one scene load. Recheck each profile's checksum.
+using AtlasCache = std::map<std::filesystem::path, std::shared_ptr<const Atlas>>;
+Style load(const std::filesystem::path& file, AtlasCache& cache, std::shared_ptr<const Atlas>& output);
 /// Capture the stable phase of a brush. All dabs of one stroke share it.
 Stroke stamp(std::uint32_t id, Brush brush, double s, double d);
 /// World metres, +Y down. Arc is filled at preparation.
@@ -135,8 +151,12 @@ struct Patch {
     Bed bed;
     Style style;
     Surface surface;
-    Mask mask;
+    Mask mask, cover;
+    bool oneRow = false; ///< Development comparison, never serialized.
+    double tallFraction() const;
+    double landing(double s) const;
     std::map<int, Slice> slices;
+    vegetation::Meadow meadow{};
     double depth(double s) const;
     bool allowed(double s, double d) const;
     /// Full replay, or update only the specified local rectangle and its dependencies.

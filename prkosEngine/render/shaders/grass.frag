@@ -1,4 +1,9 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "shadow.glsl"
+layout(set=2,binding=2) uniform sampler2D sunMap;
+layout(set=2,binding=3) uniform sampler2D groundDepth;
+layout(location=2) in vec4 receiver;
 layout(set=2,binding=0) uniform sampler2DArray mask;
 layout(set=2,binding=1) uniform sampler2D groundTiles;
 layout(set=3,binding=0,std140) uniform Profile {
@@ -11,6 +16,10 @@ layout(set=3,binding=0,std140) uniform Profile {
     vec4 soil; // linear tint, mix of flattened litter and dense turf
     vec4 cover; // low growth, soil exposure, edge fade, breakup
     vec4 tile; // size in metres, two offsets from the style seed, full bed length
+    vec4 meadow;
+    vec4 shadeTint;
+    vec4 sunlight;
+    vec4 lattice,size,depth,shadowTint,softness; // x selects a shared local palette for grass and flowers
 };
 layout(location=0) in vec4 uv;
 layout(location=1) in vec4 info;
@@ -39,6 +48,20 @@ vec3 material(vec2 p,vec2 quadrant,vec3 average,float texels){
     vec2 coord=.5*(quadrant+clamp(local,guard,1.-guard));
     vec3 paint=textureLod(groundTiles,coord,level).rgb;
     return max(vec3(0.),mix(average,paint,light.w));
+}
+vec3 receiveLight(vec3 c){
+    if(depth.w==0.)return c;
+    float s=receiver.w;
+    if(depth.w==1.){
+        vec4 lamps;
+        latticeShadows(sunMap,sunMap,groundDepth,lattice,size.xy,receiver.xy,receiver.z,false,s,lamps);
+    }
+    s=clamp(s,0.,1.);
+    float w=clamp(softness.x,.001,.49);
+    float k=shadowTint.w*mix(s,smoothstep(.5-w,.5+w,s),softness.x);
+    // This lattice represents the receiving ground. Let the tips emerge from contact.
+    k*=1.-.78*max(0.,info.y);
+    return c*((1.-depth.z)*mix(vec3(1.),shadowTint.rgb,.12*k)+depth.z*(1.-k));
 }
 vec4 ground(vec4 maskPixel){
     // Arc and depth are local to the bed. Compress very deep beds into
@@ -72,7 +95,7 @@ vec4 ground(vec4 maskPixel){
     // using the whole bed so an internal page boundary stays invisible.
     float ends=smoothstep(0.,.28,min(info.x,tile.w-info.x));
     float sides=smoothstep(0.,.27,min(info.w,1.-info.w));
-    float edge=min(maskPixel.g,ends*sides);
+    float edge=min(meadow.y>0.?maskPixel.r:maskPixel.g,ends*sides);
     float patchiness=field(pos*vec2(4.,6.)+tile.yz);
     float variation=.75*(patchiness-.5)+.55*bend.x+.95*(turf.g-.21);
     // The mask already holds a smooth ramp. Change its slope and break up
@@ -93,16 +116,24 @@ vec4 ground(vec4 maskPixel){
     float growth=cover.x*(1.-clearing);
     vec3 base=mix(earth,mat,growth);
     base=mix(base,root.rgb,.19*canopy*growth)*(1.-light.z*shade);
-    return vec4(encode(base),maskPixel.r*moss.w*feather);
+    if(meadow.y>0.){
+        feather=max(feather,.83*maskPixel.r);
+        float shortCover=meadow.z>0.?smoothstep(1.-meadow.z-.1,1.-meadow.z+.1,patchiness):0.;
+        base=mix(moss.rgb*(.82+.24*patchiness),mix(base,green,.48),shortCover);
+        base*=1.-.25*shade;
+        if(meadow.w==0.)feather*=shortCover;
+    }
+    return vec4(encode(receiveLight(base)),maskPixel.r*moss.w*feather);
 }
 void main(){
+    if(debugView.w>1.){result=vec4(.16,.047,.015,.32);return;}
     vec4 alpha=texture(mask,vec3(uv.xy,max(info.z,0.)));
     float aa=clamp(.65*fwidth(alpha.r),.20,.50);
     float footprint=fwidth(uv.y);
     float handedness=sign(dFdx(uv.x));
     if(info.y<0.){
         result=ground(alpha);
-        if(debugView.x>0.)result=vec4(vec3(debugView.x>1.?alpha.y:alpha.x),1.);
+        if(debugView.x>0.)result=vec4(vec3(debugView.x>1. || meadow.y>0.?alpha.y:alpha.x),1.);
     }else{
         bool blade=info.z>=0.;
         float coverage=1.;
@@ -137,13 +168,24 @@ void main(){
         vec3 c=tone<.55?mix(root.rgb,middle.rgb,tone/.55):mix(middle.rgb,tip.rgb,(tone-.55)/.45);
         c*=vec3(1.+.20*warmth,1.+.035*warmth,1.-.19*warmth);
         c*=relief;
+        if(meadow.x>0.) c*=vec3(1.+.38*uv.w,1.+.07*uv.w,1.-.34*uv.w);
         // The root blend vanishes above its longest possible reach.
         if(uv.y<.27){
             float fibre=field(vec2(info.x*19.,info.w*13.));
             float low=1.-smoothstep(.0,.13+.14*fibre,uv.y);
             c=mix(c,moss.rgb*(.61+.28*fibre),low);
         }
-        result=vec4(encode(c*(1.+tip.w*uv.w)),coverage);
+        if(meadow.y>0.){
+            if(shadeTint.w>0.){
+                c=mix(c,shadeTint.rgb,.45*(1.-smoothstep(.0,.32,tone)));
+                c=mix(c,sunlight.rgb,.58*smoothstep(.72,1.,tone));
+            }
+            if(info.z==5. && alpha.b>.97*alpha.r && uv.y>.60){
+                vec3 petal=mix(vec3(.94,.08,.04),vec3(1.,.86,.68),step(0.,uv.w));
+                c=mix(vec3(1.,.54,.02),petal,step(.5*alpha.r,alpha.a));
+            }
+        }
+        result=vec4(encode(receiveLight(c*(1.+tip.w*uv.w))),coverage);
     }
     result.rgb*=light.x;
     if(debugView.z>0.)result.rgb=mix(vec3(.94,.48,.12),vec3(.14,.68,.91),info.w);

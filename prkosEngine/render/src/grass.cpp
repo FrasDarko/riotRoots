@@ -8,14 +8,21 @@
 namespace prkos::paint {
 namespace {
 using Vec = std::array<float, 4>;
-Pipeline pipeline(SDL_GPUDevice* gpu, const std::filesystem::path& path, bool wire) {
-    auto vs = loadShader(gpu, path / "grass.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
-    auto fs = loadShader(gpu, path / "grass.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1);
+Pipeline pipeline(SDL_GPUDevice* gpu, const std::filesystem::path& path, bool wire, bool overdraw = false) {
+    auto vs = loadShader(gpu, path / "grass.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 2, 1);
+    auto fs = loadShader(gpu, path / "grass.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 1);
     SDL_GPUVertexBufferDescription layout{0, sizeof(grass::Vertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0};
     SDL_GPUVertexAttribute fields[] = {{0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0},
                                        {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 16},
                                        {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 32}};
     auto target = paintTarget(false);
+    if (overdraw) {
+        auto& blend = target.blend_state;
+        blend.enable_blend = true;
+        blend.src_color_blendfactor = blend.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        blend.src_alpha_blendfactor = blend.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        blend.color_blend_op = blend.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    }
     SDL_GPUGraphicsPipelineCreateInfo info{};
     info.vertex_shader = vs.get();
     info.fragment_shader = fs.get();
@@ -26,8 +33,8 @@ Pipeline pipeline(SDL_GPUDevice* gpu, const std::filesystem::path& path, bool wi
     info.target_info.num_color_targets = 1;
     info.target_info.has_depth_stencil_target = true;
     info.target_info.depth_stencil_format = paintDepth(gpu);
-    info.depth_stencil_state.enable_depth_test = true;
-    info.depth_stencil_state.enable_depth_write = true;
+    info.depth_stencil_state.enable_depth_test = !overdraw;
+    info.depth_stencil_state.enable_depth_write = !overdraw;
     info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
     Pipeline out{SDL_CreateGPUGraphicsPipeline(gpu, &info), {gpu}};
     requireGpu(bool(out), "Create Grass Patch pipeline");
@@ -97,7 +104,14 @@ Texture blades(SDL_GPUDevice* gpu, const grass::Atlas& image) {
 struct Range {
     Uint32 start{}, count{};
 };
+struct Refinement {
+    Buffer vertices, indices;
+    std::array<Range, 2> rows{};
+    size_t bytes{};
+    int lod = -1;
+};
 struct Resident {
+    Refinement detail;
     Texture mask;
     Buffer vertices, indices;
     Range base;
@@ -106,6 +120,7 @@ struct Resident {
     std::uint64_t revision{};
 };
 struct Group {
+    size_t cpu{};
     std::weak_ptr<const grass::Atlas> source;
     std::shared_ptr<SDL_GPUTexture> atlas;
     std::map<int, Resident> pages;
@@ -118,7 +133,35 @@ Vec color(unsigned rgb, double a) {
     return {linear(rgb >> 16), linear(rgb >> 8), linear(rgb), float(a)};
 }
 } // namespace
-void GrassMotion::advance(std::span<const GrassContact> feet, double elapsed) {
+size_t GrassObject::storage() const {
+    size_t bytes = sizeof(GrassObject) + patch.surface.line.capacity() * sizeof(grass::Knot);
+    auto& bed = patch.bed;
+    bytes += bed.gaps.capacity() * sizeof(grass::Gap) +
+             bed.widths.capacity() * sizeof(std::array<double, 2>) +
+             bed.strokes.capacity() * sizeof(grass::Stroke);
+    for (auto& stroke : bed.strokes)
+        bytes += stroke.path.capacity() * sizeof(grass::Point);
+    if (bed.region)
+        bytes += bed.region->outline.capacity() * sizeof(std::array<double, 2>) +
+                 bed.region->landings.capacity() * sizeof(double);
+    for (auto* mask : {&patch.mask, &patch.cover})
+        for (auto& [key, grid] : mask->pages)
+            bytes += sizeof(grid) + sizeof(key) + grid.bits.capacity() * 2 + grid.distance.capacity() * 4;
+    auto count = [&](auto& mesh) {
+        bytes += mesh.vertices.capacity() * sizeof(grass::Vertex) + mesh.indices.capacity() * 4;
+    };
+    for (auto& [key, s] : patch.slices) {
+        bytes += sizeof(s) + sizeof(key) + s.pixels.capacity();
+        count(s.base);
+        for (auto& parts : s.strips)
+            for (auto& mesh : parts)
+                count(mesh);
+    }
+    return bytes;
+}
+void GrassMotion::advance(std::span<const GrassContact> feet, double elapsed,
+                          std::span<const GrassObject> objects) {
+    bool meadow = std::ranges::any_of(objects, [](auto& o) { return o.patch.style.profile.has_value(); });
     // Use the simulation clock, independently of wind and camera captures.
     constexpr double recovery = .60, interval = recovery / (samples - 1);
     if (elapsed >= recovery) {
@@ -131,6 +174,35 @@ void GrassMotion::advance(std::span<const GrassContact> feet, double elapsed) {
     for (size_t i = 0; i < trail.size(); ++i) {
         auto& row = trail[i];
         const auto now = i < feet.size() ? feet[i] : GrassContact{};
+        if (meadow && now.radius > 0) {
+            // Resolve one supporting walk in local metres before the painter projects depth.
+            // Slot 0 is the unconstrained preview, SIZE_MAX denotes an airborne actor.
+            size_t best = SIZE_MAX;
+            double error = .45;
+            for (size_t j = 0; j < objects.size(); ++j) {
+                auto& obj = objects[j];
+                auto& patch = obj.patch;
+                auto& surface = patch.surface;
+                double x = now.x - obj.x;
+                if (surface.line.size() < 2 || x < surface.line.front().x || x > surface.line.back().x)
+                    continue;
+                double arc = surface.arcAt(x), depth = patch.depth(arc);
+                if (depth <= 0)
+                    continue;
+                auto at = surface.project(arc, .5 * depth, depth);
+                double distance = std::abs(at.y + obj.y - now.y);
+                if (at.valid && distance < error) {
+                    best = j + 1;
+                    error = distance;
+                }
+            }
+            if (best != SIZE_MAX && best != supports[i])
+                row = {};
+            if (best != SIZE_MAX)
+                supports[i] = best;
+            if (row[0].radius > 0 && std::hypot(now.x - row[0].x, now.y - row[0].y) > .65 + 14 * elapsed)
+                row = {};
+        }
         const auto last = row[0];
         // Never paint a continuous path through a respawn or zone change.
         const bool continuous = last.radius > 0 && now.radius > 0 &&
@@ -156,7 +228,7 @@ void GrassMotion::advance(std::span<const GrassContact> feet, double elapsed) {
 struct GrassRenderer::Impl {
     SDL_GPUDevice* gpu;
     SDL_Renderer* renderer;
-    Pipeline solid, wire;
+    Pipeline solid, wire, overdraw;
     Sampler sample;
     size_t groundBytes{};
     Texture ground;
@@ -166,14 +238,18 @@ struct GrassRenderer::Impl {
     size_t transferred{}, waiting{};
     std::vector<grass::Vertex> vertices;
     std::vector<Uint32> indices;
-    size_t copied{};
+    size_t copied{}, peak{}, changes{}, rebuilt{}, fallback{}, cpu{}, resident{}, refined{}, cold{};
+    bool stream = false;
+    double lastX{};
     using Target = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
     Target rear{nullptr, SDL_DestroyTexture}, nearLayer{nullptr, SDL_DestroyTexture};
     Texture depth;
     int width{}, height{};
     Impl(SDL_GPUDevice* device, SDL_Renderer* screen, const std::filesystem::path& assets)
         : gpu(device), renderer(screen), solid(pipeline(gpu, assets / "shaders", false)),
-          wire(pipeline(gpu, assets / "shaders", true)), ground(groundCover(gpu, assets, groundBytes)) {
+          wire(pipeline(gpu, assets / "shaders", true)),
+          overdraw(pipeline(gpu, assets / "shaders", false, true)),
+          ground(groundCover(gpu, assets, groundBytes)) {
         SDL_GPUSamplerCreateInfo desc{};
         desc.min_filter = desc.mag_filter = SDL_GPU_FILTER_LINEAR;
         desc.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
@@ -220,7 +296,9 @@ void GrassRenderer::cancelStage() {
     impl->staged.clear();
     impl->copied = impl->waiting = 0;
 }
-void GrassRenderer::upload(std::span<const GrassObject> objects) {
+void GrassRenderer::upload(std::span<const GrassObject> objects, bool stream) {
+    impl->stream = stream;
+    impl->changes = impl->rebuilt = impl->peak = impl->cold = 0;
     cancelStage();
     impl->groups.clear();
     impl->groups.resize(objects.size());
@@ -229,6 +307,8 @@ void GrassRenderer::upload(std::span<const GrassObject> objects) {
     for (size_t i = 0; i < objects.size(); ++i) {
         update(i, objects[i], true, true);
     }
+    impl->peak = std::max(impl->peak, impl->stats.bytes);
+    impl->cold = impl->stats.bytes;
 }
 void GrassRenderer::update(size_t index, const GrassObject& object, bool geometry, bool atlas) {
     auto& p = *impl;
@@ -251,6 +331,9 @@ void GrassRenderer::update(size_t index, const GrassObject& object, bool geometr
         group.source = object.atlas;
         if (create) {
             p.stats.bytes += grass::atlasBytes;
+            // Keep the staging block and the device image separate while uploading.
+            p.peak = std::max(p.peak, p.stats.bytes + grass::atlasBytes);
+            ++p.changes;
         }
     }
     if (!geometry) {
@@ -292,7 +375,7 @@ bool GrassRenderer::stage(size_t index, const GrassObject& object, size_t pages,
                 return range;
             };
             r.base = add(s.base);
-            for (int i = 0; i < 3; ++i) {
+            for (int i = p.stream && object.patch.style.profile ? 2 : 0; i < 3; ++i) {
                 for (int j = 0; j < 2; ++j) {
                     r.strips[i][j] = add(s.strips[i][j]);
                 }
@@ -373,19 +456,93 @@ bool GrassRenderer::stage(size_t index, const GrassObject& object, size_t pages,
     if (p.waiting) {
         return false;
     }
+    size_t pending = 0;
+    for (auto& [key, entry] : p.staged)
+        pending += entry.bytes;
+    p.peak = std::max(p.peak, p.stats.bytes + pending + p.transferred);
     // Publish neighbouring edges together. The old buffers remain live in submitted command buffers.
     std::erase_if(group.pages, [&](auto& entry) {
         if (object.patch.slices.contains(entry.first) && !p.staged.contains(entry.first)) {
             return false;
         }
-        p.stats.bytes -= entry.second.bytes;
+        p.stats.bytes -= entry.second.bytes + entry.second.detail.bytes;
         return true;
     });
     for (auto& [key, r] : p.staged) {
         p.stats.bytes += r.bytes;
+        ++p.rebuilt;
     }
     group.pages.merge(p.staged);
+    group.cpu = object.storage();
     return true;
+}
+void GrassRenderer::prepare(std::span<const GrassObject> objects, const GrassView& view) {
+    auto& p = *impl;
+    if (!p.stream)
+        return;
+    const bool forward = view.x >= p.lastX;
+    p.lastX = view.x;
+    const double half = .5 * view.width / view.scale;
+    size_t pages = 2;
+    const bool updating = p.transferred > 0;
+    constexpr size_t budget = 256u << 10, gpuLimit = 64u << 20;
+    p.resident = p.refined = p.cpu = 0;
+    for (size_t i = 0; i < objects.size(); ++i) {
+        auto& object = objects[i];
+        auto& patch = object.patch;
+        if (!patch.style.profile)
+            continue;
+        auto& group = p.groups[i];
+        double centre = view.x - object.x;
+        int lod = view.forced >= 0
+                      ? view.forced
+                      : sokrat::grassLod(view.scale * patch.bed.region->height, object.lod, true);
+        for (auto& [key, s] : patch.slices) {
+            auto& detail = group.pages.at(key).detail;
+            p.resident += s.pages;
+            const bool wanted = view.enabled && view.strips && lod < 2 &&
+                                s.left <= centre + half + (forward ? 8 : 0) &&
+                                s.right >= centre - half - (forward ? 0 : 8);
+            if (detail.lod >= 0 &&
+                ((!wanted && p.stats.bytes > gpuLimit * 3 / 4) || (wanted && detail.lod != lod))) {
+                p.stats.bytes -= detail.bytes;
+                detail = {};
+            }
+            if (wanted && detail.lod < 0 && p.staged.empty() && !updating && pages >= size_t(s.pages) &&
+                p.stats.bytes < gpuLimit * 9 / 10) {
+                size_t size = 0;
+                for (auto& mesh : s.strips[lod])
+                    size += mesh.vertices.size() * sizeof(grass::Vertex) + mesh.indices.size() * 4;
+                if (size + p.transferred <= budget && p.stats.bytes + size <= gpuLimit * 9 / 10) {
+                    p.vertices.clear();
+                    p.indices.clear();
+                    for (int j = 0; j < 2; ++j) {
+                        auto& mesh = s.strips[lod][j];
+                        detail.rows[j] = {Uint32(p.indices.size()), Uint32(mesh.indices.size())};
+                        for (auto idx : mesh.indices)
+                            p.indices.push_back(Uint32(p.vertices.size()) + idx);
+                        p.vertices.insert(p.vertices.end(), mesh.vertices.begin(), mesh.vertices.end());
+                    }
+                    if (!p.indices.empty()) {
+                        detail.vertices = uploadBuffer(p.gpu, std::as_bytes(std::span(p.vertices)),
+                                                       SDL_GPU_BUFFERUSAGE_VERTEX);
+                        detail.indices = uploadBuffer(p.gpu, std::as_bytes(std::span(p.indices)),
+                                                      SDL_GPU_BUFFERUSAGE_INDEX);
+                    }
+                    detail.bytes = size;
+                    detail.lod = lod;
+                    p.transferred += size;
+                    p.stats.bytes += size;
+                    pages -= std::min(pages, size_t(s.pages));
+                }
+            }
+            if (detail.lod >= 0)
+                p.refined += s.pages;
+        }
+        p.cpu += group.cpu;
+    }
+    p.cpu += p.vertices.capacity() * sizeof(grass::Vertex) + p.indices.capacity() * 4;
+    p.peak = std::max(p.peak, p.stats.bytes + p.transferred);
 }
 SDL_Texture* GrassRenderer::draw(std::span<GrassObject> objects, const GrassView& view, bool front,
                                  SDL_Texture* layer) {
@@ -416,23 +573,43 @@ SDL_Texture* GrassRenderer::draw(std::span<GrassObject> objects, const GrassView
     return texture;
 }
 void GrassRenderer::record(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, std::span<GrassObject> objects,
-                           const GrassView& view, bool front, float light) {
+                           const GrassView& view, bool front, float light, const GrassLight& sun) {
     auto& p = *impl;
     if (!front) {
         p.stats = {p.stats.bytes};
         p.stats.uploads = p.transferred;
+        p.stats.cpuBytes = p.cpu;
+        p.stats.rebuilt = p.rebuilt;
+        p.rebuilt = 0;
+        p.stats.atlasChanges = p.changes;
+        p.changes = 0;
+        p.stats.coldBytes = p.cold;
+        p.stats.resident = p.resident;
+        p.stats.refined = p.refined;
+        for (auto& [key, r] : p.staged)
+            p.stats.pendingBytes += r.bytes;
+        p.peak = std::max(p.peak, p.stats.bytes + p.stats.pendingBytes + p.transferred);
+        p.stats.peak = p.peak;
         p.stats.queued = p.waiting;
         p.transferred = 0;
     }
     if (!view.enabled) {
         return;
     }
-    SDL_BindGPUGraphicsPipeline(pass, view.wire ? p.wire.get() : p.solid.get());
+    SDL_BindGPUGraphicsPipeline(pass, view.overdraw ? p.overdraw.get()
+                                      : view.wire   ? p.wire.get()
+                                                    : p.solid.get());
     SDL_GPUTextureSamplerBinding ground{p.ground.get(), p.sample.get()};
     SDL_BindGPUFragmentSamplers(pass, 1, &ground, 1);
+    SDL_GPUTextureSamplerBinding shadows[] = {
+        {sun.sun ? sun.sun : p.ground.get(), sun.nearest ? sun.nearest : p.sample.get()},
+        {sun.depth ? sun.depth : p.ground.get(), sun.nearest ? sun.nearest : p.sample.get()}};
+    SDL_BindGPUFragmentSamplers(pass, 2, shadows, 2);
+    SDL_BindGPUVertexSamplers(pass, 0, shadows, 2);
     struct Placement {
         Vec camera, wind, owner;
         decltype(view.motion.trail) trail;
+        Vec response{}, lattice{}, size{}, depth{}, linked{};
     };
     static_assert(sizeof(GrassContact) == sizeof(Vec));
     Placement placement{{float(view.x), float(view.y), 0, 0}, {}, {}, view.motion.trail};
@@ -452,37 +629,93 @@ void GrassRenderer::record(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, s
             x - hw > patch.slices.rbegin()->second.right) {
             continue;
         }
-        object.lod =
-            view.forced < 0 ? sokrat::grassLod(view.scale * s.height, object.lod, view.mobile) : view.forced;
+        double height = patch.bed.region ? patch.bed.region->height : s.height;
+        object.lod = view.forced < 0 ? sokrat::grassLod(view.scale * height, object.lod,
+                                                        view.mobile || s.profile.has_value())
+                                     : view.forced;
         int lod = view.strips ? object.lod : 3;
         p.stats.lod = lod;
         placement.camera = {float(view.x), float(view.y), float(1 / hw), float(1 / hh)};
-        placement.wind = {view.wind ? float(s.windAmplitude) : 0, float(s.wavelength),
-                          float(s.frequency * view.seconds), float(view.motion.fraction)};
+        auto* m = s.profile ? &*s.profile : nullptr;
+        auto* region = patch.bed.region ? &*patch.bed.region : nullptr;
+        bool turf = !m || m->enabled[grass::Short];
+        bool carpet = !m || m->enabled[grass::Ground];
+        bool material = m && m->enabled[grass::Material];
+        placement.wind = {view.wind && (!m || m->enabled[grass::Wind]) ? float(s.windAmplitude) : 0,
+                          float(s.wavelength), float(s.frequency * view.seconds),
+                          float(view.motion.fraction)};
         placement.owner = {float(object.x), float(object.y), float(patch.surface.halfSpan), float(actors)};
-        Vec profile[] = {
-            color(s.mossColor, s.baseStrength),
-            color(s.rootColor, s.alphaCutoff),
-            color(s.midColor, s.edgeThinning),
-            color(s.tipColor, s.tintVariation),
-            {view.distance ? 2.f : float(view.mask), float(view.seams), float(view.depth), float(view.wire)},
-            {light, float(s.humus), float(s.contactShadow), float(s.detailContrast)},
-            color(s.soilColor, s.turfMix),
-            {float(s.lowGrowth), float(s.soilExposure), float(s.groundFade), float(s.edgeBreakup)},
-            {float(s.tileSize), float(s.seed % 1021) / 1021.f, float(s.seed % 997) / 997.f,
-             float(patch.surface.line.back().arc)}};
+        bool requested = region && region->receive && view.receive;
+        bool receive = requested && sun.sun && sun.depth && sun.lattice[3] > 0;
+        p.stats.shadowFallback |= requested && !receive;
+        placement.response = {float(m != nullptr),
+                              region && (!view.interaction || !region->interaction) ? 0.f
+                              : m                                                   ? float(m->contact)
+                                                                                    : 1.f,
+                              receive && view.vertexShadow ? 1.f : 0.f, 0};
+        std::copy_n(sun.lattice.begin(), 4, placement.lattice.begin());
+        std::copy_n(sun.lattice.begin() + 4, 4, placement.size.begin());
+        placement.depth = {sun.front, sun.range, sun.direct, receive ? view.vertexShadow ? 2.f : 1.f : 0.f};
+        for (int j = 0; j < actors; ++j) {
+            auto id = view.motion.supports[j];
+            placement.linked[j] = !m || !id || id == i + 1 ? 1.f : 0.f;
+        }
+        if (!front)
+            for (int j = 0; j < actors; ++j)
+                if (placement.linked[j] && view.motion.trail[j][0].radius > 0 && placement.response[1] > 0)
+                    ++p.stats.contacts;
+        Vec profile[] = {color(s.mossColor, s.baseStrength),
+                         color(s.rootColor, s.alphaCutoff),
+                         color(s.midColor, s.edgeThinning),
+                         color(s.tipColor, region ? region->colorVariation : s.tintVariation),
+                         {view.distance ? 2.f : float(view.mask), float(view.seams), float(view.depth),
+                          view.overdraw ? 2.f : float(view.wire)},
+                         {light, float(s.humus), float(s.contactShadow), float(s.detailContrast)},
+                         color(s.soilColor, s.turfMix),
+                         {turf ? float(s.lowGrowth) : 0.f, float(s.soilExposure), float(s.groundFade),
+                          float(s.edgeBreakup)},
+                         {float(s.tileSize), float(s.seed % 1021) / 1021.f, float(s.seed % 997) / 997.f,
+                          float(patch.surface.line.back().arc)},
+                         {float(!patch.meadow.zones.empty()), float(m != nullptr),
+                          region && turf ? float(region->shortGrass) : 0.f, float(carpet)},
+                         color(m ? m->shadow : 0, material ? 1 : 0),
+                         color(m ? m->sun : 0, 0),
+                         placement.lattice,
+                         placement.size,
+                         placement.depth,
+                         color(region ? region->tint : 0, region ? region->strength : 0),
+                         {region ? float(region->softness) : 0.f, 0, 0, 0}};
         SDL_PushGPUVertexUniformData(cmd, 0, &placement, sizeof(placement));
         SDL_PushGPUFragmentUniformData(cmd, 0, profile, sizeof(profile));
-        int lo = int(patch.surface.arcAt(x - hw - 1) / 8), hi = int(patch.surface.arcAt(x + hw + 1) / 8);
+        double pad = m ? 3. : 1.;
+        int lo = int(patch.surface.arcAt(x - hw - pad) / 8), hi = int(patch.surface.arcAt(x + hw + pad) / 8);
+        // The building pass already ended. Its depth was cleared before these draws.
+        const sokrat::GrassVisibility visibility{};
+        bool nearActor = false;
+        for (int j = 0; j < actors; ++j)
+            nearActor |= placement.linked[j] > 0;
+        if (view.economical && m && !nearActor && view.forced < 0)
+            lod = std::max(lod, 2);
         for (auto it = patch.slices.lower_bound(lo); it != patch.slices.end() && it->first <= hi; ++it) {
             auto& slice = it->second;
-            if (y + hh < slice.top || y - hh > slice.bottom || x + hw < slice.left || x - hw > slice.right) {
+            if (!visibility.visible({slice.left, slice.right, slice.top, slice.bottom},
+                                    {x - hw, x + hw, y - hh, y + hh}, view.scale, front ? 0. : .475)) {
                 continue;
+            }
+            auto& r = group.pages.at(it->first);
+            auto& detail = r.detail;
+            int selected = lod;
+            if (p.stream && m && lod < 2 && detail.lod != lod) {
+                selected = 2;
+                if (!front)
+                    p.stats.fallback += slice.pages;
             }
             if (!front) {
                 p.stats.pages += slice.pages;
+                p.stats.levels[selected] += slice.pages;
+                if (selected >= 2)
+                    p.stats.coarse += slice.pages;
             }
-            auto& r = group.pages.at(it->first);
             SDL_GPUBufferBinding vb{r.vertices.get(), 0}, ib{r.indices.get(), 0};
             SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
             SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
@@ -496,13 +729,21 @@ void GrassRenderer::record(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, s
                 ++p.stats.draws;
                 p.stats.triangles += range.count / 3;
             };
-            if (!front && view.base) {
+            if (!front && view.base && (carpet || turf)) {
                 issue(r.base, r.mask.get());
                 p.stats.baseTriangles += r.base.count / 3;
             }
             if (lod < 3) {
-                issue(r.strips[lod][front], group.atlas.get());
-                auto& mesh = slice.strips[lod][front];
+                if (selected == detail.lod) {
+                    if (detail.rows[front].count) {
+                        SDL_GPUBufferBinding dv{detail.vertices.get(), 0}, di{detail.indices.get(), 0};
+                        SDL_BindGPUVertexBuffers(pass, 0, &dv, 1);
+                        SDL_BindGPUIndexBuffer(pass, &di, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+                        issue(detail.rows[front], group.atlas.get());
+                    }
+                } else
+                    issue(r.strips[selected][front], group.atlas.get());
+                auto& mesh = slice.strips[selected][front];
                 p.stats.spans += mesh.spans;
                 p.stats.omitted += mesh.omitted;
                 p.stats.accents += mesh.accents;

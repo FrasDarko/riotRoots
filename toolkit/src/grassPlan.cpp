@@ -54,6 +54,9 @@ bool GrassPlan::draw(prkos::grass::Patch& patch, prkos::grass::Brush brush, floa
         for (int y = 0; y * q < depth; ++y) {
             auto u = at(x * q, (y + 1) * q), v = at((x + 1) * q, y * q);
             int alpha = m.coverage(x, y);
+            if (bed.region && patch.cover.bits(x, y)) {
+                list->AddRectFilled(u, v, IM_COL32(133, 150, 62, 220));
+            }
             if (alpha) {
                 float e = std::min(1.f, m.distance(x, y) / float(patch.style.edgeWidth));
                 auto color = distance ? IM_COL32(22 + int(215 * e), 50 + int(167 * e), 91, alpha)
@@ -70,6 +73,16 @@ bool GrassPlan::draw(prkos::grass::Patch& patch, prkos::grass::Brush brush, floa
         if (seams && x % (8 * m.resolution) == 0) {
             list->AddLine(at(x * q, 0), at(x * q, depth), IM_COL32(255, 156, 56, 255), 2);
         }
+    }
+    if (bed.region) {
+        for (int x = int(start / q); x * q < start + visible; ++x) {
+            double s = x * q;
+            for (double band : {.5, .7})
+                list->AddLine(at(s, patch.depth(s) * band), at(s + q, patch.depth(s + q) * band),
+                              band == .5 ? IM_COL32(248, 246, 211, 235) : IM_COL32(144, 194, 225, 230), 1.5);
+        }
+        for (double s : bed.region->landings)
+            list->AddLine(at(s, 0), at(s, patch.depth(s)), IM_COL32(255, 137, 35, 255), 3);
     }
     for (int y = 0; y * q < depth; ++y) {
         if (grid) {

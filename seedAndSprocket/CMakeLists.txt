@@ -81,6 +81,10 @@ if(BUILD_TESTING)
         PASS_REGULAR_EXPRESSION "unknown option '--no-such-option'")
     # Every example level with characters in it, a few frames, no window. They need a GPU (label gui).
     file(GLOB example_levels "${PROJECT_SOURCE_DIR}/assets/levels/examples/*.json")
+    add_test(NAME seed-and-sprocket.meadow-lab
+             COMMAND seed-and-sprocket --meadow-lab --hidden --demo --no-lamps --frames 45)
+    set_tests_properties(seed-and-sprocket.meadow-lab PROPERTIES LABELS gui
+        PASS_REGULAR_EXPRESSION "Vegetation ready: .* [1-9][0-9]* flowers")
     foreach(level ${example_levels})
         get_filename_component(level_name "${level}" NAME_WE)
         add_test(NAME seed-and-sprocket.play.${level_name}

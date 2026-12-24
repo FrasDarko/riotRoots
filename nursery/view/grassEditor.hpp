@@ -37,6 +37,11 @@ private:
     float zoom = 1;
     double lastBuild = 0;
     int cells = 0, serial = 0;
+    std::optional<prkos::grass::Bed> legacyPreview;
+    float section = 3.45f, sectionStart = 0, sectionEnd = 8.5f;
+    int solo = -1;
+    bool crawler = true;
+    void meadowSettings();
     void refresh();
     void properties(bool ground);
     void sidebar();

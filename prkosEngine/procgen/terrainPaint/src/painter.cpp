@@ -1087,8 +1087,8 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 }
                 const bool worn = traces.any() || fresh > 0;
                 const double relief = matKind == scene::KIND.RECESS ? 0.55
-                                      : kind == scene::KIND.TALUS  ? 0.80
-                                                                   : 1.0;
+                                      : kind == scene::KIND.TALUS   ? 0.80
+                                                                    : 1.0;
                 const double contrast = relief * (F.cavityDepth > 0 ? 0.55 : F.wall ? 0.68 : 1.0);
                 const bool exposedRock = !walk && !base;
                 const double upright = F.wall ? 1 - core::smoothstep(0.35, 0.75, std::abs(ny0)) : 1;

@@ -167,6 +167,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   scenes of its own; `michelson-morley --gpu-report <folder>` writes a performance page of both renderers.
   Its acceptance scenarios run head-less on its own scenes (`michelsonMorley/tests/acceptanceTests.cpp`).
 
+- [Meadow Lab](seedAndSprocket/README.md#nursery--meadow-lab) combines seeded flower groups,
+  low cover and grass across a 30 m walk. Foundry and the game share the baked placement.
 - [Grass Patch](nursery/README.md#grass-patch) profiles and painted surface masks work in Nursery,
   Foundry and the [Grass Lab](seedAndSprocket/README.md#nursery--grass-lab) development levels.
   Staggered crowns fill the planted area and overlap the character's legs in the foreground.
