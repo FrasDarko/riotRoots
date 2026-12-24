@@ -45,9 +45,16 @@ public:
     /// Supply collision before stepping and collect all lamps that reach the extended view.
     void begin(const aether::FrameContext& frame, const Environment& env, paint::PainterlyRenderer& painter,
                const paint::Appearance& look, std::span<const paint::ModelInstance> actors);
-    /// Return a borrowed premultiplied GPU image and offer tagged effect lights to this frame's materials.
-    SDL_GPUTexture* draw(paint::Appearance& look, const aether::FrameProducts& effects,
-                         const aether::Medium& medium, const AdditionalEffects& extra = {});
+    /// Return borrowed layers for this viewport and offer tagged effect lights to the scene materials.
+    paint::AtmosphereLayer draw(paint::Appearance& look, const aether::FrameProducts& effects,
+                                const aether::Medium& medium, const AdditionalEffects& extra = {});
+    /// Display mask selected this frame. Byte count excludes transfer targets and temporary CPU samples.
+    struct {
+        aether::FogEdges mode{};
+        int detailed{}, tiles{};
+        std::size_t bytes{};
+        bool preparing{};
+    } edges;
     aether::TargetPlan plan;
     aether::FrameInputs inputs{};
     AetherGpuFrame last;

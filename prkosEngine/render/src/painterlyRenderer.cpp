@@ -487,7 +487,7 @@ struct PainterlyRenderer::Impl {
             return loadShader(dev, shaders / name, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, 1);
         };
         underlay =
-            canvasPipeline(dev, texelVertex.get(), fragment("underlay.frag.spv", 1).get(), depthFormat, true);
+            canvasPipeline(dev, texelVertex.get(), fragment("underlay.frag.spv", 4).get(), depthFormat, true);
         rockDepth = latticePipeline(
             dev, tileVertex.get(),
             loadShader(dev, shaders / "rockDepth.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 2).get(),
@@ -2092,18 +2092,27 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
         first = false;
     }
     drawBuildings(impl->buildingsSet);
-    auto overlay = [&](SDL_GPUTexture* image, float brightness, bool scaled = false) {
+    auto overlay = [&](SDL_GPUTexture* image, float brightness, const AtmosphereLayer& air = {}) {
         if (!image) {
             return;
         }
         auto* pass = impl->beginPass(cmd, first);
         SDL_BindGPUGraphicsPipeline(pass, impl->underlay.get());
-        SDL_GPUTextureSamplerBinding source{image,
-                                            scaled ? impl->rockSampler.get() : impl->nearestSampler.get()};
-        SDL_BindGPUFragmentSamplers(pass, 0, &source, 1);
-        const std::array<float, 4> lightScale{brightness, scaled ? 1.f / viewport.pixelWidth : 0.f,
-                                              scaled ? 1.f / viewport.pixelHeight : 0.f};
-        SDL_PushGPUFragmentUniformData(cmd, 0, lightScale.data(), sizeof(lightScale));
+        const auto bind = [&](SDL_GPUTexture* imageOrNull, bool linear) {
+            return SDL_GPUTextureSamplerBinding{imageOrNull ? imageOrNull : image,
+                                                linear ? impl->rockSampler.get()
+                                                       : impl->nearestSampler.get()};
+        };
+        const std::array sources{bind(image, bool(air)), bind(air.cover, true), bind(air.pages, false),
+                                 bind(air.foreground, true)};
+        SDL_BindGPUFragmentSamplers(pass, 0, sources.data(), Uint32(sources.size()));
+        const float mode = !air.cover ? 0.f : air.pages ? 3.f : air.sdf ? 2.f : 1.f;
+        const std::array<std::array<float, 4>, 4> params{{{brightness, air ? 1.f / viewport.pixelWidth : 0.f,
+                                                           air ? 1.f / viewport.pixelHeight : 0.f, mode},
+                                                          air.mapping,
+                                                          air.wall,
+                                                          {air.opacity, air.foreground ? 1.f : 0.f, 0, 0}}};
+        SDL_PushGPUFragmentUniformData(cmd, 0, params.data(), sizeof(params));
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
         SDL_EndGPURenderPass(pass);
         first = false;
@@ -2150,7 +2159,7 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
         SDL_EndGPURenderPass(pass);
         first = false;
     }
-    overlay(level.atmosphere, 1, true);
+    overlay(level.atmosphere.image, 1, level.atmosphere);
     overlay(frontFlowers, level.layerLight);
     grass(true);
     impl->submit(cmd, synchronize, start, stats);

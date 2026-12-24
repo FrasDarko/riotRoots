@@ -20,7 +20,7 @@
 ///   seed-and-sprocket --version
 /// @endcode
 #pragma once
-#include "prkos/aether/gpuPlan.hpp"
+#include "prkos/aether/worldMasks.hpp"
 #include "prkos/render/detail.hpp"
 
 #include "prkos/geometry/shapes.hpp"
@@ -108,6 +108,7 @@ struct Options {
     double dayStart = .01; ///< A summer morning around 05:30, sun 3.6 degrees above the horizon.
     std::optional<double> fog;
     prkos::aether::ShadowMethod shadowMethod = prkos::aether::ShadowMethod::Automatic;
+    prkos::aether::FogEdges fogEdges = prkos::aether::FogEdges::Adaptive;
     bool aether = true;
     bool lamps = true; ///< Lanterns hang along the ground and the batter carries one (Lanterns).
     /// Wait for the GPU to finish each frame, so that the frame timings hold its work (a measurement).

@@ -15,6 +15,7 @@ and of the composition, and the plan of the GPU passes are C++ here; the GPU pas
 | `prkos/aether/library.hpp` | `EffectLibrary`: loading, validation, replacement at a frame boundary; `parseEffect` |
 | `prkos/aether/system.hpp` | `EffectSystem`: instances, particles in fixed steps, events, what a frame shows |
 | `prkos/aether/frame.hpp` | the frame's inputs: time, camera, light sources, obstacles and their masks |
+| `prkos/aether/fogEdges.hpp` | `makeFogMask` builds world-aligned cover for the renderer from the same contours as `WorldMasks` |
 | `prkos/aether/medium.hpp` | `Medium`: density and flow on a lattice fixed in the plane |
 | `prkos/aether/flipbook.hpp` | atlas frames over time, cell rectangles, the safe mip |
 | `prkos/aether/transfer.hpp` | `transferLight`: R-HRC on the CPU, and its memory |
@@ -104,6 +105,13 @@ sun or moon sweep supplies direct visibility independently of the method used fo
 `shadowMethods` lists the stable method keys. `selectShadows` chooses a supported method before
 `planGpu` allocates its passes. An explicit unsupported request reports a fallback and keeps all
 sources. New methods need a capability check, a plan and matching renderer passes.
+
+The painter can defer the camera-facing cut until after upsampling. `fogEdgeMap` snaps a padded
+region to the world lattice. `makeFogMask` rasterises spans at two samples per axis and stores
+either dense R8 coverage, a quarter-scale signed distance field or a table of 16 by 16 tiles.
+Uniform tiles hold a constant. Detailed tiles include their neighbours' samples for filtering.
+When the table and padded tiles would exceed the dense representation the mask switches to dense.
+The logical grid is capped at 4096 cells per axis including the scroll margin.
 
 A disc light with `alsoIn3D` can illuminate game surfaces if it is omnidirectional and fits in the
 renderer's light budget. The world lamps enter the optical solve once even with two effect pools.

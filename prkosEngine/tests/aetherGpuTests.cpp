@@ -18,6 +18,7 @@
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -427,6 +428,71 @@ void without(Bench& bench) {
         require(p.colour.a == 0 && p.colour.r == 0, "an empty frame is not transparent");
     }
 }
+/// A display-space mask must never cut Front sprites. The rest of the film, including the two
+/// halves around Inside sprites, stays exactly as it was before adding the foreground.
+void splitOverlay(Bench& bench) {
+    auto* device = bench.device;
+    const auto plan = planTargets({.profile = Profile::Low}, {128, 72}, {0, 0, 16, 9}, .5);
+    const auto [w, h] = plan.composite.map.size;
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+    info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    info.width = Uint32(w);
+    info.height = Uint32(h);
+    info.layer_count_or_depth = info.num_levels = 1;
+    auto release = [device](SDL_GPUTexture* t) { SDL_ReleaseGPUTexture(device, t); };
+    using Texture = std::unique_ptr<SDL_GPUTexture, decltype(release)>;
+    Texture rear(SDL_CreateGPUTexture(device, &info), release),
+        front(SDL_CreateGPUTexture(device, &info), release);
+    require(rear && front, "overlay targets");
+    const auto alpha = [&] {
+        SDL_GPUTransferBufferCreateInfo buffer{};
+        buffer.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+        buffer.size = 8;
+        auto* transfer = SDL_CreateGPUTransferBuffer(device, &buffer);
+        require(transfer, "foreground readback");
+        SDL_GPUTextureTransferInfo to{transfer, 0, 1, 1};
+        SDL_GPUTextureRegion from{front.get(), 0, 0, Uint32(w / 2), Uint32(h / 2), 0, 1, 1, 1};
+        auto* cmd = SDL_AcquireGPUCommandBuffer(device);
+        require(cmd, "foreground command");
+        auto* copy = SDL_BeginGPUCopyPass(cmd);
+        SDL_DownloadFromGPUTexture(copy, &from, &to);
+        SDL_EndGPUCopyPass(copy);
+        require(SDL_SubmitGPUCommandBuffer(cmd) && SDL_WaitForGPUIdle(device), "read foreground");
+        auto* values = static_cast<const Uint16*>(SDL_MapGPUTransferBuffer(device, transfer, false));
+        require(values, "map foreground");
+        const auto value = values[3];
+        SDL_UnmapGPUTransferBuffer(device, transfer);
+        SDL_ReleaseGPUTransferBuffer(device, transfer);
+        return value;
+    };
+    FrameProducts products;
+    SpriteInstance dot;
+    dot.position = {8, 4.5};
+    dot.size = {2, 2};
+    dot.colour = {.4f, .1f, 0, .5f};
+    dot.layer = Layer::Inside;
+    products.sprites.push_back(dot);
+    Medium fog({.atmosphere = .3});
+    ReferenceSettings settings;
+    settings.fog = FogMode::Transfer;
+    const auto baseline = bench.gpu->render(plan, products, {}, &fog, settings);
+    require(baseline.ok, "rear reference");
+    render::AetherGpuOptions options;
+    options.display.target = rear.get();
+    options.display.overlay = true;
+    options.display.foreground = front.get();
+    dot.layer = Layer::Front;
+    products.sprites.push_back(dot);
+    const auto both = bench.gpu->render(plan, products, {}, &fog, settings, options);
+    require(both.ok && relativeL1(both.reference.output, baseline.reference.output, paintDiff) == 0 &&
+                alpha() != 0,
+            "foreground changed or disappeared into the rear");
+    products.sprites.back().position.x = 1000;
+    const auto culled = bench.gpu->render(plan, products, {}, &fog, settings, options);
+    require(culled.ok && alpha() == 0, "stale foreground after culling");
+}
 /// One fixed step of the medium, from the same state, with walls, pushes of every kind and smoke sources:
 /// the GPU's density and flow against Medium::step's. A grid of twice the cells keeps the amount of smoke.
 void medium(Bench& bench) {
@@ -523,6 +589,7 @@ int main(int argc, char** argv) {
             housing(bench);
             frame(bench, argv[2]);
             without(bench);
+            splitOverlay(bench);
             medium(bench);
         } catch (const std::exception& error) {
             std::cerr << error.what() << '\n';

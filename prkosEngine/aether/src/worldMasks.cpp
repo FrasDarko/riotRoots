@@ -40,6 +40,15 @@ void WorldMasks::rasterise() {
             }
         }
     }
+    projectSolids(geometry, map, [&](int y, int left, int right, bool covered) {
+        auto line = solid.cells.begin() + y * w;
+        std::fill(line + left, line + right, covered ? 1.f : 0.f);
+    });
+}
+
+void projectSolids(const WorldGeometry& geometry, const GridMap& map,
+                   const std::function<void(int, int, int, bool)>& write) {
+    const auto [w, h] = map.size;
     if (geometry.rock.empty() && geometry.structures.empty()) {
         return;
     }
@@ -62,16 +71,15 @@ void WorldMasks::rasterise() {
             a = b;
         }
     };
-    auto fill = [&](bool evenOdd, float value) {
+    auto fill = [&](bool evenOdd, bool value) {
         for (int y = first; y < last; ++y) {
             auto& row = rows[std::size_t(y)];
             std::ranges::sort(row, {}, &Crossing::x);
             int winding = 0, left = 0;
             for (const auto& hit : row) {
                 const int right = edge(hit.x, w);
-                if (evenOdd ? (winding % 2 != 0) : winding != 0) {
-                    auto line = solid.cells.begin() + y * w;
-                    std::fill(line + left, line + right, value);
+                if (left < right && (evenOdd ? (winding % 2 != 0) : winding != 0)) {
+                    write(y, left, right, value);
                 }
                 winding += hit.winding;
                 left = right;
@@ -90,17 +98,17 @@ void WorldMasks::rasterise() {
         for (const auto& hole : region->holes) {
             trace(hole);
         }
-        fill(true, 1);
+        fill(true, true);
     }
     for (const auto& cut : geometry.cuts) {
         trace(cut);
     }
-    fill(false, 0);
+    fill(false, false);
     for (const auto& building : geometry.structures) {
         for (const auto& ring : building) {
             trace(ring);
         }
-        fill(false, 1);
+        fill(false, true);
     }
 }
 

@@ -1145,7 +1145,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                 ++end;
             }
             Group group{items[begin].layer, {}, {}};
-            const float cut = items[begin].layer == aether::Layer::Front ? 0.f : 1.f;
+            const float cut = hasFrontMask && items[begin].layer != aether::Layer::Front ? 1.f : 0.f;
             for (const aether::ResolutionGroup kind :
                  {aether::ResolutionGroup::Soft, aether::ResolutionGroup::Sharp}) {
                 std::vector<Draw>& draws = kind == aether::ResolutionGroup::Soft ? group.soft : group.sharp;
@@ -1651,9 +1651,10 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                          SDL_DrawGPUPrimitives(pass, 4, d.count, 0, 0);
                      }
                  };
+                 SDL_GPUTexture* layerTarget = compositeTex;
                  const auto beginOutput = [&](bool clear) {
                      std::array<SDL_GPUColorTargetInfo, 2> t{};
-                     t[0].texture = compositeTex;
+                     t[0].texture = layerTarget;
                      t[1].texture = bloomTex;
                      for (SDL_GPUColorTargetInfo& c : t) {
                          c.load_op = clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
@@ -1697,8 +1698,22 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                          }
                      }
                  };
+                 // The complete film belongs to the rear image. Switch only after its second half.
+                 // Also clear the foreground if all front sprites were culled this frame.
+                 const auto startFront = [&] {
+                     filmUpTo(aether::Layer::Front);
+                     if (display.overlay && display.foreground && layerTarget == compositeTex) {
+                         SDL_EndGPURenderPass(output);
+                         layerTarget = display.foreground;
+                         output = beginOutput(true);
+                     }
+                 };
                  for (const Group& g : groups) {
-                     filmUpTo(g.layer);
+                     if (g.layer == aether::Layer::Front) {
+                         startFront();
+                     } else {
+                         filmUpTo(g.layer);
+                     }
                      for (int part = 0; part < 2; ++part) {
                          const std::vector<Draw>& draws = part == 0 ? g.soft : g.sharp;
                          if (draws.empty()) {
@@ -1726,7 +1741,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                          compositeOnto(output, 0, colour, bloom, map);
                      }
                  }
-                 filmUpTo(aether::Layer::Front);
+                 startFront();
                  SDL_EndGPURenderPass(output);
              },
              layerDraws});

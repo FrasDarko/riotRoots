@@ -167,8 +167,8 @@ private:
     bool previousFx{};
     bool queuedFx{}, reportedFx{}, failedFx{};
     void playEffects();
-    SDL_GPUTexture* drawEffects(const prkos::Camera& view, const prkos::Viewport& viewport,
-                                const prkos::paint::GrassPass* grass);
+    prkos::paint::AtmosphereLayer drawEffects(const prkos::Camera& view, const prkos::Viewport& viewport,
+                                              const prkos::paint::GrassPass* grass);
     std::optional<prkos::paint::VegetationScene> vegetation;
     std::future<prkos::paint::VegetationScene> plantingJob;
     prkos::input::ActionScript crawlerScript;

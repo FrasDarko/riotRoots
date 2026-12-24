@@ -79,6 +79,10 @@ if(BUILD_TESTING)
     add_test(NAME seed-and-sprocket.rejects-unknown-option COMMAND seed-and-sprocket --no-such-option)
     set_tests_properties(seed-and-sprocket.rejects-unknown-option PROPERTIES
         PASS_REGULAR_EXPRESSION "unknown option '--no-such-option'")
+    add_test(NAME seed-and-sprocket.aether-rejects-unknown-edges
+             COMMAND seed-and-sprocket --fog-edges missing)
+    set_tests_properties(seed-and-sprocket.aether-rejects-unknown-edges PROPERTIES
+        PASS_REGULAR_EXPRESSION "fog-edges needs")
     add_test(NAME seed-and-sprocket.aether-rejects-unknown-method
              COMMAND seed-and-sprocket --aether-shadows missing)
     set_tests_properties(seed-and-sprocket.aether-rejects-unknown-method PROPERTIES

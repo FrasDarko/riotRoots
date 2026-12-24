@@ -36,6 +36,10 @@ void environmentAndStress(const std::filesystem::path& root, History& history) {
     quality.quality.thinKeep = .8f;
     quality.quality.sharpness = 12;
     quality.quality.lightLimit = 96;
+    CHECK(preview.quality().edges == fx::FogEdges::Adaptive);
+    quality.quality.edges = fx::FogEdges(-1);
+    CHECK(preview.apply(quality) == Status::Invalid);
+    quality.quality.edges = fx::FogEdges::Sdf;
     CHECK(controls.post(quality) == Status::Pending);
     const auto revision = controls.revision();
     controls.drain(0, [&](auto& cmd) { return preview.apply(cmd); });
@@ -136,6 +140,14 @@ void environmentAndStress(const std::filesystem::path& root, History& history) {
     CHECK(preview.quality() == quality.quality);
     CHECK(preview.apply(controls.make(Field::ResetModule, 0, {}, int(Module::Aether))) == Status::Applied);
     CHECK(!preview.overrides() && preview.quality().step == 3 && preview.fog().density == .2f);
+    quality.quality = governed;
+    quality.quality.edges = fx::FogEdges::Native;
+    CHECK(preview.apply(quality) == Status::Applied);
+    governed.step = 4;
+    governed.outputWidth = 256;
+    preview.defaults(preview.fog(), governed, {-.7, .4});
+    CHECK(preview.quality().edges == fx::FogEdges::Native && preview.quality().step == 4 &&
+          preview.quality().outputWidth == 256);
 }
 int main(int argc, char** argv) {
     CHECK(argc == 2);

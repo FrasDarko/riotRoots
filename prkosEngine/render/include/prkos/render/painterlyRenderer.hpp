@@ -220,6 +220,21 @@ struct BuildingVertex {
     std::array<std::uint8_t, 4> settled{};
     bool operator==(const BuildingVertex&) const = default;
 };
+/// Borrowed premultiplied images. The optional cover is sampled in the final viewport pass,
+/// before adding the foreground. An adaptive cover has a page table, a dense one has none.
+struct AtmosphereLayer {
+    SDL_GPUTexture* image{};
+    SDL_GPUTexture* foreground{};
+    SDL_GPUTexture* cover{};
+    SDL_GPUTexture* pages{};
+    std::array<float, 4> mapping{}; ///< Pixel centre to logical mask cell, scale then offset.
+    std::array<float, 4> wall{};    ///< Optional preview box in viewport pixels.
+    float opacity{};
+    bool sdf{};
+    explicit operator bool() const {
+        return image != nullptr;
+    }
+};
 /// @brief The level a view shows: the rock (the tiles of TerrainLayer::prepare, TerrainLayer::quads, in
 /// order), the daylight inside its caves, and the buildings set into the rock.
 struct Backdrop {
@@ -251,7 +266,7 @@ struct Backdrop {
     /// Low blooms sit in front of actors, with their roots covered by the nearest grass.
     SDL_Texture* beforeFrontGrass = nullptr;
     /// Premultiplied Aether image at its own resolution, in front of actors and behind near plants.
-    SDL_GPUTexture* atmosphere = nullptr;
+    AtmosphereLayer atmosphere{};
     float layerLight = 1;
     const GrassPass* grass = nullptr; ///< Optional direct draws on both sides of the characters.
 };

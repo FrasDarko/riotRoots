@@ -7,6 +7,7 @@
 // say nothing about the GPU's shaders, which are not compiled here.
 #include "prkos/aether/composite.hpp"
 #include "prkos/aether/flipbook.hpp"
+#include "prkos/aether/fogEdges.hpp"
 #include "prkos/aether/gpuPlan.hpp"
 #include "prkos/aether/library.hpp"
 #include "prkos/aether/plane.hpp"
@@ -16,7 +17,6 @@
 #include "prkos/aether/retire.hpp"
 #include "prkos/aether/system.hpp"
 #include "prkos/aether/transfer.hpp"
-#include "prkos/aether/worldMasks.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -714,6 +714,82 @@ void streams() {
 
 /// The GPU's plan lists the passes the plan needs, frees nothing it borrowed and shares memory only
 /// between resources whose uses do not overlap.
+void fogEdges() {
+    const GridSize window{512, 288};
+    const PlaneRect view{0, 0, 16, 9};
+    const auto map = fogEdgeMap(view, window);
+    require(coversView(map, view, window) && coversView(map, {.3, .3, 16.3, 9.3}, window) &&
+                !coversView(map, {10, 0, 26, 9}, window) && !coversView(map, view, {1280, 720}),
+            "reuse scroll margin, invalidate on jumps and zoom");
+    require(canSampleFogMask(map, {.5, .5, 15, 8}) && !canSampleFogMask(map, {12, 0, 28, 9}),
+            "keep projecting a previous mask only within its guard during zoom");
+    require(!fogEdgeMap(view, {}).valid() && makeFogMask({}, map, FogEdges::Low).pixels.cells.empty(),
+            "empty views and low mode need no cover");
+    const auto large = fogEdgeMap(view, {7680, 4320});
+    require(large.size.width <= 4096 && large.size.height <= 4096 && coversView(large, view, {7680, 4320}),
+            "large displays keep their whole view in a bounded mask");
+    const auto blank = makeFogMask({}, map, FogEdges::Adaptive);
+    require(blank.detailed == 0 && blank.pages.at(0, 0)[3] == 0, "empty air uses no detailed pages");
+    std::vector<std::shared_ptr<const prkos::SolidRegion>> terrain{
+        std::make_shared<const prkos::SolidRegion>(prkos::solidRegion(
+            {{-5, 2}, {20, 3.8}, {20, 12}, {-5, 12}}, {{{12, 4}, {14, 4}, {14, 6}, {12, 6}}}))};
+    std::vector<prkos::Ring> cuts{{{4, 2}, {10, 2}, {10, 8}, {4, 8}}};
+    std::vector<std::vector<prkos::Ring>> structures{
+        {{{4, 2}, {10, 2}, {10, 8}, {4, 8}}, {{4.3, 2.3}, {4.3, 7.7}, {9.7, 7.7}, {9.7, 2.3}}},
+        {{{8, 4}, {8.03125, 4}, {8.03125, 7}, {8, 7}}}};
+    const WorldGeometry world{terrain, cuts, structures};
+    const GridMap closeUp{{3.9, 4, 4.1, 4.2}, {16, 16}};
+    const auto busy = makeFogMask(world, closeUp, FogEdges::Adaptive);
+    require(busy.mode == FogEdges::Native && busy.pages.cells.empty() &&
+                busy.pixels.cells == makeFogMask(world, closeUp, FogEdges::Native).pixels.cells,
+            "a fully detailed view should use the cheaper dense format");
+    const auto dense = makeFogMask(world, map, FogEdges::Native);
+    const auto tiled = makeFogMask(world, map, FogEdges::Adaptive);
+    const auto sdf = makeFogMask(world, map, FogEdges::Sdf);
+    require(tiled.mode == FogEdges::Adaptive && tiled.detailed > 0 &&
+                tiled.pixels.size.cells() + tiled.pages.size.cells() * 4 < dense.pixels.size.cells() / 2,
+            "allocate high resolution only near contours");
+    require(sdf.pixels.size.cells() * 16 == dense.pixels.size.cells(), "quarter resolution distance field");
+    const auto at = [&](const FogMask& mask, double x, double y) {
+        const auto p = map.toUv({x, y});
+        return mask.pixels.at(int(p.x * mask.pixels.size.width), int(p.y * mask.pixels.size.height));
+    };
+    for (const auto* mask : {&dense, &sdf}) {
+        require(at(*mask, 2, 5) == 255 && at(*mask, 13, 5) == 0 && at(*mask, 5, 5) == 0 &&
+                    at(*mask, 4.15, 5) > 127,
+                "filled rock, hole, building cut and wall");
+    }
+    require(at(dense, 8.015625, 5) == 255 && at(dense, 7.98, 5) == 0, "one pixel wall");
+    bool partial = false;
+    for (int y = 0; y < tiled.pages.size.height; ++y) {
+        for (int x = 0; x < tiled.pages.size.width; ++x) {
+            const auto page = tiled.pages.at(x, y);
+            for (int j = -1; j <= 16; ++j) {
+                for (int i = -1; i <= 16; ++i) {
+                    const auto value =
+                        page[2] ? tiled.pixels.at(18 * page[0] + 1 + i, 18 * page[1] + 1 + j) : page[3];
+                    partial |= value > 0 && value < 255;
+                    require(value == dense.pixels.clampedAt(16 * x + i, 16 * y + j),
+                            "page or bilinear guard differs");
+                }
+            }
+        }
+    }
+    require(partial, "diagonal edges have fractional coverage");
+    WorldQuality q{};
+    FrameContext frame{};
+    frame.output = window;
+    const auto plan = worldTargets(frame, q);
+    for (const auto& choice : fogEdgeModes) {
+        q.edges = choice.mode;
+        const auto test = worldTargets(frame, q);
+        require(test.light.map.size == plan.light.map.size &&
+                    test.composite.map.size == plan.composite.map.size &&
+                    test.density.map.size == plan.density.map.size,
+                "edge quality must not resize the optical solve");
+    }
+}
+
 void worldMasks() {
     const auto plan = planTargets({.profile = Profile::Low}, {320, 180}, {0, 0, 16, 9}, 1);
     auto rock = std::make_shared<const prkos::SolidRegion>(
@@ -818,6 +894,7 @@ int main(int argc, char** argv) {
                                                   {"housing", housing},
                                                   {"random", streams},
                                                   {"worldMasks", worldMasks},
+                                                  {"fogEdges", fogEdges},
                                                   {"gpuPlan", gpuPlan}};
     try {
         const auto rule = rules.find(argc > 1 ? argv[1] : "");
