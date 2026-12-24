@@ -15,17 +15,7 @@ int main(int argc, char** argv) {
             std::fputs(seedAndSprocket::usage().c_str(), stdout);
             return 0;
         }
-        for (;;) {
-            seedAndSprocket::Game game(options);
-            int result = game.run();
-            if (result != 4) {
-                return result;
-            }
-            options.level.clear();
-            options.fullGrass = !options.fullGrass;
-            options.grassMode.clear();
-            options.focus.reset();
-        }
+        return seedAndSprocket::Game::run(options);
     } catch (const std::invalid_argument& error) {
         std::fprintf(stderr, "seed-and-sprocket: %s\n\n%s", error.what(), seedAndSprocket::usage().c_str());
         return 2;

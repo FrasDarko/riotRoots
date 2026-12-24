@@ -14,8 +14,8 @@ Preview::Preview(const std::filesystem::path& root, int particles)
     library.stageFolder(root / "effects");
     library.commit();
     ids = library.ids();
-    system.setQuality({.mediumDensity = {96, 54}, .mediumVelocity = {48, 27}});
     system.observer = this;
+    setFog({});
     wall.hidesMedium = true;
     wall.halfSize = {.45, 1.15};
 }
@@ -28,8 +28,138 @@ Item* Preview::find(Handle h) {
 bool Preview::any() const {
     return std::ranges::any_of(items, [](auto& item) { return bool(item.handle); });
 }
+void Preview::setFog(const Fog& settings) {
+    fogSettings = settings;
+    auto config = medium().settings();
+    config.atmosphere = settings.density;
+    config.atmosphereGradient = settings.gradient;
+    config.atmosphereReferenceY = settings.referenceY;
+    system.medium().configure(config);
+}
+void Preview::copyEnvironment(const Preview& source) {
+    setFog(source.fog());
+    setQuality(source.quality());
+    lights = source.lights;
+    obstacle = source.obstacle;
+    wall = source.wall;
+}
+bool Preview::setQuality(const PreviewQuality& value) {
+    if (!(value.profile >= 0 && value.profile <= int(fx::Profile::Ultra) && value.step >= 0 &&
+          value.step < fx::qualitySteps && value.lightLimit >= 64 && value.lightLimit <= 512 &&
+          value.outputWidth >= 128 && value.outputWidth <= 768 && value.memoryMiB >= 8 &&
+          value.memoryMiB <= 256 && value.coverage >= 0 && value.coverage <= 1 && value.thinKeep >= 0 &&
+          value.thinKeep <= 1 && value.sharpness >= 0 && value.sharpness <= 32 && value.sigmaPlane >= 0 &&
+          value.sigmaPlane <= 10 && value.scatter >= 0 && value.scatter <= 10)) {
+        return false;
+    }
+    tuning = value;
+    maskMap = {};
+    return true;
+}
+fx::ReferenceSettings Preview::lighting() const {
+    fx::ReferenceSettings settings{};
+    const auto& c = fog().colour;
+    settings.look.ambient = {c[0], c[1], c[2]};
+    settings.look.scatterGain = tuning.scatter;
+    settings.look.sigmaPlane = tuning.sigmaPlane;
+    settings.thinKeep = tuning.thinKeep;
+    settings.edges.sharpness = tuning.sharpness;
+    return settings;
+}
+fx::Obstacles Preview::blockers() const {
+    fx::Obstacles masks{};
+    if (maskMap.valid()) {
+        masks.light = {maskMap, coverage.cells};
+    }
+    masks.validFrame = frameId;
+    return masks;
+}
+void Preview::prepareMask(std::optional<prkos::collision::SolidQuery> solid) {
+    const bool terrain = tuning.level && solid.has_value();
+    if (!plan.transferOn || !tuning.shadows || !tuning.coverage || (!terrain && !obstacle) || !hasFog() ||
+        solo) {
+        maskMap = {};
+        return;
+    }
+    // Aether reduces this finer mask with thinKeep. Reuse it until the lattice, level or wall changes.
+    const auto& map = plan.light.map;
+    const fx::GridSize size{2 * map.size.width, 2 * map.size.height};
+    if (maskMap.area == map.area && maskMap.size == size && terrain == maskedLevel) {
+        return;
+    }
+    maskedLevel = terrain;
+    maskMap = {map.area, size};
+    coverage.reset(size);
+    for (int y = 0; y < size.height; ++y) {
+        for (int x = 0; x < size.width; ++x) {
+            const auto p = maskMap.cellCentre(x, y);
+            if ((obstacle && std::abs(p.x - wall.centre.x) <= wall.halfSize.x &&
+                 std::abs(p.y - wall.centre.y) <= wall.halfSize.y) ||
+                (terrain && (*solid)(p.x, p.y))) {
+                coverage.at(x, y) = tuning.coverage;
+            }
+        }
+    }
+}
+bool Preview::hasFog() const {
+    return fog().density > 0 || fog().gradient != 0 || (fog().smoke > 0 && medium().hasSmoke());
+}
+StressPlan Preview::planStress(std::span<const int> copies) const {
+    if (copies.size() != ids.size()) {
+        return {};
+    }
+    int count = 0;
+    std::int64_t particles = 0;
+    for (size_t j = 0; j < copies.size(); ++j) {
+        const int n = copies[j];
+        if (!n) {
+            continue;
+        }
+        auto def = definition(int(j));
+        if (n < 0 || n > maxInstances - count || !def || def->parameters.size() > 32) {
+            return {};
+        }
+        count += n;
+        // Light-only assets have the schema's default particle cap but cannot emit particles.
+        if (!def->emitters.empty()) {
+            if (def->cost.maxParticles <= 0) {
+                return {};
+            }
+            particles += std::int64_t(n) * def->cost.maxParticles;
+        }
+    }
+    if (!count) {
+        return {};
+    }
+    return {count, std::min(maxInstances / count, particles ? int(capacity / particles) : maxInstances)};
+}
+Status Preview::startStage(std::span<const int> copies, int groups, prkos::WorldPoint origin) {
+    if (groups <= 0 || groups > planStress(copies).groups) {
+        return Status::Capacity;
+    }
+    const bool keepWall = obstacle;
+    clear();
+    obstacle = keepWall;
+    Command cmd{};
+    cmd.field = Field::Spawn;
+    cmd.position = origin;
+    for (int group = 0; group < groups; ++group) {
+        for (size_t j = 0; j < copies.size(); ++j) {
+            cmd.index = int(j);
+            for (int i = 0; i < copies[j]; ++i) {
+                if (auto status = apply(cmd); status != Status::Applied) {
+                    clear();
+                    return status;
+                }
+                ++cmd.seed;
+            }
+        }
+    }
+    return Status::Applied;
+}
 int Preview::overrides() const {
-    int n = int(bool(solo));
+    int n = int(bool(solo)) + int(fog() != Fog{}) + int(tuning != PreviewQuality{});
+    n += int(std::ranges::count_if(lights, [](auto& light) { return light.has_value(); }));
     for (auto& i : items) {
         if (i.handle) {
             n += int(std::ranges::count_if(i.edits, [](auto& e) { return bool(e); }));
@@ -74,6 +204,7 @@ int Preview::allocate(fx::Emission& b) {
     return offered.births;
 }
 void Preview::completed(const fx::Emission& b) {
+    granted += unsigned(b.granted);
     Decision d{frameId, b.tick,      b.request, revision, b.handle,   b.emitter, b.priority,
                limit,   b.requested, b.granted, b.born,   b.capacity, session,   allocation};
     output->events.push(d);
@@ -160,6 +291,9 @@ Status Preview::apply(const Command& c) {
         return Status::Applied;
     }
     if (c.field == F::ResetAll || (c.field == F::ResetModule && c.index == int(Module::Aether))) {
+        setFog({});
+        setQuality({});
+        lights = {};
         solo = {};
         for (auto& i : items) {
             if (i.handle) {
@@ -169,7 +303,41 @@ Status Preview::apply(const Command& c) {
         }
         return Status::Applied;
     }
+    const auto validColour = [](const auto& colour) {
+        return std::ranges::all_of(colour, [](float v) { return v >= 0 && v <= 1; });
+    };
+    if (c.field == F::Quality) {
+        return setQuality(c.quality) ? Status::Applied : Status::Invalid;
+    }
+    if (c.field == F::Fog) {
+        const auto& f = c.fog;
+        if (!(f.density >= 0 && f.density <= 3 && f.gradient >= -1 && f.gradient <= 1 && f.smoke >= 0 &&
+              f.smoke <= 3 && std::isfinite(f.referenceY) && validColour(f.colour))) {
+            return Status::Invalid;
+        }
+        setFog(f);
+        return Status::Applied;
+    }
+    if (c.field == F::Light || c.field == F::RemoveLight) {
+        if (c.index < 0 || c.index >= maxLights) {
+            return Status::Invalid;
+        }
+        auto& slot = lights[size_t(c.index)];
+        if (c.field == F::RemoveLight) {
+            slot.reset();
+            return Status::Applied;
+        }
+        const auto& l = c.light;
+        if (!(l.reachM >= .1f && l.reachM <= 20 && l.strength >= 0 && l.strength <= 10 && l.radiusM >= .01f &&
+              l.radiusM <= 1 && std::isfinite(l.position.x) && std::isfinite(l.position.y) &&
+              validColour(l.colour))) {
+            return Status::Invalid;
+        }
+        slot = l;
+        return Status::Applied;
+    }
     if (c.field == F::Obstacle) {
+        maskMap = {};
         obstacle = !obstacle;
         wall.centre = c.position;
         return Status::Applied;
@@ -241,8 +409,9 @@ Status Preview::apply(const Command& c) {
     return Status::Applied;
 }
 const fx::FrameProducts& Preview::advance(const fx::FrameContext& context, int allowance, History& history,
-                                          Id config) {
+                                          Id config, std::optional<prkos::collision::SolidQuery> solid) {
     output = &history;
+    granted = 0;
     frameId = context.frame;
     revision = config;
     limit = allowance;
@@ -256,12 +425,39 @@ const fx::FrameProducts& Preview::advance(const fx::FrameContext& context, int a
         }
     }
     fx::FrameInputs inputs{};
+    std::array<fx::LightSource, maxLights> sources{};
+    size_t count = 0;
+    for (size_t j = 0; j < lights.size(); ++j) {
+        if (lights[j] && lights[j]->strength > 0) {
+            const auto& l = *lights[j];
+            sources[count++] = {.id = j + 1,
+                                .position = l.position,
+                                .radius = l.radiusM,
+                                .colour = {l.colour[0], l.colour[1], l.colour[2]},
+                                .intensity = l.strength};
+        }
+    }
+    inputs.sources = std::span(sources).first(count);
     if (obstacle) {
         inputs.obstacles.shapes = {&wall, 1};
         inputs.obstacles.validFrame = context.frame;
     }
-    const auto& products = system.beginFrame(context, inputs);
+    const auto view = fx::visibleRect(context.current);
+    auto frame = context;
+    // Keep the margin and output bounded while flying close to the play plane.
+    frame.marginM = std::min(context.marginM, view.width() * .25);
+    const double scale =
+        double(tuning.outputWidth) / std::max({1, context.output.width, context.output.height});
+    const fx::GridSize outputSize{std::max(1, int(std::lround(context.output.width * scale))),
+                                  std::max(1, int(std::lround(context.output.height * scale)))};
+    plan = fx::planTargets({.profile = fx::Profile(tuning.profile),
+                            .memoryBytes = std::uint64_t(tuning.memoryMiB) << 20,
+                            .transferLimit = {tuning.lightLimit, tuning.lightLimit}},
+                           outputSize, view, frame.marginM, tuning.step);
+    system.setQuality(plan.simulation);
+    const auto& products = system.beginFrame(frame, inputs);
     output = nullptr;
+    prepareMask(solid);
     stats = system.telemetry();
     updates = system.updates;
     peak = std::max(stats.particles, peak);
@@ -289,6 +485,7 @@ void Preview::clear() {
     selected = solo = {};
     stats = {};
     obstacle = false;
+    maskMap = {};
     peak = updates = 0;
 }
 } // namespace atlas

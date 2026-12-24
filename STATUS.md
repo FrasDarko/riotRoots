@@ -5,7 +5,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
 ## Works
 
 - The [ATLAS console](atlas/README.md) in the optional `atlas` preset adds SOKRAT inspection,
-  a CPU Aether preview with budget and capacity tracing, frame history, recording and stress tests.
+  level loading, Aether fog, lights, shadow and quality controls, budget and capacity tracing,
+  auto-scaling frame history, recording and simultaneous multi-effect stress tests.
   The [build monitor](tools/atlas/README.md) is read-only and local by default.
 
 - The workspace builds as six products — Prkos Engine, Foundry, Seed & Sprocket, Puppetworks,
@@ -195,7 +196,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - Vegetation is decorative. Crawler activation and persistent plant interactions are still missing.
 
 - Gameplay levels and characters do not yet create Aether effects. The in-game ATLAS sandbox
-  uses the CPU simulation and SDL composition. MichelsonMorley owns full HDR lighting. GPU
+  uses CPU simulation, GPU light transfer and SDL composition. MichelsonMorley owns full HDR display. GPU
   particles, per-pass GPU attribution and physical residency counters remain unavailable.
 - Gameplay beyond batting: no enemies, pickups, progression, sound or scores. Levels have no spawn
   points yet.

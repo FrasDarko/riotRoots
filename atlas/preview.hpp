@@ -7,7 +7,9 @@
 /// @endcode
 #pragma once
 #include "atlas/core.hpp"
+#include "prkos/aether/reference.hpp"
 #include "prkos/aether/system.hpp"
+#include "prkos/collision/solidQuery.hpp"
 #include "prkos/sokrat/emission.hpp"
 #include <filesystem>
 namespace atlas {
@@ -26,6 +28,10 @@ struct Item {
     Decision latest{};
     double left{}, top{}, right{}, bottom{};
 };
+/// A stage repeats the whole mix, preserving every effect's share of the load.
+struct StressPlan {
+    int instances{}, groups{};
+};
 class Preview final : private fx::EmissionObserver {
     fx::EffectLibrary library;
     fx::EffectSystem system;
@@ -39,15 +45,35 @@ class Preview final : private fx::EmissionObserver {
     void completed(const fx::Emission& batch) override;
     void reapply(Item& item);
     void restart(Item& item);
+    void setFog(const Fog& settings);
+    Fog fogSettings{};
+    PreviewQuality tuning{};
+    bool setQuality(const PreviewQuality& value);
+    fx::TargetPlan plan;
+    fx::Grid<float> coverage;
+    fx::GridMap maskMap;
+    bool maskedLevel{};
+    void prepareMask(std::optional<prkos::collision::SolidQuery> solid);
 
 public:
     static constexpr int maxInstances = 24;
+    static constexpr int maxLights = 4;
+    const fx::TargetPlan& targets() const {
+        return plan;
+    }
+    fx::ReferenceSettings lighting() const;
+    fx::Obstacles blockers() const;
+    const PreviewQuality& quality() const {
+        return tuning;
+    }
+    std::array<std::optional<PointLight>, maxLights> lights{};
     explicit Preview(const std::filesystem::path& root, int particles = 2048);
     Id session{};
     std::vector<std::string> ids;
     std::array<Item, maxInstances> items{};
     Handle selected{}, solo{};
     int capacity{}, peak{}, updates{}, segments{}, removed{};
+    unsigned granted{}; ///< SOKRAT grants before Aether's profile thins decorative particles.
     bool obstacle{};
     fx::ObstacleShape wall;
     fx::SimulationTelemetry stats;
@@ -59,14 +85,25 @@ public:
         return find(selected);
     }
     bool any() const;
+    const Fog& fog() const {
+        return fogSettings;
+    }
+    /// The medium is also visible without emitters.
+    bool hasFog() const;
+    /// Keep the preview environment fixed during an isolated stress run.
+    void copyEnvironment(const Preview& source);
     int overrides() const;
     /// JSON Patch guarded by effect ID and parameter names. No asset writes.
     std::string parameterPatch(Handle instance);
     void pick(prkos::WorldPoint point);
     Status apply(const Command& cmd);
+    /// One count per definition in ids order. Zero groups means the mix cannot run safely.
+    StressPlan planStress(std::span<const int> copies) const;
+    /// Start every member before the next fixed tick. Only used on the isolated stress pool.
+    Status startStage(std::span<const int> copies, int groups, prkos::WorldPoint origin);
     Status reload(std::string_view text, std::string_view name);
     const fx::FrameProducts& advance(const fx::FrameContext& context, int allowance, History& history,
-                                     Id config = 1);
+                                     Id config = 1, std::optional<prkos::collision::SolidQuery> solid = {});
     const fx::Medium& medium() const {
         return system.medium();
     }

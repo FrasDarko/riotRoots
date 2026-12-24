@@ -42,13 +42,15 @@ bool Input::capture(const SDL_Event& event, bool keyboard, bool mouse) {
 Runtime::State::State(Runtime& runtime)
     : window(runtime.window), renderer(runtime.renderer), assets(runtime.assets), target(runtime.target),
       controls(runtime.epoch), recorder("atlas-captures") {
+    const auto name = runtime.level.generic_u8string();
+    level.current.assign(name.begin(), name.end());
 #ifdef PRKOS_ATLAS_DEEP
     gpu = static_cast<GpuFeed*>(SDL_GetPointerProperty(SDL_GetGlobalProperties(), gpuProperty, nullptr));
 #endif
 }
 Runtime::Runtime(SDL_Window* w, SDL_Renderer* r, const std::filesystem::path& root, double ms,
-                 std::string_view startup)
-    : window(w), renderer(r), assets(root), target(ms) {
+                 std::string_view startup, const std::filesystem::path& currentLevel)
+    : window(w), renderer(r), assets(root), level(currentLevel), target(ms) {
     static Id serial = 0;
     epoch = ++serial;
     if (!startup.empty()) {
@@ -76,6 +78,7 @@ void Runtime::State::updateTitle(bool recording) {
 }
 void Runtime::State::open(bool yes) {
     left = right = bottom = yes;
+    placement = Placement::None;
     hud = false;
     if (yes && !context) {
         memory.start();
@@ -98,6 +101,8 @@ void Runtime::wake(std::string_view startup) {
     }
 #endif
     if (startup == "stress") {
+        // The fixed-frame command-line run starts after compilation of the GPU pipelines.
+        state->prepareLighting(true);
         state->requestStress = true;
     }
     if (startup == "scenario") {
@@ -114,10 +119,23 @@ bool Runtime::active() const {
 bool Runtime::panels() const {
     return state && state->visible();
 }
+const std::filesystem::path& Runtime::levelRequest() const {
+    static const std::filesystem::path none;
+    return state ? state->level.request : none;
+}
+void Runtime::levelFailed(const char* problem) {
+    if (state) {
+        state->level.request.clear();
+        state->level.error = problem;
+    }
+}
 bool Runtime::event(const SDL_Event& e) {
     if (e.type == SDL_EVENT_KEY_DOWN && (e.key.key == SDLK_F8 || e.key.key == SDLK_F12)) {
         if (!e.key.repeat) {
             if (e.key.key == SDLK_F8) {
+                if (state && state->level.shown) {
+                    return true;
+                }
                 if (panels()) {
                     state->open(false);
                 } else {
@@ -131,17 +149,34 @@ bool Runtime::event(const SDL_Event& e) {
     }
     bool keyboard = false, mouse = false;
     if (state && state->context && (panels() || state->hud || state->indicator())) {
+        if (panels() && e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_O && (e.key.mod & SDL_KMOD_CTRL)) {
+            if (!e.key.repeat && !state->level.shown && !state->stress.saved) {
+                state->level.open = true;
+            }
+            return true;
+        }
         state->context->process(e);
+        if (state->placement != State::Placement::None && e.type == SDL_EVENT_KEY_DOWN &&
+            e.key.key == SDLK_ESCAPE) {
+            state->placement = State::Placement::None;
+            return true;
+        }
         auto& io = ImGui::GetIO();
-        keyboard = io.WantCaptureKeyboard;
-        mouse = io.WantCaptureMouse;
+        keyboard = io.WantCaptureKeyboard || state->level.shown;
+        mouse = io.WantCaptureMouse || state->level.shown;
         if (panels() && !mouse && e.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
             e.button.button == SDL_BUTTON_LEFT) {
             auto& view = state->snapshot;
             if (view.viewport.windowWidth > 0) {
-                state->click =
+                const auto point =
                     view.camera.unproject(view.viewport.toPixels(e.button.x, e.button.y), view.viewport);
-                state->worldClick = true;
+                if (state->placement == State::Placement::Emitter) {
+                    // Queue every press, even when several arrive between two simulation frames.
+                    state->spawn(point);
+                } else {
+                    state->click = point;
+                    state->worldClick = true;
+                }
             }
             mouse = true;
         }
@@ -158,7 +193,7 @@ Status Runtime::State::apply(const Command& cmd) {
             if (cmd.field == F::Stress) {
                 return Status::Applied;
             }
-        } else if (cmd.field != F::Spawn && cmd.field != F::Mark && cmd.field != F::Export) {
+        } else if (cmd.field != F::Mark && cmd.field != F::Export) {
             return Status::Busy;
         }
     }
@@ -185,6 +220,9 @@ Status Runtime::State::apply(const Command& cmd) {
         if (effects &&
             (cmd.field == F::ResetAll || (cmd.field == F::ResetModule && cmd.index == int(Module::Aether)) ||
              cmd.target.instance)) {
+            if (!cmd.target.instance) {
+                placement = Placement::None;
+            }
             return effects->apply(cmd);
         }
         break;
@@ -277,31 +315,32 @@ void Runtime::begin(Id n, Id tick, double elapsed) {
         s.send(F::Stress);
         s.requestStress = false;
     }
-    if (s.stress.saved) {
-        s.advanceStress();
-    }
     if (s.scenario && s.snapshotNs) {
         s.exercise(tick);
     }
     if (s.worldClick) {
-        if (s.placing && !s.stress.saved) {
-            s.spawn(s.click);
-            s.placing = false;
-        } else if (s.armWall) {
+        if (s.placement == State::Placement::Light && s.effects) {
+            auto light = s.effects->lights[size_t(s.lightSlot)].value_or(PointLight{});
+            light.position = s.click;
+            s.setLight(s.lightSlot, light);
+        } else if (s.placement == State::Placement::Wall) {
             auto cmd = s.controls.make(F::Obstacle);
             cmd.position = s.click;
             s.controls.post(cmd);
-            s.armWall = false;
         } else if (s.inspectWorld) {
             s.pickModel();
         } else if (s.effects) {
             s.effects->pick(s.click);
             s.right = true;
         }
+        s.placement = State::Placement::None;
         s.worldClick = false;
     }
     const auto previousAck = s.controls.responses.count ? s.controls.responses.last().seq : 0;
     s.controls.drain(tick, [&](const Command& cmd) { return s.apply(cmd); });
+    if (s.stress.saved) {
+        s.advanceStress();
+    }
     if (s.shutdown || (!s.visible() && !s.hud && !s.indicator() && !s.recorder.armed && !s.recorder.busy())) {
         state.reset();
         return;
@@ -358,7 +397,23 @@ void Runtime::simulationDone() {
     }
     s.frame.simulation = double(SDL_GetTicksNS() - s.beginNs) * 1e-6 - s.frame.commands;
 }
-void Runtime::draw(const Scene& scene) {
+void Runtime::addLights(std::vector<paint::Lamp>& lamps) const {
+    if (!state || !state->effects) {
+        return;
+    }
+    static_assert(Preview::maxLights == paint::maxLamps);
+    std::array<paint::Lamp, paint::maxLamps> added{};
+    size_t count = 0;
+    for (const auto& light : state->effects->lights) {
+        if (light && light->strength > 0) {
+            added[count++] = {light->position, light->reachM, light->strength, light->colour};
+        }
+    }
+    if (count) {
+        lamps.insert(lamps.begin(), added.begin(), added.begin() + std::ptrdiff_t(count));
+    }
+}
+void Runtime::draw(const Scene& scene, std::optional<prkos::collision::SolidQuery> solid) {
     auto& s = *state;
     auto now = SDL_GetTicksNS();
     auto& f = s.frame;
@@ -367,8 +422,9 @@ void Runtime::draw(const Scene& scene) {
     f.prepare = scene.terrain.prepareMs;
     f.render = scene.draw.frameMs;
     f.hidden = unsigned(scene.draw.occlusion.hidden);
-    if (s.effects && (s.previewing() || s.effects->stats.instances || s.effects->obstacle)) {
-        s.compose(scene);
+    if (s.effects && (s.previewing() || s.effects->stats.instances || s.effects->obstacle ||
+                      s.effects->hasFog() || s.effects->overrides())) {
+        s.compose(scene, solid);
         now = SDL_GetTicksNS();
     }
     if (s.visible()) {

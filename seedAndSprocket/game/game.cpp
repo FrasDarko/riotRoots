@@ -3,6 +3,7 @@
 #include "play/playState.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -131,14 +132,75 @@ std::future<prkos::paint::VegetationScene> Game::preparePlants(const Options& re
         return scene;
     });
 }
-Game::Game(const Options& requested)
-    : options(requested), window({.title = "Seed & Sprocket",
-                                  .width = requested.width,
-                                  .height = requested.height,
-                                  .hidden = requested.hidden}),
-      graphics(window.handle()),
+int Game::run(Options launch) {
+    prkos::platform::VideoSession video;
+    prkos::platform::Window display({.title = "Seed & Sprocket",
+                                     .width = launch.width,
+                                     .height = launch.height,
+                                     .hidden = launch.hidden});
+    prkos::platform::GraphicsDevice device(display.handle());
+    std::unique_ptr<World> prepared;
+    for (;;) {
+        Game game(launch, display, device, std::move(prepared));
+        const int result = game.runWorld();
+#ifdef PRKOS_ATLAS
+        if (game.nextWorld) {
+            prepared = std::move(game.nextWorld);
+            launch.level = game.loadingLevel;
+            // Lab scripts, spawn points and camera routes refer to the old level.
+            launch.grassLab = launch.fullGrass = launch.meadowLab = launch.meadowCross = false;
+            launch.sweep = false;
+            launch.grassTest.clear();
+            launch.grassMode.clear();
+            launch.route.clear();
+            launch.focus.reset();
+            launch.spawn.reset();
+            launch.crawlerSpawn.reset();
+            launch.atlasMode = "panels";
+            continue;
+        }
+#endif
+        if (result != 4) {
+            return result;
+        }
+        launch.level.clear();
+        launch.fullGrass = !launch.fullGrass;
+        launch.grassMode.clear();
+        launch.focus.reset();
+    }
+}
+
+#ifdef PRKOS_ATLAS
+void Game::pollLevel() {
+    const auto& request = diagnostics.levelRequest();
+    try {
+        if (!generation.valid()) {
+            if (!request.empty()) {
+                loadingLevel = request;
+                generation = std::async(std::launch::async,
+                                        [path = request] { return std::make_unique<World>(path); });
+            }
+        } else if (generation.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            // F12 can withdraw the request while the worker is still generating terrain.
+            auto ready = generation.get();
+            if (request == loadingLevel) {
+                nextWorld = std::move(ready);
+            }
+        }
+    } catch (const std::exception& error) {
+        if (request == loadingLevel) {
+            diagnostics.levelFailed(error.what());
+        }
+    }
+}
+#endif
+
+Game::Game(const Options& requested, prkos::platform::Window& display,
+           prkos::platform::GraphicsDevice& device, std::unique_ptr<World> prepared)
+    : options(requested), window(display), graphics(device),
       painter(requireGpu(graphics), graphics.renderer(), prkos::platform::assetRoot()),
-      terrainLayer(requireGpu(graphics), prkos::platform::assetRoot()), world(levelToLoad(requested)),
+      terrainLayer(requireGpu(graphics), prkos::platform::assetRoot()),
+      world(prepared ? std::move(*prepared) : World(levelToLoad(requested))),
       levelArena(world.ground(), world.bounds(), startOf(requested)),
       seedKinds(play::loadSeedKinds(prkos::platform::assetRoot() / "seeds" / "kinds.json", behaviours)),
       session(levelArena.arena(), tuning, seedKinds, behaviours, setupOf(requested)),
@@ -150,7 +212,7 @@ Game::Game(const Options& requested)
 #ifdef PRKOS_ATLAS
       ,
       diagnostics(window.handle(), graphics.renderer(), prkos::platform::assetRoot(),
-                  1000. / options.targetFps.value_or(60), options.atlasMode)
+                  1000. / options.targetFps.value_or(60), options.atlasMode, levelToLoad(requested))
 #endif
 {
     SDL_Log("Arena of %d x %d cells ready in %.1f ms, %.2f MiB", levelArena.columns(), levelArena.rows(),
@@ -436,7 +498,7 @@ bool Game::coverGround() {
     }
 }
 
-int Game::run() {
+int Game::runWorld() {
     if (!coverGround()) {
         return 0;
     }
@@ -508,6 +570,12 @@ int Game::run() {
 #ifdef PRKOS_ATLAS
         if (diagnostics.active()) {
             diagnostics.begin(frameId + 1, session.fixedSteps(), elapsed);
+            if (running) {
+                pollLevel();
+                if (nextWorld) {
+                    return 0;
+                }
+            }
             if (diagnostics.fly() && !beforeFlight) {
                 beforeFlight = camera;
                 camera.fly();
@@ -1018,6 +1086,12 @@ bool Game::draw(double alpha) {
         lanterns->gather(session, lanternCarrier(), cast, levelArena.originM(), look.perspective.rise,
                          view.center, look.lamps);
     }
+#ifdef PRKOS_ATLAS
+    if (!lanterns) {
+        look.lamps.clear();
+    }
+    diagnostics.addLights(look.lamps);
+#endif
     prkos::paint::Backdrop level{.rock = terrainLayer.quads(), .daylight = world.daylight()};
     world.buildings().show(level);
     prkos::paint::GrassPass grass;
@@ -1109,7 +1183,11 @@ bool Game::draw(double alpha) {
                           vegetation ? int(vegetation->field.flowerCount) : 0,
                           vegetation ? int(vegetation->field.cells.size()) : 0, look.nearBuildings,
                           options.features.quality && (options.frames == 0 || options.targetFps),
-                          bool(vegetation), session.fixedSteps()});
+                          bool(vegetation), session.fixedSteps()},
+                         [this](double x, double y) {
+                             const auto p = levelArena.toUnits({x, y});
+                             return levelArena.solid(p.x, p.y);
+                         });
         look.inspect = nullptr;
         look.occlusion = normalMode;
         if (vegetation) {

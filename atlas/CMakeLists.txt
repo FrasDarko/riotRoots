@@ -1,6 +1,6 @@
 add_library(atlas_core STATIC core.cpp preview.cpp recorder.cpp)
 target_include_directories(atlas_core PUBLIC "${PROJECT_SOURCE_DIR}")
-target_link_libraries(atlas_core PUBLIC prkos::sokrat prkos::aether PRIVATE nlohmann_json::nlohmann_json)
+target_link_libraries(atlas_core PUBLIC prkos::sokrat prkos::aether prkos::collision PRIVATE nlohmann_json::nlohmann_json)
 prkos_warnings(atlas_core)
 if(BUILD_TESTING)
     add_executable(atlas-tests tests.cpp)

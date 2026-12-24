@@ -927,7 +927,8 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
             staging.resize(offset + size.cells() * 2);
             auto* h = reinterpret_cast<std::uint16_t*>(staging.data() + offset);
             for (std::size_t k = 0; k < medium->density().cells.size(); ++k) {
-                h[k] = toHalf(std::max(medium->density().cells[k], 0.f));
+                h[k] = toHalf(std::min(std::max(medium->density().cells[k] * options.smokeScale, 0.f),
+                                       options.smokeCeiling));
             }
             textureUploads.push_back({s.densityTexture.get(), {offset, size}});
             hasDensity = true;
@@ -1225,7 +1226,8 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
         const auto& display = options.display;
         SDL_Rect dirty{};
         std::uint32_t backdropOffset = 0;
-        const bool updateBackdrop = display.target && display.backdrop && display.backdrop != s.lastBackdrop;
+        const bool updateBackdrop =
+            display.target && !display.overlay && display.backdrop && display.backdrop != s.lastBackdrop;
         if (updateBackdrop) {
             const auto& image = *display.backdrop;
             if (image.size != outSize || image.cells.size() != outSize.cells()) {
@@ -1712,7 +1714,20 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
         // Both shaders scale bloom independently of colour. Skip a black bloom image.
         const bool hasBloom = (fog && settings.look.bloomScale != 0) ||
                               std::ranges::any_of(sprites, [](const auto& r) { return r.flags.y != 0; });
-        if (display.target) {
+        if (display.target && display.overlay) {
+            steps.push_back({"overlay",
+                             [&](SDL_GPUCommandBuffer* cmd) {
+                                 SDL_GPUBlitInfo copy{};
+                                 copy.source = {compositeTex,          0, 0, 0, 0, Uint32(outSize.width),
+                                                Uint32(outSize.height)};
+                                 copy.destination = copy.source;
+                                 copy.destination.texture = display.target;
+                                 copy.load_op = SDL_GPU_LOADOP_DONT_CARE;
+                                 copy.filter = SDL_GPU_FILTER_NEAREST;
+                                 SDL_BlitGPUTexture(cmd, &copy);
+                             },
+                             1});
+        } else if (display.target) {
             // Only clients asking for a display texture need these pipelines and scratch images.
             if (!s.display) {
                 s.display = s.compute("display.comp", 3, 0, 1, 0, 8, 8);
@@ -1871,7 +1886,14 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
             if (!options.timePasses) {
                 recordDownloads(cmd);
             }
-            if (display.target && display.deferWait && !options.readBack && !diagnostics) {
+            const bool deferred = display.target && display.deferWait && !options.readBack && !diagnostics;
+            if (deferred && display.overlay) {
+                // The game samples this layer later on the same queue and owns presentation.
+                // Upload mappings cycle, so no CPU access depends on the preceding submission.
+                if (!SDL_SubmitGPUCommandBuffer(cmd)) {
+                    throw std::runtime_error(std::string("submit Aether's overlay: ") + SDL_GetError());
+                }
+            } else if (deferred) {
                 s.pending = Fence(SDL_SubmitGPUCommandBufferAndAcquireFence(cmd), {device});
                 if (!s.pending) {
                     throw std::runtime_error(std::string("submit Aether's display: ") + SDL_GetError());

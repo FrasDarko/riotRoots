@@ -2,7 +2,7 @@
 /// @brief The system's dialog for choosing a file to read, through SDL. It stays open beside the editor; the
 /// chosen path is taken in a later frame.
 /// @code
-///   PathPicker picker;                                    // a member
+///   toolkit::PathPicker picker;                           // a member
 ///   if (button("Browse...", "...")) { picker.open(window, "Movement profile", "json"); }
 ///   if (const auto path = picker.take()) { load(*path); } // each frame
 /// @endcode
@@ -13,7 +13,7 @@
 #include <optional>
 #include <string>
 
-namespace foundry {
+namespace toolkit {
 
 class PathPicker {
 public:
@@ -30,4 +30,4 @@ private:
     std::shared_ptr<Answer> answer_;
 };
 
-} // namespace foundry
+} // namespace toolkit

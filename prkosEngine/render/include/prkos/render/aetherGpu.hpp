@@ -73,7 +73,7 @@ using AetherPictures = std::function<AetherPicture(const aether::EffectDefinitio
 
 /// @brief Optional final pass over a linear scene. The caller owns the target and the device.
 struct AetherGpuDisplay {
-    /// RGBA8 UNORM, compute-write, composite size. Receives opaque sRGB bytes.
+    /// Composite size. Normally RGBA8 UNORM with compute-write usage for opaque sRGB bytes.
     SDL_GPUTexture* target = nullptr;
     /// An immutable linear image of the same size, uploaded once per change. Empty uses the flat colour.
     std::shared_ptr<const aether::Grid<aether::Rgb>> backdrop{};
@@ -82,9 +82,13 @@ struct AetherGpuDisplay {
     bool reinhard = true;
     float bloomStrength = 0;
     int bloomBoxRadius = 0; ///< Three separable box filters in pixels. Zero leaves bloom unblurred.
-    /// Submit and return for same-device presentation. The next render waits before reusing targets.
+    /// Submit and return for same-device presentation. The next render waits before reusing targets
+    /// except for an overlay, whose compositor owns frame pacing on the same queue.
     /// Reading pixels, keeping views or timing passes always waits for completion.
     bool deferWait = false;
+    /// Blit the premultiplied layer directly into a colour target for a same-device compositor.
+    /// No backdrop, exposure, bloom or display conversion is applied in this mode.
+    bool overlay = false;
 };
 
 /// @brief Opaque rectangle in plane metres. The local positive x axis is a unit vector.
@@ -104,6 +108,8 @@ struct AetherGpuOptions {
     std::optional<std::span<const AetherShadowBox>> shadowBoxes{};
     AetherPictures pictures{};
     AetherGpuDisplay display{};
+    /// Optional gain and ceiling for the persistent smoke upload. Leave the simulation unchanged.
+    float smokeScale = 1, smokeCeiling = 65504;
 };
 
 /// @brief One measured submission: a pass or the whole frame.
