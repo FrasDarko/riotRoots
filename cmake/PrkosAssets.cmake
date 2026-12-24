@@ -32,6 +32,9 @@ set(PRKOS_STAGE_STAMPS)
 prkos_stage_directory(vegetation vegetation)
 add_custom_target(prkos_vegetation_assets DEPENDS ${PRKOS_STAGE_STAMPS})
 set(PRKOS_STAGE_STAMPS)
+prkos_stage_directory(effects effects)
+add_custom_target(prkos_effect_assets DEPENDS ${PRKOS_STAGE_STAMPS})
+set(PRKOS_STAGE_STAMPS)
 prkos_stage_directory(materials materials)
 prkos_stage_directory(examples levels/examples)
 prkos_stage_directory(licenses licenses)
@@ -40,7 +43,7 @@ prkos_stage_directory(items items)
 prkos_stage_directory(seeds seeds)
 
 add_custom_target(prkos_assets ALL DEPENDS ${PRKOS_STAGE_STAMPS})
-add_dependencies(prkos_assets prkos_shaders prkos_vegetation_assets)
+add_dependencies(prkos_assets prkos_shaders prkos_vegetation_assets prkos_effect_assets)
 
 if(PRKOS_SDL3_RUNTIME_DLL)
     # Windows executables load SDL3.dll from their own folder.

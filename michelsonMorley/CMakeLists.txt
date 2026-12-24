@@ -58,14 +58,13 @@ add_dependencies(michelson-morley prkos_toolkit_assets prkos_shaders)
 
 # A read-only player loads its scenes and effects relative to the executable.
 set(PRKOS_STAGE_STAMPS)
-prkos_stage_directory(aether_player_effects effects)
 prkos_stage_directory(aether_player_scenes michelsonMorley/scenes)
 add_custom_target(aether_player_assets DEPENDS ${PRKOS_STAGE_STAMPS})
 add_executable(aether-player WIN32 app/player/main.cpp)
 target_link_libraries(aether-player PRIVATE michelson_morley_playback)
 prkos_warnings(aether-player)
 prkos_windows_runtime(aether-player)
-add_dependencies(aether-player aether_player_assets prkos_shaders)
+add_dependencies(aether-player aether_player_assets prkos_effect_assets prkos_shaders)
 
 if(BUILD_TESTING)
     add_subdirectory(tests)
