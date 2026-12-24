@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ATLAS · Build monitor</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:24px 18px 50px;max-width:760px;background:#0a101a;color:#ebf2ff;font:15px system-ui}
+header,.pair,li{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin-bottom:26px}b{letter-spacing:.18em}small,time,footer{font:12px monospace;color:#98abc5}
+h1{font-size:clamp(23px,6vw,32px);letter-spacing:-.03em;margin:8px 0}
+section{padding:18px;border:1px solid #293d5d;background:#101e31;border-radius:16px;margin:12px 0}
+article{border-top:1px solid #293d5d;margin-top:18px;padding-top:14px}
+p{margin:6px 0 16px;color:#b9c9de;line-height:1.55}progress{width:100%;height:8px;border:0;border-radius:10px;overflow:hidden;accent-color:#57dcca;background:#203753}
+progress::-webkit-progress-bar{background:#203753}progress::-webkit-progress-value{background:#57dcca}
+ol{padding:0}li{border-bottom:1px solid #1e2b3e;padding:14px 2px}li div{flex:1}
+details p{font-size:13px;margin:8px 0 0}summary{cursor:pointer}span{font:12px monospace;text-transform:uppercase;color:#92a6c1}
+.running{color:#7dbcff}.passed{color:#57dcca}.failed{color:#ff9698}.limited{color:#f9c16c}
+article small{display:block;overflow-wrap:anywhere;margin-top:6px}footer{line-height:1.6}
+</style>
+<header><b>△ ATLAS</b><span id="live" role="status">Connecting</span></header>
+<small>SEED &amp; SPROCKET &nbsp;/&nbsp; atlas</small>
+<section><small id="phase">BUILD MONITOR</small><h1 id="title">Waiting for the build</h1><p id="note"></p>
+<div class="pair"><small id="count"></small><time id="elapsed"></time></div>
+<progress id="progress" max="12" value="0"></progress><div id="jobs"></div></section>
+<ol id="steps"></ol><footer id="stamp"></footer>
+<script>
+const $=s=>document.getElementById(s), token=location.hash.slice(1)||sessionStorage.token||'';
+if(location.hash){sessionStorage.token=token;history.replaceState(null,'','/')}
+const put=(el,tag,t,cls='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=t;el.append(e);return e}
+const duration=s=>[Math.floor(s/3600),Math.floor(s/60)%60,Math.floor(s%60)].map(n=>String(n).padStart(2,'0')).join(':')
+async function refresh(){
+try{
+ const res=await fetch('/status',{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(6000)})
+ if(res.status===403){$('live').textContent='Access denied';$('title').textContent='Open the full session link';return}
+ if(!res.ok)throw Error()
+ const d=await res.json(),s=d.steps[d.current],n=d.steps.filter(x=>['passed','limited'].includes(x.state)).length
+ $('live').textContent='● Live';$('live').className='passed';$('phase').textContent='PHASE '+d.current+' / '+s.state.toUpperCase()
+ $('title').textContent=s.name;$('note').textContent=s.note;$('count').textContent=n+' of '+d.steps.length+' reviewed'
+ $('elapsed').textContent=duration((d.steps.some(x=>x.state==='running')?d.now:(s.changed||d.now))-d.start)
+ $('progress').value=n;$('jobs').replaceChildren()
+ if(d.runtime){let r=d.runtime,a=put($('jobs'),'article','')
+ a.dataset.game='';put(a,'strong','Game · frame '+r.frame);put(a,'p',r.work_ms.toFixed(2)+' ms CPU · '+r.draws+' draws · '+r.active+' particles')}
+ for(const j of d.tracks){let a=put($('jobs'),'article',''),h=put(a,'div','','pair')
+ put(h,'strong',j.name);put(h,'span',j.error?'failed':j.finished?'passed':j.total?j.done+' / '+j.total:'log updated',j.error?'failed':j.finished?'passed':'running')
+ if(j.total){let p=put(a,'progress','');p.max=j.total;p.value=j.finished&&!j.error?j.total:j.done}
+ put(a,'small',j.label+' · '+new Date(j.changed*1000).toLocaleTimeString())}
+ d.steps.forEach((v,i)=>{let item=$('step'+i);if(!item){item=put($('steps'),'li','');item.id='step'+i;put(item,'small',String(i).padStart(2,'0'));put(item,'div','');put(item,'span','')}
+ if(item.dataset.key===JSON.stringify(v))return
+ item.dataset.key=JSON.stringify(v);let box=item.children[1];box.replaceChildren()
+ if(v.note){let detail=put(box,'details','');put(detail,'summary',v.name);put(detail,'p',v.note)}else box.textContent=v.name
+ item.lastChild.textContent=v.state;item.lastChild.className=v.state})
+ $('stamp').textContent='Read only · Updated '+new Date(d.now*1000).toLocaleTimeString()+(d.runtime?' · Game refreshes at 5 Hz':' · Refreshes every 3 s')
+}catch{$('live').textContent='Offline · retrying';$('live').className='limited'}
+setTimeout(refresh,$('jobs').querySelector('[data-game]')?200:3000)}
+refresh()
+</script></html>

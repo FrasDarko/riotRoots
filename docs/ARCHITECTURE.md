@@ -36,6 +36,11 @@ The workspace holds six products. Each one only knows what is below it.
 Foundry and the game never include each other; nothing includes Puppetworks, MichelsonMorley or Nursery. What
 all need lives in the engine, and what only the tools need (Dear ImGui and widgets) in `toolkit/`.
 
+The opt-in [ATLAS development console](../atlas/README.md) lives in a separate module.
+Only its UI target links the toolkit. The game passes frame data through a UI-independent
+interface. The engine exposes optional numeric observers and never imports the console.
+The shipping preset removes the integration.
+
 ## One idea carries the whole design
 
 > A level file contains only what a person decided. Everything else is computed from it by pure,
