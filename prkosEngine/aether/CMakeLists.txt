@@ -17,3 +17,8 @@ prkos_windows_runtime(aether-validate)
 if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()
+
+if(PRKOS_ATLAS)
+    # The optional observer changes EffectSystem's layout, including for all its clients.
+    target_compile_definitions(prkos_aether PUBLIC PRKOS_EFFECT_INSPECTION)
+endif()

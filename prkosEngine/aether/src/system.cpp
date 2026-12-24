@@ -347,12 +347,24 @@ void EffectSystem::emit(Handle h, Instance& in, int emitter, int count, const Wo
     const int priority = priorityOf(effect);
     const auto emitterKey = std::uint32_t(emitter);
     const std::span<const double> params(in.parameters);
+#ifdef PRKOS_EFFECT_INSPECTION
+    Emission batch{h, steps, emitter, priority, count, count, 0, 0, effect.cost.mayThin};
+    if (observer) {
+        const int offered = observer->allocate(batch);
+        if (priority > 0 && effect.cost.mayThin) {
+            batch.granted = std::clamp(offered, 0, count);
+        }
+    }
+#endif
     for (int k = 0; k < count; k++) {
         // Every planned birth takes its ordinal, kept or not, so the kept ones do not change with quality.
         const std::uint32_t ordinal = st.births++;
         const auto u = [&](Draw what) { return uniform(in.seed, emitterKey, ordinal, what); };
         const bool keep =
-            priority == 0 || !effect.cost.mayThin || u(Draw::Keep) < quality.keep[std::size_t(priority)];
+#ifdef PRKOS_EFFECT_INSPECTION
+            k < batch.granted &&
+#endif
+            (priority == 0 || !effect.cost.mayThin || u(Draw::Keep) < quality.keep[std::size_t(priority)]);
         if (config.recordBirths) {
             log.push_back({steps, in.serial, emitter, ordinal, keep, 'b'});
         }
@@ -383,6 +395,9 @@ void EffectSystem::emit(Handle h, Instance& in, int emitter, int count, const Wo
                 stats.evicted[std::size_t(victimPriority)]++;
                 removeParticle(victim);
             } else {
+#ifdef PRKOS_EFFECT_INSPECTION
+                ++batch.capacity;
+#endif
                 stats.rejected[std::size_t(priority)]++;
                 continue;
             }
@@ -479,10 +494,18 @@ void EffectSystem::emit(Handle h, Instance& in, int emitter, int count, const Wo
         }
         particles.push_back(p);
         in.alive++;
+#ifdef PRKOS_EFFECT_INSPECTION
+        ++batch.born;
+#endif
         stats.born[std::size_t(priority)]++;
         const WorldPoint at = e.space == Space::Local ? toWorld(in, p.position) : p.position;
         trigger(h, in, emitter, Trigger::Birth, at, p.velocity, depth, false);
     }
+#ifdef PRKOS_EFFECT_INSPECTION
+    if (observer) {
+        observer->completed(batch);
+    }
+#endif
 }
 
 void EffectSystem::trigger(Handle h, Instance& in, int sourceIndex, Trigger what, WorldPoint at,
@@ -794,6 +817,9 @@ void EffectSystem::step(double dt, const FrameInputs& inputs) {
         const auto worldOf = [&](WorldPoint q) { return e.space == Space::Local ? toWorld(in, q) : q; };
         // Born before this step's update: only the part of the step it has lived.
         const double h = p.bornStep == steps ? p.lead : dt;
+#ifdef PRKOS_EFFECT_INSPECTION
+        ++updates;
+#endif
         p.age += h;
         if (p.age >= p.lifetime) {
             trigger(p.instance, in, p.emitter, Trigger::Death, worldOf(p.position), p.velocity, p.depth,
@@ -906,6 +932,9 @@ void EffectSystem::step(double dt, const FrameInputs& inputs) {
 }
 
 const FrameProducts& EffectSystem::beginFrame(const FrameContext& frame, const FrameInputs& inputs) {
+#ifdef PRKOS_EFFECT_INSPECTION
+    updates = 0;
+#endif
     const SimulationTelemetry kept = stats;
     stats = {};
     // Totals over all time survive the per-frame reset.
@@ -1047,6 +1076,9 @@ void EffectSystem::finishFrame(const FrameContext& frame, const FrameInputs& inp
         }
         if (r.kind == RenderKind::Trail && p.trail >= 0 && p.trailCount > 1) {
             Ribbon ribbon;
+#ifdef PRKOS_EFFECT_INSPECTION
+            ribbon.serial = in->serial;
+#endif
             const int capacity = std::min(r.trailPoints, maxTrailPoints);
             const std::size_t base = std::size_t(p.trail) * maxTrailPoints;
             for (int k = p.trailCount - 1; k >= 0; k--) {
@@ -1107,6 +1139,9 @@ void EffectSystem::finishFrame(const FrameContext& frame, const FrameInputs& inp
                 continue;
             }
             Ribbon ribbon;
+#ifdef PRKOS_EFFECT_INSPECTION
+            ribbon.serial = in->serial;
+#endif
             const Rgb colour = e.particle.colourOverLife.at(0, Rgb{1, 1, 1});
             const float alpha = e.particle.alphaOverLife.at(0, 1.f);
             // An arc flickers: interior points move sideways, anew 30 times a second, by the seed.

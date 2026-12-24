@@ -997,6 +997,13 @@ struct PainterlyRenderer::Impl {
             const bool adaptive = look.occlusion == Occlusion::Adaptive;
             if (!adaptive || set.filter->adaptiveTrial()) {
                 const bool hidden = set.filter->filter(*set.shown, view, runsNear, stats.occlusion);
+
+#ifdef PRKOS_INSPECT_VIEW
+                if (look.inspect && look.inspect->requestMask && set.filter->ready) {
+                    auto& target = *look.inspect;
+                    set.filter->mask.inspect(target.coverage, target.columns, target.rows);
+                }
+#endif
                 if (adaptive) {
                     set.filter->benefit(hidden);
                 }
@@ -1155,7 +1162,12 @@ struct PainterlyRenderer::Impl {
     }
     /// Choose this frame's model instances: those reaching into the view are drawn, and those reaching into
     /// the shadow lattice (`reach`, planShadows) cast shadows, from their capsules.
-    void placeModels(std::span<const ModelInstance> instances, const Bounds& view, const Bounds& reach) {
+    void placeModels(std::span<const ModelInstance> instances, const Bounds& view, const Bounds& reach
+#ifdef PRKOS_INSPECT_VIEW
+                     ,
+                     ViewInspection* inspection = nullptr
+#endif
+    ) {
         modelsShown.clear();
         modelsCasting.clear();
         capsules.clear();
@@ -1202,6 +1214,18 @@ struct PainterlyRenderer::Impl {
                                          *b});
                 }
             }
+
+#ifdef PRKOS_INSPECT_VIEW
+            if (inspection) {
+                if (inspection->count < inspection->models.size()) {
+                    inspection->models[inspection->count++] = {
+                        index,           instance.model.id, {b->left, b->top, b->right, b->bottom},
+                        instance.depthM, meets(view),       shadower >= 0};
+                } else {
+                    ++inspection->omitted;
+                }
+            }
+#endif
             if (meets(view)) {
                 modelsShown.push_back(&instance);
                 shownShadowers.push_back(shadower);
@@ -1967,7 +1991,12 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
     impl->chooseLamps(look.lamps, look.perspective, view);
     impl->chooseSky(look.perspective, look.sky);
     const auto reach = impl->planShadows(level, camera, viewport, look, view);
-    impl->placeModels(models, view, reach);
+    impl->placeModels(models, view, reach
+#ifdef PRKOS_INSPECT_VIEW
+                      ,
+                      look.inspect
+#endif
+    );
     if (impl->modelPass) {
         stats.textureBytes += impl->modelPass->textureBytes();
         stats.meshBytes += impl->modelPass->meshBytes();

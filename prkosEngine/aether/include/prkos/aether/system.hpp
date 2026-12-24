@@ -101,6 +101,9 @@ struct SpriteInstance {
 
 /// @brief A ribbon through points, drawn as quads between them.
 struct Ribbon {
+#ifdef PRKOS_EFFECT_INSPECTION
+    std::uint32_t serial{}; ///< Source instance, to isolate one preview without changing simulation.
+#endif
     std::vector<WorldPoint> points; ///< Oldest first.
     std::vector<float> fade;        ///< 0 to 1 per point: alpha towards the old end.
     float widthM = .05f;
@@ -139,6 +142,23 @@ struct FrameProducts {
     PlaneRect visible, simulated;
 };
 
+#ifdef PRKOS_EFFECT_INSPECTION
+/// A single emission, including requests triggered inside another emission.
+struct Emission {
+    Handle handle;
+    std::uint64_t tick{};
+    int emitter{}, priority{}, requested{}, granted{}, born{}, capacity{};
+    bool mayThin{};
+    std::uint64_t request{};
+};
+/// The owner lends this observer for beginFrame. It cannot change the pool or withhold essential births.
+struct EmissionObserver {
+    virtual ~EmissionObserver() = default;
+    virtual int allocate(Emission& batch) = 0;
+    virtual void completed(const Emission& batch) = 0;
+};
+#endif
+
 /// @brief The playing effects.
 class EffectSystem {
 public:
@@ -174,6 +194,21 @@ public:
     /// @brief Forget every instance, particle, pending event and all smoke: a new level.
     void resetWorld();
 
+#ifdef PRKOS_EFFECT_INSPECTION
+    EmissionObserver* observer{};
+    int updates{}; ///< Particle updates in this frame, including repeated fixed steps.
+    struct Inspection {
+        int particles;
+        std::uint32_t serial;
+        std::span<const double> parameters; ///< Valid up to the next beginFrame.
+    };
+    Inspection inspect(Handle handle) const {
+        if (auto* in = instances.get(handle)) {
+            return {in->alive, in->serial, in->parameters};
+        }
+        return {};
+    }
+#endif
     const Medium& medium() const {
         return fluid;
     }
