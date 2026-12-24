@@ -1,6 +1,7 @@
 #include "atlas/state.hpp"
 #include "prkos/platform/sdl.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -24,6 +25,10 @@ void Runtime::State::loadEffects() {
         auto it = std::ranges::find(effects->ids, "furnace-burst");
         if (it != effects->ids.end()) {
             definition = int(it - effects->ids.begin());
+        }
+        stressCopies.resize(effects->ids.size());
+        if (!stressCopies.empty()) {
+            stressCopies[size_t(definition)] = 1;
         }
     }
 }
@@ -62,7 +67,101 @@ void Runtime::State::exercise(Id tick) {
         ++scenarioStep;
     }
 }
-void Runtime::State::compose(const Scene& scene) {
+bool Runtime::State::prepareLighting(bool wait) {
+    if (lightingGpu) {
+        return lightingGpu->ready();
+    }
+    if (!warming.valid()) {
+        auto* device = SDL_GetGPURendererDevice(renderer);
+        if (!device) {
+            lightingError = "Aether needs the SDL GPU renderer.";
+            return false;
+        }
+        warming = std::async(std::launch::async, [device, shaders = assets / "shaders/aether"] {
+            return std::make_unique<prkos::render::AetherGpu>(device, shaders);
+        });
+    }
+    if (!wait && warming.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        return false;
+    }
+    lightingGpu = warming.get();
+    if (!lightingGpu->ready()) {
+        lightingError = lightingGpu->error();
+        return false;
+    }
+    return true;
+}
+void Runtime::State::drawFog(const fx::FrameProducts& products) {
+    auto& pool = *effects;
+    const auto& plan = pool.targets();
+    const auto& q = pool.quality();
+    const auto size = plan.composite.map.size;
+    if (!prepareLighting()) {
+        return;
+    }
+    if (!densityTexture || densityTexture->w != size.width || densityTexture->h != size.height) {
+        densityTexture.reset(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET,
+                                               size.width, size.height));
+        if (!densityTexture ||
+            !SDL_SetTextureBlendMode(densityTexture.get(), SDL_BLENDMODE_BLEND_PREMULTIPLIED)) {
+            lightingError = SDL_GetError();
+            densityTexture.reset();
+            return;
+        }
+    }
+    auto* layer = static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(
+        SDL_GetTextureProperties(densityTexture.get()), SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER, nullptr));
+    if (!layer) {
+        lightingError = "No GPU texture for the Aether layer.";
+        return;
+    }
+    // The SDL pass below owns sprites and ribbons. Send their light and density to Aether once.
+    optical.frame = products.frame;
+    optical.visible = products.visible;
+    optical.simulated = products.simulated;
+    optical.sources = products.sources;
+    optical.splats = products.splats;
+    // Authored flashes and splats are HDR. Match their exposure to the SDR preview lamps.
+    constexpr float exposure = .02f;
+    for (auto& source : optical.sources) {
+        if (source.id > Preview::maxLights) {
+            source.intensity *= exposure;
+        }
+    }
+    for (auto& splat : optical.splats) {
+        splat.emission = splat.emission * exposure;
+        splat.density *= pool.fog().smoke;
+        splat.occlusion *= q.shadows ? q.coverage : 0;
+    }
+    prkos::render::AetherGpuOptions options;
+    options.readBack = false;
+    options.reuseLighting = q.reuse;
+    options.localLights = q.localLights;
+    options.display.target = layer;
+    options.display.deferWait = options.display.overlay = true;
+    options.smokeScale = .17f * pool.fog().smoke;
+    options.smokeCeiling = .53f * pool.fog().smoke;
+    const auto blockers = pool.blockers();
+    const prkos::render::AetherShadowBox box{pool.wall.centre, pool.wall.halfSize};
+    if (blockers.light.empty()) {
+        options.shadowBoxes = std::span<const prkos::render::AetherShadowBox>{};
+    } else if (!q.level && q.coverage == 1 && pool.obstacle) {
+        options.shadowBoxes = std::span(&box, 1);
+    }
+    auto result = lightingGpu->render(plan, optical, blockers, &pool.medium(), pool.lighting(), options);
+    if (!result.ok) {
+        lightingError = result.error;
+        return;
+    }
+    local = result.localLights;
+    reused = result.lightingReused;
+    pixelShadows = result.pixelShadows;
+    transferRan = result.reference.transferRan;
+    residentBytes = result.residentBytes;
+    lightingError.clear();
+    SDL_RenderTexture(renderer, densityTexture.get(), nullptr, nullptr);
+}
+void Runtime::State::compose(const Scene& scene, std::optional<prkos::collision::SolidQuery> solid) {
     auto start = SDL_GetTicksNS();
     const auto& camera = scene.camera;
     const auto& view = scene.viewport;
@@ -75,13 +174,14 @@ void Runtime::State::compose(const Scene& scene) {
     c.current = {camera, view};
     c.output = {view.pixelWidth, view.pixelHeight};
     auto& pool = *effects;
-    const auto& products = pool.advance(c, int(controls.get(F::Budget)), recorder.live(), frame.revision);
+    const auto& products =
+        pool.advance(c, int(controls.get(F::Budget)), recorder.live(), frame.revision, solid);
     auto sum = [](const auto& a) { return std::accumulate(a.begin(), a.end(), 0u); };
     frame.active = unsigned(pool.stats.particles);
     frame.born = sum(pool.stats.born);
     frame.rejected = sum(pool.stats.rejected);
-    frame.granted = frame.born + frame.rejected;
-    frame.requested = frame.granted + sum(pool.stats.thinned);
+    frame.granted = pool.granted;
+    frame.requested = frame.born + frame.rejected + sum(pool.stats.thinned);
     if (scenario && frame.requested >= 4) {
         SDL_Log(
             "ATLAS trace world=%llu frame=%llu tick=%llu request=%u granted=%u born=%u capacity=%u policy=%u",
@@ -93,36 +193,9 @@ void Runtime::State::compose(const Scene& scene) {
     Uint8 r{}, g{}, b{}, a{};
     SDL_GetRenderDrawColor(renderer, &r, &g, &b, &a);
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    // The preview uses the existing 2D compositor. It never waits on the reference HDR renderer.
-    if (pool.medium().hasSmoke() && !pool.solo) {
-        auto& density = pool.medium().density();
-        auto& map = pool.medium().densityGrid().map;
-        if (!densityTexture) {
-            densityTexture.reset(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32,
-                                                   SDL_TEXTUREACCESS_STREAMING, density.size.width,
-                                                   density.size.height));
-            if (densityTexture) {
-                SDL_SetTextureBlendMode(densityTexture.get(), SDL_BLENDMODE_BLEND);
-            }
-        }
-        void* pixels = nullptr;
-        int pitch = 0;
-        if (densityTexture && SDL_LockTexture(densityTexture.get(), nullptr, &pixels, &pitch)) {
-            for (int y = 0; y < density.size.height; ++y) {
-                auto* row = static_cast<Uint8*>(pixels) + y * pitch;
-                for (int x = 0; x < density.size.width; ++x) {
-                    row[x * 4] = 130;
-                    row[x * 4 + 1] = 148;
-                    row[x * 4 + 2] = 167;
-                    row[x * 4 + 3] = Uint8(std::clamp(density.at(x, y) * 52, 0.f, 120.f));
-                }
-            }
-            SDL_UnlockTexture(densityTexture.get());
-            auto origin = project({map.area.left, map.area.top});
-            SDL_FRect rect{float(origin.x), float(origin.y), float(map.area.width() * scale),
-                           float(map.area.height() * scale)};
-            SDL_RenderTexture(renderer, densityTexture.get(), nullptr, &rect);
-        }
+    local = reused = pixelShadows = transferRan = false;
+    if (pool.hasFog() && !pool.solo) {
+        drawFog(products);
     }
     for (const auto& sprite : products.sprites) {
         auto serial = std::uint32_t(sprite.sortKey >> 40);
@@ -231,10 +304,13 @@ void Runtime::State::debugDraw(const Scene& scene) {
     } else {
         reference = false;
     }
-    if (placing || armWall) {
+    if (placement != Placement::None) {
         auto at = ui::GetMousePos();
         list->AddCircle(at, 14, IM_COL32(79, 222, 193, 255), 24, 2);
-        list->AddText({at.x + 18, at.y}, IM_COL32_WHITE, placing ? "Spawn on play plane" : "Place test wall");
+        const char* label = placement == Placement::Emitter ? "Click to spawn  /  Esc to stop"
+                            : placement == Placement::Light ? "Place light"
+                                                            : "Place test wall";
+        list->AddText({at.x + 18, at.y}, IM_COL32_WHITE, label);
         frame.lines += 24;
     }
     if (inspectWorld && picked) {
@@ -366,30 +442,46 @@ void Runtime::State::inspector() {
 }
 void Runtime::State::aether() {
     loadEffects();
-    if (!ui::BeginTabBar("effects", ImGuiTabBarFlags_FittingPolicyScroll)) {
+    const bool narrow = ui::GetContentRegionAvail().x < 26 * ui::GetFontSize();
+    if (!ui::BeginTabBar("effects", ImGuiTabBarFlags_FittingPolicyResizeDown)) {
         return;
     }
-    if (ui::BeginTabItem("Emitters")) {
+    if (ui::BeginTabItem(narrow ? "FX###emitters" : "Emitters###emitters")) {
         ui::BeginDisabled(bool(stress.saved));
         emitters();
         ui::EndDisabled();
         ui::EndTabItem();
     }
-    if (ui::BeginTabItem("Particles")) {
+    if (ui::BeginTabItem(narrow ? "Fog###fog" : "Fog & lights###fog")) {
+        prepareLighting();
+        ui::BeginDisabled(bool(stress.saved));
+        environment();
+        ui::EndDisabled();
+        ui::EndTabItem();
+    }
+    if (ui::BeginTabItem("Quality")) {
+        prepareLighting();
+        ui::BeginDisabled(bool(stress.saved));
+        qualityPanel();
+        ui::EndDisabled();
+        ui::EndTabItem();
+    }
+    if (ui::BeginTabItem(narrow ? "Info###particles" : "Particles###particles")) {
         particleStats();
         ui::EndTabItem();
     }
     if (ui::BeginTabItem("Debug")) {
         section("Play plane  /  CPU simulation");
         ui::Checkbox("Instance bounds", &showBounds);
+        ui::BeginDisabled(bool(stress.saved));
         if (ui::Button(effects->obstacle ? "Remove test wall" : "Place test wall")) {
             if (effects->obstacle) {
                 send(F::Obstacle);
             } else {
-                armWall = true;
-                placing = false;
+                placement = Placement::Wall;
             }
         }
+        ui::EndDisabled();
         ui::TextWrapped(
             "Test wall collides with debris and covers the final image. Emission and simulation continue.");
         ui::Text("Density grid  %d x %d", effects->medium().density().size.width,
@@ -403,8 +495,7 @@ void Runtime::State::aether() {
         ui::EndDisabled();
 #endif
         ui::TextDisabled("GPU simulation unavailable");
-        ui::TextWrapped(
-            "Sprite preview uses SDL. R-HRC lighting and full HDR composition require MichelsonMorley.");
+        ui::TextWrapped("Aether runs fog and light transfer on the GPU. SDL draws sprites and ribbons.");
         ui::EndTabItem();
     }
     if (ui::BeginTabItem("Stress")) {
@@ -412,6 +503,217 @@ void Runtime::State::aether() {
         ui::EndTabItem();
     }
     ui::EndTabBar();
+}
+void Runtime::State::qualityPanel() {
+    auto q = effects->quality();
+    const auto& plan = effects->targets();
+    constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
+    section("Aether  /  light transfer");
+    bool changed = ui::Checkbox("Shadows", &q.shadows);
+    ui::SameLine();
+    ui::BeginDisabled(!q.shadows);
+    changed |= ui::Checkbox("Level geometry", &q.level);
+    ui::PushItemWidth(ui::GetContentRegionAvail().x * .52f);
+    changed |= ui::SliderFloat("Opacity", &q.coverage, 0, 1, "%.2f", clamp);
+    changed |= ui::SliderFloat("Thin walls", &q.thinKeep, 0, 1, "%.2f", clamp);
+    changed |= ui::SliderFloat("Edge sharpness", &q.sharpness, 0, 32, "%.1f", clamp);
+    ui::EndDisabled();
+    changed |= ui::SliderFloat("Sigma plane", &q.sigmaPlane, 0, 10, "%.2f", clamp);
+    changed |= ui::SliderFloat("Scatter gain", &q.scatter, 0, 10, "%.2f", clamp);
+    int method = q.localLights ? 1 : 0;
+    if (ui::Combo("Method", &method, "R-HRC\0Local / auto\0")) {
+        q.localLights = method == 1;
+        changed = true;
+    }
+    if (q.localLights) {
+        ui::TextWrapped("Up to four disc lights. Other sources use R-HRC.");
+    }
+    changed |= ui::Checkbox("Reuse unchanged lighting", &q.reuse);
+    section("Quality  /  Aether planner");
+    changed |= ui::Combo("Profile", &q.profile, "Low\0Medium\0High\0Ultra\0");
+    changed |= ui::SliderInt("Quality step", &q.step, 0, fx::qualitySteps - 1, "%d", clamp);
+    ui::TextDisabled("0 = full profile, 6 = ambient only");
+    const auto limit = [&](const char* name, int& value, std::span<const int> values, const char* unit) {
+        char label[32];
+        std::snprintf(label, sizeof label, "%d %s", value, unit);
+        if (ui::BeginCombo(name, label)) {
+            for (int n : values) {
+                std::snprintf(label, sizeof label, "%d %s", n, unit);
+                if (ui::Selectable(label, value == n)) {
+                    value = n;
+                    changed = true;
+                }
+            }
+            ui::EndCombo();
+        }
+    };
+    constexpr int grids[]{64, 96, 128, 192, 256, 384, 512}, widths[]{128, 192, 256, 384, 512, 768},
+        budgets[]{8, 16, 32, 64, 128, 256};
+    limit("Light grid cap", q.lightLimit, grids, "cells");
+    limit("Fog resolution", q.outputWidth, widths, "px");
+    limit("Memory budget", q.memoryMiB, budgets, "MiB");
+    ui::PopItemWidth();
+    if (ui::Button("Reset quality")) {
+        q = {};
+        changed = true;
+    }
+    if (changed) {
+        auto cmd = controls.make(F::Quality);
+        cmd.quality = q;
+        message = reason(controls.post(cmd));
+    }
+    section("Current frame");
+    if (warming.valid()) {
+        ui::TextDisabled("Preparing Aether GPU...");
+    } else if (!lightingError.empty()) {
+        ui::TextWrapped("%s", lightingError.c_str());
+    } else if (effects->solo || !effects->hasFog()) {
+        ui::TextWrapped("%s", effects->solo ? "Solo hides the fog."
+                                            : "Raise Density in Fog & lights to see shadows.");
+    } else if (!plan.transferOn) {
+        ui::TextWrapped("%s", plan.transferOff.c_str());
+    } else if (transferRan) {
+        ui::TextColored(mint, "%s  /  %d x %d%s",
+                        pixelShadows ? "Local per pixel"
+                        : local      ? "Local"
+                                     : "R-HRC",
+                        plan.light.map.size.width, plan.light.map.size.height, reused ? "  reused" : "");
+    } else {
+        ui::TextDisabled("Ambient fog. Add a light.");
+    }
+    if (plan.composite.used()) {
+        ui::Text("Density %d x %d   Flow %d x %d", plan.simulation.mediumDensity.width,
+                 plan.simulation.mediumDensity.height, plan.simulation.mediumVelocity.width,
+                 plan.simulation.mediumVelocity.height);
+        ui::Text("GPU %.1f MiB   FX %.2f ms CPU", double(residentBytes) / 1048576, frame.effects);
+        if (!plan.limitedBy.empty()) {
+            ui::TextWrapped("%s", plan.limitedBy.c_str());
+        }
+    }
+}
+void Runtime::State::setLight(int index, PointLight light) {
+    auto cmd = controls.make(F::Light, 0, {}, index);
+    cmd.light = light;
+    message = reason(controls.post(cmd));
+}
+void Runtime::State::environment() {
+    if (warming.valid()) {
+        ui::TextDisabled("Preparing Aether GPU...");
+    } else if (!lightingError.empty()) {
+        ui::TextWrapped("%s", lightingError.c_str());
+    }
+    section("Fog  /  play plane");
+    if (effects->solo) {
+        ui::TextColored(amber, "Solo hides the shared fog.");
+        if (ui::SmallButton("Show all")) {
+            send(F::Solo, 0, 0, effects->solo);
+        }
+    }
+    auto fog = effects->fog();
+    constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
+    constexpr auto colourFlags = ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoAlpha;
+    ui::PushItemWidth(ui::GetContentRegionAvail().x * .60f);
+    bool changed = ui::SliderFloat("Density", &fog.density, 0, 3, "%.2f", clamp);
+    if (ui::SliderFloat("Gradient", &fog.gradient, -1, 1, "%.2f / m", clamp)) {
+        if (!fog.gradient) {
+            fog.referenceY = 0;
+        } else if (!effects->fog().gradient) {
+            fog.referenceY = snapshot.camera.center.y;
+        }
+        changed = true;
+    }
+    if (fog.gradient) {
+        ui::TextDisabled("Base height %.2f m", fog.referenceY);
+        ui::SameLine();
+        if (ui::SmallButton("Use view centre")) {
+            fog.referenceY = snapshot.camera.center.y;
+            changed = true;
+        }
+    }
+    changed |= ui::SliderFloat("Smoke", &fog.smoke, 0, 3, "%.2fx", clamp);
+    changed |= ui::ColorEdit3("Fog colour", fog.colour.data(), colourFlags);
+    ui::SameLine();
+    if (ui::SmallButton("Reset fog")) {
+        fog = {};
+        changed = true;
+    }
+    if (changed) {
+        auto cmd = controls.make(F::Fog);
+        cmd.fog = fog;
+        message = reason(controls.post(cmd));
+    }
+
+    section("Point lights");
+    const auto& lights = effects->lights;
+    auto empty = std::ranges::find_if(lights, [](auto& slot) { return !slot; });
+    const int count = int(std::ranges::count_if(lights, [](auto& slot) { return bool(slot); }));
+    if (count && !lights[size_t(lightSlot)] && placement != Placement::Light) {
+        lightSlot = int(std::ranges::find_if(lights, [](auto& slot) { return bool(slot); }) - lights.begin());
+    }
+    ui::Text("%d / %d   Preview lights take priority", count, Preview::maxLights);
+    if (placement == Placement::Light) {
+        ui::TextColored(mint, "Click in the world to place light %d", lightSlot + 1);
+        if (ui::Button("Cancel placement")) {
+            placement = Placement::None;
+        }
+    } else {
+        ui::BeginDisabled(empty == lights.end());
+        if (ui::Button("Add at pointer")) {
+            lightSlot = int(empty - lights.begin());
+            placement = Placement::Light;
+        }
+        ui::SameLine();
+        if (ui::Button("Add at centre")) {
+            lightSlot = int(empty - lights.begin());
+            placement = Placement::None;
+            setLight(lightSlot, {.position = snapshot.camera.center});
+        }
+        ui::EndDisabled();
+    }
+    bool first = true;
+    for (int j = 0; j < Preview::maxLights; ++j) {
+        if (!lights[size_t(j)]) {
+            continue;
+        }
+        if (!first) {
+            ui::SameLine();
+        }
+        first = false;
+        ui::PushID(j);
+        char label[8];
+        std::snprintf(label, sizeof label, "#%d", j + 1);
+        if (ui::RadioButton(label, lightSlot == j)) {
+            lightSlot = j;
+            placement = Placement::None;
+        }
+        ui::PopID();
+    }
+    if (const auto& current = lights[size_t(lightSlot)]) {
+        ui::PushID(lightSlot);
+        auto light = *current;
+        float xy[] = {float(light.position.x), float(light.position.y)};
+        changed = ui::DragFloat2("X / Y", xy, .02f, 0, 0, "%.2f m");
+        if (changed) {
+            light.position = {xy[0], xy[1]};
+        }
+        changed |= ui::SliderFloat("Strength", &light.strength, 0, 10, "%.2f", clamp);
+        changed |= ui::SliderFloat("Reach", &light.reachM, .1f, 20, "%.1f m", clamp);
+        changed |= ui::SliderFloat("Source radius", &light.radiusM, .01f, 1, "%.2f m", clamp);
+        changed |= ui::ColorEdit3("Light colour", light.colour.data(), colourFlags);
+        if (changed) {
+            setLight(lightSlot, light);
+        }
+        if (ui::Button("Move to pointer")) {
+            placement = Placement::Light;
+        }
+        ui::SameLine();
+        if (ui::Button("Remove light")) {
+            placement = Placement::None;
+            send(F::RemoveLight, 0, lightSlot);
+        }
+        ui::PopID();
+    }
+    ui::PopItemWidth();
 }
 void Runtime::State::emitters() {
     auto& pool = *effects;
@@ -431,15 +733,24 @@ void Runtime::State::emitters() {
     }
     ui::SetNextItemWidth(116);
     ui::InputInt("Seed", &seed);
-    if (ui::Button(placing ? "Cancel placement" : "Spawn at pointer")) {
-        placing = !placing;
-        armWall = false;
+    if (ui::Button(placement == Placement::Emitter ? "Stop placing (Esc)" : "Spawn at pointer")) {
+        placement = placement == Placement::Emitter ? Placement::None : Placement::Emitter;
     }
     ui::SameLine();
     if (ui::Button("Centre")) {
         spawn(snapshot.camera.center);
     }
     section("Instances");
+    if (pool.stats.instances >= Preview::maxInstances) {
+        ui::TextColored(amber, "Pool full  /  %d instances", Preview::maxInstances);
+        if (ui::SmallButton("Clear ended")) {
+            for (const auto& i : pool.items) {
+                if (i.handle && i.expired && !i.repeats) {
+                    send(F::Kill, 0, 0, i.handle);
+                }
+            }
+        }
+    }
     ui::SetNextItemWidth(-1);
     ui::InputTextWithHint("##filter", "Filter by asset or ID", filter, sizeof filter);
     std::array<int, Preview::maxInstances> visibleItems{};
@@ -600,8 +911,10 @@ void Runtime::State::trace() {
                            number(e.request), number(e.revision), e.cause(), e.priority, e.limit,
                            e.demand - e.granted, e.capacity);
         }
-        if (e.demand > e.granted || e.capacity) {
-            ui::TextColored(amber, "Policy -%d   capacity -%d", e.demand - e.granted, e.capacity);
+        const int qualityLoss = e.granted - e.born - e.capacity;
+        if (e.demand > e.granted || e.capacity || qualityLoss) {
+            ui::TextColored(amber, "Policy -%d   quality -%d   capacity -%d", e.demand - e.granted,
+                            qualityLoss, e.capacity);
         }
         ui::PopID();
     }
@@ -627,19 +940,27 @@ void Runtime::State::particleStats() {
 }
 Status Runtime::State::startStress(bool automatic) {
     loadEffects();
-    if (effects->ids.empty() || effects->ids[size_t(definition)] != "furnace-burst" ||
-        controls.get(F::Pause) || scenario) {
+    if (controls.get(F::Pause) || scenario) {
         return Status::Unsupported;
     }
     auto test = std::make_unique<Preview>(assets);
+    if (test->ids != effects->ids) {
+        return Status::BadAsset;
+    }
+    const auto plan = test->planStress(stressCopies);
+    if (!plan.groups) {
+        return Status::Capacity;
+    }
     stress = {};
+    stress.plan = plan;
+    test->copyEnvironment(*effects);
+    placement = Placement::None;
     stress.origin = snapshot.camera.center;
     stress.automatic = automatic;
-    stress.started = beginNs;
     test->session = beginNs;
     stress.saved = std::move(effects);
     effects = std::move(test);
-    stress.result = "Running";
+    stress.result = "Preparing Aether GPU";
     return Status::Applied;
 }
 void Runtime::State::stopStress(const char* why) {
@@ -652,9 +973,19 @@ void Runtime::State::stopStress(const char* why) {
 }
 void Runtime::State::advanceStress() {
     auto& run = stress;
-    run.elapsed += dt;
+    if (!run.stage) {
+        if (!prepareLighting()) {
+            if (!warming.valid()) {
+                stopStress("Aether GPU unavailable");
+            }
+            return;
+        }
+        run.started = beginNs;
+        run.result = "Running";
+    }
     auto& frames = recorder.live().frames;
     if (frames.count && run.stage) {
+        run.elapsed += dt;
         auto& last = frames.last();
         run.worst = std::max(run.worst, last.ms);
         run.peak = std::max(run.peak, int(last.active));
@@ -675,56 +1006,63 @@ void Runtime::State::advanceStress() {
         stopStress("Complete");
         return;
     }
-    int copies = 1 << run.stage;
-    effects->clear();
-    const auto found = std::ranges::find(effects->ids, "furnace-burst");
-    if (found == effects->ids.end()) {
-        stopStress("Missing definition");
-        return;
-    }
-    int id = int(found - effects->ids.begin());
-    auto def = effects->definition(id);
-    run.safe = def && def->cost.maxParticles > 0
-                   ? std::min(Preview::maxInstances, effects->capacity / def->cost.maxParticles)
-                   : 0;
-    copies = std::min(copies, run.safe);
-    if (copies <= run.issued) {
+    const int groups = std::min(1 << run.stage, run.plan.groups);
+    if (groups <= run.groups) {
         stopStress("Safe limit");
         return;
     }
-    for (int i = 0; i < copies; ++i) {
-        auto cmd = controls.make(F::Spawn, 0, {}, id);
-        cmd.position = run.origin;
-        cmd.seed = unsigned(42 + i);
-        if (controls.post(cmd) != Status::Pending) {
-            stopStress("Queue full");
-            return;
-        }
+    if (effects->startStage(stressCopies, groups, run.origin) != Status::Applied) {
+        stopStress("Cannot start group");
+        return;
     }
-    run.issued = copies;
+    run.groups = groups;
     ++run.stage;
 }
 void Runtime::State::stressPanel() {
-    section("Furnace burst  /  isolated pool");
-    ui::TextWrapped("Fixed seed 42. Up to four 1.5 s stages. Increase the instance count only. A 250 ms "
-                    "frame or pool rejection aborts the run.");
-    ui::Text("Pool limit %d   /   hard stop 15 s", effects->capacity);
+    section("Effects per group");
+    ui::TextWrapped("All copies start together at the centre of the view. Each stage adds whole groups.");
+    ui::BeginDisabled(bool(stress.saved));
+    for (size_t i = 0; i < stressCopies.size(); ++i) {
+        ui::PushID(int(i));
+        ui::SetNextItemWidth(108);
+        auto& n = stressCopies[i];
+        if (ui::InputInt(effects->ids[i].c_str(), &n, 1, 1)) {
+            n = std::clamp(n, 0, Preview::maxInstances);
+        }
+        ui::PopID();
+    }
+    if (ui::SmallButton("Clear group")) {
+        std::ranges::fill(stressCopies, 0);
+    }
+    ui::EndDisabled();
+    const auto plan = stress.saved ? stress.plan : effects->planStress(stressCopies);
+    if (plan.groups) {
+        ui::Text("%d per group   /   up to %d groups", plan.instances, std::min(plan.groups, 8));
+    } else {
+        ui::TextColored(amber, "Choose a group within the pool limits.");
+    }
+    section("Run  /  isolated pool");
+    ui::Text("Limit %d instances   /   %d particles", Preview::maxInstances, effects->capacity);
+    ui::TextWrapped("Seed 42. Up to four 1.5 s stages. Stops on a 250 ms frame, pool rejection or 15 s.");
     if (!stress.saved) {
-        ui::BeginDisabled(effects->ids.empty() || effects->ids[size_t(definition)] != "furnace-burst");
-        if (ui::Button("Hold quality")) {
+        ui::BeginDisabled(!plan.groups || controls.get(F::Pause) || scenario);
+        if (ui::Button("Start / Hold quality")) {
             send(F::Stress);
         }
         ui::SameLine();
-        if (ui::Button("AUTO")) {
+        if (ui::Button("Start / AUTO")) {
             send(F::Stress, 1);
         }
         ui::EndDisabled();
-        ui::TextDisabled("Select furnace-burst in Emitters.");
+        if (controls.get(F::Pause)) {
+            ui::TextColored(amber, "Resume simulation to start a test.");
+        }
     } else if (ui::Button("Stop test")) {
         send(F::Stress);
     }
     ui::TextColored(mint, "%s   /   %.2f s", stress.result, stress.elapsed);
-    ui::Text("Stage %d   %d of %d instances", stress.stage, stress.issued, stress.safe);
+    ui::Text("Stage %d   Groups %d   Instances %d", stress.stage, stress.groups,
+             stress.groups * stress.plan.instances);
     ui::Text("Peak %d   policy loss %d", stress.peak, stress.denied);
     ui::Text("Worst %.2f ms", stress.worst);
     if (stress.firstLimit >= 0) {

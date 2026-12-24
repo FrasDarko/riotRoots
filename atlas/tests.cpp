@@ -56,6 +56,15 @@ int main() {
     c.drain(12, apply);
     CHECK(!c.overrides());
     auto h = std::make_unique<History>();
+    auto& frames = h->frames;
+    CHECK(chartCeiling(frames, 1200, 16) == 32);
+    frames.push({.key = {}, .ms = 250});
+    frames.push({.key = {}, .ms = 60.52, .gpu = 500, .gpuState = Validity::Pending});
+    CHECK(chartCeiling(frames, 1, 16) == 72);
+    frames.push({.key = {}, .ms = 6, .gpu = 111, .gpuState = Validity::Measured});
+    CHECK(chartCeiling(frames, 2, 16) == 128);
+    CHECK(chartCeiling(frames, 3, 16) > 250);
+    frames.clear();
     for (Id world = 1; world <= 20; ++world) {
         Frame frame;
         frame.key = {world, 1, 1};

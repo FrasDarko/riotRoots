@@ -47,6 +47,10 @@ enum class Field {
     Restart,
     Loop,
     Obstacle,
+    Fog,
+    Quality,
+    Light,
+    RemoveLight,
     Freeze,
     Resume,
     Stop,
@@ -89,6 +93,26 @@ enum class Status {
     Cancelled
 };
 const char* reason(Status result);
+/// World-space atmosphere. Positive gradients increase density below the reference height.
+struct Fog {
+    float density{}, gradient{}, smoke = 1;
+    double referenceY{};
+    std::array<float, 3> colour{.51f, .58f, .655f};
+    bool operator==(const Fog&) const = default;
+};
+/// Controls for Aether's target planner and light transfer on the play plane.
+struct PreviewQuality {
+    int profile = 1, step = 0, lightLimit = 128, outputWidth = 384, memoryMiB = 64;
+    bool shadows = true, level = true, localLights = false, reuse = true;
+    float coverage = 1, thinKeep = .5f, sharpness = 6, sigmaPlane = 1.2f, scatter = 2;
+    bool operator==(const PreviewQuality&) const = default;
+};
+/// One editable point light on the play plane, shared by the scene and the medium.
+struct PointLight {
+    prkos::WorldPoint position{};
+    float reachM = 4, strength = 1, radiusM = .05f;
+    std::array<float, 3> colour{1, .78f, .52f};
+};
 struct Command {
     Id seq{}, revision{};
     Target target;
@@ -97,6 +121,9 @@ struct Command {
     int index = 0;
     prkos::WorldPoint position{};
     std::uint32_t seed = 42;
+    Fog fog{};
+    PreviewQuality quality{};
+    PointLight light{};
 };
 struct Ack {
     Id seq{}, tick{}, revision{};
@@ -228,6 +255,8 @@ struct Frame {
         hidden{}, requested{}, granted{}, born{}, rejected{}, allocations{};
     float coverage{};
 };
+/// Upper bound in ms for the visible tail of the timeline, including measured GPU samples.
+double chartCeiling(const Ring<Frame, 3600>& frames, size_t count, double target);
 struct Decision {
     Id frame{}, tick{}, request{}, revision{};
     Handle instance;

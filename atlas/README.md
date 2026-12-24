@@ -25,6 +25,10 @@ the optional Linux timestamp provider. The snapshot bridge needs a separate opt-
 - **F8** opens or hides the panels. Closing the last one releases the overlay if no other work
   remains. Active edits and previews leave an indicator. Recording alone uses the window title.
   **F12** stops diagnostics at the next service boundary and restores the camera and settings.
+- **File → Load level…** or **Ctrl+O** opens the current path. Choose a staged example, browse
+  for a Foundry JSON file or paste a path. **Load** also reloads the current file. The game prepares
+  the world in the background. A failed load leaves the current session running. A successful load
+  keeps the window and starts a fresh session with the panels open.
 - **Systems** opens individual panels and the engine metrics window. **View** offers HUD, reset
   layout, model inspection and the building coverage grid. Layout is per user and display scale.
   A narrow window combines the side panels as tabs. Overrides live only in the world session.
@@ -33,7 +37,8 @@ the optional Linux timestamp provider. The snapshot bridge needs a separate opt-
   camera rectangle and model visibility. The coverage grid always comes from the current view.
   Repeated clicks cycle through overlapping bounds. Model slots are local to the render view.
 - **Profiler** shows CPU work in green, over-target columns in orange and measured GPU duration
-  in blue. Click a frame to freeze the chart, then inspect its decisions. **Live** resumes
+  in blue. The vertical scale fits the visible CPU and measured GPU peaks with headroom. The gold
+  line marks the frame budget. Click a frame to freeze the chart, then inspect its decisions. **Live** resumes
   display. The simulation keeps running. The console accepts commands such as `budget 4`,
   `pause 1`, `step`, `scale 0.5`, `occlusion 2` (force off), `occlusion 0` (auto),
   `reset-all` and `shutdown`. There is no shell interpreter.
@@ -50,7 +55,9 @@ the optional Linux timestamp provider. The snapshot bridge needs a separate opt-
 ## Follow one grant
 
 1. Use **Aether → Emitters**, select `furnace-burst`, seed 42, then **Centre** or **Spawn at
-   pointer** and click in the world. Pick its bounds or its row. The same selection feeds
+   pointer**. Each click in the world adds another instance. Press **Esc** or **Stop placing**
+   to finish, then pick an instance by its bounds or its row. At 24 instances, **Clear ended**
+   frees finished previews without interrupting loops. The same selection feeds
    **SOKRAT → Decisions**. A row links to the frame, and the tooltip gives the request,
    priority, limit, revision and both causes of lost births.
 2. Enter `budget 4` in the profiler console. Click **Burst** to restart the selected effect.
@@ -65,11 +72,45 @@ the optional Linux timestamp provider. The snapshot bridge needs a separate opt-
 4. **Stop emission** lets live particles expire. **Kill preview** also releases the handle.
    **Solo** isolates sprite and ribbon submissions and hides shared fog. The other instances
    continue simulating. The test wall interacts with the CPU medium and covers the image.
-   **Reset Aether** removes parameter changes and solo. **Reset SOKRAT** removes policy
+   **Reset Aether** removes parameter changes, solo, custom fog, lights and quality settings. **Reset SOKRAT** removes policy
    overrides. **F12** also clears previews and ends any stress test.
 
-The stress tab uses a separate pool, seed 42 plus instance index, and four stages of 1.5
-simulation seconds. Each stage increases copies of one burst, capped by the authored maximum,
+## Fog and lights
+
+Open **Aether → Fog & lights** to set the base density and colour even with no emitters.
+Positive gradients make the fog thicker below the reference height. **Use view centre** sets
+that height. **Smoke** adjusts the contribution of particle smoke. **Reset fog** leaves lights intact.
+
+Use **Add at pointer** and click in the world, or **Add at centre**. Pick a light by number,
+drag its coordinates or move it with the pointer. Adjust strength, surface reach, colour and
+the source radius in Aether. A wider source softens shadows. Remove it with **Remove light**.
+Up to four point lights illuminate the scene and scatter through the fog. Preview lights take
+priority over game lanterns within the renderer's four-light limit. Edits live only in this world.
+
+## Shadows and quality
+
+Set some fog and add a light, then open **Aether → Quality**. **Shadows** controls Aether's
+light mask in the fog. **Level geometry** includes the ground and buildings from the play plane.
+For a simple comparison, place a test wall in **Debug** between a light and the fog.
+**Opacity** changes how much light obstacles block, **Thin walls** preserves small blockers
+when reducing the mask, and **Edge sharpness** controls light filtering near silhouettes.
+**Sigma plane** sets extinction along the plane. **Scatter gain** changes the light visible in fog.
+These controls leave the game's surface shadows alone.
+
+The default method uses Aether's GPU R-HRC transfer. **Local / auto** requests direct shadows
+for up to four disc lights. Aether chooses R-HRC for unsupported emitters and can evaluate
+simple opaque boxes per pixel in uniform fog. **Current frame** shows which path ran.
+The Low to Ultra profiles and steps 0 to 6 feed Aether's target planner and particle simulation.
+Step 6 leaves ambient fog. Light grid and memory limits can reduce the requested resolution.
+Changing grid size clears smoke history. **Reset quality** preserves the fog and lamps.
+
+## Stress
+
+In **Aether → Stress**, set each effect's count per group. Zero leaves it out. Both start buttons
+launch the full group on the same simulation tick after GPU preparation. The isolated pool uses
+the preview fog, lights, test wall and quality, seed 42 plus instance index and up to four stages
+of 1.5 simulation seconds. Stages run
+one, two, four and eight groups, limited to whole groups that fit the authored particle maxima,
 24 instances and 2,048 particles. Capacity trouble, a frame over 250 ms, a 15 s deadline or
 Stop ends the test. The original preview pool is restored. Hold quality isolates the
 governor. AUTO follows the launch settings, so use `--target-fps 60` for a bounded AUTO run.
@@ -88,7 +129,7 @@ to its writer. The optional bridge uses a bounded single-producer, single-consum
 
 | Function | File and symbol | Owner thread | Read or write boundary | Source metric or identity | Additional cost | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| World and input | `seedAndSprocket/game/game.cpp` Game::handleEvents, Game::run | game | events, before fixed ticks | session.fixedSteps, render frame, world epoch | key ownership, bounded queue when awake | Available |
+| World and input | `seedAndSprocket/game/game.cpp` Game::handleEvents, Game::runWorld | game | events, before fixed ticks | session.fixedSteps, render frame, world epoch | key ownership, bounded queue when awake | Available |
 | Simulation and flight | `seedAndSprocket/game/game.cpp` Game::simulate, Game::runSession | game | before drawing | fixed time, camera, elapsed time | saved camera when flying | Available |
 | Composition | `toolkit/src/uiContext.cpp` UiContext::begin, finish and `atlas/runtime.cpp` Runtime::draw | game | after scene and glows, before present | ImGui draw data, display scale | one UI frame when visible | Available |
 | Quality | `seedAndSprocket/game/quality.cpp` Quality::follow and `game.cpp` Game::followLoad | game | after work and present, before limiter | p95, reason, old and new detail | copy transitions only | Available |
@@ -96,7 +137,7 @@ to its writer. The optional bridge uses a bounded single-producer, single-consum
 | Model selection | `prkosEngine/render/src/painterlyRenderer.cpp` placeModels | game | after projection, before submission | bounds, depth, colour and caster flags | copy up to 64 models when inspecting | Available |
 | Effect definitions | `prkosEngine/aether/src/library.cpp` EffectLibrary::stage, commit | game | first opening and explicit reload | definition ID, schema | parsing and texture invalidation on change | Available |
 | Budget and births | `prkosEngine/aether/src/system.cpp` EffectSystem::emit and `prkosEngine/sokrat/include/prkos/sokrat/emission.hpp` EmissionBudget::request | game | before allocation, then after birth | FX tick, request, handle generation, protected or limited grant, capacity loss | one decision per batch in preview | Available |
-| Effect outputs | `atlas/effects.cpp` State::compose and `prkosEngine/aether/src/system.cpp` EffectSystem::finishFrame | game | after CPU stepping | sprites, trails, density, submitted count | preview only, SDL textures and 96 × 54 density | Available |
+| Effect outputs | `atlas/effects.cpp` State::compose and `prkosEngine/aether/src/system.cpp` EffectSystem::finishFrame | game | after CPU stepping | sprites, trails, density, submitted count | SDL textures and Aether's planned grids | Available |
 | System counters | `atlas/metrics.hpp` metrics, `atlas/runtime.cpp` Runtime::draw | game | 8 Hz snapshots, camera each frame | scene, vegetation, lights, actors, renderer | numeric copy and panel read | Available |
 | GPU duration | `tools/atlas/timer.cpp` collect and `atlas/runtime.cpp` State::pollGpu | render | delayed, no wait | device period, original frame and world | opt-in pool of 128 timestamp pairs | Available on supported Vulkan iGPU |
 | Export | `atlas/recorder.cpp` Recorder::save | writer | bank swap | monotonic ns, ms, counts, revisions | two fixed banks and buffered file I/O | Available |
@@ -108,5 +149,6 @@ The CPU work signal includes UI and present, so the quality governor can react t
 A hold excludes samples until release. A colour override leaves frustum and shadow rules intact.
 One frame can contain zero or several FX ticks. Each request is unique within a world and
 preview session. Submission counts do not measure pixel visibility. The preview uses SDL
-sprites, lines and CPU density. The workbench owns the full HDR and R-HRC lighting path.
+sprites, lines and CPU density. Aether renders the fog layer on the same GPU device as the game.
+Pipeline preparation runs on a worker. The workbench owns full HDR display and bloom.
 GPU query spans are aggregates. No duration is attributed to a single emitter.

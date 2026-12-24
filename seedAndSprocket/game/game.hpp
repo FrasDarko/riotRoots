@@ -12,8 +12,7 @@
 ///
 /// @code
 ///   seedAndSprocket::Options options = seedAndSprocket::parseOptions(argc, argv);
-///   seedAndSprocket::Game game(options);
-///   return game.run();              // returns the process exit code when the window closes
+///   return seedAndSprocket::Game::run(options); // keeps the window across level changes
 /// @endcode
 #pragma once
 
@@ -45,19 +44,18 @@
 #include <vector>
 
 namespace seedAndSprocket {
-/// @brief Owns everything that lives for one run of the game.
-/// @details Members are declared in dependency order: the video session outlives the window, the
-/// window outlives the graphics device, and the renderer is destroyed before the device.
+/// @brief One game session per level. The window and device live across sessions.
 class Game {
 public:
-    /// @brief Open the window, create the renderer and load the level.
+    /// @brief Open the window and run until it closes or the requested number of frames has been shown.
     /// @throws std::runtime_error when no GPU is available or the level cannot be loaded.
-    explicit Game(const Options& options);
-    /// @brief Run until the window closes or the requested number of frames has been shown.
     /// @return Zero on a normal exit; 3 when a route had holes that were not allowed (Options::requireCover).
-    int run();
+    static int run(Options launch);
 
 private:
+    Game(const Options& requested, prkos::platform::Window& display, prkos::platform::GraphicsDevice& device,
+         std::unique_ptr<World> prepared);
+    int runWorld();
     /// Fixed simulation step in seconds.
     static constexpr double stepSeconds = 1.0 / 120.0;
     /// A long stall (debugger, window drag) must not be simulated in one burst afterwards.
@@ -154,9 +152,8 @@ private:
         std::vector<Measurement> samples;
     } lab;
     Options options;
-    prkos::platform::VideoSession video;
-    prkos::platform::Window window;
-    prkos::platform::GraphicsDevice graphics;
+    prkos::platform::Window& window; ///< Borrowed from run() for this world.
+    prkos::platform::GraphicsDevice& graphics;
     prkos::paint::PainterlyRenderer painter;
     prkos::paint::TerrainLayer terrainLayer;
     World world;
@@ -223,7 +220,10 @@ private:
 #ifdef PRKOS_ATLAS
     std::optional<FreeCamera> beforeFlight;
     atlas::Runtime diagnostics;
-
+    std::filesystem::path loadingLevel;
+    std::future<std::unique_ptr<World>> generation;
+    std::unique_ptr<World> nextWorld;
+    void pollLevel();
 #endif
 };
 } // namespace seedAndSprocket

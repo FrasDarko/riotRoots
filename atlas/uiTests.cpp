@@ -89,4 +89,48 @@ int main() {
     ImGui::SetAllocatorFunctions(tracker.allocate, tracker.release, tracker.previous);
     SDL_Log("ATLAS 100 open/close cycles in 20 world contexts passed, retained ImGui allocations=%d",
             tracker.outstanding);
+    // The load dialog takes keyboard ownership, reports a rejected file and allows another request.
+    const auto assets = prkos::platform::assetRoot();
+    const auto path = assets / "levels/examples/rock-gallery.json";
+    Runtime app(window.handle(), gpu.renderer(), assets, 16.67, "panels", path);
+    Id frame = 0;
+    auto draw = [&] {
+        ++frame;
+        app.begin(frame, frame, .01);
+        app.time(.01);
+        app.simulationDone();
+        Scene scene{};
+        scene.viewport = window.viewport();
+        app.draw(scene);
+        app.presenting();
+        SDL_RenderPresent(gpu.renderer());
+        app.end(60.52);
+    };
+    auto open = [&] {
+        SDL_Event key{};
+        key.type = SDL_EVENT_KEY_DOWN;
+        key.key.key = SDLK_O;
+        key.key.mod = SDL_KMOD_CTRL;
+        CHECK(app.event(key));
+        draw();
+        draw();
+        draw();
+    };
+    auto press = [&](ImGuiKey key) {
+        ImGui::GetIO().AddKeyEvent(key, true);
+        draw();
+        ImGui::GetIO().AddKeyEvent(key, false);
+        draw();
+    };
+    draw();
+    open();
+    press(ImGuiKey_Enter);
+    CHECK(app.levelRequest() == path);
+    app.levelFailed("Test load failed");
+    draw();
+    CHECK(app.levelRequest().empty() && app.panels());
+    press(ImGuiKey_Escape);
+    open();
+    press(ImGuiKey_Enter);
+    CHECK(app.levelRequest() == path);
 }

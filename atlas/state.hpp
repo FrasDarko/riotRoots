@@ -9,8 +9,11 @@
 #endif
 #include "atlas/preview.hpp"
 #include "prkos/platform/sdl.hpp"
+#include "prkos/render/aetherGpu.hpp"
+#include "toolkit/fileDialog.hpp"
 #include "toolkit/uiContext.hpp"
 #include <cstddef>
+#include <future>
 #include <imgui.h>
 #include <map>
 
@@ -71,6 +74,15 @@ struct Runtime::State {
     SDL_Window* window;
     SDL_Renderer* renderer;
     std::filesystem::path assets;
+    struct LevelDialog {
+        std::string current, error;
+        std::vector<std::string> examples;
+        char path[4096]{};
+        toolkit::PathPicker picker;
+        std::filesystem::path request;
+        bool open{}, shown{};
+    } level;
+    void levelDialog();
     double target;
     Controls controls;
     AllocationMeter memory;
@@ -104,7 +116,10 @@ struct Runtime::State {
     prkos::WorldPoint click{};
     char console[128]{};
     const char* message = "Ready";
-    bool placing{}, scenario{}, armWall{};
+    enum class Placement { None, Emitter, Wall, Light };
+    Placement placement{};
+    int lightSlot{};
+    bool scenario{};
     Id ageNs{};
     int definition{}, seed = 42, loopLimit = 8, scenarioStep{};
     float loopSeconds = 1.5f;
@@ -116,27 +131,40 @@ struct Runtime::State {
     paint::ViewInspection liveView{}, heldView{};
     std::optional<paint::ViewInspection::Model> picked;
     prkos::platform::SdlOwner<SDL_Texture, SDL_DestroyTexture> densityTexture;
+    std::unique_ptr<prkos::render::AetherGpu> lightingGpu;
+    std::future<std::unique_ptr<prkos::render::AetherGpu>> warming;
+    bool prepareLighting(bool wait = false);
+    fx::FrameProducts optical;
+    std::string lightingError;
+    bool local{}, reused{}, pixelShadows{}, transferRan{};
+    std::uint64_t residentBytes{};
+    void drawFog(const fx::FrameProducts& products);
+    void qualityPanel();
     void inspector();
     void pickModel();
 
     prkos::WorldPoint referenceHalf{};
     void loadEffects();
-    void compose(const Scene& scene);
+    void compose(const Scene& scene, std::optional<prkos::collision::SolidQuery> solid);
     void debugDraw(const Scene& scene);
     void emitters();
+    void environment();
+    void setLight(int index, PointLight light);
     void trace();
     void spawn(prkos::WorldPoint at);
     void exercise(Id tick);
     void particleStats();
     struct Stress {
         std::unique_ptr<Preview> saved;
-        int stage{}, peak{}, denied{}, safe{}, issued{};
+        StressPlan plan;
+        int stage{}, peak{}, denied{}, groups{};
         double elapsed{}, worst{}, firstLimit = -1;
         Id started{};
         const char* result = "Ready";
         bool automatic{};
         prkos::WorldPoint origin{};
     } stress;
+    std::vector<int> stressCopies;
     bool requestStress{};
     void stressPanel();
     Status startStress(bool automatic);

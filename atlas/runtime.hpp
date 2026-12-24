@@ -7,6 +7,7 @@
 /// @endcode
 #pragma once
 #include "atlas/core.hpp"
+#include "prkos/collision/solidQuery.hpp"
 #include "prkos/render/grass.hpp"
 #include "prkos/render/painterlyRenderer.hpp"
 #include "prkos/render/terrainLayer.hpp"
@@ -37,11 +38,15 @@ struct Input {
 class Runtime {
 public:
     Runtime(SDL_Window* window, SDL_Renderer* renderer, const std::filesystem::path& assets, double target,
-            std::string_view mode);
+            std::string_view mode, const std::filesystem::path& level = {});
     ~Runtime();
     bool event(const SDL_Event& event);
     bool active() const;
     bool panels() const;
+    /// Path requested by the user until the game switches worlds or reports a load error.
+    const std::filesystem::path& levelRequest() const;
+    /// Keep the current world and return the load dialog to editing.
+    void levelFailed(const char* problem);
     void begin(Id frame, Id tick, double elapsed);
     double time(double seconds);
     bool fly() const;
@@ -50,8 +55,11 @@ public:
     paint::Occlusion mode(paint::Occlusion original) const;
     void decision(const prkos::sokrat::QualityDecision& value);
     paint::ViewInspection* inspection();
+    /// Prepend the active preview lights to this frame's scene lamps, before renderer selection.
+    void addLights(std::vector<paint::Lamp>& lamps) const;
     void simulationDone();
-    void draw(const Scene& scene);
+    /// Optional world-space solid query, borrowed for this call. Level geometry stays fixed per world.
+    void draw(const Scene& scene, std::optional<prkos::collision::SolidQuery> solid = {});
     void presenting();
     void end(double workMs);
     void report() const;
@@ -62,7 +70,7 @@ private:
     Input input;
     SDL_Window* window;
     SDL_Renderer* renderer;
-    std::filesystem::path assets;
+    std::filesystem::path assets, level;
     double target;
     Id epoch;
     void wake(std::string_view mode);

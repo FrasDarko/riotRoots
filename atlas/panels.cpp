@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace atlas {
 namespace ui = ImGui;
@@ -40,6 +41,92 @@ void Runtime::State::toggle(const char* label, Field field) {
     if (ui::Checkbox(label, &v)) {
         send(field, v ? 1 : 0);
     }
+}
+void Runtime::State::levelDialog() {
+    auto& dialog = level;
+    auto choose = [&](const std::string& path) {
+        if (path.size() >= sizeof dialog.path) {
+            dialog.error = "The selected path is too long.";
+            return;
+        }
+        std::memcpy(dialog.path, path.c_str(), path.size() + 1);
+        dialog.error.clear();
+    };
+    if (dialog.open) {
+        dialog.open = false;
+        placement = Placement::None;
+        choose(dialog.current);
+        dialog.examples.clear();
+        std::error_code error;
+        const auto folder = assets / "levels" / "examples";
+        for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end;
+             it.increment(error)) {
+            if (it->path().extension() == ".json" && it->is_regular_file(error)) {
+                const auto path = it->path().generic_u8string();
+                dialog.examples.emplace_back(path.begin(), path.end());
+            }
+        }
+        std::ranges::sort(dialog.examples);
+        ui::OpenPopup("Load level");
+    }
+    ui::SetNextWindowSize({std::min(ui::GetIO().DisplaySize.x - 24, 560.f * context->scale()), 0});
+    dialog.shown = ui::BeginPopupModal("Load level", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+    if (!dialog.shown) {
+        return;
+    }
+    if (auto path = dialog.picker.take()) {
+        choose(*path);
+    }
+    if (auto error = dialog.picker.problem(); !error.empty()) {
+        dialog.error = error;
+    }
+    const bool loading = !dialog.request.empty();
+    ui::BeginDisabled(loading);
+    ui::TextWrapped("Current level   %s", dialog.current.c_str());
+    ui::SetNextItemWidth(-1);
+    if (ui::BeginCombo("##examples", "Choose an example")) {
+        for (const auto& path : dialog.examples) {
+            const auto filename = path.find_last_of('/') + 1;
+            if (ui::Selectable(path.c_str() + filename, path == dialog.path)) {
+                choose(path);
+            }
+        }
+        ui::EndCombo();
+    }
+    if (ui::IsWindowAppearing()) {
+        ui::SetKeyboardFocusHere();
+    }
+    ui::SetNextItemWidth(-ui::CalcTextSize("Browse...").x - 24);
+    const bool enter = ui::InputTextWithHint("##level", "Foundry level (.json)", dialog.path,
+                                             sizeof dialog.path, ImGuiInputTextFlags_EnterReturnsTrue);
+    ui::SameLine();
+    if (ui::Button("Browse...")) {
+        dialog.picker.open(window, "Foundry level", "json");
+    }
+    ui::TextWrapped("Loading starts a new session and clears previews, overrides and frame history.");
+    if (!dialog.error.empty()) {
+        ui::PushStyleColor(ImGuiCol_Text, amber);
+        ui::TextWrapped("%s", dialog.error.c_str());
+        ui::PopStyleColor();
+    }
+    ui::BeginDisabled(!dialog.path[0]);
+    if ((ui::Button(loading ? "Loading..." : "Load") || enter) && dialog.path[0] && !loading) {
+        try {
+            dialog.request =
+                std::filesystem::path(std::u8string(dialog.path, dialog.path + std::strlen(dialog.path)));
+            dialog.error.clear();
+        } catch (const std::exception& e) {
+            dialog.error = e.what();
+        }
+    }
+    ui::EndDisabled();
+    ui::SameLine();
+    if (ui::Button("Cancel") || (!loading && ui::IsKeyPressed(ImGuiKey_Escape))) {
+        ui::CloseCurrentPopup();
+        dialog.shown = false;
+    }
+    ui::EndDisabled();
+    ui::EndPopup();
 }
 void Runtime::State::ui(const Scene& scene) {
     auto start = SDL_GetTicksNS();
@@ -86,6 +173,10 @@ void Runtime::State::ui(const Scene& scene) {
         ui::TextColored(mint, "ATLAS");
         ui::Separator();
         if (ui::BeginMenu("File")) {
+            if (ui::MenuItem("Load level...", "Ctrl+O", false, !stress.saved)) {
+                level.open = true;
+            }
+            ui::Separator();
             if (ui::MenuItem("Reset all overrides")) {
                 send(F::ResetAll);
             }
@@ -144,6 +235,9 @@ void Runtime::State::ui(const Scene& scene) {
             ui::EndMenu();
         }
         ui::EndMainMenuBar();
+    }
+    if (level.open || level.shown) {
+        levelDialog();
     }
     char gpuLabel[40] = "N/A";
     if (gpu && gpu->valid) {
@@ -423,12 +517,34 @@ void Runtime::State::chart() {
         return;
     }
     const size_t count = std::min<size_t>(frames.count, 1200), offset = frames.count - count;
-    const float scale = size.y / float(target * 2);
+    const double ceiling = chartCeiling(frames, count, target);
+    // Reserve a margin so neither the peak nor a slow frame can obscure the scale labels.
+    char ref[52], range[52];
+    std::snprintf(ref, sizeof ref, "%.2f ms target", target);
+    std::snprintf(range, sizeof range, "0 - %.1f ms", ceiling);
+    const float gutter = std::max(ui::CalcTextSize(ref).x, ui::CalcTextSize(range).x) + 16;
+    const bool labels = size.x > gutter * 2;
+    if (labels) {
+        p.x += gutter;
+        size.x -= gutter;
+    }
     // Group thin samples into finite columns. Each rectangle retains the whole CPU range.
     const int columns = std::min({int(count), int(size.x), 320});
     const float width = size.x / float(columns);
-    auto y = [&](double v) { return p.y + size.y - std::min(size.y, float(v) * scale); };
+    auto y = [&](double v) {
+        const double fraction = std::isfinite(v) ? std::clamp(v / ceiling, 0., 1.) : 0.;
+        return p.y + size.y - 1 - float(fraction) * (size.y - 2);
+    };
 
+    if (labels) {
+        const float font = ui::GetFontSize();
+        const float labelY = std::clamp(y(target) - font * .5f, p.y, p.y + std::max(0.f, size.y - font));
+        if (labelY >= p.y + font + 3) {
+            draw->AddText({p.x - gutter + 8, p.y + 2}, IM_COL32(152, 180, 214, 255), range);
+        }
+        draw->AddText({p.x - gutter + 8, labelY}, IM_COL32(250, 193, 113, 255), ref);
+    }
+    draw->PushClipRect(p, {p.x + size.x, p.y + size.y}, true);
     for (int col = 0; col < columns; ++col) {
         double lo = 1e9, hi = 0, gpuMax = 0;
         for (size_t i = size_t(col) * count / size_t(columns); i < size_t(col + 1) * count / size_t(columns);
@@ -450,15 +566,18 @@ void Runtime::State::chart() {
         }
     }
     draw->AddLine({p.x, y(target)}, {p.x + size.x, y(target)}, IM_COL32(226, 168, 91, 170));
-    char ref[52];
-    std::snprintf(ref, sizeof ref, "%.2f ms target", target);
-    draw->AddText({p.x + 8, y(target) - ui::GetFontSize() - 2}, IM_COL32(250, 193, 113, 255), ref);
-    if (ui::IsItemHovered()) {
+    draw->PopClipRect();
+    if (ui::IsItemHovered() && ui::GetMousePos().x >= p.x) {
         auto i =
             std::min(count - 1, size_t(std::max(0.f, (ui::GetMousePos().x - p.x) / size.x) * float(count)));
         const auto& f = frames[offset + i];
-        ui::SetTooltip("Frame %llu   tick %llu   %.3f ms", static_cast<unsigned long long>(f.key.frame),
-                       static_cast<unsigned long long>(f.key.tick), f.ms);
+        ui::BeginTooltip();
+        ui::Text("Frame %llu   tick %llu   CPU %.3f ms", static_cast<unsigned long long>(f.key.frame),
+                 static_cast<unsigned long long>(f.key.tick), f.ms);
+        if (f.gpuState == Validity::Measured) {
+            ui::Text("GPU %.3f ms", f.gpu);
+        }
+        ui::EndTooltip();
         if (ui::IsItemClicked()) {
             selected = f;
             frozen = true;

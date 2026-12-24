@@ -18,6 +18,10 @@ constexpr Descriptor registry[] = {{F::Pause, M::World, "pause", "", K::Toggle},
                                    {F::Restart, M::Aether, "restart", "", K::Action},
                                    {F::Loop, M::Aether, "loop", "s", K::Action, 0, 0, 10},
                                    {F::Obstacle, M::Aether, "obstacle", "", K::Action},
+                                   {F::Fog, M::Aether, "fog", "", K::Action},
+                                   {F::Quality, M::Aether, "fx-quality", "", K::Action},
+                                   {F::Light, M::Aether, "light", "", K::Action},
+                                   {F::RemoveLight, M::Aether, "remove-light", "", K::Action},
                                    {F::Freeze, M::Aether, "freeze", "", K::Action},
                                    {F::Resume, M::Aether, "resume", "", K::Action},
                                    {F::Stop, M::Aether, "stop", "", K::Action},
@@ -156,7 +160,8 @@ void Controls::change(const Command& c) {
         } else {
             dst = c.value;
         }
-    } else if (c.field != F::Parameter && c.field != F::Reload) {
+    } else if (c.field != F::Parameter && c.field != F::Reload && c.field != F::Fog && c.field != F::Light &&
+               c.field != F::RemoveLight && c.field != F::Quality) {
         return;
     }
     ++version;
@@ -199,6 +204,21 @@ Status Controls::applyGroup(std::span<const Command> group, Id tick) {
 }
 int Controls::overrides() const {
     return int(std::ranges::count_if(layer, [](auto x) { return x.has_value(); }));
+}
+double chartCeiling(const Ring<Frame, 3600>& frames, size_t count, double target) {
+    double peak = 0;
+    for (size_t i = frames.count - std::min(frames.count, count); i < frames.count; ++i) {
+        const auto& f = frames[i];
+        if (std::isfinite(f.ms)) {
+            peak = std::max(peak, f.ms);
+        }
+        if (f.gpuState == Validity::Measured && std::isfinite(f.gpu)) {
+            peak = std::max(peak, f.gpu);
+        }
+    }
+    // Leave room above spikes and change scale in half-budget steps to keep steady loads still.
+    const double step = target * .5;
+    return std::max(2 * target, std::ceil(peak * 1.1 / step) * step);
 }
 bool History::resolve(Key key, Id device, Id currentDevice, double ms) {
     if (device == currentDevice && std::isfinite(ms) && ms > 0 && frames.count &&
