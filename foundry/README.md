@@ -30,7 +30,7 @@ foundry/
                 gridPanel.cpp     the Display tab's rulers, grid and movement profile
                 playgroundDialog.cpp  Tools, Generate Playground
                 roomGesture.cpp   snapping of room rectangles
-  ui/         Foundry's shared widgets (tooltips, buttons, the system's file dialog); the Dear ImGui lifetime and the numeric
+  ui/         Foundry's tooltips and buttons. The file dialog, Dear ImGui lifetime and numeric
               field come from ../toolkit
   view/       drawing helpers of the canvas and the minimap
   graphics/   window, GPU device and the material renderer

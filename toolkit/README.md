@@ -13,6 +13,7 @@ toolkit/
 
 | Header | Library | What |
 | --- | --- | --- |
+| `fileDialog.hpp` | `prkos::toolkit` | `PathPicker` opens the system file chooser and returns the selected UTF-8 path on a later frame. |
 | `grassPlan.hpp` | `prkos::toolkit` | Shared local plan, stroke editing and exclusion rectangles for Nursery and Foundry. |
 | `uiContext.hpp` | `prkos::toolkit` | `UiContext`: Dear ImGui on a window's SDL renderer - context, both SDL backends, the staged font at the window's density, the workspace's style; `UiOptions::keyboardNavigation` |
 | `numericInput.hpp` | `prkos::toolkit` | `inputNumber`: a compact drag-and-type number field |

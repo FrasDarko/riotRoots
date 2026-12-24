@@ -15,9 +15,9 @@
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include "prkos/render/terrainLayer.hpp"
 #include "prkos/runtime/vegetationScene.hpp"
+#include "toolkit/fileDialog.hpp"
 #include "toolkit/grassPlan.hpp"
 #include "toolkit/uiContext.hpp"
-#include "ui/fileDialog.hpp"
 #include "view/canvasDrawing.hpp"
 #include <future>
 #include <imgui.h>
@@ -150,7 +150,7 @@ private:
     GridSettings grid;
     LoadedProfile profile; ///< What the rulers' character units and the playground are made to.
     std::string profileInput = "movement-profile.json"; ///< As Puppetworks proposes it.
-    PathPicker profilePicker;
+    toolkit::PathPicker profilePicker;
     bool terrainSnap{};                     ///< The points of terrain lines snap to the grid too.
     std::optional<CurvePoint> pressedPoint; ///< The last point of a terrain line pressed or added.
     prkos::WorldPoint roomPressed{};        ///< Where a room was pressed: its nearest corner is meant.

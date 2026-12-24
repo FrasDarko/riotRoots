@@ -19,7 +19,7 @@ target_include_directories(prkos_toolkit_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR
 target_link_libraries(prkos_toolkit_core PUBLIC prkos::math)
 prkos_warnings(prkos_toolkit_core)
 
-add_library(prkos_toolkit STATIC src/grassPlan.cpp src/uiContext.cpp src/graphEditor.cpp src/paramPanel.cpp)
+add_library(prkos_toolkit STATIC src/fileDialog.cpp src/grassPlan.cpp src/uiContext.cpp src/graphEditor.cpp src/paramPanel.cpp)
 add_library(prkos::toolkit ALIAS prkos_toolkit)
 target_link_libraries(prkos_toolkit PUBLIC prkos_toolkit_core prkos_imgui prkos::platform prkos::vegetation)
 prkos_warnings(prkos_toolkit)

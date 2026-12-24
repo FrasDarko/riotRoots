@@ -1,9 +1,9 @@
-#include "ui/fileDialog.hpp"
+#include "toolkit/fileDialog.hpp"
 
 #include <mutex>
 #include <utility>
 
-namespace foundry {
+namespace toolkit {
 
 /// Shared with the platform's callback, which may come after the editor has gone.
 struct PathPicker::Answer {
@@ -50,4 +50,4 @@ std::string PathPicker::problem() {
     return std::exchange(answer_->problem, {});
 }
 
-} // namespace foundry
+} // namespace toolkit
