@@ -16,7 +16,7 @@ using core::smoothstep;
 using visual::N;
 constexpr double pitch = 0.25; // Spacing of the vertical sections, metres.
 constexpr double cellSize = 0.6;
-constexpr double edgeReach = 0.19; // Broken edge, drying line and largest pixel filter.
+constexpr double edgeReach = 0.19;          // Broken edge, drying line and largest pixel filter.
 constexpr double margin = edgeReach + 0.07; // Also include the shared displacement of the paths.
 enum Channel : std::uint32_t { supply = 171, joints, veil, thread, edge, glimmer, soak, drift };
 
@@ -45,8 +45,8 @@ void connect(Field& field, int kind, Node a, Node b) {
         return;
     }
     const auto index = static_cast<std::uint32_t>(field.segments.size());
-    field.segments.push_back({a.x, a.y, dx, dy, 1 / length2, a.radius, b.radius - a.radius,
-                              a.flow, b.flow - a.flow, kind});
+    field.segments.push_back(
+        {a.x, a.y, dx, dy, 1 / length2, a.radius, b.radius - a.radius, a.flow, b.flow - a.flow, kind});
     const double pad = margin + std::max(a.radius, b.radius);
     const int right = cell(std::max(a.x, b.x) + pad), bottom = cell(std::max(a.y, b.y) + pad);
     for (int x = cell(std::min(a.x, b.x) - pad); x <= right; ++x) {
@@ -208,7 +208,7 @@ void collect(Field& out, const scene::Scene& scene, const scene::Volume& volume,
             if (winding != 0 || bottom - top < 0.7) {
                 continue;
             }
-            for (int step = 0; ; ++step) {
+            for (int step = 0;; ++step) {
                 const double y = top + 0.10 + step * pitch;
                 if (y >= bottom) {
                     break;
@@ -308,8 +308,8 @@ Sample sample(const Field& field, double x, double y, int kind, double shelter, 
         return {ambient * strength};
     }
     // Small chips affect the contour only. Keep even a very narrow trickle connected.
-    const double fine = (1 - smoothstep(0.016, 0.055, pixelM)) *
-                        (1 - smoothstep(0.12, edgeReach, std::abs(inside)));
+    const double fine =
+        (1 - smoothstep(0.016, 0.055, pixelM)) * (1 - smoothstep(0.12, edgeReach, std::abs(inside)));
     const double grit = fine > 0 ? fine * (N(seed, u / 0.047, v / 0.041, veil) - 0.5) : 0;
     const double chips = 0.102 * fibre + 0.046 * grain + 0.040 * grit;
     const double border = inside + chips * smoothstep(0, 0.15, inside - film);

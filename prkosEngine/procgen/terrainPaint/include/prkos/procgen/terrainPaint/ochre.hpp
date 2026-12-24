@@ -130,12 +130,12 @@ Colour looseAlbedo(contact::Loose kind, double shade, const Colour& rock, const 
 
 /// @brief The weights of the details at one scale (detailAt): 1 where a detail is a few pixels wide or more.
 struct Detail {
-    double fine = 1;    ///< The fine grain (0.16 m).
-    double groove = 1;  ///< The grooves along the layer boundaries (0.12 m).
-    double plate = 1;   ///< The grain of the walk plates (0.7 m).
-    double erosion = 1; ///< The visual erosion of the body's front face (0.7 m).
-    double mineral = 1; ///< Mineral lenses and minerals on peeled rock (0.09 m).
-    double floor = 1;   ///< Fine streaks and the grain of peeled rock (0.04 m).
+    double fine = 1;       ///< The fine grain (0.16 m).
+    double groove = 1;     ///< The grooves along the layer boundaries (0.12 m).
+    double plate = 1;      ///< The grain of the walk plates (0.7 m).
+    double erosion = 1;    ///< The visual erosion of the body's front face (0.7 m).
+    double mineral = 1;    ///< Mineral lenses and minerals on peeled rock (0.09 m).
+    double floor = 1;      ///< Fine streaks and the grain of peeled rock (0.04 m).
     double pixelM = 0.025; ///< Footprint across a seam, metres.
 };
 /// @return The weights `smoothstep(0.8, 2.5, d * pxPerMetre)` of the details at this scale.
@@ -205,24 +205,26 @@ struct RockFace {
     double contrast{1};    ///< Softer layers on distant and recessed faces.
     double microcracks{};  ///< Strength of the fine fractures on this face.
 
-    double dipM() const { return depthM * 0.17; }
+    double dipM() const {
+        return depthM * 0.17;
+    }
 };
 
 /// @brief The masks of one point before the palette and lighting.
 struct Masks {
-    double E{};      ///< Exposure.
-    double wet{};    ///< Where water lingers.
-    double fine{};   ///< The fine grain, weighted by its detail.
-    double H{};      ///< Hardness of the rock.
-    double tone{};   ///< How far the body turns to the light role.
-    double paint{};  ///< Old paint.
-    double oxide{};  ///< Oxidation.
-    double groove{}; ///< Groove along a layer boundary, weighted by its detail.
-    double jointM{1e9}; ///< Signed distance to the nearest primary seam, positive below it.
+    double E{};            ///< Exposure.
+    double wet{};          ///< Where water lingers.
+    double fine{};         ///< The fine grain, weighted by its detail.
+    double H{};            ///< Hardness of the rock.
+    double tone{};         ///< How far the body turns to the light role.
+    double paint{};        ///< Old paint.
+    double oxide{};        ///< Oxidation.
+    double groove{};       ///< Groove along a layer boundary, weighted by its detail.
+    double jointM{1e9};    ///< Signed distance to the nearest primary seam, positive below it.
     double bedValue{1};    ///< Value multiplier from laminae, recessed seams and exposed ledges.
     double bedX{}, bedY{}; ///< Slope of the bedding relief on the front face.
-    double grain{};  ///< Walk plates: the factor of their grain (1 elsewhere).
-    double cut{};    ///< Peeled rock: the share of the outer layer that is gone (peel::Relief::cut).
+    double grain{};        ///< Walk plates: the factor of their grain (1 elsewhere).
+    double cut{};          ///< Peeled rock: the share of the outer layer that is gone (peel::Relief::cut).
     /// The floor there: how far it turns to the deep material, to the minerals and, on the broken edge, to
     /// the fresh fracture, and the factor of its grain.
     double deep{}, mineral{}, fracture{}, floorGrain{1};
