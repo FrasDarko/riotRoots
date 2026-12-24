@@ -89,6 +89,9 @@ build/atlas/bin/seed-and-sprocket --atlas panels --fog .22 --aether-shadows rhrc
 `--fog D` selects uniform density from 0 to 3, overriding the level gradient. `--aether-shadows`
 accepts `auto` (default), `rhrc` and `local`. Local rays support up to four compatible disc lamps.
 More lights, line sources and luminous particles use R-HRC. The selection applies to fog lighting.
+`--fog-edges adaptive` (default) keeps detailed terrain and building cover near the edges.
+Use `native` for a dense comparison, `sdf` for a quarter-resolution distance field or `low`
+for clipping on the optical grid. This setting leaves the lighting and simulation grids alone.
 Materials use the painter's own shadows and up to four lamps, including tagged effect lights.
 `--no-aether` disables level fog and gameplay effects. `--no-lamps` removes scene lanterns.
 

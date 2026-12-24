@@ -88,6 +88,7 @@ std::string usage() {
            "  --day-start F start at F of the day: 0 sunrise, .25 noon, .5 sunset, .75 midnight (default "
            ".01)\n"
            "  --fog D       override level fog density, from 0 to 3\n"
+           "  --fog-edges MODE   low, sdf, native or adaptive (default adaptive)\n"
            "  --aether-shadows METHOD   auto, rhrc or local (default auto)\n"
            "  --no-aether   disable game atmosphere and gameplay effects\n"
            "  --no-lamps    no lanterns along the ground and none in the batter's hand\n"
@@ -363,6 +364,14 @@ Options parseOptions(int argc, char** argv) {
             }
         } else if (argument == "--no-aether") {
             options.aether = false;
+        } else if (argument == "--fog-edges") {
+            const auto mode = textAfter("--fog-edges", "a mode", argc, argv, i);
+            const auto& choices = prkos::aether::fogEdgeModes;
+            const auto choice = std::ranges::find(choices, mode, &prkos::aether::FogEdgeChoice::key);
+            if (choice == choices.end()) {
+                throw std::invalid_argument("--fog-edges needs low, sdf, native or adaptive");
+            }
+            options.fogEdges = choice->mode;
         } else if (argument == "--aether-shadows") {
             const auto method = textAfter("--aether-shadows", "a method", argc, argv, i);
             const auto& choices = prkos::aether::shadowMethods;

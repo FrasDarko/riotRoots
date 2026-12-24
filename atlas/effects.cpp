@@ -412,6 +412,26 @@ void Runtime::State::qualityPanel() {
         widths[]{128, 192, 256, 320, 384, 448, 512, 640, 768}, budgets[]{8, 16, 32, 64, 128, 256};
     limit("Light grid cap", q.lightLimit, grids, "cells");
     limit("Fog resolution", q.outputWidth, widths, "px");
+    if (ui::BeginCombo("Fog edges", fx::fogEdgeChoice(q.edges)->label)) {
+        for (const auto& choice : fx::fogEdgeModes) {
+            if (ui::Selectable(choice.label, q.edges == choice.mode)) {
+                q.edges = choice.mode;
+                changed = true;
+            }
+        }
+        ui::EndCombo();
+    }
+    if (air && air->edges.bytes) {
+        const auto& edges = air->edges;
+        ui::TextDisabled("%s mask   %.1f KiB", fx::fogEdgeChoice(edges.mode)->label,
+                         double(edges.bytes) / 1024);
+        if (edges.tiles) {
+            ui::TextDisabled("Detailed tiles   %d / %d", edges.detailed, edges.tiles);
+        }
+    }
+    if (air && air->edges.preparing) {
+        ui::TextDisabled("Preparing fog edges...");
+    }
     limit("Memory budget", q.memoryMiB, budgets, "MiB");
     ui::PopItemWidth();
     if (ui::Button("Reset quality")) {

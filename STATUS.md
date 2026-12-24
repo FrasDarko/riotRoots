@@ -8,6 +8,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   Levels can supply fog, wind and lamps through `atmosphereV1`. The renderer combines the game and
   ATLAS preview with one GPU lighting pass over terrain, buildings, posed actors and vegetation.
   Automatic selection uses local rays for compatible lights and R-HRC for more complex emission.
+  Fog edges follow terrain and building contours at display scale. By default only boundary tiles
+  store detailed coverage. ATLAS can compare the edge modes independently of the light grid.
 
 - The [ATLAS console](atlas/README.md) in the optional `atlas` preset adds SOKRAT inspection,
   level loading, Aether fog, lights, shadow and quality controls, budget and capacity tracing,

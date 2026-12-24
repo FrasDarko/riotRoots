@@ -106,6 +106,13 @@ The Low to Ultra profiles and steps 0 to 6 feed Aether's target planner and part
 Step 6 leaves ambient fog. Light grid and memory limits can reduce the requested resolution.
 Changing grid size clears smoke history. **Reset quality** preserves the fog and lamps.
 
+**Fog edges** changes the final cut against terrain, holes and building walls independently of
+**Fog resolution** and the light grid. **Adaptive** stores detailed coverage near edges only and
+shows the detailed tile count and texture size. **Native** stores the full coverage grid.
+**SDF** samples a smaller signed distance field and may lose very thin features. **Low** clips
+on the optical grid. The displayed bytes cover the mask and page table outside the transfer
+budget. The game reuses them while the camera remains inside the cached area.
+
 ## Stress
 
 In **Aether → Stress**, set each effect's count per group. Zero leaves it out. Both start buttons

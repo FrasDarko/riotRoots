@@ -89,6 +89,9 @@ struct AetherGpuDisplay {
     /// Blit the premultiplied layer directly into a colour target for a same-device compositor.
     /// No backdrop, exposure, bloom or display conversion is applied in this mode.
     bool overlay = false;
+    /// Optional overlay colour target (RGBA16F, composite size) for Front groups only.
+    /// The caller can then mask the rear image once at display resolution.
+    SDL_GPUTexture* foreground = nullptr;
 };
 
 /// @brief Opaque rectangle in plane metres. The local positive x axis is a unit vector.

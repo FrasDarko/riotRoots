@@ -1,5 +1,6 @@
 #include "prkos/render/atmosphere.hpp"
 #include "gpuResources.hpp"
+#include "prkos/aether/fogEdges.hpp"
 #include "prkos/procgen/vegetation/field.hpp"
 #include "prkos/render/grass.hpp"
 
@@ -22,12 +23,104 @@ float decoded(std::uint8_t v, fx::ColourSpace space) {
            : x <= .04045f                   ? x / 12.92f
                                             : std::pow((x + .055f) / 1.055f, 2.4f);
 }
+
+// Keep immutable contour work off the render thread. Start a replacement before the viewport
+// reaches the guard, without invalidating the current textures while the job is in flight.
+struct FogCache {
+    fx::WorldGeometry world;
+    fx::GridSize window;
+    fx::GridMap map;
+    fx::FogEdges requested{}, active{};
+    paint::Texture cover, pages;
+    std::future<fx::FogMask> job;
+    fx::FogEdges pending{};
+    std::size_t bytes{};
+    int detailed{}, tiles{};
+
+    explicit FogCache(fx::WorldGeometry geometry) : world(geometry) {}
+    void release() {
+        map = {};
+        requested = active = fx::FogEdges::Low;
+        cover.reset();
+        pages.reset();
+        if (job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            job.get();
+        }
+    }
+
+    void prepare(fx::PlaneRect view, fx::FogEdges mode) {
+        if (mode == fx::FogEdges::Low || job.valid() || !window.cells() || view.empty()) {
+            return;
+        }
+        if (requested == mode && fx::coversView(map, view, window)) {
+            const double dx = std::min(view.left - map.area.left, map.area.right - view.right);
+            const double dy = std::min(view.top - map.area.top, map.area.bottom - view.bottom);
+            if (dx >= view.width() * .055 && dy >= view.height() * .055) {
+                return;
+            }
+        }
+        pending = mode;
+        job = std::async(std::launch::async, [geometry = world, grid = fx::fogEdgeMap(view, window), mode] {
+            return fx::makeFogMask(geometry, grid, mode);
+        });
+    }
+
+    bool resolve(SDL_GPUDevice* device, fx::PlaneRect view, fx::FogEdges mode) {
+        if (mode == fx::FogEdges::Low) {
+            return false;
+        }
+        prepare(view, mode);
+        // Initial load is deterministic even for a one-frame capture. During scrolling keep using
+        // the cached mask. A jump outside its bounds uses ordinary front masking until ready.
+        if (job.valid() && (!cover || job.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
+            auto result = job.get();
+            if (pending == mode && fx::canSampleFogMask(result.map, view)) {
+                std::size_t size = 0;
+                const auto upload = [&](const auto& grid, SDL_GPUTextureFormat format, Uint32 stride) {
+                    return paint::uploadPixels(device, grid.cells.data(), Uint32(grid.size.width),
+                                               Uint32(grid.size.height), format, stride, size);
+                };
+                auto texture = upload(result.pixels, SDL_GPU_TEXTUREFORMAT_R8_UNORM, 1);
+                paint::Texture table;
+                if (!result.pages.cells.empty()) {
+                    table = upload(result.pages, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4);
+                }
+                map = result.map;
+                cover = std::move(texture);
+                pages = std::move(table);
+                bytes = size;
+                requested = mode;
+                active = result.mode;
+                detailed = result.detailed;
+                tiles = int(result.pages.size.cells());
+            }
+        }
+        return cover && fx::canSampleFogMask(map, view);
+    }
+
+    void bind(paint::AtmosphereLayer& layer, fx::PlaneRect view, const fx::ObstacleShape* wall) const {
+        layer.cover = cover.get();
+        layer.pages = pages.get();
+        layer.sdf = active == fx::FogEdges::Sdf;
+        const double sx = view.width() / window.width, sy = view.height() / window.height;
+        const auto offset = map.toCells({view.left, view.top});
+        layer.mapping = {float(sx / map.cellWidth()), float(sy / map.cellHeight()), float(offset.x),
+                         float(offset.y)};
+        if (wall && wall->hidesMedium) {
+            layer.opacity = std::clamp(wall->coverage, 0.f, 1.f);
+            const auto c = wall->centre, h = wall->halfSize;
+            layer.wall = {float((c.x - h.x - view.left) / sx), float((c.y - h.y - view.top) / sy),
+                          float((c.x + h.x - view.left) / sx), float((c.y + h.y - view.top) / sy)};
+        }
+    }
+};
 } // namespace
 
 struct Atmosphere::State {
     SDL_GPUDevice* device;
     std::filesystem::path assets;
     fx::WorldMasks masks;
+    FogCache cache;
     Environment environment;
     const vegetation::Field* field{};
     const vegetation::View* view{};
@@ -39,7 +132,7 @@ struct Atmosphere::State {
     fx::FrameProducts optical;
     std::future<std::unique_ptr<AetherGpu>> starting;
     std::unique_ptr<AetherGpu> gpu;
-    paint::Texture output;
+    paint::Texture output, foreground;
     fx::GridSize size{};
     std::uint64_t nextPicture{};
     struct Picture {
@@ -48,7 +141,7 @@ struct Atmosphere::State {
     };
     std::map<std::tuple<std::string, fx::ColourSpace, fx::AlphaMode>, Picture> pictures;
     State(SDL_GPUDevice* d, const std::filesystem::path& path, fx::WorldGeometry world)
-        : device(d), assets(path), masks(world) {}
+        : device(d), assets(path), masks(world), cache(world) {}
     AetherPicture picture(const fx::TextureDef& texture) {
         auto [it, added] =
             pictures.try_emplace(std::make_tuple(texture.path, texture.colourSpace, texture.alpha));
@@ -195,6 +288,14 @@ void Atmosphere::begin(const fx::FrameContext& frame, const Environment& env,
     s.environment = env;
     const auto& q = env.quality;
     plan = fx::worldTargets(frame, q);
+    edges = {};
+    s.cache.window = frame.output;
+    if (q.edges == fx::FogEdges::Low) {
+        s.cache.release();
+        s.foreground.reset();
+    } else if (env.fog.density || env.fog.gradient) {
+        s.cache.prepare(plan.visible, q.edges);
+    }
     const auto& area = plan.extended;
     s.sources.clear();
     s.apertures.clear();
@@ -251,8 +352,8 @@ void Atmosphere::begin(const fx::FrameContext& frame, const Environment& env,
     settings.edges.sharpness = q.sharpness;
 }
 
-SDL_GPUTexture* Atmosphere::draw(paint::Appearance& look, const fx::FrameProducts& effects,
-                                 const fx::Medium& medium, const AdditionalEffects& extra) {
+paint::AtmosphereLayer Atmosphere::draw(paint::Appearance& look, const fx::FrameProducts& effects,
+                                        const fx::Medium& medium, const AdditionalEffects& extra) {
     auto& s = *state;
     const auto& env = s.environment;
     const auto& q = env.quality;
@@ -324,13 +425,21 @@ SDL_GPUTexture* Atmosphere::draw(paint::Appearance& look, const fx::FrameProduct
                           std::ranges::any_of(data.splats, [](const auto& v) { return v.density > 0; }))));
     if (!fog && data.sprites.empty() && data.ribbons.empty()) {
         last = {};
-        return nullptr;
+        return {};
     }
     if (!warm(true)) {
-        return nullptr;
+        return {};
     }
     const auto size = plan.composite.map.size;
-    if (!s.output || size != s.size) {
+    const auto* wall = env.wall ? &*env.wall : nullptr;
+    const auto isFront = [](const auto& item) { return item.layer == fx::Layer::Front; };
+    const bool rear =
+        fog || !std::ranges::all_of(data.sprites, isFront) || !std::ranges::all_of(data.ribbons, isFront);
+    const bool precise = rear && (!wall || !wall->hidesMedium || wall->kind == fx::ObstacleKind::Box) &&
+                         s.cache.resolve(s.device, plan.visible, q.edges);
+    const bool split =
+        precise && (std::ranges::any_of(data.sprites, isFront) || std::ranges::any_of(data.ribbons, isFront));
+    const auto makeLayer = [&] {
         SDL_GPUTextureCreateInfo info{};
         info.type = SDL_GPU_TEXTURETYPE_2D;
         info.format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
@@ -338,12 +447,34 @@ SDL_GPUTexture* Atmosphere::draw(paint::Appearance& look, const fx::FrameProduct
         info.width = Uint32(size.width);
         info.height = Uint32(size.height);
         info.layer_count_or_depth = info.num_levels = 1;
-        s.output = {SDL_CreateGPUTexture(s.device, &info), {s.device}};
+        return paint::Texture{SDL_CreateGPUTexture(s.device, &info), {s.device}};
+    };
+    if (!s.output || size != s.size) {
+        s.foreground.reset();
+        s.output = makeLayer();
         if (!s.output) {
             last.error = SDL_GetError();
-            return nullptr;
+            return {};
         }
         s.size = size;
+    }
+    if (split && !s.foreground) {
+        s.foreground = makeLayer();
+    }
+    auto obstacles = inputs.obstacles;
+    paint::AtmosphereLayer layer{.image = s.output.get()};
+    edges.preparing = s.cache.job.valid();
+    if (precise && (!split || s.foreground)) {
+        s.cache.bind(layer, plan.visible, wall);
+        if (split) {
+            layer.foreground = s.foreground.get();
+        }
+        // Keep the entire optical solve intact, deferring only the camera-facing cut.
+        obstacles.front = {};
+        edges.mode = s.cache.active;
+        edges.bytes = s.cache.bytes;
+        edges.detailed = s.cache.detailed;
+        edges.tiles = s.cache.tiles;
     }
     AetherGpuOptions options;
     options.readBack = false;
@@ -352,7 +483,8 @@ SDL_GPUTexture* Atmosphere::draw(paint::Appearance& look, const fx::FrameProduct
     options.pictures = [&s](const auto& effect, int index) {
         return s.picture(effect.textures[std::size_t(index)]);
     };
-    options.display.target = s.output.get();
+    options.display.target = layer.image;
+    options.display.foreground = layer.foreground;
     options.display.overlay = options.display.deferWait = true;
     options.smokeScale = .17f * env.fog.smoke;
     options.smokeCeiling = .53f * env.fog.smoke;
@@ -366,7 +498,7 @@ SDL_GPUTexture* Atmosphere::draw(paint::Appearance& look, const fx::FrameProduct
         options.shadowBoxes = std::span(&box, 1);
     }
     s.settings.fog = fog ? fx::FogMode::Transfer : fx::FogMode::None;
-    last = s.gpu->render(plan, data, inputs.obstacles, &base, s.settings, options);
-    return last.ok ? s.output.get() : nullptr;
+    last = s.gpu->render(plan, data, obstacles, &base, s.settings, options);
+    return last.ok ? layer : paint::AtmosphereLayer{};
 }
 } // namespace prkos::render

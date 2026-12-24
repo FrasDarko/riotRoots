@@ -28,8 +28,8 @@ void Game::playEffects() {
     }
 }
 
-SDL_GPUTexture* Game::drawEffects(const prkos::Camera& view, const prkos::Viewport& viewport,
-                                  const prkos::paint::GrassPass* grass) {
+prkos::paint::AtmosphereLayer Game::drawEffects(const prkos::Camera& view, const prkos::Viewport& viewport,
+                                                const prkos::paint::GrassPass* grass) {
     const auto start = SDL_GetTicksNS();
     const auto& authored = world.atmosphere();
     prkos::render::Environment env{};
@@ -41,6 +41,7 @@ SDL_GPUTexture* Game::drawEffects(const prkos::Camera& view, const prkos::Viewpo
     }
     env.wind = authored.wind;
     env.quality.method = options.shadowMethod;
+    env.quality.edges = options.fogEdges;
     constexpr std::array widths{768, 640, 512, 448, 384, 320, 256};
     constexpr std::array limits{192, 160, 128, 128, 96, 64, 64};
     env.quality.step = quality.aetherStep();
@@ -55,7 +56,7 @@ SDL_GPUTexture* Game::drawEffects(const prkos::Camera& view, const prkos::Viewpo
     effectsTime = now;
     if (!preview && !env.fog.density && !env.fog.gradient && !queuedFx && !particles.telemetry().instances &&
         !particles.medium().hasSmoke()) {
-        return nullptr;
+        return {};
     }
     fx::FrameContext frame{};
     frame.frame = frameId;
@@ -89,7 +90,7 @@ SDL_GPUTexture* Game::drawEffects(const prkos::Camera& view, const prkos::Viewpo
         extra = diagnostics.preview(frame, session.fixedSteps());
     }
 #endif
-    auto* texture = air.draw(look, products, particles.medium(), extra);
+    auto texture = air.draw(look, products, particles.medium(), extra);
     if (!air.last.error.empty() && !failedFx) {
         SDL_Log("Aether failed: %s", air.last.error.c_str());
         failedFx = true;
@@ -100,6 +101,8 @@ SDL_GPUTexture* Game::drawEffects(const prkos::Camera& view, const prkos::Viewpo
             fx::shadowChoice(air.last.shadows)->key, fx::shadowChoice(env.quality.method)->key,
             int(air.last.reference.transferRan), air.lights, air.casters, air.plantCasters,
             air.plan.light.map.size.width, air.plan.light.map.size.height);
+        SDL_Log("Aether fog edges=%s tiles=%d/%d mask_bytes=%zu", fx::fogEdgeChoice(air.edges.mode)->key,
+                air.edges.detailed, air.edges.tiles, air.edges.bytes);
         reportedFx = true;
     }
 #ifdef PRKOS_ATLAS
