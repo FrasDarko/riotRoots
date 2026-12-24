@@ -268,6 +268,24 @@ void playback(Bench& bench) {
                 reused.lightingReused &&
                 relativeL1(reused.reference.output, full.reference.output, paintDiff) == 0,
             "a segment must use the full transfer and still allow reuse");
+    options.temporal = true;
+    require(!draw().temporalApplied, "first temporal frame has no history");
+    products.sources.front().intensity *= 1.05;
+    const auto blended = draw();
+    require(blended.temporalApplied && !blended.lightingReused, "small changes can use history");
+    const auto settled = draw();
+    require(settled.lightingReused && !settled.temporalApplied &&
+                relativeL1(blended.reference.output, settled.reference.output, paintDiff) > 0,
+            "stationary frames return to the exact transfer");
+    options.cameraCut = true;
+    products.sources.front().intensity *= 1.01;
+    require(!draw().temporalApplied, "camera cut resets history");
+    options.cameraCut = false;
+    products.sources.front().id = 1ull << 63;
+    require(!draw().temporalApplied, "explosion bypasses history");
+    products.sources.front().id = 0;
+    require(!draw().temporalApplied, "explosion cannot leave a trail");
+    options.temporal = false;
     options.keepViews = true;
     require(!draw().lightingReused, "diagnostics need a fresh transfer");
     options.keepViews = false;

@@ -294,6 +294,7 @@ private:
     DocumentId inspectorDocument = 0;
     // Bottom strip.
     std::string curveFocus;
+    bool openCurve = false;
     std::size_t curveKey = 0;
     toolkit::GraphDrag graphDrag;
     toolkit::Graph graph;
@@ -324,6 +325,7 @@ public:
     void focusCurve(std::string pointer) {
         curveFocus = std::move(pointer);
         curveKey = 0;
+        openCurve = true;
     }
 };
 
@@ -787,6 +789,11 @@ void EffectWorkspace::advanced(Workbench& bench, Document& doc, const JsonText& 
     if (!picked[0]->present) {
         style::note("Not in the file: its defaults apply; setting a field adds it.");
     }
+    if (kind == NodeKind::Light) {
+        style::note(
+            "The preview shows light in fog. In game, alsoIn3D can light surfaces with a "
+            "non-directional disc. Duration 0 keeps the light at the first key while the effect plays.");
+    }
     const std::vector<FieldDescriptor>& fields = fieldsOf(kind);
     if (fields.empty()) {
         style::note("A group: select one of its items.");
@@ -1063,8 +1070,7 @@ void EffectWorkspace::field(Workbench& bench, Document& doc, const JsonText& jso
         const std::string summary = c.constant ? "constant " + compactJson(c.keys[0].second)
                                                : std::to_string(c.keys.size()) + " keys, " + c.interpolation;
         if (ImGui::SmallButton(("Edit curve##" + f.key).c_str())) {
-            curveFocus = pointers[0];
-            curveKey = 0;
+            focusCurve(pointers[0]);
         }
         style::tip("Edit it in the bottom strip's Curves tab (over normalised age: 0 at birth, 1 at death)");
         ImGui::SameLine();
@@ -1346,12 +1352,8 @@ void EffectWorkspace::bottom(Workbench& bench) {
             timeline(bench, *doc, *doc->json());
             ImGui::EndTabItem();
         }
-        ImGuiTabItemFlags curveFlags = 0;
-        static std::string focusShown;
-        if (curveFocus != focusShown) {
-            focusShown = curveFocus;
-            curveFlags = ImGuiTabItemFlags_SetSelected;
-        }
+        const ImGuiTabItemFlags curveFlags = openCurve ? ImGuiTabItemFlags_SetSelected : 0;
+        openCurve = false;
         if (ImGui::BeginTabItem("Curves", nullptr, curveFlags)) {
             curves(bench, *doc, *doc->json());
             ImGui::EndTabItem();
@@ -1622,8 +1624,8 @@ void EffectWorkspace::curves(Workbench& bench, Document& doc, const JsonText& js
         }
         break;
     }
-    if (curveFocus.empty() || std::none_of(options.begin(), options.end(),
-                                           [&](const Option& o) { return o.pointer == curveFocus; })) {
+    // Follow the selected light or emitter. An old index may point at a different light after deletion.
+    if (options.empty() && !curveFocus.empty() && json.find(curveFocus)) {
         if (const std::optional<std::pair<NodeKind, std::string>> at = fieldAt(curveFocus)) {
             if (const FieldDescriptor* f = fieldOf(at->first, at->second)) {
                 options.insert(options.begin(), {curveFocus, stablePathOf(json.value(), curveFocus), f});
@@ -1638,6 +1640,7 @@ void EffectWorkspace::curves(Workbench& bench, Document& doc, const JsonText& js
     if (std::none_of(options.begin(), options.end(),
                      [&](const Option& o) { return o.pointer == curveFocus; })) {
         curveFocus = options[0].pointer;
+        curveKey = 0;
     }
     const Option* option = &options[0];
     for (const Option& o : options) {
@@ -1868,15 +1871,37 @@ void EffectWorkspace::toolbar(Workbench& bench) {
     style::tip(
         "Edits made while playing reach new births only; this replays the history with them up to now");
     ImGui::SameLine(0, 16);
-    if (style::buttonOr("+ Emitter", doc && doc->json(), "Open an effect with a valid text")) {
-        const ModelEdit e = addEmitter(*doc->json());
-        if (e) {
-            report(bench, doc->edit(e.description, e.target, e.text));
-            bench.selection(workspaceName).only(e.target);
-        } else {
+    const bool editable = doc && doc->json() && !doc->flags().readOnly;
+    const auto add = [&](const ModelEdit& e) {
+        if (!e) {
             bench.note(e.error, Message::Level::Warning);
+            return;
         }
+        const auto result = doc->edit(e.description, e.target, e.text);
+        if (!result) {
+            report(bench, result);
+            return;
+        }
+        bench.selection(workspaceName).only(e.target);
+        nodes(*doc);
+        if (const auto* added = node(e.target)) {
+            for (int p = added->parent; p >= 0; p = outlineNodes[std::size_t(p)].parent) {
+                collapsed.erase(outlineNodes[std::size_t(p)].identity);
+            }
+            showTab(1);
+            if (added->kind == NodeKind::Light) {
+                focusCurve(added->pointer + "/overTime");
+            }
+        }
+    };
+    if (style::buttonOr("+ Emitter", editable, "Open an editable effect with valid JSON")) {
+        add(addEmitter(*doc->json()));
     }
+    ImGui::SameLine();
+    if (style::buttonOr("+ Light", editable, "Open an editable effect with valid JSON")) {
+        add(addEffectLight(*doc->json()));
+    }
+    style::tip("Add a warm flash at the effect origin. Edit its duration and fade in Advanced and Curves.");
     const std::optional<Item> item = doc && doc->json() ? selectedItem(bench) : std::nullopt;
     const bool emitter = item && item->node == NodeKind::Emitter;
     ImGui::SameLine();

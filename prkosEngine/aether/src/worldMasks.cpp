@@ -24,11 +24,13 @@ TargetPlan worldTargets(const FrameContext& frame, const WorldQuality& q) {
         return GridSize{std::max(1, int(std::lround(window.width * scale))),
                         std::max(1, int(std::lround(window.height * scale)))};
     };
-    return planTargets({.profile = Profile(q.profile),
-                        .memoryBytes = std::uint64_t(q.memoryMiB) << 20,
-                        .transferLimit = {q.lightLimit, q.lightLimit},
-                        .mediumOutput = q.simulationWidth > 0 ? fit(q.simulationWidth) : GridSize{}},
-                       fit(q.outputWidth), visibleRect(frame.current), frame.marginM, q.step);
+    auto plan = planTargets({.profile = Profile(q.profile),
+                             .memoryBytes = std::uint64_t(q.memoryMiB) << 20,
+                             .transferLimit = {q.lightLimit, q.lightLimit},
+                             .mediumOutput = q.simulationWidth > 0 ? fit(q.simulationWidth) : GridSize{}},
+                            fit(q.outputWidth), visibleRect(frame.current), frame.marginM, q.step);
+    plan.simulation.adaptiveSmoke = q.adaptiveSmoke || plan.step >= 1;
+    return plan;
 }
 
 void WorldMasks::rasterise(const GridMap& next) {

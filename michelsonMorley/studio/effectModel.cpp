@@ -1131,6 +1131,22 @@ ModelEdit addEmitter(const JsonText& effect, std::string id) {
     return finished(editor, "Add emitter " + newId, "emitters[" + newId + "]");
 }
 
+ModelEdit addEffectLight(const JsonText& effect) {
+    const std::string id = uniqueIn(idsOf(effect.value(), ItemKind::Light), "flash");
+    // Match Furnace Burst at its default power, even in effects without a power parameter.
+    const Json light{{"id", id},
+                     {"shape", "disc"},
+                     {"radius", .35},
+                     {"colour", {1, .62, .3}},
+                     {"intensity", 60},
+                     {"duration", .6},
+                     {"overTime", {{0, 1}, {.3, .6}, {1, 0}}},
+                     {"alsoIn3D", true}};
+    JsonEditor editor(effect);
+    editor.append("/lights", light);
+    return finished(editor, "Add light " + id, "lights[" + id + "]");
+}
+
 ModelEdit duplicateEmitter(const JsonText& effect, std::string_view id, bool withSpawnedTargets) {
     const Json& root = effect.value();
     const std::optional<std::size_t> index = itemIndex(root, ItemKind::Emitter, id);

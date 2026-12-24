@@ -51,6 +51,7 @@ struct WorldQuality {
     prkos::aether::ShadowMethod method = prkos::aether::ShadowMethod::Rhrc;
     FogEdges edges = FogEdges::Adaptive;
     float coverage = 1, thinKeep = .5f, sharpness = 6, sigmaPlane = 1.2f, scatter = 2;
+    bool adaptiveSmoke = false;
     bool operator==(const WorldQuality&) const = default;
 };
 /// World and tools use the same sizing rules, independent of the window resolution.

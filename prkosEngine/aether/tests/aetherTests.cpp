@@ -273,6 +273,42 @@ void timing() {
     require(xs.back() < 2 * step, "a particle moved further than the step it lived");
 }
 
+void collisions() {
+    EffectLibrary library;
+    const auto effect = library.stage(R"({
+        "schema":"prkos.aether.effect/1","id":"shot","emitters":[
+        {"id":"spark","bursts":[{"at":0,"count":1}],
+         "particle":{"speed":24,"lifetime":1,"directionDeg":0,"spreadDeg":0,
+                     "collision":"bounce","restitution":1}},
+        {"id":"ember","bursts":[{"at":0,"count":1}],
+         "particle":{"speed":24,"lifetime":1,"directionDeg":0,"spreadDeg":0,"collision":"die"}}]})",
+                                      "shot");
+    require(effect.accepted, listOf(effect.problems));
+    library.commit();
+    constexpr double dt = 1. / 60;
+    EffectSystem system(library, {.stepSeconds = dt});
+    system.start(system.create("shot", {}, 123));
+    FrameInputs inputs{};
+    // Both endpoints of the first step are clear. A coarse optical cell covers the
+    // emitter, while the actual wall is only 2 cm thick, 13 cm to its right.
+    const std::array<float, 4> solid{1, 1, 1, 1};
+    inputs.obstacles.collision = {{{-1, -1, 1, 1}, {2, 2}}, solid};
+    inputs.particleSolids = {[](WorldPoint p) { return p.x >= .13 && p.x < .15; }, .02};
+    // A burst is born at the end of the first step.
+    const auto& born = system.beginFrame(frameOf(1, dt), inputs);
+    require(born.sprites.size() == 2 && !system.telemetry().contacts, "invalid initial burst");
+    const auto& hit = system.beginFrame(frameOf(2, dt), inputs);
+    require(hit.sprites.size() == 1 && system.telemetry().contacts == 2,
+            "a fast particle missed the thin wall or an ember survived contact");
+    const double x = hit.sprites.front().position.x;
+    require(x >= .11 && x < .13, "the bounce used the coarse smoke mask or crossed the wall");
+    auto wide = frameOf(3, dt);
+    wide.current.camera.zoom = .25;
+    const auto& away = system.beginFrame(wide, inputs);
+    require(away.sprites.size() == 1 && away.sprites.front().position.x < 0 && !system.telemetry().contacts,
+            "the spark must reflect and leave the wall even while zooming out");
+}
+
 // ---- Sub-emitters and capacity
 // -------------------------------------------------------------------------------
 
@@ -426,6 +462,27 @@ void medium() {
         const double cell = m.densityGrid().map.cellWidth();
         return sum * cell * cell;
     };
+    // Distant wisps may skip the midpoint, but a new blast and the centre keep it.
+    Medium fine({.wind = {.5, -.2}, .swirl = 1});
+    fine.place({0, 0, 24, 8}, {240, 80}, {120, 40}, false);
+    const DensitySplat wisps[] = {{{2, 4}, .6, .5}, {{12, 4}, .6, .5}, {{22, 4}, .6, .5}};
+    fine.step(.1, 0, {}, wisps, {});
+    Medium adaptive = fine;
+    const MediumPush blast{.kind = MediumKind::Impulse, .centre = {22, 4}, .radius = 1, .amount = 3};
+    fine.step(.05, .05, {&blast, 1}, {}, {});
+    adaptive.step(.05, .05, {&blast, 1}, {}, {}, true, true);
+    bool different = false;
+    for (int j = 0; j < 80; ++j) {
+        for (int i = 0; i < 240; ++i) {
+            const bool same = fine.density().at(i, j) == adaptive.density().at(i, j);
+            if (i < 50)
+                different |= !same;
+            else
+                require(same, "adaptive transport changed the centre or an active blast");
+        }
+    }
+    require(different && std::abs(mass(fine) - mass(adaptive)) < .01 * mass(fine),
+            "distant smoke should use cheaper transport without losing mass");
     const double before = mass(smoke);
     smoke.place({0, 0, 16, 9}, {80, 45}, {40, 23}, false);
     require(before > 0 && std::abs(mass(smoke) - before) < .1 * before, "a smaller grid lost the smoke");
@@ -685,6 +742,12 @@ void quality() {
     frame.output = {1920, 1080};
     WorldQuality q{.outputWidth = 768};
     const auto full = worldTargets(frame, q);
+    q.step = 1;
+    const auto first = worldTargets(frame, q);
+    require(!full.simulation.adaptiveSmoke && first.simulation.adaptiveSmoke &&
+                full.light.map.size == first.light.map.size,
+            "thin smoke should change before light detail");
+    q.step = 0;
     q.simulationWidth = 384;
     const auto reduced = worldTargets(frame, q);
     require(reduced.output == full.output && reduced.light.map.size == full.light.map.size &&
@@ -697,6 +760,12 @@ void quality() {
     require(reduced.density.map.size == smaller.density.map.size &&
                 reduced.velocity.map.size == smaller.velocity.map.size && reduced.output != smaller.output,
             "changing the film resized independent smoke fields");
+    q.outputWidth = 384;
+    q.lightLimit = 96;
+    q.step = lastTransferStep;
+    const auto coarse = worldTargets(frame, q);
+    require(coarse.transferOn && coarse.light.map.size.width <= q.lightLimit,
+            "the coarsest lit step must keep fog lighting on");
     const TargetPlan planned = planTargets({.profile = Profile::Medium}, {1920, 1080}, {0, 0, 32, 18}, 0);
     require(planned.sharp.map.size == GridSize{1920, 1080} && planned.soft.map.size == GridSize{960, 540},
             "Medium does not give 100 % sharp and 50 % soft");
@@ -1078,6 +1147,7 @@ int main(int argc, char** argv) {
     const std::map<std::string, void (*)()> rules{{"loader", loader},
                                                   {"lifetime", lifetime},
                                                   {"time", timing},
+                                                  {"collisions", collisions},
                                                   {"subemitters", subemitters},
                                                   {"atlas", atlas},
                                                   {"mapping", mapping},

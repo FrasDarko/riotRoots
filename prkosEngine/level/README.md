@@ -97,5 +97,6 @@ This example shows the top-level property to add to an existing level.
 
 Use level metres, wind in metres per second and RGB components from 0 to 1. Density ranges
 from 0 to 3. A positive gradient increases density below `referenceY`. Each lamp needs an ID
-unique across the level and a position. The other fields have defaults. Shadow methods, quality,
-generated silhouettes and simulation state belong to the runtime.
+unique across the level and a position. The other fields have defaults. `reachM` limits surface
+lighting. Aether uses `radiusM` for the emitting disc and attenuates light through the fog.
+Shadow methods, quality, generated silhouettes and simulation state belong to the runtime.

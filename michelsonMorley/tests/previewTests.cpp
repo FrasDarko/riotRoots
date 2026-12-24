@@ -2,6 +2,7 @@
 // the worker and the mapping of the picture (work order MM_03, MM_05, MM_06, MM_09, 13.2).
 #include "studio/clock.hpp"
 #include "studio/display.hpp"
+#include "studio/effectModel.hpp"
 #include "studio/masks.hpp"
 #include "studio/obstacles.hpp"
 #include "studio/previewRun.hpp"
@@ -413,6 +414,31 @@ MM_TEST(loopBoundaryFiresEventOncePerPass) {
         wraps += tick.wrapped ? 1 : 0;
     }
     require(wraps == 3 && clock.passes() == 3, "three passes, each reconstructed");
+}
+
+MM_TEST(effectLightPreviewFades) {
+    const auto json = JsonText::parse(R"({"schema":"prkos.aether.effect/1","id":"flare","name":"Flare"})");
+    const auto added = addEffectLight(*json);
+    require(added.ok, "create a light-only effect");
+    PreviewScene scene = testScene();
+    scene.fog.medium.atmosphere = .2;
+    scene.instances.push_back({.id = "burst", .effect = "flare"});
+    PreviewRun run;
+    run.setScenario(scenarioOf(scene, {{.id = "flare", .text = added.text}}));
+    const auto peak = [&](int step, bool enabled) {
+        run.seek(step);
+        RenderRequest request{.output = {64, 36}, .channel = aether::View::Light};
+        request.effectLights = enabled;
+        const auto frame = run.render(request);
+        float brightest = 0;
+        for (const auto& pixel : frame->reference.light.cells) {
+            brightest = std::max(brightest, pixel.peak());
+        }
+        return brightest;
+    };
+    const float start = peak(1, true), fading = peak(24, true);
+    require(start > fading && fading > 0 && peak(24, false) == 0 && peak(120, true) == 0,
+            "the effect's own light reaches the preview, obeys the light switch and expires");
 }
 
 MM_TEST(pausedRerenderAddsNothing) {

@@ -68,6 +68,29 @@ void exercise(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root) 
         settle(bench);
         check(!doc.modified(), "the initial save failed");
 
+        // Add an effect light through the toolbar, including on an effect with no lights array.
+        const auto original = doc.text();
+        frame();
+        frame();
+        io.AddMousePosEvent(530, 43);
+        frame();
+        io.AddMouseButtonEvent(0, true);
+        frame();
+        io.AddMouseButtonEvent(0, false);
+        frame();
+        settle(bench);
+        frame();
+        check(doc.modified() && doc.json() && doc.json()->find("/lights/0/overTime") &&
+                  bench.selection().has("lights[flash]") && !doc.flags().previewOutdated,
+              "add light did not select a valid flash");
+        check(doc.undo() && doc.text() == original, "adding a light must be one undoable edit");
+        settle(bench);
+        frame();
+        check(doc.redo() && doc.json() && doc.json()->find("/lights/0/alsoIn3D"), "redo lost the light");
+        check(doc.undo() && doc.text() == original, "remove the test flash");
+        bench.selection().only("emitters[main]");
+        settle(bench);
+
         // Type a harmless JSON whitespace change inside the multiline editor. A local UI buffer
         // used to lose this edit on tab switch and even on a reported successful Save.
         frame();

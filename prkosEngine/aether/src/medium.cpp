@@ -225,7 +225,8 @@ float Medium::densityAt(WorldPoint p) const {
 }
 
 void Medium::step(double dt, double time, std::span<const MediumPush> pushes,
-                  std::span<const DensitySplat> sources, const CoverageMask& walls, bool readVelocity) {
+                  std::span<const DensitySplat> sources, const CoverageMask& walls, bool readVelocity,
+                  bool adaptiveSmoke) {
     if (!placed || dt <= 0) {
         return;
     }
@@ -404,6 +405,26 @@ void Medium::step(double dt, double time, std::span<const MediumPush> pushes,
     const float fade = float(std::exp(-config.decay * dt));
     for (int j = 0; smoke && j < height; j++) {
         const auto [left, right] = smokeRows[std::size_t(j)];
+        if (left >= right)
+            continue;
+        // Protect the central six metres and active plumes. Compute their span once per row.
+        double fineLeft = 0, fineRight = width;
+        if (adaptiveSmoke) {
+            fineLeft = width * .5 - 3 / dmap.cellWidth();
+            fineRight = width - fineLeft;
+            const auto preserve = [&](WorldPoint centre, double radius) {
+                if (std::abs(centre.y - dmap.cellCentre(0, j).y) > radius)
+                    return;
+                const double x = dmap.toCells(centre).x;
+                fineLeft = std::min(fineLeft, x - radius / dmap.cellWidth());
+                fineRight = std::max(fineRight, x + radius / dmap.cellWidth());
+            };
+            for (const auto& pushEvent : pushes)
+                preserve(pushEvent.centre,
+                         1 + std::max(pushEvent.radius, pushEvent.ringRadius + pushEvent.width));
+            for (const auto& source : sources)
+                preserve(source.centre, source.radius + 1);
+        }
         for (int i = left; i < right; i++) {
             if (solid(i, j)) {
                 continue;
@@ -411,7 +432,9 @@ void Medium::step(double dt, double time, std::span<const MediumPush> pushes,
             const WorldPoint p = dmap.cellCentre(i, j);
             const WorldPoint v1 = sampleFlow(p);
             const WorldPoint mid{p.x - v1.x * dt / 2, p.y - v1.y * dt / 2};
-            const WorldPoint v2 = sampleFlow(mid);
+            // Only drop the midpoint sample in thin smoke. Keep every wall substep.
+            const bool far = i + .5 < fineLeft || i + .5 > fineRight;
+            const WorldPoint v2 = far && dynamic.at(i, j) < .15f ? v1 : sampleFlow(mid);
             const double dx = v2.x * dt, dy = v2.y * dt;
             // Substeps of at most half a cell, so that a wall one cell thick is always seen.
             const int steps = std::max(1, int(std::ceil(std::sqrt(dx * dx + dy * dy) / (.5 * cell))));

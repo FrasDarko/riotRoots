@@ -250,6 +250,31 @@ MM_TEST(modelDeleteReportsOrRemovesReferences) {
     requireAccepted(light.text, "delete light");
 }
 
+MM_TEST(modelAddEffectLight) {
+    const auto sparks = JsonText::parse(readText(aetherFixtures() / "valid/sparks.json"));
+    const auto first = addEffectLight(*sparks);
+    require(first && first.target == "lights[flash]", "add the first light in a new array");
+    const auto parsed = prkos::aether::parseEffect(first.text, "added light");
+    require(parsed.ok() && parsed.definition->lights.size() == 1, "light needs no parameters or textures");
+    const auto& light = parsed.definition->lights.front();
+    require(light.alsoIn3D && !light.directional && light.shape == prkos::aether::SourceShape::Disc &&
+                light.intensity.constant > 0 && light.radius > 0 && light.duration > 0,
+            "a disc flash eligible for game surfaces");
+    require(light.overTime.at(0, 0) > light.overTime.at(.5f, 0) && light.overTime.at(1, 1) == 0,
+            "the flash fades to zero");
+    const auto fx = explosion();
+    const auto next = addEffectLight(fx);
+    require(next && next.target == "lights[flash-2]", "an existing flash keeps its id");
+    requireAccepted(next.text, "second light");
+    const auto edited = JsonText::parse(next.text);
+    const auto nodes = outline(edited->value());
+    const auto* added = nodeAt(nodes, "/lights/1");
+    require(added && added->identity == next.target &&
+                edited->value()["lights"][0] == fx.value()["lights"][0],
+            "select the new light without changing the existing binding");
+    require(!addEffectLight(*JsonText::parse(R"({"lights":{}})")), "preserve malformed light lists");
+}
+
 MM_TEST(modelAddAndDuplicate) {
     const JsonText fx = explosion();
     const ModelEdit added = addEmitter(fx);

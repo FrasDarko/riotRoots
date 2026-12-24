@@ -386,7 +386,13 @@ struct AetherGpu::State {
     std::string error;
 
     Compute inputs, local, leaves, up, down, resolve, medium;
-    Compute display, bloomBox;
+    Compute display, bloomBox, temporal;
+    struct History {
+        Texture previous, next;
+        aether::GridMap map{};
+        std::size_t lights{};
+        bool valid = false, blended = false;
+    } history;
     Fence pending;
     Texture backdrop, horizontal, vertical;
     aether::GridSize backdropSize{}, blurSize{};
@@ -573,6 +579,7 @@ struct AetherGpu::State {
         up = compute("rhrcUp.comp", 0, 0, 0, 1, 64, 1);
         down = compute("rhrcDown.comp", 0, 2, 0, 1, 64, 1);
         resolve = compute("rhrcResolve.comp", 0, 1, 1, 0, 8, 8);
+        temporal = compute("temporal.comp", 3, 0, 1, 0, 8, 8);
         medium = compute("mediumStep.comp", 3, 1, 3, 0, 8, 8);
 
         const auto blend = [](SDL_GPUTextureFormat format, SDL_GPUBlendFactor src, SDL_GPUBlendFactor dst) {
@@ -667,7 +674,7 @@ struct AetherGpu::State {
             gpu = plan;
             return;
         }
-        lightingValid = false;
+        history.valid = lightingValid = false;
         // Zooming can resize one lattice every frame. Keep the matching targets, including the
         // full-size film and sprite layers, when only the density or light grid changed.
         const auto previous = std::move(gpu.resources);
@@ -864,6 +871,7 @@ void AetherGpu::releaseTargets() {
     SDL_WaitForGPUIdle(state->device);
     state->pending.reset();
     state->lightingValid = state->masksValid = false;
+    state->history = {};
     state->lastSplats = {};
     state->lastBackdrop.reset();
     state->backdrop.reset();
@@ -941,6 +949,9 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
         const bool runTransfer = !out.pixelShadows && settings.fog == aether::FogMode::Transfer &&
                                  transferPlanned && (diagnostics || hasEmission);
         const bool reuse = options.reuseLighting && !diagnostics;
+        auto& history = s.history;
+        const bool oldHistory = history.valid && !options.cameraCut;
+        history.valid = false;
         const bool oldLight = reuse && s.lightingValid;
         const bool oldMasks = reuse && s.masksValid;
         // Any partial or failed upload invalidates the previous contents.
@@ -1623,6 +1634,64 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
             }
         }
 
+        // Preserve the raw transfer for the cache. Only the film uses the filtered light.
+        SDL_GPUTexture* filmLight = lightTex;
+        const bool stabilize =
+            options.temporal && !diagnostics && !local && lightTex &&
+            !std::ranges::any_of(products.sources, [](const auto& source) { return source.id >> 63; }) &&
+            !std::ranges::any_of(products.splats,
+                                 [](const auto& splat) { return splat.emission.peak() > 0; });
+        bool wroteHistory = false;
+        if (stabilize) {
+            const auto size = splatMap.size;
+            const auto& prior = history.map;
+            const bool sameSize = prior.size == size;
+            if (!sameSize || !history.previous || !history.next) {
+                const auto usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
+                history.previous = s.makeTexture(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, size, usage);
+                history.next = s.makeTexture(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, size, usage);
+            }
+            // Once motion stops, return to the exact result. A further cache hit needs no pass.
+            if (!out.lightingReused || !oldHistory || history.blended) {
+                IVec4 shift{};
+                if (oldHistory && !out.lightingReused && sameSize &&
+                    history.lights == products.sources.size() &&
+                    std::abs(prior.cellWidth() / splatMap.cellWidth() - 1) < 1e-6 &&
+                    std::abs(prior.cellHeight() / splatMap.cellHeight() - 1) < 1e-6) {
+                    const auto delta = prior.toCells({splatMap.area.left, splatMap.area.top});
+                    if (std::abs(delta.x) < size.width * .25 && std::abs(delta.y) < size.height * .25 &&
+                        std::abs(delta.x - std::round(delta.x)) < .001 &&
+                        std::abs(delta.y - std::round(delta.y)) < .001) {
+                        shift = {int(std::round(delta.x)), int(std::round(delta.y)), 1, 0};
+                        out.temporalApplied = true;
+                    }
+                }
+                wroteHistory = true;
+                filmLight = history.next.get();
+                steps.push_back(
+                    {"temporal",
+                     [&, size, shift](SDL_GPUCommandBuffer* cmd) {
+                         const SDL_GPUStorageTextureReadWriteBinding rw{filmLight, 0, 0, false, 0, 0, 0};
+                         SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &rw, 1, nullptr, 0);
+                         SDL_BindGPUComputePipeline(pass, s.temporal.get());
+                         const std::array samplers{
+                             bind(lightTex), bind(s.texture("coverage")),
+                             bind(out.temporalApplied ? history.previous.get() : s.zeroRgba.get())};
+                         SDL_BindGPUComputeSamplers(pass, 0, samplers.data(), 3);
+                         SDL_PushGPUComputeUniformData(cmd, 0, &shift, sizeof shift);
+                         SDL_DispatchGPUCompute(pass, Uint32((size.width + 7) / 8),
+                                                Uint32((size.height + 7) / 8), 1);
+                         SDL_EndGPUComputePass(pass);
+                     },
+                     1});
+            }
+            out.residentBytes += 16 * size.cells();
+        } else if (history.previous && (!options.temporal || !lightTex || local)) {
+            history = {};
+        } else if (history.previous) {
+            out.residentBytes += 16 * history.map.size.cells();
+        }
+
         SDL_GPUTexture* filmTex = s.texture("film");
         if (fog && filmTex) {
             steps.push_back(
@@ -1658,7 +1727,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                      const std::array samplers{
                          bind(densityTex),
                          bind(splatMap.valid() ? instant : s.zeroR8.get()),
-                         bind(lightTex ? lightTex : s.zeroRgba.get()),
+                         bind(filmLight ? filmLight : s.zeroRgba.get()),
                          bind(coverageTex),
                          bind(lightMaskTex),
                          bind(frontMaskTex),
@@ -2127,6 +2196,13 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
         }
         s.masksValid = reuse;
         s.lightingValid = cacheLight;
+        if (wroteHistory) {
+            std::swap(history.previous, history.next);
+            history.map = splatMap;
+            history.lights = products.sources.size();
+            history.blended = out.temporalApplied;
+        }
+        history.valid = stabilize;
         out.ok = true;
     } catch (const std::exception& e) {
         out.error = e.what();

@@ -16,6 +16,9 @@ namespace {
 using prkos::platform::checkSdl;
 
 std::filesystem::path levelToLoad(const Options& options) {
+    if (options.lanternHall) {
+        return prkos::platform::assetRoot() / "levels/demos/lantern-hall.json";
+    }
     if (options.meadowLab) {
         return prkos::platform::assetRoot() / "levels/examples/nursery_meadow_lab.json";
     }
@@ -148,6 +151,7 @@ int Game::run(Options launch) {
         if (game.nextWorld) {
             prepared = std::move(game.nextWorld);
             launch.level = game.loadingLevel;
+            launch.lanternHall = false;
             // Lab scripts, spawn points and camera routes refer to the old level.
             launch.grassLab = launch.fullGrass = launch.meadowLab = launch.meadowCross = false;
             launch.sweep = false;
@@ -156,6 +160,7 @@ int Game::run(Options launch) {
             launch.route.clear();
             launch.focus.reset();
             launch.spawn.reset();
+            launch.explosions.clear();
             launch.crawlerSpawn.reset();
             launch.atlasMode = "panels";
             continue;
@@ -230,6 +235,8 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
 
     std::future<void> pictures;
     if (options.aether) {
+        air.inputs.particleSolids = {[this](prkos::WorldPoint p) { return levelArena.solidAt(p); },
+                                     1. / arena::LevelArena::cellsPerMetre};
         effects.stageFolder(prkos::platform::assetRoot() / "effects");
         effects.commit();
         air.warm(false);
@@ -533,6 +540,9 @@ int Game::runWorld() {
         return 0;
     }
     clicked.reset(); // nothing was shown yet to click on
+    for (const auto& point : options.explosions) {
+        explodeAt(point);
+    }
     struct Probe {
         size_t id, step;
         double frame, interval;
@@ -757,6 +767,10 @@ int Game::runWorld() {
         diagnostics.report();
 #endif
         reportTimings();
+        if (manualBursts) {
+            SDL_Log("Aether particle contacts=%zu particles=%d instances=%d manual=%u", particleContacts,
+                    particles.telemetry().particles, particles.telemetry().instances, manualBursts);
+        }
     }
     if (!options.probe.empty()) {
         std::ofstream out(options.probe);
@@ -861,6 +875,38 @@ bool Game::handleEvents() {
                 }
                 break;
             }
+            if (options.aether) {
+                const auto key = event.key.key;
+                const bool less =
+                    key == SDLK_MINUS || key == SDLK_KP_MINUS || (!options.grassLab && key == SDLK_F1);
+                const bool more = key == SDLK_PLUS || key == SDLK_EQUALS || key == SDLK_KP_PLUS ||
+                                  (!options.grassLab && key == SDLK_F2);
+                if (less || more) {
+                    const double value = fogDensity() + (more ? .02 : -.02);
+                    fogOverride = value < 1e-8 ? 0. : std::min(3., value);
+                    frameRate.shown = true;
+                } else if (key == SDLK_HOME) {
+                    fogOverride.reset();
+                    frameRate.shown = true;
+                }
+            }
+            if (event.key.key == SDLK_F4 && !event.key.repeat && options.aether) {
+                options.fogActors = !options.fogActors;
+                frameRate.shown = true;
+            }
+            if (event.key.key == SDLK_F5 && !event.key.repeat && lanterns) {
+                options.soloLamp = !options.soloLamp;
+                frameRate.shown = true;
+            }
+            if (event.key.key == SDLK_F6 && !event.key.repeat && options.aether) {
+                options.fogShadows = !options.fogShadows;
+                frameRate.shown = true;
+            }
+            if (event.key.key == SDLK_F7 && !event.key.repeat && lanterns) {
+                options.soloLamp = false;
+                lanterns->cycleDensity();
+                frameRate.shown = true;
+            }
             if (event.key.key == SDLK_F3 && !event.key.repeat) {
                 frameRate.shown = !frameRate.shown;
             }
@@ -882,9 +928,15 @@ bool Game::handleEvents() {
             }
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
-            if (const prkos::Viewport viewport = window.viewport();
-                event.button.button == SDL_BUTTON_LEFT && prkos::platform::drawable(viewport)) {
-                clicked = shown.unproject(viewport.toPixels(event.button.x, event.button.y), viewport);
+            if (const prkos::Viewport viewport = window.viewport(); prkos::platform::drawable(viewport)) {
+                const auto point =
+                    shown.unproject(viewport.toPixels(event.button.x, event.button.y), viewport);
+                if (event.button.button == SDL_BUTTON_LEFT) {
+                    clicked = point;
+                } else if (event.button.button == SDL_BUTTON_RIGHT && frameId && options.aether &&
+                           (options.demo || options.lanternHall)) {
+                    explodeAt(point);
+                }
             }
             break;
         case SDL_EVENT_MOUSE_WHEEL:
@@ -1104,6 +1156,11 @@ bool Game::draw(double alpha) {
         checkSdl(SDL_RenderClear(renderer), "Clear frame");
     }
     const prkos::Camera view = shown = camera.interpolated(alpha);
+    look.shadowFocus.reset();
+    if (options.focusShadows) {
+        const auto who = session.controls().driven(0);
+        look.shadowFocus = who ? lookPoint(*who) : view.center;
+    }
     takeLight(view, viewport);
     lookAlong();
     lookElsewhere();
@@ -1114,7 +1171,7 @@ bool Game::draw(double alpha) {
     }
     if (lanterns) {
         lanterns->gather(session, lanternCarrier(), cast, levelArena.originM(), look.perspective.rise,
-                         view.center, look.lamps);
+                         look.lamps, options.soloLamp);
     }
     if (!lanterns) {
         look.lamps.clear();
@@ -1280,7 +1337,8 @@ void Game::followLoad(double seconds, double workMs) {
     const auto& shadows = drawn.shadows;
     if (quality.follow({.seconds = seconds,
                         .workMs = workMs,
-                        .shadowsCast = shadows.depth + shadows.rays > shadows.lattice / 8,
+                        .shadowsCast = shadows.depth + shadows.rays > shadows.lattice / 8 ||
+                                       (!look.lamps.empty() && drawn.shadowDraws > 0),
                         .counts = counts})) {
 
 #ifdef PRKOS_ATLAS
@@ -1315,6 +1373,16 @@ void Game::countFrame(Uint64 now, double workMs) {
         const size_t used = std::strlen(f.text.data());
         std::snprintf(f.text.data() + used, f.text.size() - used, "%s", coarser.c_str());
     }
+    f.lighting.front() = 0;
+    if (options.aether && (fogOverride || !options.fogShadows || !options.fogActors || options.soloLamp ||
+                           (lanterns && lanterns->testing()))) {
+        const auto count = lanterns ? lanterns->countHung() : 0;
+        std::snprintf(f.lighting.data(), f.lighting.size(),
+                      "Fog +/- %.2f  F4 actors %s  F5 solo %s  F6 shadows %s  F7 lamps %zu%s", fogDensity(),
+                      options.fogActors && options.fogShadows ? "on" : "off", options.soloLamp ? "on" : "off",
+                      options.fogShadows ? "on" : "off", options.soloLamp && count ? size_t(1) : count,
+                      options.demo || options.lanternHall ? "  RMB explode" : "");
+    }
     f.since = now;
     f.frames = 0;
     f.workMs = f.worstMs = 0;
@@ -1326,14 +1394,20 @@ void Game::drawFrameRate(SDL_Renderer* renderer) const {
         return; // the first period has not ended yet
     }
     constexpr float scale = 2, margin = 4, glyph = SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE;
-    const SDL_FRect back{0, 0, glyph * static_cast<float>(std::strlen(text)) + 2 * margin,
-                         glyph + 2 * margin};
+    const char* lighting = frameRate.lighting.data();
+    const auto columns = std::max(std::strlen(text), std::strlen(lighting));
+    const SDL_FRect back{0, 0, glyph * static_cast<float>(columns) + 2 * margin,
+                         (*lighting ? 2 * glyph + margin : glyph) + 2 * margin};
     checkSdl(SDL_SetRenderScale(renderer, scale, scale), "Scale the frame rate");
     checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND), "Blend the frame rate");
     checkSdl(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 170), "Colour the frame rate's ground");
     checkSdl(SDL_RenderFillRect(renderer, &back), "Draw the frame rate's ground");
     checkSdl(SDL_SetRenderDrawColor(renderer, 235, 240, 235, 255), "Colour the frame rate");
     checkSdl(SDL_RenderDebugText(renderer, margin, margin, text), "Write the frame rate");
+    if (*lighting) {
+        checkSdl(SDL_RenderDebugText(renderer, margin, 2 * margin + glyph, lighting),
+                 "Write the lighting controls");
+    }
     checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE), "Blend no more");
     checkSdl(SDL_SetRenderScale(renderer, 1, 1), "Scale back");
 }

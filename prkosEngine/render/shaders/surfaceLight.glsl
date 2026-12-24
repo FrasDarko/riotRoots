@@ -50,7 +50,7 @@ vec4 lampLit;
 // `lampCast` of each lamp's (0 to 1): what those leave of the sun's light (returned) and of each lamp's
 // (lampLit), and what the lamps send (lampReceived, lampTowards).
 float receiveCast(vec2 positionM, float z, float daySun, float sunCast, vec4 lampCast) {
-    lampLit = 1. - light.z * lampCast;
+    lampLit = 1. - light.z * lampCast * vec4(lamps[1].w, lamps[3].w, lamps[5].w, lamps[7].w);
     for (int i = 0; i < int(lampFrame.z); i++) {
         lampReceived[i] = lampLight(i, positionM, z, lampTowards[i]);
     }
@@ -61,9 +61,9 @@ float receiveCast(vec2 positionM, float z, float daySun, float sunCast, vec4 lam
 // (light.w), in linear light (the rock is shaded in the display's values, a model in linear light), so that a
 // face turned to the viewer in full sun shows its material's own colour, and a shadow on it is as deep as on
 // the rock.
-vec3 levelLight(vec3 n, float visibility, float sunLit) {
+vec3 levelLight(vec3 n, float visibility, float sunLit, vec3 extra) {
     vec3 l = normalize(lightMode.xyz);
-    vec3 v = light.x * visibility * skyLight.w * skyLight.rgb +
+    vec3 v = light.y * extra + light.x * visibility * skyLight.w * skyLight.rgb +
              light.y * max(dot(n, l), 0.) * sunLit * sunLight.w * sunLight.rgb;
     for (int i = 0; i < int(lampFrame.z); i++) {
         v += lampReceived[i] * light.y * max(dot(n, lampTowards[i]), 0.) * lampLit[i];

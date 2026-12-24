@@ -104,6 +104,8 @@ struct TargetPlan {
 
 /// Number of quality steps below a profile (0 is the profile itself).
 inline constexpr int qualitySteps = 7;
+/// Coarsest step that still requests light transfer, subject to the grid and memory budgets.
+inline constexpr int lastTransferStep = qualitySteps - 2;
 
 /// @brief Plan a frame's images.
 /// @param visible The plane rectangle the camera shows. @param marginM How far beyond it sources and

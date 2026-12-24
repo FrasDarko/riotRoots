@@ -24,7 +24,7 @@ using Sampler = GpuOwner<SDL_GPUSampler, SDL_ReleaseGPUSampler>;
 void requireGpu(bool ok, const char* operation);
 /// @brief Load a build-compiled SPIR-V shader. The caller owns the returned module.
 Shader loadShader(SDL_GPUDevice* device, const std::filesystem::path& path, SDL_GPUShaderStage stage,
-                  unsigned samples, unsigned uniforms);
+                  unsigned samples, unsigned uniforms, unsigned storageBuffers = 0);
 /// @brief Upload RGBA8 texels, rows top to bottom, to a new sampled texture; submitted at once, so a pass
 /// recorded after this call sees them.
 /// @param srgb Sample as sRGB. @param allocated Grows by the bytes of every level.

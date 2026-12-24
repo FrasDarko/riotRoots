@@ -6,6 +6,45 @@
 namespace seedAndSprocket {
 namespace fx = prkos::aether;
 
+double Game::fogDensity() const {
+    return fogOverride.value_or(options.fog.value_or(world.atmosphere().density));
+}
+
+void Game::emitEffect(bool burst, prkos::WorldPoint point, std::uint32_t seed) {
+    const auto h = particles.create(burst ? "furnace-burst" : "spark-burst", {.position = point}, seed);
+    if (h) {
+        particles.start(h);
+        particles.release(h);
+        queuedFx = true;
+    }
+}
+
+void Game::explodeAt(prkos::WorldPoint point) {
+    // Clicks on a lip or wall face can land just inside its solid cells. Put the
+    // emitter on the nearest open side so the first sparks can leave the surface.
+    if (levelArena.solidAt(point)) {
+        constexpr double cell = 1. / arena::LevelArena::cellsPerMetre;
+        const auto origin = point;
+        for (int i = 1; i <= 25 && levelArena.solidAt(point); ++i) {
+            const double d = i * cell;
+            for (auto p : {prkos::WorldPoint{origin.x, origin.y - d},
+                           {origin.x - d, origin.y},
+                           {origin.x + d, origin.y},
+                           {origin.x, origin.y + d}}) {
+                if (!levelArena.solidAt(p)) {
+                    point = p;
+                    break;
+                }
+            }
+        }
+        if (levelArena.solidAt(point)) {
+            SDL_Log("Explosion inside solid ground at %.2f %.2f", point.x, point.y);
+            return;
+        }
+    }
+    emitEffect(true, point, ++manualBursts);
+}
+
 void Game::playEffects() {
     if (!options.aether) {
         return;
@@ -18,13 +57,7 @@ void Game::playEffects() {
             continue;
         }
         const auto seed = std::uint32_t(session.fixedSteps()) ^ event.seed ^ event.thing;
-        const auto h = particles.create(burst ? "furnace-burst" : "spark-burst",
-                                        {.position = levelArena.toMetres(event.point)}, seed);
-        if (h) {
-            particles.start(h);
-            particles.release(h);
-            queuedFx = true;
-        }
+        emitEffect(burst, levelArena.toMetres(event.point), seed);
     }
 }
 
@@ -34,16 +67,25 @@ prkos::paint::AtmosphereLayer Game::drawEffects(const prkos::Camera& view, const
     const auto& authored = world.atmosphere();
     prkos::render::Environment env{};
     if (options.aether) {
-        env.fog.density = float(options.fog.value_or(authored.density));
+        env.fog.density = float(fogDensity());
         env.fog.gradient = options.fog ? 0.f : float(authored.gradient);
+        if (fogOverride) {
+            // Keep the level's vertical profile, including a true zero at the bottom of the slider.
+            const double scale =
+                authored.density > 0 ? *fogOverride / authored.density : double(*fogOverride > 0);
+            env.fog.gradient = float(std::clamp(env.fog.gradient * scale, -1., 1.));
+        }
         env.fog.referenceY = authored.referenceY;
         env.fog.colour = authored.colour;
     }
     env.wind = authored.wind;
     env.quality.method = options.shadowMethod;
+    env.quality.actors = options.fogActors;
+    env.quality.shadows = options.fogShadows;
     env.quality.edges = options.fogEdges;
-    constexpr std::array widths{768, 640, 512, 448, 384, 320, 256};
-    constexpr std::array limits{192, 160, 128, 128, 96, 64, 64};
+    constexpr std::array widths{768, 768, 640, 512, 448, 384};
+    constexpr std::array limits{192, 192, 192, 160, 128, 96};
+    static_assert(widths.size() == fx::lastTransferStep + 1 && limits.size() == widths.size());
     env.quality.step = quality.aetherStep();
     env.quality.outputWidth = widths.at(std::size_t(env.quality.step));
     env.quality.lightLimit = limits.at(std::size_t(env.quality.step));
@@ -57,6 +99,7 @@ prkos::paint::AtmosphereLayer Game::drawEffects(const prkos::Camera& view, const
     }
     // Keep fine fog edges and sprites while limiting the persistent fields stepped during bursts.
     env.quality.simulationWidth = std::min(env.quality.outputWidth, wideAtmosphere ? 384 : 512);
+    env.quality.adaptiveSmoke = options.adaptiveSmoke || wideAtmosphere;
     bool preview = false;
 #ifdef PRKOS_ATLAS
     preview = diagnostics.editEnvironment(env, look.lamps);
@@ -91,8 +134,11 @@ prkos::paint::AtmosphereLayer Game::drawEffects(const prkos::Camera& view, const
     config.wind = env.wind;
     particles.medium().configure(config);
     particles.setQuality(air.plan.simulation);
+    // The smoke grid follows the camera. Sparks keep the arena's 2 cm resolution even
+    // outside that grid. The optional ATLAS wall is additional to the level geometry.
     const auto& products = particles.beginFrame(frame, air.inputs);
     queuedFx = false;
+    particleContacts += std::size_t(particles.telemetry().contacts);
     prkos::render::AdditionalEffects extra{};
 #ifdef PRKOS_ATLAS
     if (preview) {

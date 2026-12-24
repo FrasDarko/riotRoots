@@ -55,9 +55,13 @@ Lanterns::Lanterns(const arena::LevelArena& level, prkos::WorldPoint startM,
 }
 
 void Lanterns::gather(const play::Session& session, int carrier, const stage::Cast& cast,
-                      prkos::WorldPoint originM, double rise, prkos::WorldPoint centreM,
-                      std::vector<prkos::paint::Lamp>& out) {
+                      prkos::WorldPoint originM, double rise, std::vector<prkos::paint::Lamp>& out,
+                      bool solo) {
     out.clear();
+    if (solo && !hung.empty()) {
+        out.push_back(*std::ranges::max_element(hung, {}, &prkos::paint::Lamp::strength));
+        return;
+    }
     const int shown = cast.batterInstance(carrier);
     if (shown >= 0 && session.batter(carrier).frame) {
         // the middle of her left hand, in the session's units, drawn rise x its depth higher
@@ -73,35 +77,21 @@ void Lanterns::gather(const play::Session& session, int carrier, const stage::Ca
                        .carrier = shown,
                        .id = 1});
     }
-    const std::size_t first = out.size();
-    out.insert(out.end(), hung.begin(), hung.end());
-    const auto distance = [&](const prkos::paint::Lamp& lamp) {
-        const bool kept = std::ranges::find(lit, lamp.position) != lit.end();
-        return std::hypot(lamp.position.x - centreM.x, lamp.position.y - centreM.y) - (kept ? keptM : 0);
-    };
-    std::ranges::sort(out.begin() + std::ptrdiff_t(first), out.end(), {}, distance);
-    lit.clear();
-    for (std::size_t i = first; i < std::min(out.size(), prkos::paint::maxLamps); ++i) {
-        lit.push_back(out[i].position);
+    for (std::size_t i = 0; i < hung.size(); i += stride) {
+        out.push_back(hung[i]);
     }
 }
 
 void Lanterns::drawGlows(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& viewport,
                          const std::vector<prkos::paint::Lamp>& lamps, bool scattered) {
-    // as many as light the frame: the renderer takes the first of them that reach the view, which are these
-    // where the hung ones lie as far apart as they do
     const float ppm = float(camera.pixelsPerMeter(viewport));
     const auto lo = camera.unproject({0, 0}, viewport);
     const auto hi = camera.unproject({double(viewport.pixelWidth), double(viewport.pixelHeight)}, viewport);
-    std::size_t drawn = 0;
     for (const prkos::paint::Lamp& lamp : lamps) {
         if (lamp.strength <= 0 || lamp.position.x < lo.x - lamp.reachM ||
             lamp.position.x > hi.x + lamp.reachM || lamp.position.y < lo.y - lamp.reachM ||
             lamp.position.y > hi.y + lamp.reachM) {
             continue;
-        }
-        if (drawn++ == prkos::paint::maxLamps) {
-            break;
         }
         if (lamp.id >> 63) {
             continue; // An effect already has its own visible emitter.
@@ -112,7 +102,8 @@ void Lanterns::drawGlows(SDL_Renderer* renderer, const prkos::Camera& camera, co
         if (!scattered)
             drawDisc(renderer, at, .45f * ppm, {c[0], c[1], c[2], .35f}, {c[0], c[1], c[2], 0},
                      SDL_BLENDMODE_ADD);
-        drawDisc(renderer, at, .06f * ppm, {1, 1, .95f, 1}, {c[0], c[1], c[2], .8f}, SDL_BLENDMODE_BLEND);
+        drawDisc(renderer, at, std::max(1.5f, .06f * ppm), {1, 1, .95f, 1}, {c[0], c[1], c[2], .8f},
+                 SDL_BLENDMODE_BLEND);
     }
 }
 } // namespace seedAndSprocket

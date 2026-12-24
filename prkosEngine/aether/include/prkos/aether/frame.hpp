@@ -24,6 +24,7 @@
 #include "prkos/geometry/camera.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <span>
 
 namespace prkos::aether {
@@ -117,10 +118,19 @@ struct Obstacles {
     std::uint64_t validFrame = 0; ///< The frame the masks were made for; older ones are used and reported.
 };
 
+/// Optional gameplay geometry in world metres. For world particles this replaces the
+/// view-dependent collision mask. Explicit obstacle shapes still apply, and the medium
+/// keeps its grid. Set cellM to the smallest feature the particle sweep must detect.
+struct ParticleSolids {
+    std::function<bool(WorldPoint)> contains;
+    double cellM = .02;
+};
+
 /// @brief The world-level inputs of one frame. All spans are borrowed for the call.
 struct FrameInputs {
     std::span<const LightSource> sources;
     Obstacles obstacles;
     PlaneFrame plane; ///< Only for 3D callers; a 2D game keeps the default.
+    ParticleSolids particleSolids{};
 };
 } // namespace prkos::aether

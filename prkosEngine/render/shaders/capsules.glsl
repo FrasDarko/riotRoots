@@ -9,18 +9,21 @@
 // `capsules`, two for each: one end and its radius, then the other end. All in one frame: metres as the level
 // lies, not as it is drawn: x right, y down, z behind the gameplay plane.
 
-// How much of a light `reach` metres away from `p` in the direction `dir` (unit) the models but `self` and
-// `carrier` (indices into `casters`, or -1: the model lit, the one that carries the light) take: the most any
+// How much of a light `reach` metres away from `p` in the direction `dir` (unit) the other models
+// take, excluding `self` and the carrier of `lamp` (-1 for the sun). The most any
 // capsule takes, all of it within its shadow's core, less over its soft edge, which widens with the distance
 // from the capsule; and nothing from a capsule on the far side of `p`.
-float capsulesShadow(vec3 p, vec3 dir, float reach, int self, int carrier) {
+// range.z carries one bit for each lamp that can reach this caster, excluding its own carrier.
+float capsulesShadow(vec3 p, vec3 dir, float reach, int self, int lamp) {
     float shadow = 0.;
     for (int m = 0; m < int(capsuleFrame.x); m++) {
         vec4 sphere = casters[2 * m], range = casters[2 * m + 1];
+        if (m == self || (lamp >= 0 && (int(range.z) & (1 << lamp)) == 0)) {
+            continue;
+        }
         vec3 c = sphere.xyz - p;
         float tc = clamp(dot(c, dir), 0., reach);
-        if (m == self || m == carrier ||
-            length(c - tc * dir) > sphere.w + capsuleFrame.y + capsuleFrame.z * (tc + sphere.w)) {
+        if (length(c - tc * dir) > sphere.w + capsuleFrame.y + capsuleFrame.z * (tc + sphere.w)) {
             continue;
         }
         for (int i = int(range.x); i < int(range.x + range.y); i++) {
@@ -37,6 +40,9 @@ float capsulesShadow(vec3 p, vec3 dir, float reach, int self, int carrier) {
             float soft = capsuleFrame.y + capsuleFrame.z * t;
             float side = clamp(1. + along / max(a.w, 1e-4), 0., 1.);
             shadow = max(shadow, (1. - smoothstep(a.w - soft, a.w + soft, d)) * side);
+            if (shadow >= 1.) {
+                return 1.;
+            }
         }
     }
     return shadow;

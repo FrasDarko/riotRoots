@@ -12,8 +12,6 @@
 
 namespace seedAndSprocket::arena {
 namespace {
-constexpr int cellsPerUnit = 2;
-constexpr double cellsPerMetre = cellsPerUnit * play::unitsPerMetre;
 /// How far from the start of a walkable line she starts, metres: not on the very edge of a cliff.
 constexpr double walkInsetM = 1;
 /// How far beside the batter the Crawler stands, metres, and how far apart further characters are.

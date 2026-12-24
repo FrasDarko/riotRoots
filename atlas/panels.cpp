@@ -494,9 +494,10 @@ void Runtime::State::sokrat() {
             auto& q = e.quality;
             ui::Text("F%llu -> F%llu  %s", static_cast<unsigned long long>(e.frame),
                      static_cast<unsigned long long>(e.frame + 1),
-                     q.setting == 2 ? "Aether"
-                     : q.setting    ? "Rock"
-                                    : "Shadows");
+                     q.setting == 3   ? "Aether"
+                     : q.setting == 2 ? "Smoke"
+                     : q.setting      ? "Rock"
+                                      : "Shadows");
             ui::Text("Step %d to %d   %s   p95 %.2f ms", q.from, q.to, prkos::sokrat::reasonName(q.reason),
                      q.beforeMs);
         }

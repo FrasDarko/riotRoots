@@ -142,7 +142,7 @@ TargetPlan planTargets(const Budget& budget, GridSize output, const PlaneRect& v
         sim.keep = {1, .75, .5, .25};
         sim.subEmitterDepth = 2;
     }
-    const bool transferWanted = budget.transfer && plan.step < 6;
+    const bool transferWanted = budget.transfer && plan.step <= lastTransferStep;
 
     // Images drawn anew each frame cover what the camera shows.
     plan.sharp = {.name = "sharp", .map = covering(visible, output, spec.sharp), .bytesPerCell = 8};

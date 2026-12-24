@@ -87,6 +87,24 @@ if(BUILD_TESTING)
              COMMAND seed-and-sprocket --aether-shadows missing)
     set_tests_properties(seed-and-sprocket.aether-rejects-unknown-method PROPERTIES
         PASS_REGULAR_EXPRESSION "aether-shadows needs")
+    add_test(NAME seed-and-sprocket.lantern-hall
+             COMMAND seed-and-sprocket --lantern-hall --hidden
+                --focus 24 -4 48 --focus-shadows --adaptive-smoke --size 640 360 --frames 5)
+    set_tests_properties(seed-and-sprocket.lantern-hall PROPERTIES LABELS gui
+        PASS_REGULAR_EXPRESSION "Aether world method=rhrc .*lights=65 capsules=[1-9]"
+        FAIL_REGULAR_EXPRESSION "Aether failed")
+    add_test(NAME seed-and-sprocket.explosion
+             COMMAND seed-and-sprocket --lantern-hall --demo --hidden --no-lamps --fog 0 --no-fog-shadows
+                     --focus 24 -4 48 --explode 23 -.25 --size 320 180 --frames 240)
+    set_tests_properties(seed-and-sprocket.explosion PROPERTIES LABELS gui
+        PASS_REGULAR_EXPRESSION "Aether particle contacts=[1-9][0-9]* particles=0 instances=0 manual=1"
+        FAIL_REGULAR_EXPRESSION "Aether failed")
+    add_test(NAME seed-and-sprocket.explosion-light
+             COMMAND seed-and-sprocket --lantern-hall --demo --hidden --no-lamps --fog .2
+                     --explode 22 -1 --explode 26 -1 --size 640 360 --frames 4)
+    set_tests_properties(seed-and-sprocket.explosion-light PROPERTIES LABELS gui
+        PASS_REGULAR_EXPRESSION "Aether world method=rhrc .*transfer=1 lights=2 "
+        FAIL_REGULAR_EXPRESSION "Aether failed")
     add_test(NAME seed-and-sprocket.aether-world
              COMMAND seed-and-sprocket --hidden --demo --meadow-lab --fog .19 --aether-shadows auto
                 --day-start .06 --size 640 360 --frames 5)
@@ -138,6 +156,16 @@ if(BUILD_TESTING)
     # Play is the same however it is drawn and wherever the camera looks.
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_FOUND)
+        add_test(NAME seed-and-sprocket.fog-actors
+                 COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/compareFogActors.py"
+                         "$<TARGET_FILE:seed-and-sprocket>"
+                         "${PROJECT_SOURCE_DIR}/assets/levels/demos/lantern-hall.json")
+        set_tests_properties(seed-and-sprocket.fog-actors PROPERTIES LABELS gui)
+        add_test(NAME seed-and-sprocket.fog-lamps
+                 COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/compareFogLamps.py"
+                         "$<TARGET_FILE:seed-and-sprocket>"
+                         "${PROJECT_SOURCE_DIR}/assets/levels/demos/lantern-hall.json")
+        set_tests_properties(seed-and-sprocket.fog-lamps PROPERTIES LABELS gui)
         add_test(NAME seed-and-sprocket.play-apart-from-drawing
                  COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/comparePlay.py"
                          "$<TARGET_FILE:seed-and-sprocket>"

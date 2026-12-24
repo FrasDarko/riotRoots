@@ -95,7 +95,8 @@ public:
     /// density with walls, decay, sources (the splats of the previous step and continuous pushes), clamp.
     /// When readVelocity is false and no density needs transport, only the pushes need updating.
     void step(double dt, double time, std::span<const MediumPush> pushes,
-              std::span<const DensitySplat> sources, const CoverageMask& walls, bool readVelocity = true);
+              std::span<const DensitySplat> sources, const CoverageMask& walls, bool readVelocity = true,
+              bool adaptiveSmoke = false);
 
     /// @return Velocity at a plane point, m/s: the grid's (which includes wind and swirl), or wind and swirl
     /// alone outside it.

@@ -275,7 +275,8 @@ WorldPoint EffectSystem::toWorld(const Instance& in, WorldPoint local) const {
 }
 
 bool EffectSystem::solid(WorldPoint p, const FrameInputs& inputs) const {
-    if (inputs.obstacles.collision.sample(p) >= .5f) {
+    const auto& solids = inputs.particleSolids;
+    if (solids.contains ? solids.contains(p) : inputs.obstacles.collision.sample(p) >= .5f) {
         return true;
     }
     for (const ObstacleShape& s : inputs.obstacles.shapes) {
@@ -313,8 +314,11 @@ bool EffectSystem::solid(WorldPoint p, const FrameInputs& inputs) const {
 
 WorldPoint EffectSystem::normalAt(WorldPoint p, WorldPoint fallback, const FrameInputs& inputs) const {
     // The direction in which solid gets less: from four probes around the point, at a few centimetres.
-    const double h =
-        inputs.obstacles.collision.empty() ? .03 : std::max(.03, inputs.obstacles.collision.map.cellWidth());
+    const auto& solids = inputs.particleSolids;
+    const auto& mask = inputs.obstacles.collision;
+    const double h = solids.contains ? std::max(.001, solids.cellM)
+                     : mask.empty()  ? .03
+                                     : std::max(.03, mask.map.cellWidth());
     const double gx = double(solid({p.x + h, p.y}, inputs)) - double(solid({p.x - h, p.y}, inputs));
     const double gy = double(solid({p.x, p.y + h}, inputs)) - double(solid({p.x, p.y - h}, inputs));
     const double len = std::sqrt(gx * gx + gy * gy);
@@ -799,12 +803,15 @@ void EffectSystem::step(double dt, const FrameInputs& inputs) {
     // 3. The medium, with the pushes of this step and the smoke particles put out in the last one.
     if (quality.medium) {
         fluid.step(dt, systemTime, pushes, splatsThisStep, inputs.obstacles.collision,
-                   config.idleFlow || !particles.empty());
+                   config.idleFlow || !particles.empty(), quality.adaptiveSmoke);
     }
 
     // 4. Particles read the finished medium. Their events wait in a queue until the loop is done.
-    const double probe =
-        inputs.obstacles.collision.empty() ? .05 : .5 * inputs.obstacles.collision.map.cellWidth();
+    const auto& solids = inputs.particleSolids;
+    const auto& mask = inputs.obstacles.collision;
+    const double probe = solids.contains ? .5 * std::max(.001, solids.cellM)
+                         : mask.empty()  ? .05
+                                         : .5 * mask.map.cellWidth();
     for (std::size_t i = 0; i < particles.size();) {
         Particle& p = particles[i];
         Instance* inp = instances.get(p.instance);
@@ -857,6 +864,7 @@ void EffectSystem::step(double dt, const FrameInputs& inputs) {
                 }
                 if (hit) {
                     if (!p.touching) {
+                        ++stats.contacts;
                         trigger(p.instance, in, p.emitter, Trigger::Contact, free, p.velocity, p.depth, true);
                     }
                     p.touching = true;

@@ -60,6 +60,13 @@ prkos::Bounds levelExtent(const prkos::LevelDocument& document,
 /// the arena borrows the bitmap.
 class LevelArena {
 public:
+    static constexpr int cellsPerUnit = 2;
+    static constexpr double cellsPerMetre = cellsPerUnit * play::unitsPerMetre;
+    /// Sample the same bitmap as the characters, from level coordinates.
+    bool solidAt(prkos::WorldPoint pointM) const {
+        const auto p = toUnits(pointM);
+        return solid(p.x, p.y);
+    }
     /// @param ground The rock with the rooms dug in and the buildings set into it, and the walkable lines.
     /// Borrowed for this call.
     /// @param boundsM The rectangle the arena covers, level metres: batters are kept inside it.

@@ -104,9 +104,11 @@ struct AetherShadowBox {
 inline constexpr std::size_t maxShadowBoxes = 8;
 
 struct AetherGpuOptions {
-    bool timePasses = false;    ///< Submit and time every pass on its own (see the file comment).
-    bool readBack = true;       ///< Copy the output into `reference.output`.
-    bool keepViews = false;     ///< Also read the transfer's images, the light and the film (as keepViews).
+    bool timePasses = false; ///< Submit and time every pass on its own (see the file comment).
+    bool readBack = true;    ///< Copy the output into `reference.output`.
+    bool keepViews = false;  ///< Also read the transfer's images, the light and the film (as keepViews).
+    bool temporal = false;   ///< Stabilise coarse R-HRC lighting during playback.
+    bool cameraCut = false;
     bool reuseLighting = false; ///< Live view only. Diagnostics and pass timing always recompute.
     aether::ShadowMethod shadows = aether::ShadowMethod::Rhrc; ///< Requested light transfer strategy.
     /// Optional complete geometry of the light mask, borrowed for this call. With local lights in
@@ -140,7 +142,8 @@ struct AetherGpuFrame {
     std::size_t maskUploadBytes = 0;      ///< R8 mask texels uploaded this frame, including any border.
     std::vector<std::string> notes{};     ///< What this frame left out, and why.
     bool ok = false;
-    bool lightingReused = false; ///< The previous frame supplied the identical light and coverage.
+    bool temporalApplied = false; ///< History was available for per-cell rejection.
+    bool lightingReused = false;  ///< The previous frame supplied the identical light and coverage.
     aether::ShadowMethod shadows = aether::ShadowMethod::Rhrc; ///< Selected strategy, also on reuse.
     bool fallback = false;     ///< An explicitly requested strategy could not handle the frame.
     bool pixelShadows = false; ///< Visibility evaluated at the output resolution in the film.

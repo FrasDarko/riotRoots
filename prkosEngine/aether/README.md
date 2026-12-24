@@ -70,6 +70,14 @@ Obstacles come in three masks, because they mean three things: what blocks light
 and the medium cannot enter (`collision`), and what stands in front of the medium for the camera (`front`).
 Missing inputs are safe: no sources, no extra light; no obstacles, open space; no medium, no fog.
 
+For world particles, `FrameInputs::particleSolids` can supply a gameplay query in metres and the
+smallest wall thickness to sample. The sweep probes at half that spacing and also checks explicit
+colliding shapes. This keeps particle paths independent of camera zoom and optical resolution.
+Without a query it samples the collision mask, which the medium always uses. The emitter selects
+`bounce`, `die`, `stick` or `none`. `SimulationTelemetry::contacts` counts new contacts each frame.
+Give one-shot emitters a positive duration, including emitters with just a burst at time zero.
+A zero duration keeps an emitter alive indefinitely even after all its particles have died.
+
 ## Playback controls
 
 - `Budget::transferLimit` caps the extended light grid, including its margin and two slack cells.

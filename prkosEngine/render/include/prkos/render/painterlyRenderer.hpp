@@ -54,7 +54,7 @@ const char* viewName(View view);
 /// with the sun's (Appearance::shadows).
 struct Lamp {
     WorldPoint position{}; ///< Where it is drawn, level metres.
-    float reachM = 4;      ///< It lights nothing further away; its light fades out towards here.
+    float reachM = 4;      ///< Surface light fades out at this distance. Fog has its own attenuation.
     float strength = 0;    ///< 0 switches it off; 1 lights a surface facing it from 1 m like the sun.
     std::array<float, 3> colour{1, .78f, .52f}; ///< Linear, warm by default.
     /// The model that carries it (an index into PainterlyRenderer::draw's models), or -1: its light passes
@@ -64,7 +64,7 @@ struct Lamp {
     double radiusM = .05; ///< Radius in the optical plane.
     bool operator==(const Lamp&) const = default;
 };
-/// The most lamps that light a frame: the first of Appearance::lamps that are on and reach the view.
+/// Number of detailed surface shadow channels. Additional lamps use tiled lighting.
 inline constexpr size_t maxLamps = 4;
 /// @brief The light of the sky when it is not the level's own: a sun or a moon that moves and changes as a
 /// day passes. It lights the rock, the buildings and the models alike and casts their shadows.
@@ -120,7 +120,7 @@ struct Appearance {
     /// sky, so that they move in steps while the light goes on evenly); empty: the way it comes. Give the
     /// same to TerrainLayer::prepare(), which paints the rock that casts them.
     std::optional<terrain::paint::ShadowRay> shadowRay{};
-    std::vector<Lamp> lamps{}; ///< At most maxLamps of them light a frame.
+    std::vector<Lamp> lamps{}; ///< Every lamp reaching the view adds light.
     /// The shadows that rock, buildings and models cast on each other in the sun's and the lamps' light, cast
     /// on the GPU (Backdrop): those of the rock and the buildings once and kept while they stay as they are,
     /// those of the models every frame from a few capsules each; off: none.
@@ -128,6 +128,9 @@ struct Appearance {
     /// The resolution of the shadows: Full at about the screen's, Half at half that in each direction (a
     /// quarter of the texels to cast, softer edges), Quarter at a quarter.
     Detail shadowDetail = Detail::Full;
+    /// Keep lamp rays at the selected resolution around this gameplay point, half rate per axis
+    /// farther away. Cached sunlight, depth edges and model silhouettes retain their resolution.
+    std::optional<WorldPoint> shadowFocus{};
     /// Keep the depth the shadows are cast from while only the light turns. The picture is the same without;
     /// off, everything is cast anew whenever the light turns: to compare with.
     bool keepShadowDepth = true;
@@ -158,7 +161,7 @@ struct PlainLight {
     /// dark a face turned away is.
     float ambient = .3f;
     float sun = .8f;
-    std::span<const Lamp> lamps{};    ///< At most maxLamps of them light; borrowed for the call.
+    std::span<const Lamp> lamps{};    ///< All lamps, borrowed for the call.
     double rise = Perspective{}.rise; ///< The view's oblique rise (Perspective::rise).
 };
 /// @return The direction towards a level's sun as the terrain painter lights the rock with it.

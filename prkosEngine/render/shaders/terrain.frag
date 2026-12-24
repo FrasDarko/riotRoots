@@ -44,6 +44,7 @@ layout(set = 3, binding = 1, std140) uniform Shading { // prkos::paint::TerrainS
 layout(set = 3, binding = 2, std140) uniform Cut { // terrainCut.glsl
     vec4 cutFrame, cutSize, cutView;
 };
+#define LAMP_BINDING 7
 #include "lamp.glsl"
 #include "shadow.glsl"
 #include "terrainCut.glsl"
@@ -118,11 +119,12 @@ void main() {
         hue = ((ambient + rv + hv) * skyLight.rgb + (direct + bv) * sunLight.rgb) * iv;
     }
     // The lamps' light, in the units of the shading value: as the sun's, in their shadows.
-    vec3 lamped = vec3(0);
+    vec3 ignored;
+    vec3 lamped = tiledLight(n, z, 0., ignored) * light.y * (.6 + .4 * oc);
     for (int i = 0; i < int(lampFrame.z); i++) {
         vec3 towards;
         vec3 received = lampLight(i, positionM, z, towards);
-        lamped += received * light.y * max(dot(n, towards), 0.) * (1. - light.z * lampCast[i]) * (.6 + .4 * oc);
+        lamped += received * light.y * max(dot(n, towards), 0.) * (1. - light.z * lampCast[i] * lamps[2*i+1].w) * (.6 + .4 * oc);
     }
     vec3 colour;
     if (misc.z == 0.) { // Clay

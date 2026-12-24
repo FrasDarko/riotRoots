@@ -31,6 +31,7 @@ layout(set = 3, binding = 0, std140) uniform Light {
     vec4 skyLight, sunLight, skyTowards;
 };
 #include "buildingMaterial.glsl"
+#define LAMP_BINDING 6
 #include "lamp.glsl"
 #include "shadow.glsl"
 vec3 displayColor(vec3 linearColor) {
@@ -48,11 +49,12 @@ void main() {
     vec3 lit = light.x * skyLight.w * skyLight.rgb + direct * sunLight.w * sunLight.rgb;
     vec3 colour = own * facing.w * lit;
     if (lampFrame.z > 0.) {
-        vec3 lamped = vec3(0);
+        vec3 ignored;
+        vec3 lamped = tiledLight(n, z, 0., ignored);
         for (int i = 0; i < int(lampFrame.z); i++) {
             vec3 towards;
             vec3 received = lampLight(i, positionM, z, towards);
-            lamped += received * max(dot(n, towards), 0.) * (1. - light.z * lampCast[i]);
+            lamped += received * max(dot(n, towards), 0.) * (1. - light.z * lampCast[i] * lamps[2*i+1].w);
         }
         colour = compressed(colour + own * light.y * lamped);
     }

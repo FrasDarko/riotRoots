@@ -29,6 +29,7 @@ inline constexpr std::size_t sunFloats = 64;
 /// and the shadows the rock and the buildings cast at the ends of the models' capsules (model.vert).
 struct ModelLightMaps {
     SDL_GPUTextureSamplerBinding daylight, capsuleEnds;
+    SDL_GPUBuffer* lampTiles;
 };
 /// @brief A part of a model's shadow (ModelPass::capsules): the points within `radius` of the segment from
 /// `a` to `b`, in level metres as the model lies, not as it is drawn: x right, y down, z behind the gameplay

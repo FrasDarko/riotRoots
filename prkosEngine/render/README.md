@@ -119,13 +119,16 @@ the one the painter would cast with (`prkos::terrain::paint::shadowRay`). The te
 shadows cost and checks that they fall where the painter's do, that buildings and the rock shadow each
 other, and that those kept are the ones cast anew after a building came, changed or went.
 
-Lamps (`Appearance::lamps`, at most `maxLamps` a frame: the first that are on and reach the view) are
+Lamps (`Appearance::lamps`) that reach the view are
 point lights hanging where they are drawn in the plane characters move in, as if one of them carried
 it. They light the rock, the buildings and the models as the sun does (`shaders/lamp.glsl`):
 their light adds to the shading value with the level's diffuse share, by the inverse square of the
 distance and fading out at their reach, so the rock answers it along the material's ramp and turns the
-light's colour towards its own, and a building's material answers it as it answers the sun. They cast their
-shadows on the same lattice: `lampMarch.frag` sends a ray from each texel within a lamp's reach to the
+light's colour towards its own, and a building's material answers it as it answers the sun. All contribute even in crowded views.
+The four highest priorities (power, projected distance and overlap) receive detailed surface
+shadows. Near a tie with the next lamp the shadow fades continuously. The other lamps use lists
+per 128 × 128 pixel tile and the same distance, material and normal response. Only the four
+shadow channels need the lattice. `lampMarch.frag` sends a ray from each texel within a lamp's reach to the
 lamp (its depth changing in a straight line on the way), with the sun's skipping and bias, a lamp to a
 channel, and `shadowSoften.frag` softens them. A shadow takes as much of a lamp's light as of the sun's.
 The march, both blur passes and the models' cast shadows share the projected bounds of the lamps'

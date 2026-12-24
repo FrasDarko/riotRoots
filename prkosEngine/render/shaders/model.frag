@@ -29,6 +29,7 @@ layout(set = 3, binding = 0, std140) uniform Material {
     vec4 coverage;   // 1 when the base colour's alpha counts (masked or blended), the mask's cutoff (0: none).
 };
 #include "surfaceLight.glsl"
+#define LAMP_BINDING 6
 #include "lamp.glsl"
 #ifdef OPAQUE_SURFACE
 // The draw has no alpha test. Reject covered fragments before sampling the surface maps.
@@ -78,10 +79,13 @@ void main() {
                            * (.32 + .68 * smoothstep(.16, .95, side));
         sunLit *= 1. - shadeContact;
     }
-    vec3 lighting = levelLight(n, visibility, sunLit);
+    vec3 extraSpec;
+    vec3 extra = tiledLight(n, z, mix(95., 5., rough * rough), extraSpec);
+    vec3 lighting = levelLight(n, visibility, sunLit, extra);
     float shade = dot(pow(lighting, vec3(1. / 2.2)), vec3(.2126, .7152, .0722));
     // Metal reflects its own colour, everything else a little white.
-    vec3 spec = specularLight(n, mix(vec3(.045), base.rgb, metal), rough, sunLit);
+    vec3 reflectance = mix(vec3(.045), base.rgb, metal);
+    vec3 spec = specularLight(n, reflectance, rough, sunLit) + reflectance * (1. - rough * .72) * extraSpec;
     vec3 glow = emission.rgb * texture(emissiveMap, uv).rgb;
     vec3 reflected = base.rgb * lighting + spec;
     if (coverage.z > 0.) {
