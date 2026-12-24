@@ -96,7 +96,9 @@ cycles through 64, 32, 16 and 8 hanging lamps across the hall. Only solo mode hi
 Press **B** for a pitch, then swing with **J**. Add `--demo` for the scripted pitch and run.
 For a fixed overview add `--focus 24 -4 48`. With an ATLAS build, `--atlas stress` adds bursts.
 
-Right-click repeatedly to overlap flashes, sparks, debris and smoke. Aim at the floor or
+Right-click repeatedly to overlap blue plasma flashes, sparks, debris and smoke. The two
+bursts of rays stop at solid surfaces. The pressure front expands with the shockwave and
+the blue light on the level and in the fog fades over 0.6 seconds. Aim at the floor or
 the underside of a platform to watch the bounce. If the click is just inside a surface,
 the game searches up to half a metre along the axes for open space. Deeper clicks are ignored.
 Manual explosions are visual effects only. They leave the character controls and game physics alone.
