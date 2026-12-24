@@ -233,6 +233,13 @@ Game::Game(const Options& requested)
     look.keepShadowDepth = options.features.shadowDepth;
     look.stepShadowScale = options.features.shadowScale;
     look.nearBuildings = options.features.nearBuildings;
+    using prkos::paint::Occlusion;
+    look.occlusion = options.occlusion == "adaptive"  ? Occlusion::Adaptive
+                     : options.occlusion == "on"      ? Occlusion::On
+                     : options.occlusion == "observe" ? Occlusion::Observe
+                                                      : Occlusion::Off;
+    look.gridColumns = options.grid;
+    look.segmentMetres = options.segment;
     look.shadowDetail = quality.shadows();
     if (!options.daySeconds || *options.daySeconds > 0) {
         day.emplace(options.daySeconds.value_or(0), options.dayStart);
@@ -325,6 +332,43 @@ int Game::run() {
         return 0;
     }
     clicked.reset(); // nothing was shown yet to click on
+    struct Probe {
+        size_t id, step;
+        double frame, interval;
+        prkos::paint::RenderStats draw;
+        double grass;
+    };
+    std::vector<Probe> samples;
+    long long* meter = nullptr;
+    if (!options.probe.empty()) {
+        samples.reserve(static_cast<size_t>(options.frames));
+        meter = static_cast<long long*>(
+            SDL_GetPointerProperty(SDL_GetGlobalProperties(), "prkos.profile.frame", nullptr));
+        const auto viewport = window.viewport();
+        SDL_Log("Probe viewport %dx%d", viewport.pixelWidth, viewport.pixelHeight);
+    }
+    size_t frameId = 0;
+    // A timed replay starts at the same simulation step on every adapter. Keep the
+    // pose fixed while pipelines compile, tiles settle and the device warms up.
+    if (!options.probe.empty() && SDL_getenv("PRKOS_PROBE_WARMUP")) {
+        const auto start = SDL_GetTicksNS();
+        const auto seconds = std::clamp(SDL_atoi(SDL_getenv("PRKOS_PROBE_WARMUP")), 0, 60);
+        Uint64 ready = 0;
+        while (!ready || SDL_GetTicksNS() - ready < Uint64(seconds) * 1000000000ull) {
+            if (!handleEvents()) {
+                return 1;
+            }
+            if (draw(0) && !ready) {
+                ready = SDL_GetTicksNS();
+            }
+            if (!ready && SDL_GetTicksNS() - start > 30000000000ull) {
+                throw std::runtime_error("Probe warmup timeout");
+            }
+        }
+        SDL_Log("Settled for %.2f seconds", double(SDL_GetTicksNS() - ready) * 1e-9);
+    }
+    const bool paced = !options.probe.empty() && SDL_getenv("PRKOS_PROBE_60HZ");
+    Uint64 lastSample = SDL_GetTicksNS();
     const Uint64 began = SDL_GetTicksNS();
     Uint64 presented = began;
     Uint64 previous = SDL_GetTicksNS();
@@ -369,7 +413,18 @@ int Game::run() {
                 labEdit(false);
             }
         }
+        if (options.sweep) {
+            const double t = double(frameMs.size() % 30) / 29;
+            camera.place({options.focus->x + 4 * t, options.focus->y}, options.focusWidthM * (1 + .25 * t));
+        }
+        ++frameId;
+        if (meter) {
+            *meter = static_cast<long long>(frameId);
+        }
         const bool complete = draw(accumulator / stepSeconds);
+        if (meter) {
+            *meter = -1;
+        }
         if (complete && measure && !lab.warmup) {
             lab.warmup = SDL_GetTicksNS();
         }
@@ -383,7 +438,13 @@ int Game::run() {
                     {lab.cpu, lab.latency, vegetationRenderer->grassStats(), drawn.shadowDraws});
                 lab.latency = 0;
             }
-            frameMs.push_back(static_cast<double>(SDL_GetTicksNS() - now) * 1e-6);
+            const auto stamp = SDL_GetTicksNS();
+            frameMs.push_back(static_cast<double>(stamp - now) * 1e-6);
+            if (!options.probe.empty()) {
+                samples.push_back({frameId, frameMs.size() - 1, frameMs.back(),
+                                   double(stamp - lastSample) * 1e-6, drawn, lab.cpu});
+            }
+            lastSample = stamp;
         }
         if (lab.walked || (options.frames > 0 && static_cast<int>(frameMs.size()) >= options.frames)) {
             running = false;
@@ -412,8 +473,8 @@ int Game::run() {
             presented = done;
             running = running && simulatedSeconds < route->seconds();
         }
-        if (options.frames == 0) {
-            deadline += static_cast<Uint64>(1e9 / frameLimitHz);
+        if (options.frames == 0 || paced) {
+            deadline += static_cast<Uint64>(1e9 / (paced ? 60. : frameLimitHz));
             if (deadline > done) {
                 SDL_DelayPrecise(deadline - done);
             } else {
@@ -423,6 +484,26 @@ int Game::run() {
     }
     if (options.frames > 0) {
         reportTimings();
+    }
+    if (!options.probe.empty()) {
+        std::ofstream out(options.probe);
+        out << "frameId,simStep,viewId,cpuFrameMs,frameMs,cpuSubmitMs,draws,triangles,shadowDraws,"
+               "buildingTriangles,shadowBuildingTriangles,grassMs,cpuOccMs,candidates,hidden,cellTests,"
+               "peakBytes,overflow,hits,allocations";
+        out << "\n";
+        for (const auto& row : samples) {
+            const auto& d = row.draw;
+            out << row.id << ',' << row.step << ",0," << row.frame << ',' << row.interval << ',' << d.submitMs
+                << ',' << d.draws << ',' << d.vertices / 3 << ',' << d.shadowDraws << ','
+                << d.buildings.picture << ',' << d.buildings.depth << ',' << row.grass;
+            const auto& o = d.occlusion;
+            out << ',' << o.cpuMs << ',' << o.candidates << ',' << o.hidden << ',' << o.cellTests << ','
+                << o.peakBytes << ',' << o.overflow << ',' << o.hits << ',' << o.allocations;
+            out << '\n';
+        }
+        if (!out) {
+            throw std::runtime_error("Cannot write probe CSV");
+        }
     }
     if (!options.playLog.empty()) {
         savePlay();
@@ -479,6 +560,9 @@ bool Game::handleEvents() {
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
             return false;
         case SDL_EVENT_KEY_DOWN:
+            if (event.key.key == SDLK_F10) {
+                look.occlusion = prkos::paint::Occlusion::Off;
+            }
             if (event.key.key == SDLK_ESCAPE) {
                 return false;
             }
@@ -804,12 +888,18 @@ bool Game::draw(double alpha) {
     const bool wanted =
         route ? !captured && simulatedSeconds >= options.captureAt.value_or(route->seconds())
               : finished && options.frames > 0 && static_cast<int>(frameMs.size()) + 1 >= options.frames;
-    if (wanted && !options.capture.empty()) {
+    const bool validate = finished && !options.probeImages.empty();
+    if (validate || (wanted && !options.capture.empty())) {
         captured = true;
         prkos::platform::SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(
             SDL_RenderReadPixels(renderer, nullptr));
         checkSdl(pixels != nullptr, "Read frame for capture");
-        checkSdl(SDL_SavePNG(pixels.get(), options.capture.string().c_str()), "Save capture");
+        checkSdl(SDL_SavePNG(pixels.get(),
+                             (validate ? options.probeImages / (std::to_string(frameMs.size()) + ".png")
+                                       : options.capture)
+                                 .string()
+                                 .c_str()),
+                 "Save capture");
     }
     if (options.grassLab && lab.help) {
         labOverlay();

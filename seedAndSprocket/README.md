@@ -178,3 +178,21 @@ directions and checks a checkpoint after the return.
 
 Regenerate both level files from [the recipe](tests/grassLab.cpp) with
 `build/release/bin/grass_lab_levels assets/levels/examples`. This replaces those two files.
+
+## Occlusion diagnostics
+
+Building occlusion starts off. Compare `--occlusion off`, `--occlusion observe` (decisions only)
+and `--occlusion on`. The separate `--occlusion adaptive` mode skips 29 frames after 60 consecutive
+misses and retries until a range can be hidden or a new mesh arrives. F10 immediately restores the original submission. Use `--occ-grid 96`,
+`--occ-grid 128` or `--occ-grid 160` and optionally `--occ-4m` to change the grouping.
+
+```sh
+build/release/bin/seed-and-sprocket assets/levels/examples/windows.json --demo --hidden \
+  --focus 45 -4 28 --frames 610 --probe /tmp/windows.csv --occlusion observe
+```
+
+With a bounded probe, `PRKOS_PROBE_WARMUP=5` warms up the view for five seconds before simulation.
+`--sweep` moves the focal point and changes its width over 30 positions. For correctness runs only,
+`--probe-images DIR` writes numbered images in an existing empty directory. Probe frame times are CPU
+measurements. Device timings require an external GPU profiler. The CSV counts painter commands and
+vertices, including auxiliary work. Building picture and shadow triangles are reported separately.

@@ -47,6 +47,8 @@ std::string usage() {
            "[--help]\n"
            "\n"
            "  level.json    a level saved from Foundry (default: the staged example level)\n"
+           "  --occlusion off|observe|on|adaptive [--occ-grid 96|128|160] [--occ-4m]  F10 disables at once\n"
+           "  --probe CSV [--probe-images DIR] [--sweep]  bounded frame diagnostics\n"
            "  --grass-lab    Nursery / Grass Lab. --grass-100m loads its flat control. F1 shows controls.\n"
            "  --grass-mode   off, base, one, two, wind, close, wire, mask, seams, joined, cut or fragments\n"
            "  --grass-test   normal, dense, stress, seam, edit or walk\n"
@@ -193,6 +195,29 @@ Options parseOptions(int argc, char** argv) {
             options.grassMode = textAfter("--grass-mode", "a mode", argc, argv, i);
         } else if (argument == "--hidden") {
             options.hidden = true;
+        } else if (argument == "--occlusion") {
+            auto& m = options.occlusion;
+            m = textAfter("--occlusion", "off, observe or on", argc, argv, i);
+            if (m != "off" && m != "observe" && m != "on" && m != "adaptive") {
+                throw std::invalid_argument("Invalid occlusion mode");
+            }
+        } else if (argument == "--occ-grid") {
+            const auto grid = textAfter("--occ-grid", "96, 128 or 160", argc, argv, i);
+            if (grid == "96") {
+                options.grid = 96;
+            } else if (grid == "128") {
+                options.grid = 128;
+            } else if (grid != "160") {
+                throw std::invalid_argument("Invalid grid");
+            }
+        } else if (argument == "--occ-4m") {
+            options.segment = 4;
+        } else if (argument == "--probe") {
+            options.probe = textAfter("--probe", "a CSV file", argc, argv, i);
+        } else if (argument == "--probe-images") {
+            options.probeImages = textAfter("--probe-images", "an existing directory", argc, argv, i);
+        } else if (argument == "--sweep") {
+            options.sweep = true;
         } else if (argument == "--frames") {
             if (i + 1 >= argc) {
                 throw std::invalid_argument("--frames needs a number");
@@ -316,6 +341,10 @@ Options parseOptions(int argc, char** argv) {
     }
     if (options.batters == 0 && options.crawlers == 0) {
         throw std::invalid_argument("--batters 0 --crawlers 0: nobody plays");
+    }
+    if ((!options.probe.empty() || !options.probeImages.empty() || options.sweep) &&
+        (options.frames < 1 || options.frames > 12000 || (options.sweep && !options.focus))) {
+        throw std::invalid_argument("Profiling needs --frames 1..12000 and --sweep needs --focus");
     }
     if (!options.capture.empty() && options.frames == 0 && options.route.empty()) {
         throw std::invalid_argument(

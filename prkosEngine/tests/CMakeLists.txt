@@ -193,3 +193,5 @@ add_test(NAME engine.snapshot COMMAND engine_snapshot check "${golden}" ${snapsh
 add_custom_target(update-snapshots
     COMMAND engine_snapshot write "${golden}" ${snapshot_inputs}
     COMMENT "Rewriting golden snapshots: review the diff before committing" VERBATIM)
+prkos_engine_test_program(occlusion_tests occlusionTests.cpp LIBS prkos::sokrat)
+add_test(NAME engine.sokrat.occlusion COMMAND occlusion_tests)

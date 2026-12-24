@@ -1,3 +1,4 @@
+#include "buildingFilter.hpp"
 #include "ceramicTile.hpp"
 #include "gpuResources.hpp"
 #include "modelPass.hpp"
@@ -290,6 +291,8 @@ struct PainterlyRenderer::Impl {
         Buffer vertices;
         Uint32 count{};
         TriangleRuns runs;
+        std::unique_ptr<BuildingFilter> filter;
+        int segmentMetres{};
         std::shared_ptr<const std::vector<BuildingVertex>> shown;
     };
     BuildingSet buildingsSet, buildingsBehind;
@@ -782,7 +785,8 @@ struct PainterlyRenderer::Impl {
     /// (building.vert), in a target whose centre and scale `frame` holds, its depths from `zLo` on.
     /// @return How many.
     size_t drawBuildingTriangles(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const BuildingSet& set,
-                                 const std::array<float, 4>& frame, double zLo, RenderStats& stats) {
+                                 const std::array<float, 4>& frame, double zLo, RenderStats& stats,
+                                 std::span<const TriangleRuns::Run> selected = {}) {
         const std::array<float, 12> place{frame[0],
                                           frame[1],
                                           frame[2],
@@ -797,11 +801,12 @@ struct PainterlyRenderer::Impl {
         const SDL_GPUBufferBinding vertices{set.vertices.get(), 0};
         SDL_BindGPUVertexBuffers(pass, 0, &vertices, 1);
         size_t drawn = 0;
-        for (const auto& run : runsNear) { // in their order, which is the picture's
+        for (const auto& run : selected.empty() ? std::span<const TriangleRuns::Run>(runsNear)
+                                                : selected) { // in their order, which is the picture's
             SDL_DrawGPUPrimitives(pass, run.count, 1, run.first, 0);
             drawn += run.count;
         }
-        stats.draws += runsNear.size();
+        stats.draws += selected.empty() ? runsNear.size() : selected.size();
         stats.vertices += drawn;
         return drawn / 3;
     }
@@ -980,7 +985,25 @@ struct PainterlyRenderer::Impl {
             {skin.used ? skin.slopes.get() : noTexture.get(),
              skin.used ? skin.sampler.get() : nearestSampler.get()}};
         SDL_BindGPUFragmentSamplers(pass, 0, maps, 6);
-        stats.buildings.picture += drawBuildingTriangles(cmd, pass, set, frame, zLo, stats);
+        std::span<const TriangleRuns::Run> selected;
+        if (set.filter) {
+            const auto start = SDL_GetTicksNS();
+            const BuildingView view{frame,      float(lattice.frontZ),    float(lattice.unitsPerMetre),
+                                    float(zLo), float(1 / Lattice::span), width,
+                                    height,     look.gridColumns};
+            const bool adaptive = look.occlusion == Occlusion::Adaptive;
+            if (!adaptive || set.filter->adaptiveTrial()) {
+                const bool hidden = set.filter->filter(*set.shown, view, runsNear, stats.occlusion);
+                if (adaptive) {
+                    set.filter->benefit(hidden);
+                }
+                if (hidden && look.occlusion != Occlusion::Observe) {
+                    selected = std::span(set.filter->output).first(set.filter->retained);
+                }
+            }
+            stats.occlusion.cpuMs += double(SDL_GetTicksNS() - start) * 1e-6;
+        }
+        stats.buildings.picture += drawBuildingTriangles(cmd, pass, set, frame, zLo, stats, selected);
     }
     /// Make room for a lattice of w x h texels.
     /// @return True when its textures were made anew: what they kept is gone.
@@ -1961,6 +1984,29 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
     requireGpu(cmd != nullptr, "Acquire material command");
     impl->nearBuildings = look.nearBuildings;
     impl->showBuildings(level, stats);
+    for (auto* set : {&impl->buildingsSet, &impl->buildingsBehind}) {
+        if (look.occlusion == Occlusion::Off || !look.nearBuildings || !set->count) {
+            set->filter.reset();
+        } else {
+            if (!set->filter || set->segmentMetres != look.segmentMetres) {
+                const auto started = SDL_GetTicksNS();
+                if (!set->filter) {
+                    set->filter.reset(new (std::nothrow) BuildingFilter);
+                    ++stats.occlusion.allocations;
+                }
+                if (set->filter) {
+                    set->segmentMetres = look.segmentMetres;
+                    set->filter->prepare(*set->shown, look.segmentMetres);
+                } else {
+                    ++stats.occlusion.overflow;
+                }
+                stats.occlusion.cpuMs += double(SDL_GetTicksNS() - started) * 1e-6;
+            }
+            if (set->filter) {
+                stats.occlusion.peakBytes += sizeof(BuildingFilter);
+            }
+        }
+    }
     impl->keepSkin(cmd, level, camera, viewport, look, view, stats);
     const auto beforeShadows = stats.draws;
     impl->castShadows(cmd, level, camera, viewport, stats);
