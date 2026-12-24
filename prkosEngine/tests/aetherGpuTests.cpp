@@ -162,6 +162,32 @@ void transfer(Bench& bench) {
               << percent(film) << ", output " << percent(output) << '\n';
 }
 
+/// The incoming radiance is much smaller than the source before resolve divides by the cell width.
+/// Test dim and bright sources separately so an intense flash cannot hide the loss of a faint glow.
+void lightRange(Bench& bench) {
+    // The odd last column has a black sibling at multiple levels. Exercise it with the bright source.
+    const auto plan = planTargets({.transferLimit = {151, 151}}, {256, 144}, {0, 0, 16, 9}, 1);
+    const auto& grid = plan.light.map;
+    require(plan.transferOn && grid.size.width == 151, "missing partial cascade");
+    Medium fog;
+    fog.configure({.wind = {0, 0}, .swirl = 0, .atmosphere = .08});
+    ReferenceSettings settings;
+    settings.keepViews = true;
+    for (double intensity : {.01, 1000.}) {
+        FrameProducts products;
+        const auto position = intensity < 1 ? WorldPoint{6, 4} : grid.cellCentre(grid.size.width - 1, 23);
+        products.sources.push_back(
+            {.position = position, .radius = .25, .colour = {1, .6f, .3f}, .intensity = intensity});
+        const auto cpu = renderReference(plan, products, {}, &fog, settings);
+        const auto gpu = bench.gpu->render(plan, products, {}, &fog, settings, {.keepViews = true});
+        require(gpu.ok && gpu.reference.transferRan, "light range transfer failed: " + gpu.error);
+        const double light = relativeL1(gpu.reference.light, cpu.light, rgbDiff);
+        std::cout << "source " << intensity << " light difference " << percent(light) << '\n';
+        require(totalOf(cpu.light).r > 0 && light < .03,
+                "light outside the tolerance at intensity " + std::to_string(intensity));
+    }
+}
+
 /// Playback can reuse the transfer across draws, including a direct shadow, only while its inputs match.
 void playback(Bench& bench) {
     const PlaneRect area{0, 0, 16, 9};
@@ -187,7 +213,7 @@ void playback(Bench& bench) {
     const auto blocked = draw();
     const auto same = draw();
     require(blocked.shadows == prkos::aether::ShadowMethod::Local && !blocked.lightingReused &&
-                same.lightingReused &&
+                same.lightingReused && same.maskUploadBytes == 0 && blocked.maskUploadBytes > 0 &&
                 relativeL1(same.reference.output, blocked.reference.output, paintDiff) == 0,
             "an unchanged shadow must survive the next frame exactly");
     std::fill(wall.values.begin(), wall.values.end(), 0.f);
@@ -196,8 +222,20 @@ void playback(Bench& bench) {
     std::cout << "playback at receiver: blocked " << red(blocked) << ", open " << red(open)
               << ", reused after removing wall " << open.lightingReused << ", at source "
               << open.reference.output.at(120, 45).colour.r << '\n';
-    require(!open.lightingReused && red(open) > red(blocked) + .001f,
+    require(!open.lightingReused && open.maskUploadBytes > 0 &&
+                open.maskUploadBytes < blocked.maskUploadBytes && red(open) > red(blocked) + .001f,
             "opening the same wall mask in place must remove its shadow");
+    wall.values.front() = wall.values.back() = 1.f;
+    wall.values[wall.values.size() / 2 + std::size_t(wall.mask.map.size.width) / 2] = .75f;
+    const auto partial = draw();
+    options.reuseLighting = false;
+    const auto fresh = draw();
+    require(partial.maskUploadBytes == 3 && fresh.maskUploadBytes == blocked.maskUploadBytes &&
+                relativeL1(partial.reference.output, fresh.reference.output, paintDiff) == 0,
+            "disjoint mask updates must match a fresh padded texture");
+    std::fill(wall.values.begin(), wall.values.end(), 0.f);
+    options.reuseLighting = true;
+    require(draw().maskUploadBytes == blocked.maskUploadBytes, "reinitialize after uncached drawing");
     products.sources.front().directional = true;
     products.sources.front().apertureRad = .8;
     const auto beam = draw();
@@ -230,6 +268,24 @@ void playback(Bench& bench) {
                 reused.lightingReused &&
                 relativeL1(reused.reference.output, full.reference.output, paintDiff) == 0,
             "a segment must use the full transfer and still allow reuse");
+    options.temporal = true;
+    require(!draw().temporalApplied, "first temporal frame has no history");
+    products.sources.front().intensity *= 1.05;
+    const auto blended = draw();
+    require(blended.temporalApplied && !blended.lightingReused, "small changes can use history");
+    const auto settled = draw();
+    require(settled.lightingReused && !settled.temporalApplied &&
+                relativeL1(blended.reference.output, settled.reference.output, paintDiff) > 0,
+            "stationary frames return to the exact transfer");
+    options.cameraCut = true;
+    products.sources.front().intensity *= 1.01;
+    require(!draw().temporalApplied, "camera cut resets history");
+    options.cameraCut = false;
+    products.sources.front().id = 1ull << 63;
+    require(!draw().temporalApplied, "explosion bypasses history");
+    products.sources.front().id = 0;
+    require(!draw().temporalApplied, "explosion cannot leave a trail");
+    options.temporal = false;
     options.keepViews = true;
     require(!draw().lightingReused, "diagnostics need a fresh transfer");
     options.keepViews = false;
@@ -446,14 +502,14 @@ void splitOverlay(Bench& bench) {
     Texture rear(SDL_CreateGPUTexture(device, &info), release),
         front(SDL_CreateGPUTexture(device, &info), release);
     require(rear && front, "overlay targets");
-    const auto alpha = [&] {
+    const auto read = [&](SDL_GPUTexture* texture) {
         SDL_GPUTransferBufferCreateInfo buffer{};
         buffer.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
-        buffer.size = 8;
+        buffer.size = Uint32(w * h * 8);
         auto* transfer = SDL_CreateGPUTransferBuffer(device, &buffer);
         require(transfer, "foreground readback");
-        SDL_GPUTextureTransferInfo to{transfer, 0, 1, 1};
-        SDL_GPUTextureRegion from{front.get(), 0, 0, Uint32(w / 2), Uint32(h / 2), 0, 1, 1, 1};
+        SDL_GPUTextureTransferInfo to{transfer, 0, Uint32(w), Uint32(h)};
+        SDL_GPUTextureRegion from{texture, 0, 0, 0, 0, 0, Uint32(w), Uint32(h), 1};
         auto* cmd = SDL_AcquireGPUCommandBuffer(device);
         require(cmd, "foreground command");
         auto* copy = SDL_BeginGPUCopyPass(cmd);
@@ -462,7 +518,7 @@ void splitOverlay(Bench& bench) {
         require(SDL_SubmitGPUCommandBuffer(cmd) && SDL_WaitForGPUIdle(device), "read foreground");
         auto* values = static_cast<const Uint16*>(SDL_MapGPUTransferBuffer(device, transfer, false));
         require(values, "map foreground");
-        const auto value = values[3];
+        std::vector<Uint16> value(values, values + w * h * 4);
         SDL_UnmapGPUTransferBuffer(device, transfer);
         SDL_ReleaseGPUTransferBuffer(device, transfer);
         return value;
@@ -482,16 +538,24 @@ void splitOverlay(Bench& bench) {
     render::AetherGpuOptions options;
     options.display.target = rear.get();
     options.display.overlay = true;
+    options.display.directOverlay = true;
     options.display.foreground = front.get();
     dot.layer = Layer::Front;
     products.sprites.push_back(dot);
     const auto both = bench.gpu->render(plan, products, {}, &fog, settings, options);
+    const auto centreAlpha = std::size_t((h / 2 * w + w / 2) * 4 + 3);
+    const auto expectedRear = read(rear.get()), expectedFront = read(front.get());
     require(both.ok && relativeL1(both.reference.output, baseline.reference.output, paintDiff) == 0 &&
-                alpha() != 0,
+                expectedFront[centreAlpha] != 0,
             "foreground changed or disappeared into the rear");
+    options.readBack = false;
+    const auto direct = bench.gpu->render(plan, products, {}, &fog, settings, options);
+    require(direct.ok && direct.residentBytes < both.residentBytes && read(rear.get()) == expectedRear &&
+                read(front.get()) == expectedFront,
+            "the direct overlay must reproduce both layers without private output textures");
     products.sprites.back().position.x = 1000;
     const auto culled = bench.gpu->render(plan, products, {}, &fog, settings, options);
-    require(culled.ok && alpha() == 0, "stale foreground after culling");
+    require(culled.ok && read(front.get())[centreAlpha] == 0, "stale foreground after culling");
 }
 /// One fixed step of the medium, from the same state, with walls, pushes of every kind and smoke sources:
 /// the GPU's density and flow against Medium::step's. A grid of twice the cells keeps the amount of smoke.
@@ -584,6 +648,7 @@ int main(int argc, char** argv) {
         try {
             require(gpu.ready(), "Aether's pipelines: " + gpu.error());
             transfer(bench);
+            lightRange(bench);
             playback(bench);
             pixelShadows(bench);
             housing(bench);

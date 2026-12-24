@@ -165,7 +165,14 @@ private:
     double effectsTime{};
     size_t frameId{}; ///< Shared with the recorder even when Aether skipped earlier frames.
     bool previousFx{};
+    bool wideAtmosphere{};
+    std::optional<double> fogOverride;
+    double fogDensity() const;
     bool queuedFx{}, reportedFx{}, failedFx{};
+    std::uint32_t manualBursts{};
+    std::size_t particleContacts{};
+    void emitEffect(bool burst, prkos::WorldPoint point, std::uint32_t seed);
+    void explodeAt(prkos::WorldPoint point);
     void playEffects();
     prkos::paint::AtmosphereLayer drawEffects(const prkos::Camera& view, const prkos::Viewport& viewport,
                                               const prkos::paint::GrassPass* grass);
@@ -228,6 +235,7 @@ private:
         int frames{};
         double workMs{}, worstMs{};
         std::array<char, 128> text{};
+        std::array<char, 112> lighting{};
     } frameRate;
 #ifdef PRKOS_ATLAS
     std::optional<FreeCamera> beforeFlight;

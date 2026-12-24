@@ -65,6 +65,8 @@ struct Budget {
     /// Optional upper bound on the actual light grid, including the margin and lattice slack.
     /// Zero size keeps the profile. Does not change the simulation or the sprite targets.
     GridSize transferLimit{};
+    /// Resolution from which the profile sizes its density and velocity fields. Empty follows output.
+    GridSize mediumOutput{};
 };
 
 /// @brief One logical image of a frame.
@@ -102,6 +104,8 @@ struct TargetPlan {
 
 /// Number of quality steps below a profile (0 is the profile itself).
 inline constexpr int qualitySteps = 7;
+/// Coarsest step that still requests light transfer, subject to the grid and memory budgets.
+inline constexpr int lastTransferStep = qualitySteps - 2;
 
 /// @brief Plan a frame's images.
 /// @param visible The plane rectangle the camera shows. @param marginM How far beyond it sources and

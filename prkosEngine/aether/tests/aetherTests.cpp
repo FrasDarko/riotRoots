@@ -17,6 +17,7 @@
 #include "prkos/aether/retire.hpp"
 #include "prkos/aether/system.hpp"
 #include "prkos/aether/transfer.hpp"
+#include "prkos/geometry/perspective.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -272,6 +273,42 @@ void timing() {
     require(xs.back() < 2 * step, "a particle moved further than the step it lived");
 }
 
+void collisions() {
+    EffectLibrary library;
+    const auto effect = library.stage(R"({
+        "schema":"prkos.aether.effect/1","id":"shot","emitters":[
+        {"id":"spark","bursts":[{"at":0,"count":1}],
+         "particle":{"speed":24,"lifetime":1,"directionDeg":0,"spreadDeg":0,
+                     "collision":"bounce","restitution":1}},
+        {"id":"ember","bursts":[{"at":0,"count":1}],
+         "particle":{"speed":24,"lifetime":1,"directionDeg":0,"spreadDeg":0,"collision":"die"}}]})",
+                                      "shot");
+    require(effect.accepted, listOf(effect.problems));
+    library.commit();
+    constexpr double dt = 1. / 60;
+    EffectSystem system(library, {.stepSeconds = dt});
+    system.start(system.create("shot", {}, 123));
+    FrameInputs inputs{};
+    // Both endpoints of the first step are clear. A coarse optical cell covers the
+    // emitter, while the actual wall is only 2 cm thick, 13 cm to its right.
+    const std::array<float, 4> solid{1, 1, 1, 1};
+    inputs.obstacles.collision = {{{-1, -1, 1, 1}, {2, 2}}, solid};
+    inputs.particleSolids = {[](WorldPoint p) { return p.x >= .13 && p.x < .15; }, .02};
+    // A burst is born at the end of the first step.
+    const auto& born = system.beginFrame(frameOf(1, dt), inputs);
+    require(born.sprites.size() == 2 && !system.telemetry().contacts, "invalid initial burst");
+    const auto& hit = system.beginFrame(frameOf(2, dt), inputs);
+    require(hit.sprites.size() == 1 && system.telemetry().contacts == 2,
+            "a fast particle missed the thin wall or an ember survived contact");
+    const double x = hit.sprites.front().position.x;
+    require(x >= .11 && x < .13, "the bounce used the coarse smoke mask or crossed the wall");
+    auto wide = frameOf(3, dt);
+    wide.current.camera.zoom = .25;
+    const auto& away = system.beginFrame(wide, inputs);
+    require(away.sprites.size() == 1 && away.sprites.front().position.x < 0 && !system.telemetry().contacts,
+            "the spark must reflect and leave the wall even while zooming out");
+}
+
 // ---- Sub-emitters and capacity
 // -------------------------------------------------------------------------------
 
@@ -376,6 +413,22 @@ void medium() {
     const Rgba none = fogFilm(look, 0, 0, {5, 5, 5});
     require(none == Rgba{}, "zero density made a film");
     Medium air;
+    // The row recurrence must agree with the point sampler, including after a pan and a zoom.
+    air.configure({.wind = {-.8, .2}, .swirl = 1.2, .swirlSizeM = .75, .seed = 42});
+    for (const PlaneRect area :
+         {PlaneRect{-60, -8, 4, -6}, PlaneRect{-57, -7, 7, -5}, PlaneRect{-150, -15, 106, -7}}) {
+        air.place(area, {1024, 32}, {512, 16}, false);
+        air.step(1. / 60, 12.5, {}, {}, {});
+        const auto& velocity = air.velocityGrid().map;
+        for (int j = 0; j < velocity.size.height; ++j) {
+            for (int i = 0; i < velocity.size.width; ++i) {
+                const auto ref = air.freeVelocity(velocity.cellCentre(i, j), 12.5);
+                const auto v = air.velocity().at(i, j);
+                require(std::abs(v.x - ref.x) < 1e-10 && std::abs(v.y - ref.y) < 1e-10,
+                        "the swirl drifted away from the point sampler");
+            }
+        }
+    }
     air.configure({.wind = {0, 0}, .swirl = 0, .atmosphere = 0});
     const TargetPlan plan = planTargets({.profile = Profile::Low}, {64, 36}, {0, 0, 16, 9}, .5);
     FrameProducts products;
@@ -409,6 +462,27 @@ void medium() {
         const double cell = m.densityGrid().map.cellWidth();
         return sum * cell * cell;
     };
+    // Distant wisps may skip the midpoint, but a new blast and the centre keep it.
+    Medium fine({.wind = {.5, -.2}, .swirl = 1});
+    fine.place({0, 0, 24, 8}, {240, 80}, {120, 40}, false);
+    const DensitySplat wisps[] = {{{2, 4}, .6, .5}, {{12, 4}, .6, .5}, {{22, 4}, .6, .5}};
+    fine.step(.1, 0, {}, wisps, {});
+    Medium adaptive = fine;
+    const MediumPush blast{.kind = MediumKind::Impulse, .centre = {22, 4}, .radius = 1, .amount = 3};
+    fine.step(.05, .05, {&blast, 1}, {}, {});
+    adaptive.step(.05, .05, {&blast, 1}, {}, {}, true, true);
+    bool different = false;
+    for (int j = 0; j < 80; ++j) {
+        for (int i = 0; i < 240; ++i) {
+            const bool same = fine.density().at(i, j) == adaptive.density().at(i, j);
+            if (i < 50)
+                different |= !same;
+            else
+                require(same, "adaptive transport changed the centre or an active blast");
+        }
+    }
+    require(different && std::abs(mass(fine) - mass(adaptive)) < .01 * mass(fine),
+            "distant smoke should use cheaper transport without losing mass");
     const double before = mass(smoke);
     smoke.place({0, 0, 16, 9}, {80, 45}, {40, 23}, false);
     require(before > 0 && std::abs(mass(smoke) - before) < .1 * before, "a smaller grid lost the smoke");
@@ -431,6 +505,37 @@ void medium() {
             "a disc got clipped at a strip boundary");
     smoke.place({0, 0, 32, 4}, {320, 40}, {160, 20}, true);
     require(!smoke.hasSmoke() && mass(smoke) == 0, "a camera cut must clear the smoke flag");
+
+    // Transport across many cells in one step, including the last bilinear neighbour. With no
+    // external velocity readers an idle step must still decay pushes and wake for a new puff.
+    const double cell = map.cellWidth();
+    smoke.configure({.wind = {10.25 * cell, -3.5 * cell}, .swirl = 0, .decay = 0});
+    const MediumPush point{
+        .kind = MediumKind::Puff, .centre = map.cellCentre(30, 20), .radius = .5 * cell, .amount = 1};
+    smoke.step(1, 1, {}, {}, {}, false);
+    smoke.step(1, 2, {&point, 1}, {}, {}, false);
+    smoke.step(1, 3, {}, {}, {}, false);
+    require(std::abs(smoke.density().at(40, 16) - .375f) < 1e-6f &&
+                std::abs(smoke.density().at(41, 17) - .125f) < 1e-6f &&
+                std::abs(mass(smoke) - cell * cell) < 1e-6 && smoke.density().at(30, 20) == 0,
+            "a fast moving puff was clipped or left stale density behind");
+    smoke.step(1, 4, {}, {}, {}, false);
+    require(std::abs(mass(smoke) - cell * cell) < 1e-6 && smoke.density().at(30, 20) == 0,
+            "a reused buffer brought back stale smoke");
+
+    // A row can receive smoke from distant columns of two different rows. Shift the grid
+    // before transport, then add a source well outside the previous smoke.
+    smoke.clear();
+    smoke.configure({.wind = {-1.5 * cell, 2.5 * cell}, .swirl = 0, .decay = 0});
+    const DensitySplat pair[]{{map.cellCentre(12, 4), .5 * cell, 1}, {map.cellCentre(300, 5), .5 * cell, 2}};
+    smoke.step(1, 5, {}, pair, {});
+    smoke.place({2 * cell, 0, 32 + 2 * cell, 4}, {320, 40}, {160, 20}, false);
+    const DensitySplat fresh{map.cellCentre(160, 35), .5 * cell, 3};
+    smoke.step(1, 6, {}, {&fresh, 1}, {});
+    require(std::abs(smoke.density().at(8, 7) - .25f) < 1e-6f &&
+                std::abs(smoke.density().at(297, 7) - .5f) < 1e-6f && smoke.density().at(160, 35) == 3 &&
+                std::abs(mass(smoke) - 6 * cell * cell) < 1e-6,
+            "a camera shift clipped neighbouring smoke ranges or a new source");
 }
 
 // ---- Transmittance
@@ -554,14 +659,36 @@ void gatherScatter() {
     }
 }
 
-/// The memory of the transfer is known before anything is allocated: 512 x 288 needs about 80 MiB of up
-/// levels in its larger orientation.
+/// The memory of the transfer is known before anything is allocated. Complete pairs of empty blocks
+/// never occupy a level, even on an axis just over a power of two.
 void memory() {
     const TransferMemory tall = transferMemory(288, 512);
     const double mib = double(tall.upBytes) / double(1u << 20);
-    require(mib > 79 && mib < 82, "512 x 288 needs " + std::to_string(mib) + " MiB of up levels");
+    require(mib > 54 && mib < 55, "512 x 288 needs " + std::to_string(mib) + " MiB of up levels");
     require(transferBytes({512, 288}) >= tall.upBytes + tall.downBytes,
             "the larger orientation is not the one counted");
+    const auto packed = transferBuffers({128, 101});
+    require(packed.downA == 128u * 3 * 102 * 16 && packed.downB == 4u * 65 * 129 * 16,
+            "packed incoming light must use one uvec4 per record");
+    for (int main : {32, 33, 64, 101, 127, 128, 129, 151, 192, 257}) {
+        const auto axis = transferMemory(main, 111);
+        std::uint64_t total = 0;
+        bool even = true;
+        for (int m = 1; m < axis.mainLength; m *= 2) {
+            const auto level = transferLevel(main, axis.crossLength, m);
+            const auto stride = std::uint64_t((2 * m + 1) * axis.crossLength);
+            require(level.upRecords == std::uint64_t(2 * ((main + 2 * m - 1) / (2 * m))) * stride &&
+                        level.downRecords == std::uint64_t((main + m - 1) / m) * stride,
+                    "the last active block lost its sibling or kept fully padded pairs");
+            require(level.downRecords * 16 <= (even ? axis.downABytes : axis.downBBytes),
+                    "a compact down level does not fit its alternating buffer");
+            total += level.upRecords;
+            even = !even;
+        }
+        require(total * 16 == axis.upBytes, "the up buffer does not match compact level offsets");
+    }
+    require(transferBytes({128, 101}) < transferBytes({128, 101}, 16, 28),
+            "light budget still accounts for unpacked radiance");
     // A budget that cannot hold the transfer makes it coarser first, then turns it off with a reason.
     const PlaneRect view{0, 0, 32, 18};
     const TargetPlan roomy = planTargets({}, {1920, 1080}, view, 2);
@@ -597,6 +724,48 @@ void quality() {
                 "a light cap changed the simulation or did not reduce cascade memory");
     }
     require(!planTargets({.transferLimit = {16, 16}}, output, view, 2).transferOn, "invalid light cap");
+    const auto fitted = [&](int cap, PlaneRect area) {
+        return planTargets({.transferLimit = {cap, cap}}, output, area, 0).light.map;
+    };
+    const auto near = fitted(129, view);
+    require(near.size.width == 128 && near.area.left <= view.left && near.area.right >= view.right,
+            "a one-cell increase doubled the horizontal cascade or clipped the view");
+    const auto tall = fitted(160, {0, 0, 158, 127});
+    require(tall.size.height == 128 && tall.size.width <= 160 &&
+                std::abs(tall.cellWidth() - tall.cellHeight()) < 1e-10,
+            "the cross axis missed a cascade boundary or stretched the grid");
+    require(fitted(160, view).size.width == 160, "a deliberate increase in detail was lost");
+    require(fitted(129, {0, 0, 127, 29.1}).size == GridSize{129, 32},
+            "cascade fitting disabled a valid narrow transfer");
+
+    FrameContext frame = frameOf(0, 0);
+    frame.output = {1920, 1080};
+    WorldQuality q{.outputWidth = 768};
+    const auto full = worldTargets(frame, q);
+    q.step = 1;
+    const auto first = worldTargets(frame, q);
+    require(!full.simulation.adaptiveSmoke && first.simulation.adaptiveSmoke &&
+                full.light.map.size == first.light.map.size,
+            "thin smoke should change before light detail");
+    q.step = 0;
+    q.simulationWidth = 384;
+    const auto reduced = worldTargets(frame, q);
+    require(reduced.output == full.output && reduced.light.map.size == full.light.map.size &&
+                reduced.simulation.mediumDensity.cells() < full.simulation.mediumDensity.cells() &&
+                reduced.simulation.mediumVelocity.cells() < full.simulation.mediumVelocity.cells() &&
+                reduced.imageBytes < full.imageBytes,
+            "smoke resolution must reduce both fields independently of the film and light grid");
+    q.outputWidth = 512;
+    const auto smaller = worldTargets(frame, q);
+    require(reduced.density.map.size == smaller.density.map.size &&
+                reduced.velocity.map.size == smaller.velocity.map.size && reduced.output != smaller.output,
+            "changing the film resized independent smoke fields");
+    q.outputWidth = 384;
+    q.lightLimit = 96;
+    q.step = lastTransferStep;
+    const auto coarse = worldTargets(frame, q);
+    require(coarse.transferOn && coarse.light.map.size.width <= q.lightLimit,
+            "the coarsest lit step must keep fog lighting on");
     const TargetPlan planned = planTargets({.profile = Profile::Medium}, {1920, 1080}, {0, 0, 32, 18}, 0);
     require(planned.sharp.map.size == GridSize{1920, 1080} && planned.soft.map.size == GridSize{960, 540},
             "Medium does not give 100 % sharp and 50 % soft");
@@ -712,8 +881,7 @@ void streams() {
             "the streams of drawBits changed");
 }
 
-/// The GPU's plan lists the passes the plan needs, frees nothing it borrowed and shares memory only
-/// between resources whose uses do not overlap.
+/// The camera-facing cut follows the drawn fronts at every display resolution.
 void fogEdges() {
     const GridSize window{512, 288};
     const PlaneRect view{0, 0, 16, 9};
@@ -723,9 +891,13 @@ void fogEdges() {
             "reuse scroll margin, invalidate on jumps and zoom");
     require(canSampleFogMask(map, {.5, .5, 15, 8}) && !canSampleFogMask(map, {12, 0, 28, 9}),
             "keep projecting a previous mask only within its guard during zoom");
+    const auto ahead = fogEdgeMap(view, window, {1, -.5});
+    require(coversView(ahead, {4, -2, 20, 7}, window) && ahead.cellWidth() == map.cellWidth() &&
+                ahead.area.left == map.area.left && ahead.area.bottom == map.area.bottom,
+            "scrolling extends the leading edges without moving or rescaling the mask");
     require(!fogEdgeMap(view, {}).valid() && makeFogMask({}, map, FogEdges::Low).pixels.cells.empty(),
             "empty views and low mode need no cover");
-    const auto large = fogEdgeMap(view, {7680, 4320});
+    const auto large = fogEdgeMap(view, {7680, 4320}, {-40, 35});
     require(large.size.width <= 4096 && large.size.height <= 4096 && coversView(large, view, {7680, 4320}),
             "large displays keep their whole view in a bounded mask");
     const auto blank = makeFogMask({}, map, FogEdges::Adaptive);
@@ -737,7 +909,9 @@ void fogEdges() {
     std::vector<std::vector<prkos::Ring>> structures{
         {{{4, 2}, {10, 2}, {10, 8}, {4, 8}}, {{4.3, 2.3}, {4.3, 7.7}, {9.7, 7.7}, {9.7, 2.3}}},
         {{{8, 4}, {8.03125, 4}, {8.03125, 7}, {8, 7}}}};
-    const WorldGeometry world{terrain, cuts, structures};
+    const std::array walks{prkos::Path{u"slope", {{-5, 2.01}, {20, 3.81}}},
+                           prkos::Path{u"cave", {{12, 6}, {14, 6}}}};
+    const WorldGeometry world{terrain, cuts, structures, nullptr, walks};
     const GridMap closeUp{{3.9, 4, 4.1, 4.2}, {16, 16}};
     const auto busy = makeFogMask(world, closeUp, FogEdges::Adaptive);
     require(busy.mode == FogEdges::Native && busy.pages.cells.empty() &&
@@ -758,8 +932,35 @@ void fogEdges() {
         require(at(*mask, 2, 5) == 255 && at(*mask, 13, 5) == 0 && at(*mask, 5, 5) == 0 &&
                     at(*mask, 4.15, 5) > 127,
                 "filled rock, hole, building cut and wall");
+        const double half = prkos::walkFrontM / 2;
+        const double slope = 2 + 7 * 1.8 / 25;
+        require(at(*mask, 2, slope + half) < 128 && at(*mask, 2, slope + 3 * half) > 127,
+                "fog reaches the front lip of sloped rock");
+        require(at(*mask, 13, 4 - half) > 127 && at(*mask, 13, 4 + half) < 128 &&
+                    at(*mask, 13, 6 + half) < 128 && at(*mask, 13, 6 + 3 * half) > 127,
+                "fog extends over the cave floor without moving the ceiling");
+        require(at(*mask, 6, 2 + half) < 128 && at(*mask, 6, 2 + 3 * half) > 127 &&
+                    at(*mask, 6, 7.7 + half) < 128 && at(*mask, 6, 7.7 + 3 * half) > 127,
+                "fog fills the room to the drawn roof and floor edges");
     }
-    require(at(dense, 8.015625, 5) == 255 && at(dense, 7.98, 5) == 0, "one pixel wall");
+    // The thin wall sits exactly on a page boundary. Its silhouette must survive the fade.
+    const auto nearWall = at(dense, 7.98, 5), middle = at(dense, 7.94, 5), far = at(dense, 7.9, 5);
+    require(at(dense, 8.015625, 5) > 127 && nearWall < 128 && nearWall > middle && middle > far && far > 0 &&
+                at(dense, 7.8, 5) == 0,
+            "a one pixel wall remains visible with a soft transition to full fog");
+    for (const auto* mask : {&dense, &sdf}) {
+        const auto air = at(*mask, 4.35, 5), wall = at(*mask, 4.23, 5);
+        require(air > 0 && air < 128 && wall > 127 && wall < 255,
+                "fog crosses the room wall and fades into the obstacle");
+    }
+    require(at(dense, 6, 8.2) == 255 && at(dense, 6, 8.08) < 255 && at(dense, 6, 8.08) > 127 &&
+                at(dense, 6, 8) < 128 && at(dense, 6, 8) > at(dense, 6, 7.96),
+            "fog covers part of the floor front and leaves its interior clear");
+    for (int i = 0; i < 96; ++i) {
+        const double x = i / 32.;
+        require(at(dense, x, 2 + (x + 5) * 1.8 / 25) == 0,
+                "rounded walk points cannot leave dots in the fog at foot height");
+    }
     bool partial = false;
     for (int y = 0; y < tiled.pages.size.height; ++y) {
         for (int x = 0; x < tiled.pages.size.width; ++x) {
@@ -798,11 +999,20 @@ void worldMasks() {
     std::vector<prkos::Ring> cuts{{{4, 2}, {10, 2}, {10, 8}, {4, 8}}};
     std::vector<std::vector<prkos::Ring>> structures{
         {{{4, 2}, {10, 2}, {10, 8}, {4, 8}}, {{4.3, 2.3}, {4.3, 7.7}, {9.7, 7.7}, {9.7, 2.3}}}};
-    WorldMasks masks({terrain, cuts, structures});
+    const std::array walks{prkos::Path{u"walk", {{0, 3}, {4, 3}}}};
+    WorldMasks masks({terrain, cuts, structures, nullptr, walks});
     const MaskSettings sky{.towardsSun = {0, -1}, .sunlight = {1, 1, 1}};
     auto room = masks.prepare(plan, 1, {}, sky);
+    for (const WorldPoint floor : {WorldPoint{2, 3}, WorldPoint{6, 7.7}}) {
+        const WorldPoint lip{floor.x, floor.y + prkos::walkFrontM / 2};
+        require(room.front.sample(lip) < .05 && room.front.sample({lip.x, lip.y + prkos::walkFrontM}) > .95 &&
+                    room.collision.sample(lip) > .95 && room.light.sample(lip) > .95,
+                "low resolution fog covers the walk strip while collision and shadows stay at the feet");
+    }
     require(room.validFrame == 1 && room.light.sample({2, 5}) == 1 && room.light.sample({13, 5}) == 0,
             "terrain and holes");
+    require(room.front.sample({11, 3.15}) > .95 && room.front.sample({13, 4.15}) < .05,
+            "unwalkable rock and the cave ceiling retain their silhouettes");
     require(room.light.sample({5, 5}) == 0 && room.light.sample({4.15, 5}) > .95 &&
                 room.front.sample({4.15, 5}) > .95 && room.collision.sample({4.15, 5}) > .95,
             "subtract envelope then restore the building walls");
@@ -826,6 +1036,47 @@ void worldMasks() {
     const auto carried = masks.prepare(plan, 6, {&actor, 1}, {.apertures = openings});
     require(carried.light.sample({3, 1}) == 0 && carried.light.sample({2, 5}) == 1,
             "a carried lamp may open its own silhouette but never a wall");
+    const ObstacleShape wall{.centre = {2, 2.8}, .halfSize = {.5, .2}, .hidesMedium = true};
+    const auto covered = masks.prepare(plan, 7, {&wall, 1});
+    require(covered.front.sample({2, 2.8}) > .95 && covered.front.sample({2, 2.94}) < .95 &&
+                covered.front.sample({2, 3.06}) > .05 && covered.front.sample({2, 3.15}) < .05,
+            "a preview wall softens across its boundary and stays at the pointer");
+    const auto restored = masks.prepare(plan, 8, {});
+    const auto soft = restored.front.sample({2, 3 + prkos::walkFrontM - .06});
+    const auto inside = restored.front.sample({2, 3 + prkos::walkFrontM + .06});
+    require(restored.front.sample({2, 3}) < .05 && soft > .01 && soft < .5 && inside > .5 && inside < 1 &&
+                restored.collision.sample({2, 3.25}) == 1,
+            "removing a preview wall restores the soft walk strip and keeps the collision hard");
+    const MaskSettings deferred{.deferFront = true};
+    const auto lazy = masks.prepare(plan, 9, {}, deferred);
+    require(lazy.front.empty() && lazy.collision.sample({2, 3.25}) == 1 &&
+                masks.frontCover().sample({2, 3 + prkos::walkFrontM - .06}) == soft,
+            "deferred front cover changed the physical mask or its fallback");
+    const auto moving = masks.prepare(plan, 10, {&wall, 1}, deferred);
+    require(moving.front.sample({2, 2.8}) > .95, "deferred cover missed a moving foreground wall");
+
+    // Compare the overlapping rows and both newly exposed strips with a freshly sampled field.
+    const prkos::Bounds area{-2, 18, -2, 11};
+    const auto field = prkos::geometry::sampleDaylight(
+        [](WorldPoint p) { return prkos::geometry::DaylightSample{.25 + .02 * p.x, .6 - .03 * p.y}; },
+        {&area, 1});
+    const WorldGeometry scene{.daylight = &field};
+    WorldMasks scrolling(scene);
+    auto travel = plan;
+    travel.light.map = {{0, 0, 16, 9}, {64, 36}};
+    for (const PlaneRect view : {PlaneRect{0, 0, 16, 9},
+                                 {.5, -.25, 16.5, 8.75},
+                                 {-.25, .75, 15.75, 9.75},
+                                 {-.5, 0, 15.5, 9},
+                                 {0, 0, 14, 8}}) {
+        travel.light.map.area = view;
+        const auto cached = scrolling.prepare(travel, 11, {}, sky);
+        WorldMasks fresh(scene);
+        const auto reference = fresh.prepare(travel, 11, {}, sky);
+        require(std::ranges::equal(cached.sky.values, reference.sky.values) &&
+                    std::ranges::equal(cached.sun.values, reference.sun.values),
+                "camera movement left stale daylight on the plane");
+    }
     require(selectShadows(ShadowMethod::Automatic, true, false) == ShadowMethod::Local &&
                 selectShadows(ShadowMethod::Local, false, false) == ShadowMethod::Rhrc &&
                 selectShadows(ShadowMethod::Rhrc, true, false) == ShadowMethod::Rhrc &&
@@ -833,6 +1084,8 @@ void worldMasks() {
             "solver selection");
 }
 
+/// The GPU's plan lists the passes the plan needs, frees nothing it borrowed and shares memory only
+/// between resources whose uses do not overlap.
 void gpuPlan() {
     const TargetPlan plan = planTargets({}, {1920, 1080}, {0, 0, 32, 18}, 2);
     const GpuPlan gpu = planGpu(plan, 0);
@@ -843,7 +1096,11 @@ void gpuPlan() {
     require(has("leaves x") && has("down y") && has("layers") && !has("particles"),
             "the passes are not the plan's");
     require(gpu.bytes <= gpu.bytesWithoutAliasing, "aliasing added memory");
+    std::uint64_t transferStorage = 0;
     for (const GpuResource& r : gpu.resources) {
+        if (r.format == GpuFormat::Buffer && r.name.starts_with("transfer ")) {
+            transferStorage += r.bytes;
+        }
         if (r.aliasOf >= 0) {
             const GpuResource& o = gpu.resources[std::size_t(r.aliasOf)];
             require(!r.history && !o.history && o.lastPass < r.firstPass,
@@ -851,6 +1108,17 @@ void gpuPlan() {
         }
         require(!(r.borrowed && r.bytes > 0), "a borrowed resource is counted as Aether's");
     }
+    require(transferStorage == plan.transferBytes, "R-HRC GPU buffers disagree with the budget");
+    const GpuPlan overlay = planGpu(plan, 0, ShadowMethod::Rhrc, true);
+    bool borrowedOutput = false;
+    for (const auto& resource : overlay.resources) {
+        require(!resource.name.ends_with("bloom"), "overlay allocated an unused bloom target");
+        if (resource.name == "composite") {
+            borrowedOutput = resource.borrowed && resource.bytes == 0 && resource.aliasOf < 0 &&
+                             resource.size == plan.composite.map.size;
+        }
+    }
+    require(borrowedOutput && overlay.bytes < gpu.bytes, "overlay must borrow the final colour target");
     const TargetPlan off = planTargets({}, {1920, 1080}, {0, 0, 32, 18}, 2, qualitySteps - 1);
     const GpuPlan withParticles = planGpu(off, 4096);
     require(!planGpu(off, 0).passes.empty() && withParticles.passes.size() >= 2 &&
@@ -879,6 +1147,7 @@ int main(int argc, char** argv) {
     const std::map<std::string, void (*)()> rules{{"loader", loader},
                                                   {"lifetime", lifetime},
                                                   {"time", timing},
+                                                  {"collisions", collisions},
                                                   {"subemitters", subemitters},
                                                   {"atlas", atlas},
                                                   {"mapping", mapping},

@@ -28,6 +28,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace seedAndSprocket {
 /// @brief The parts of SOKRAT, which decides what is prepared and shown while a level plays. All of them are
@@ -66,6 +67,7 @@ struct Options {
 #endif
 
     std::filesystem::path level; ///< Level to load. Empty selects the default staged level.
+    bool lanternHall = false;
     bool grassLab = false, fullGrass = false, meadowLab = false;
     std::string grassMode, grassTest;
     std::string meadowStyle = "legacy", meadowLayers = "111111", meadowShadow = "fragment";
@@ -83,6 +85,8 @@ struct Options {
     std::optional<double> captureAt;
     int width = 1280, height = 720;                           ///< The window's, in the units of the desktop.
     prkos::paint::Detail detail = prkos::paint::Detail::Full; ///< How finely images are made.
+    bool fogActors = true, soloLamp = false;
+    bool focusShadows = false, adaptiveSmoke = false, fogShadows = true;
     prkos::paint::Detail shadowDetail = prkos::paint::Detail::Full; ///< And the sun's and the lamps' shadows.
     /// How coarse the two may get to hold the frame rate (Quality). The rock's is the player's to allow.
     prkos::paint::Detail leastDetail = prkos::paint::Detail::Full;
@@ -95,6 +99,7 @@ struct Options {
     double focusWidthM = 16;
     /// Where the characters start, level metres (dropped onto the ground); empty: the first walkable line.
     std::optional<prkos::WorldPoint> spawn;
+    std::vector<prkos::WorldPoint> explosions; ///< Manual explosions at startup, in level metres.
     std::optional<prkos::WorldPoint>
         crawlerSpawn;              ///< Where the first Crawler starts instead, beside `spawn`.
     int batters = 1;               ///< Batters in the session (the first is driven by the keyboard).

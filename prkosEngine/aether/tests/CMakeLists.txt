@@ -9,7 +9,7 @@ target_link_libraries(aether_tests PRIVATE prkos::aether)
 prkos_warnings(aether_tests)
 prkos_windows_runtime(aether_tests)
 
-foreach(rule loader lifetime time subemitters atlas mapping medium transmittance barrier reciprocity edges
+foreach(rule loader lifetime time collisions subemitters atlas mapping medium transmittance barrier reciprocity edges
         gatherScatter memory quality composition housing random gpuPlan worldMasks fogEdges)
     add_test(NAME aether.${rule} COMMAND aether_tests ${rule} "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endforeach()

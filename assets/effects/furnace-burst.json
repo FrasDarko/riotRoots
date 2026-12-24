@@ -19,6 +19,7 @@
   "emitters": [
     {
       "id": "fireball",
+      "duration": 0.7,
       "bursts": [{"at": 0, "count": 1}],
       "particle": {"lifetime": 0.7, "size": {"param": "size", "scale": 1}},
       "render": {"kind": "sprite", "texture": "fireball", "group": "soft", "layer": "inside", "order": 2,
@@ -27,14 +28,17 @@
     },
     {
       "id": "sparks",
+      "duration": 0.9,
       "bursts": [{"at": 0, "count": {"param": "sparks", "scale": 1}}],
       "particle": {"lifetime": [0.4, 0.9], "speed": [5, 11], "spreadDeg": 360, "acceleration": [0, 9.8],
+                   "collision": "bounce", "restitution": 0.48, "friction": 0.25,
                    "drag": 0.8, "size": 0.05, "colourOverLife": [[0, [9, 5, 1.5]], [1, [2, 0.3, 0.05]]],
                    "emissionOverLife": [[0, 0.3], [1, 0]]},
       "render": {"kind": "sprite", "texture": "spark", "blend": "additive", "emission": "alpha", "order": 3}
     },
     {
       "id": "debris",
+      "duration": 1.3,
       "bursts": [{"at": 0, "count": [6, 10]}],
       "particle": {"lifetime": [0.6, 1.3], "speed": [4, 9], "spreadDeg": 360, "acceleration": [0, 9.8],
                    "collision": "bounce", "restitution": 0.4, "size": 0.07,
@@ -45,7 +49,7 @@
     {
       "id": "embers",
       "spawnedOnly": true,
-      "particle": {"lifetime": [0.3, 0.8], "speed": [0.5, 1.5], "spreadDeg": 360, "size": 0.025,
+      "particle": {"lifetime": [0.3, 0.8], "speed": [0.5, 1.5], "spreadDeg": 360, "size": 0.025, "collision": "die",
                    "colourOverLife": [[0, [6, 2, 0.5]], [1, [1, 0.1, 0]]]},
       "render": {"kind": "sprite", "blend": "additive", "emission": "alpha", "order": 3}
     },
@@ -55,7 +59,7 @@
       "start": 0.15,
       "duration": 0.6,
       "rate": {"param": "smoke", "scale": 14},
-      "particle": {"lifetime": [1.6, 2.6], "speed": [0.3, 0.9], "spreadDeg": 70, "followMedium": 1.2,
+      "particle": {"lifetime": [1.6, 2.6], "speed": [0.3, 0.9], "spreadDeg": 70, "followMedium": 1.2, "collision": "die",
                    "size": [0.8, 1.4], "sizeOverLife": [[0, 0.6], [1, 1.8]],
                    "alphaOverLife": [[0, 0], [0.15, 0.8], [1, 0]], "densityOverLife": [[0, 0.6], [1, 0]]},
       "render": {"kind": "sprite", "texture": "smoke", "group": "soft", "layer": "inside", "order": 1,

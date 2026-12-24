@@ -63,6 +63,10 @@ public:
     }
     FingerTuning tuning;
 
+    /// @return The joint carrying each joint's shadow geometry, or -1 for omitted details.
+    /// Used once at model upload. Fingers share the hand's capsule and toes share the foot's.
+    std::vector<int> shadowJoints() const;
+
     /// @brief The palette for a solved pose of the body this skin was bound to (or one of the same
     /// proportions holding other things).
     void pose(const biped::Body& body, const biped::Solved& solved, SkinPose& out) const;

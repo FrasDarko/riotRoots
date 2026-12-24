@@ -47,6 +47,50 @@ BipedSkin::BipedSkin(std::shared_ptr<const model::Model> model, const biped::Bod
     extra_.assign(model_->joints.size(), Quat{});
 }
 
+std::vector<int> BipedSkin::shadowJoints() const {
+    std::vector<int> owners(model_->joints.size(), -1);
+    const auto assign = [&](int joint, int owner) {
+        if (joint >= 0) {
+            owners[std::size_t(joint)] = owner;
+        }
+    };
+    const auto keep = [&](biped::Bone bone) {
+        const int joint = binding_.jointOf(bone);
+        assign(joint, joint);
+    };
+    keep(biped::Pelvis);
+    keep(biped::Head);
+    // Fit one chest around the spine. Prefer its middle joint when the skin has it.
+    int chest = -1;
+    for (const auto bone : {biped::Spine2, biped::Spine1, biped::Spine3}) {
+        const int joint = binding_.jointOf(bone);
+        if (chest < 0) {
+            chest = joint;
+        }
+        assign(joint, chest);
+    }
+    // Fit the neck with the head so it reaches down to the shoulders as the head tilts.
+    const int head = binding_.jointOf(biped::Head);
+    assign(binding_.jointOf(biped::Neck), head >= 0 ? head : chest);
+    assign(binding_.jointOf(biped::ClavicleL), chest);
+    assign(binding_.jointOf(biped::ClavicleR), chest);
+    for (const auto side : biped::sides) {
+        for (const auto bone :
+             {biped::UpperarmR, biped::ForearmR, biped::HandR, biped::ThighR, biped::ShankR, biped::FootR}) {
+            keep(biped::sided(bone, side));
+        }
+        const int hand = binding_.jointOf(biped::sided(biped::HandR, side));
+        for (const auto& finger : finger_[biped::index(side)]) {
+            for (const int joint : finger) {
+                assign(joint, hand);
+            }
+        }
+        assign(binding_.jointOf(biped::sided(biped::ToesR, side)),
+               binding_.jointOf(biped::sided(biped::FootR, side)));
+    }
+    return owners;
+}
+
 void BipedSkin::pose(const biped::Body& body, const biped::Solved& solved, SkinPose& out) const {
     std::fill(extra_.begin(), extra_.end(), Quat{});
     if (fingers_) {

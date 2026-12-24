@@ -8,10 +8,14 @@
 // The halves h satisfy h + (1 - h.a) h = film exactly: alpha 1 - sqrt(1 - A), colour C / (2 - alpha).
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 pixel;
-layout(location = 1) out vec4 bloom;
 layout(set = 2, binding = 0) uniform sampler2D group;      // mode 0: the group's colour
+#ifdef OVERLAY
+layout(set = 2, binding = 1) uniform sampler2D film;
+#else
+layout(location = 1) out vec4 bloom;
 layout(set = 2, binding = 1) uniform sampler2D groupBloom; // mode 0: its bloom share
 layout(set = 2, binding = 2) uniform sampler2D film;       // modes 1, 2 and 3 (fogFilm.frag)
+#endif
 layout(set = 3, binding = 0, std140) uniform Layer {
     ivec4 mode;  // mode
     vec4 look;   // the fog's bloom scale
@@ -22,18 +26,24 @@ void main() {
     if (mode.x == 0) {
         const vec2 q = uv * groupMap.xy + groupMap.zw;
         pixel = texture(group, q);
+#ifndef OVERLAY
         bloom = texture(groupBloom, q);
+#endif
         return;
     }
     const vec4 f = texture(film, uv);
     if (mode.x == 3) {
         pixel = f;
+#ifndef OVERLAY
         bloom = vec4(f.rgb * look.x, f.a);
+#endif
         return;
     }
     const float a = clamp(f.a, 0.0, 1.0);
     const float half_ = 1.0 - sqrt(1.0 - a);
     const vec4 h = vec4(f.rgb / (2.0 - half_), half_);
     pixel = h;
+#ifndef OVERLAY
     bloom = vec4(h.rgb * look.x, h.a);
+#endif
 }

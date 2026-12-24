@@ -29,6 +29,7 @@ float decoded(std::uint8_t v, fx::ColourSpace space) {
 struct FogCache {
     fx::WorldGeometry world;
     fx::GridSize window;
+    WorldPoint pan{};
     fx::GridMap map;
     fx::FogEdges requested{}, active{};
     paint::Texture cover, pages;
@@ -53,16 +54,17 @@ struct FogCache {
             return;
         }
         if (requested == mode && fx::coversView(map, view, window)) {
-            const double dx = std::min(view.left - map.area.left, map.area.right - view.right);
-            const double dy = std::min(view.top - map.area.top, map.area.bottom - view.bottom);
-            if (dx >= view.width() * .055 && dy >= view.height() * .055) {
+            // Start the next job while the current mask can still cover two more frames.
+            const double dx = pan.x < 0 ? view.left - map.area.left : map.area.right - view.right;
+            const double dy = pan.y < 0 ? view.top - map.area.top : map.area.bottom - view.bottom;
+            if (dx >= std::max(view.width() * .055, 2 * std::abs(pan.x)) &&
+                dy >= std::max(view.height() * .055, 2 * std::abs(pan.y))) {
                 return;
             }
         }
         pending = mode;
-        job = std::async(std::launch::async, [geometry = world, grid = fx::fogEdgeMap(view, window), mode] {
-            return fx::makeFogMask(geometry, grid, mode);
-        });
+        job = std::async(std::launch::async, [geometry = world, grid = fx::fogEdgeMap(view, window, pan),
+                                              mode] { return fx::makeFogMask(geometry, grid, mode); });
     }
 
     bool resolve(SDL_GPUDevice* device, fx::PlaneRect view, fx::FogEdges mode) {
@@ -122,6 +124,7 @@ struct Atmosphere::State {
     fx::WorldMasks masks;
     FogCache cache;
     Environment environment;
+    bool cameraCut = false;
     const vegetation::Field* field{};
     const vegetation::View* view{};
     const paint::GrassPass* grass{};
@@ -175,6 +178,11 @@ struct Atmosphere::State {
 Atmosphere::Atmosphere(SDL_GPUDevice* device, const std::filesystem::path& assets, fx::WorldGeometry world)
     : state(std::make_unique<State>(device, assets, world)) {}
 Atmosphere::~Atmosphere() = default;
+void Atmosphere::preloadPictures(const fx::EffectDefinition& effect) {
+    for (const auto& texture : effect.textures) {
+        state->picture(texture);
+    }
+}
 void Atmosphere::reloadPictures() {
     state->pictures.clear();
 }
@@ -286,10 +294,13 @@ void Atmosphere::begin(const fx::FrameContext& frame, const Environment& env,
                        std::span<const paint::ModelInstance> actors) {
     auto& s = *state;
     s.environment = env;
+    s.cameraCut = frame.cameraCut;
     const auto& q = env.quality;
     plan = fx::worldTargets(frame, q);
     edges = {};
     s.cache.window = frame.output;
+    const auto current = frame.current.camera.center, previous = frame.previous.camera.center;
+    s.cache.pan = frame.cameraCut ? WorldPoint{} : WorldPoint{current.x - previous.x, current.y - previous.y};
     if (q.edges == fx::FogEdges::Low) {
         s.cache.release();
         s.foreground.reset();
@@ -301,15 +312,20 @@ void Atmosphere::begin(const fx::FrameContext& frame, const Environment& env,
     s.apertures.clear();
     for (const auto& lamp : look.lamps) {
         const auto p = lamp.position;
-        if (lamp.strength <= 0 || !area.contains(p.x, p.y) ||
-            !plan.visible.expanded(lamp.reachM).contains(p.x, p.y)) {
+        if (lamp.strength <= 0 || !area.contains(p.x, p.y)) {
             continue;
         }
+        // Fog transfer sees the whole optical window, independently of surface reach and
+        // shadow channels. Taper only the outer half of the off-screen simulation margin.
+        const double outside = std::max({0., plan.visible.left - p.x, p.x - plan.visible.right,
+                                         plan.visible.top - p.y, p.y - plan.visible.bottom});
+        const double limit = frame.marginM;
+        const double t = limit > 0 ? std::clamp(2. * (1. - outside / limit), 0., 1.) : 1.;
         s.sources.push_back({.id = lamp.id,
                              .position = p,
                              .radius = lamp.radiusM,
                              .colour = rgb(lamp.colour),
-                             .intensity = lamp.strength});
+                             .intensity = lamp.strength * t * t * (3. - 2. * t)});
         if (lamp.carrier >= 0) {
             s.apertures.push_back(p);
         }
@@ -337,9 +353,15 @@ void Atmosphere::begin(const fx::FrameContext& frame, const Environment& env,
                                  .opacity = q.shadows ? q.coverage : 0.f,
                                  .towardsSun = {sun[0], sun[1] + look.perspective.rise * sun[2]},
                                  .sunlight = rgb(sky.directColour) * (daylight ? .22f * sky.direct : 0.f),
-                                 .apertures = s.apertures};
+                                 .apertures = s.apertures,
+                                 .deferFront = q.edges != fx::FogEdges::Low};
     inputs.sources = s.sources;
     inputs.obstacles = s.masks.prepare(plan, frame.frame, s.shapes, masks);
+    if (s.environment.wall && inputs.particleSolids.contains) {
+        // A gameplay query replaces the rasterised collision mask. Keep the extra
+        // preview wall available to both particle systems in its exact geometry.
+        inputs.obstacles.shapes = {&*s.environment.wall, 1};
+    }
     s.settings = {};
     auto& settings = s.settings;
     settings.look.ambient = rgb(env.fog.colour);
@@ -462,6 +484,7 @@ paint::AtmosphereLayer Atmosphere::draw(paint::Appearance& look, const fx::Frame
         s.foreground = makeLayer();
     }
     auto obstacles = inputs.obstacles;
+    obstacles.shapes = {}; // The optical masks already contain the preview wall.
     paint::AtmosphereLayer layer{.image = s.output.get()};
     edges.preparing = s.cache.job.valid();
     if (precise && (!split || s.foreground)) {
@@ -475,9 +498,13 @@ paint::AtmosphereLayer Atmosphere::draw(paint::Appearance& look, const fx::Frame
         edges.bytes = s.cache.bytes;
         edges.detailed = s.cache.detailed;
         edges.tiles = s.cache.tiles;
+    } else if (rear && obstacles.front.empty()) {
+        obstacles.front = s.masks.frontCover();
     }
     AetherGpuOptions options;
     options.readBack = false;
+    options.temporal = q.reuse && q.lightLimit <= 160;
+    options.cameraCut = s.cameraCut;
     options.reuseLighting = q.reuse;
     options.shadows = q.method;
     options.pictures = [&s](const auto& effect, int index) {
@@ -486,6 +513,7 @@ paint::AtmosphereLayer Atmosphere::draw(paint::Appearance& look, const fx::Frame
     options.display.target = layer.image;
     options.display.foreground = layer.foreground;
     options.display.overlay = options.display.deferWait = true;
+    options.display.directOverlay = true;
     options.smokeScale = .17f * env.fog.smoke;
     options.smokeCeiling = .53f * env.fog.smoke;
     options.extraSmoke = second;

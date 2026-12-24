@@ -64,7 +64,7 @@ void Machines::load(int index) {
     try {
         o.model = std::make_shared<const prkos::model::Model>(ch::skinModel(info, {.crawler = &rig_}));
         o.skin.emplace(o.model, rig_);
-        o.handle = painter_->uploadModel(*o.model);
+        o.handle = painter_->uploadModel(*o.model, o.skin->shadowJoints());
     } catch (const std::exception& error) {
         o.skin.reset();
         o.problem = info.label + ": " + error.what();

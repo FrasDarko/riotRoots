@@ -29,6 +29,7 @@ inline constexpr std::size_t sunFloats = 64;
 /// and the shadows the rock and the buildings cast at the ends of the models' capsules (model.vert).
 struct ModelLightMaps {
     SDL_GPUTextureSamplerBinding daylight, capsuleEnds;
+    SDL_GPUBuffer* lampTiles;
 };
 /// @brief A part of a model's shadow (ModelPass::capsules): the points within `radius` of the segment from
 /// `a` to `b`, in level metres as the model lies, not as it is drawn: x right, y down, z behind the gameplay
@@ -46,7 +47,7 @@ public:
     /// @throws std::runtime_error when the shaders cannot be read or the pipelines not created.
     ModelPass(SDL_GPUDevice* device, const std::filesystem::path& shaders, SDL_GPUTextureFormat depth);
     /// @brief Upload a model (PainterlyRenderer::uploadModel). @throws std::runtime_error naming the model.
-    ModelHandle upload(const model::Model& model);
+    ModelHandle upload(const model::Model& model, std::span<const int> shadowJoints);
     ModelHandle uploadMaps(const model::Model& material);
     void release(ModelHandle handle);
 
@@ -56,9 +57,9 @@ public:
     std::optional<Bounds> reach(const ModelInstance& instance, double rise) const;
     /// @brief The most capsules a model's shadow is cast from.
     static constexpr std::size_t capsulesPerModel = 32;
-    /// @brief Append the capsules an instance casts its shadow from: one along each of its joints that moves
-    /// the most of it (the largest capsulesPerModel, none thinner than a sixth of the thickest), as the
-    /// joint's matrix moves it. Nothing for an instance reach() refuses.
+    /// @brief Append the instance's shadow capsules, each moved by its owner's matrix. Upload keeps
+    /// the largest capsulesPerModel, none thinner than a sixth of the thickest. Nothing for an
+    /// instance reach() refuses.
     void capsules(const ModelInstance& instance, std::vector<Capsule>& out) const;
     /// @brief Record the colour of `instances` into the active pass (its depth target cleared), opaque and
     /// masked surfaces first, blended ones after them without writing depth.
@@ -101,7 +102,7 @@ private:
             double radius{-1};
         };
         std::vector<Sphere> spheres;
-        /// The capsules of its shadow, as modelled: around the vertices each of its larger joints moves most.
+        /// A shadow capsule in model space and the joint that moves it.
         struct Bone {
             std::uint32_t joint{};
             Capsule capsule;

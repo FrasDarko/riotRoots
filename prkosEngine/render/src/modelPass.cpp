@@ -109,7 +109,7 @@ Capsule fitCapsule(std::span<const Vec3> points) {
 ModelPass::ModelPass(SDL_GPUDevice* dev, const std::filesystem::path& shaders, SDL_GPUTextureFormat depth)
     : device(dev) {
     const auto vertex = loadShader(dev, shaders / "model.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 1, 4);
-    const auto fragment = loadShader(dev, shaders / "model.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 2);
+    const auto fragment = loadShader(dev, shaders / "model.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 2, 1);
     const auto paint = paintTarget(false);
     for (size_t k = 0; k < colour.size(); ++k) {
         const bool twoSided = k & 1, blended = k & 2;
@@ -117,7 +117,8 @@ ModelPass::ModelPass(SDL_GPUDevice* dev, const std::filesystem::path& shaders, S
                                   twoSided ? SDL_GPU_CULLMODE_NONE : SDL_GPU_CULLMODE_BACK,
                                   SDL_GPU_COMPAREOP_LESS_OR_EQUAL, !blended);
     }
-    const auto opaque = loadShader(dev, shaders / "modelOpaque.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 2);
+    const auto opaque =
+        loadShader(dev, shaders / "modelOpaque.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 2, 1);
     for (size_t k = 0; k < firstAtDepth.size(); ++k) {
         firstAtDepth[k] =
             modelPipeline(dev, vertex.get(), opaque.get(), paint, depth,
@@ -135,12 +136,17 @@ ModelPass::ModelPass(SDL_GPUDevice* dev, const std::filesystem::path& shaders, S
     flatNormal = texel(dev, {128, 128, 255, 255}, false);
 }
 
-ModelHandle ModelPass::upload(const model::Model& m) {
+ModelHandle ModelPass::upload(const model::Model& m, std::span<const int> shadowJoints) {
     const std::string name = "Model '" + m.name + "'";
     const auto refuse = [&](const std::string& what) { throw std::runtime_error(name + ": " + what); };
     if (m.joints.empty() || m.joints.size() > maxModelJoints) {
         refuse("has " + std::to_string(m.joints.size()) + " joints; the renderer draws models with 1 to " +
                std::to_string(maxModelJoints));
+    }
+    if (!shadowJoints.empty() &&
+        (shadowJoints.size() != m.joints.size() ||
+         std::ranges::any_of(shadowJoints, [&](int j) { return j < -1 || j >= int(m.joints.size()); }))) {
+        refuse("invalid shadow joint mapping");
     }
     if (m.vertices.empty() || m.indices.empty() || m.indices.size() % 3 != 0) {
         refuse("has no triangles");
@@ -186,7 +192,8 @@ ModelHandle ModelPass::upload(const model::Model& m) {
             }
         }
     }
-    // the capsules of its shadow: one round the vertices each joint moves most, the largest of them
+    // Fit shadows in model space. Grouping by the skin's chosen joints leaves the mesh, its full
+    // animated bounds and all palette transforms intact.
     std::vector<std::vector<Vec3>> most(g.joints);
     for (const auto& v : m.vertices) {
         size_t k = 0;
@@ -194,7 +201,10 @@ ModelHandle ModelPass::upload(const model::Model& m) {
             k = v.weights[i] > v.weights[k] ? i : k;
         }
         if (moved(v, k)) {
-            most[v.joints[k]].push_back({v.position[0], v.position[1], v.position[2]});
+            const int owner = shadowJoints.empty() ? int(v.joints[k]) : shadowJoints[v.joints[k]];
+            if (owner >= 0) {
+                most[std::size_t(owner)].push_back({v.position[0], v.position[1], v.position[2]});
+            }
         }
     }
     double thickest = 0;
@@ -447,6 +457,8 @@ void ModelPass::drawColour(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
                 if (pipeline.get() != bound) {
                     SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
                     SDL_BindGPUFragmentSamplers(pass, 5, &light.daylight, 1);
+                    auto* tiles = light.lampTiles;
+                    SDL_BindGPUFragmentStorageBuffers(pass, 0, &tiles, 1);
                     SDL_BindGPUVertexSamplers(pass, 0, &light.capsuleEnds, 1);
                     bound = pipeline.get();
                 }

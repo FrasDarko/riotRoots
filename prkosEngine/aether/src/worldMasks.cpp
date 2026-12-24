@@ -1,7 +1,10 @@
 #include "prkos/aether/worldMasks.hpp"
+#include "prkos/aether/fogEdges.hpp"
+#include "prkos/geometry/perspective.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace prkos::aether {
 namespace {
@@ -16,37 +19,78 @@ struct Crossing {
 } // namespace
 
 TargetPlan worldTargets(const FrameContext& frame, const WorldQuality& q) {
-    const double scale =
-        std::min(1., double(q.outputWidth) / std::max({1, frame.output.width, frame.output.height}));
-    const GridSize size{std::max(1, int(std::lround(frame.output.width * scale))),
-                        std::max(1, int(std::lround(frame.output.height * scale)))};
-    return planTargets({.profile = Profile(q.profile),
-                        .memoryBytes = std::uint64_t(q.memoryMiB) << 20,
-                        .transferLimit = {q.lightLimit, q.lightLimit}},
-                       size, visibleRect(frame.current), frame.marginM, q.step);
+    const auto fit = [window = frame.output](int width) {
+        const double scale = std::min(1., double(width) / std::max({1, window.width, window.height}));
+        return GridSize{std::max(1, int(std::lround(window.width * scale))),
+                        std::max(1, int(std::lround(window.height * scale)))};
+    };
+    auto plan = planTargets({.profile = Profile(q.profile),
+                             .memoryBytes = std::uint64_t(q.memoryMiB) << 20,
+                             .transferLimit = {q.lightLimit, q.lightLimit},
+                             .mediumOutput = q.simulationWidth > 0 ? fit(q.simulationWidth) : GridSize{}},
+                            fit(q.outputWidth), visibleRect(frame.current), frame.marginM, q.step);
+    plan.simulation.adaptiveSmoke = q.adaptiveSmoke || plan.step >= 1;
+    return plan;
 }
 
-void WorldMasks::rasterise() {
+void WorldMasks::rasterise(const GridMap& next) {
+    const GridMap previous = map;
+    map = next;
+    staticFront.size = {};
     const auto [w, h] = map.size;
     solid.reset(map.size);
     if (geometry.daylight) {
-        sky.reset(map.size);
-        daylight.reset(map.size);
+        // A pan shifts both fields by whole cells. Copy their overlap in one move per field,
+        // then sample only the strips that entered the view. A zoom needs fresh samples.
+        int dx = w, dy = h;
+        if (previous.size == map.size) {
+            const auto shift = previous.toCells({map.area.left, map.area.top});
+            const auto end = previous.toCells({map.area.right, map.area.bottom});
+            const auto aligned = [](double a, double b, int n) {
+                return std::abs(a) < n && std::abs(a - std::round(a)) < 1e-8 &&
+                       std::abs(b - std::round(a) - n) < 1e-8;
+            };
+            if (aligned(shift.x, end.x, w) && aligned(shift.y, end.y, h)) {
+                dx = int(std::round(shift.x));
+                dy = int(std::round(shift.y));
+            }
+        }
+        if (dx == w) {
+            sky.reset(map.size);
+            daylight.reset(map.size);
+        } else {
+            const int offset = dy * w + dx;
+            for (auto* field : {&sky, &daylight}) {
+                auto* data = field->cells.data();
+                std::memmove(data + std::max(-offset, 0), data + std::max(offset, 0),
+                             (field->cells.size() - std::size_t(std::abs(offset))) * sizeof(float));
+            }
+        }
         for (int y = 0; y < h; ++y) {
-            for (int x = 0; x < w; ++x) {
+            const bool exposed = y + dy < 0 || y + dy >= h;
+            const int start = exposed || dx < 0 ? 0 : w - dx;
+            const int end = exposed || dx >= 0 ? w : -dx;
+            for (int x = start; x < end; ++x) {
                 const auto availability = geometry.daylight->at(map.cellCentre(x, y));
                 sky.at(x, y) = float(availability.sky);
                 daylight.at(x, y) = float(availability.sun);
             }
         }
     }
-    projectSolids(geometry, map, [&](int y, int left, int right, bool covered) {
+    projectSolids(geometry, map, SolidProjection::Gameplay, [&](int y, int left, int right, bool covered) {
         auto line = solid.cells.begin() + y * w;
         std::fill(line + left, line + right, covered ? 1.f : 0.f);
     });
 }
 
-void projectSolids(const WorldGeometry& geometry, const GridMap& map,
+CoverageMask WorldMasks::frontCover() {
+    if (staticFront.size != map.size) {
+        makeFrontCover(geometry, map, staticFront);
+    }
+    return {map, staticFront.cells};
+}
+
+void projectSolids(const WorldGeometry& geometry, GridMap map, SolidProjection projection,
                    const std::function<void(int, int, int, bool)>& write) {
     const auto [w, h] = map.size;
     if (geometry.rock.empty() && geometry.structures.empty()) {
@@ -100,6 +144,34 @@ void projectSolids(const WorldGeometry& geometry, const GridMap& map,
         }
         fill(true, true);
     }
+    if (projection == SolidProjection::Front) {
+        // Only the walkable caps show a strip of rock in front of the feet. Leave the underside
+        // of a ledge, cave ceilings and other unwalkable contours exactly where they were.
+        Ring strip;
+        for (const auto& walk : geometry.rockWalks) {
+            const auto& line = walk.points;
+            if (line.size() < 2 || line.back().x < map.area.left || line.front().x > map.area.right) {
+                continue;
+            }
+            strip.clear();
+            strip.reserve(2 * line.size());
+            // The walk path is rounded independently of the collision ring. Cover the whole
+            // top face so a subpixel sliver at the feet cannot seed a second soft edge.
+            for (const auto& p : line) {
+                strip.push_back({p.x, p.y - walkFrontM});
+            }
+            for (auto it = line.rbegin(); it != line.rend(); ++it) {
+                strip.push_back({it->x, it->y + walkFrontM});
+            }
+            trace(strip);
+        }
+        fill(false, false);
+
+        // Building fronts and their cuts are drawn together, walkFrontM below the section.
+        // Invert that projection for these contours alone, keeping all sampling grids fixed.
+        map.area.top -= walkFrontM;
+        map.area.bottom -= walkFrontM;
+    }
     for (const auto& cut : geometry.cuts) {
         trace(cut);
     }
@@ -119,28 +191,41 @@ void WorldMasks::stamp(const ObstacleShape& shape) {
     const WorldPoint half = box ? shape.halfSize : WorldPoint{r, r};
     const auto lo = map.toCells({std::min(a.x, b.x) - half.x, std::min(a.y, b.y) - half.y});
     const auto hi = map.toCells({std::max(a.x, b.x) + half.x, std::max(a.y, b.y) + half.y});
+    const double halo = shape.hidesMedium ? fogFeatherM / map.cellWidth() : 0.;
     const double dx = b.x - a.x, dy = b.y - a.y;
     const double len2 = dx * dx + dy * dy;
     const float opacity = std::clamp(shape.coverage, 0.f, 1.f);
-    for (int y = edge(lo.y, map.size.height); y < edge(hi.y, map.size.height); ++y) {
-        for (int x = edge(lo.x, map.size.width); x < edge(hi.x, map.size.width); ++x) {
-            if (!box) {
-                const auto p = map.cellCentre(x, y);
+    for (int y = edge(lo.y - halo, map.size.height); y < edge(hi.y + halo, map.size.height); ++y) {
+        for (int x = edge(lo.x - halo, map.size.width); x < edge(hi.x + halo, map.size.width); ++x) {
+            const auto p = map.cellCentre(x, y);
+            bool inside;
+            double depth = 0;
+            if (box) {
+                inside = x + .5 >= lo.x && y + .5 >= lo.y && x + .5 < hi.x && y + .5 < hi.y;
+                depth = std::min(half.x - std::abs(p.x - a.x), half.y - std::abs(p.y - a.y));
+            } else {
                 const double t =
                     len2 > 0 ? std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / len2, 0., 1.) : 0.;
                 const double u = p.x - a.x - t * dx, v = p.y - a.y - t * dy;
-                if (u * u + v * v > r * r) {
-                    continue;
+                const double squared = u * u + v * v;
+                inside = squared <= r * r;
+                if (shape.hidesMedium) {
+                    depth = r - std::sqrt(squared);
                 }
+            }
+            if (shape.hidesMedium) {
+                const float cover = opacity * fogCover(float(depth / fogFeatherM));
+                front.at(x, y) = std::max(front.at(x, y), cover);
+            }
+            // The fade crosses the obstacle. Its physical and light-blocking bounds stay sharp.
+            if (!inside) {
+                continue;
             }
             if (shape.blocksLight) {
                 light.at(x, y) = std::max(light.at(x, y), opacity);
             }
             if (shape.collides) {
                 collision.at(x, y) = 1;
-            }
-            if (shape.hidesMedium) {
-                front.at(x, y) = std::max(front.at(x, y), opacity);
             }
         }
     }
@@ -190,17 +275,23 @@ Obstacles WorldMasks::prepare(const TargetPlan& plan, std::uint64_t frame,
         next.size.height *= 2;
     }
     if (map.area != next.area || map.size != next.size) {
-        map = next;
-        rasterise();
+        rasterise(next);
     }
     // Geometry switches in the shadow panel affect visibility to lamps, never particle collisions.
-    collision = front = solid;
+    collision = solid;
     if (settings.level) {
         light = solid;
     } else {
         light.reset(map.size);
     }
+    // Only explicit foreground obstacles (e.g. the ATLAS wall) need a writable copy.
+    bool movingCover = false;
     for (const auto& shape : moving) {
+        if (shape.hidesMedium && !movingCover) {
+            frontCover();
+            front = staticFront;
+            movingCover = true;
+        }
         stamp(shape);
     }
     for (const auto& point : settings.apertures) {
@@ -227,7 +318,11 @@ Obstacles WorldMasks::prepare(const TargetPlan& plan, std::uint64_t frame,
         result.light = {map, light.cells};
     }
     result.collision = {map, collision.cells};
-    result.front = {map, front.cells};
+    if (movingCover) {
+        result.front = {map, front.cells};
+    } else if (!settings.deferFront) {
+        result.front = frontCover();
+    }
     if (geometry.daylight) {
         result.sky = {map, sky.cells};
     }

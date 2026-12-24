@@ -286,25 +286,33 @@ TransferMemory transferMemory(int main, int cross, int bytesPerRecord, int bytes
     TransferMemory out;
     out.mainLength = nextPowerOfTwo(std::max(main, 1));
     out.crossLength = cross + 1;
-    const auto records = [&](int m) {
-        return std::uint64_t(out.mainLength / m) * std::uint64_t(2 * m + 1) * std::uint64_t(out.crossLength);
-    };
-    for (int m = 1; 2 * m <= out.mainLength && out.mainLength > 1; m *= 2) {
-        out.upRecords += records(m);
-        out.largestLevel = std::max(out.largestLevel, records(m));
+    for (int m = 1; m < out.mainLength; m *= 2) {
+        const auto level = transferLevel(main, out.crossLength, m);
+        if (m == 1) {
+            out.leafRecords = level.upRecords;
+        }
+        out.upRecords += level.upRecords;
+        out.largestLevel = std::max(out.largestLevel, level.upRecords);
+        out.largestDown = std::max(out.largestDown, level.downRecords);
+        // A partially filled level near the top can be larger than the leaves.
+        auto& bytes = out.levels % 2 == 0 ? out.downABytes : out.downBBytes;
+        bytes = std::max(bytes, level.downRecords * std::uint64_t(bytesPerDown));
+        ++out.levels;
     }
     out.upBytes = out.upRecords * std::uint64_t(bytesPerRecord);
-    // The down pass holds a parent level and a child level at once; the leaves and the level above are the
-    // largest pair.
-    out.downBytes = out.mainLength > 1
-                        ? (records(1) + (out.mainLength > 2 ? records(2) : 0)) * std::uint64_t(bytesPerDown)
-                        : 0;
+    out.downBytes = out.downABytes + out.downBBytes;
     return out;
 }
 
-std::uint64_t transferBytes(GridSize size, int bytesPerRecord, int bytesPerDown) {
+TransferBuffers transferBuffers(GridSize size, int bytesPerRecord, int bytesPerDown) {
     const TransferMemory x = transferMemory(size.width, size.height, bytesPerRecord, bytesPerDown);
     const TransferMemory y = transferMemory(size.height, size.width, bytesPerRecord, bytesPerDown);
-    return std::max(x.upBytes + x.downBytes, y.upBytes + y.downBytes);
+    return {x, y, std::max(x.upBytes, y.upBytes), std::max(x.downABytes, y.downABytes),
+            std::max(x.downBBytes, y.downBBytes)};
+}
+
+std::uint64_t transferBytes(GridSize size, int bytesPerRecord, int bytesPerDown) {
+    const auto buffers = transferBuffers(size, bytesPerRecord, bytesPerDown);
+    return buffers.up + buffers.downA + buffers.downB;
 }
 } // namespace prkos::aether

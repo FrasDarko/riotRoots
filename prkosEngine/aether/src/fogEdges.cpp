@@ -18,10 +18,15 @@ double pitch(PlaneRect view, GridSize window) {
 // Two samples per axis. Rasterise whole spans of bits, without shading individual interior pixels.
 struct Samples {
     Grid<std::uint32_t> rows;
-    Samples(const WorldGeometry& world, GridMap map) : rows({map.size.width / tile, map.size.height * 2}) {
+    // Measure the fade in half-pixel samples. Keep it visible at a distance and local in close-ups.
+    int radius;
+    Samples(const WorldGeometry& world, GridMap map, FogEdges mode)
+        : rows({(map.size.width + tile - 1) / tile, map.size.height * 2}),
+          radius(int(std::lround(
+              std::clamp(2 * fogFeatherM / map.cellWidth(), mode == FogEdges::Low ? 1. : 6., 16.)))) {
         map.size.width *= 2;
         map.size.height *= 2;
-        projectSolids(world, map, [&](int y, int left, int right, bool solid) {
+        projectSolids(world, map, SolidProjection::Front, [&](int y, int left, int right, bool solid) {
             const int a = left / 32, b = (right - 1) / 32;
             const auto lo = ~0u << (left % 32), hi = ~0u >> (31 - (right - 1) % 32);
             auto* row = &rows.at(0, y);
@@ -40,6 +45,16 @@ struct Samples {
                 write(b, hi);
             }
         });
+        // Extend the last sample into unused bits of a partial Low tile. Padding must not
+        // register as open air when searching for a boundary inside a solid.
+        if (const int tail = map.size.width % 32) {
+            for (int j = 0; j < rows.size.height; ++j) {
+                auto& last = rows.at(rows.size.width - 1, j);
+                if (last & (1u << (tail - 1))) {
+                    last |= ~0u << tail;
+                }
+            }
+        }
     }
     // Also examine the filter footprint across page boundaries. Uniform pages have no texels.
     int constant(int x, int y, int halo) const {
@@ -53,40 +68,52 @@ struct Samples {
         }
         return pattern ? 255 : 0;
     }
-    std::uint8_t coverage(int x, int y) const {
+    // Signed distance in units of the fade width, positive in solid. Find the nearest opposite
+    // sample on each row with two bit scans. The closest word boundary leaves at least 16 bits
+    // on either side of the query, enough for the entire search even across a page seam.
+    float distance(int x, int y) const {
+        const bool solid = (rows.at(x / 32, y) >> (x % 32)) & 1u;
+        const int right = (x + 16) / 32, split = x - right * 32 + 32;
+        float best = (radius + .5f) * (radius + .5f);
+        for (int j = std::max(0, y - radius); j < std::min(rows.size.height, y + radius); ++j) {
+            const float dy = float(j - y) + .5f;
+            if (dy * dy >= best) {
+                continue;
+            }
+            const auto word = [&](int i) -> std::uint64_t {
+                return rows.inside(i, j) ? rows.at(i, j) ^ (solid ? ~0u : 0u) : 0u;
+            };
+            const auto bits = word(right - 1) | (word(right) << 32);
+            const float dx =
+                .5f + std::min(std::countr_zero(bits >> split), std::countl_zero(bits << (64 - split)));
+            best = std::min(best, dx * dx + dy * dy);
+        }
+        return (std::sqrt(best) - .5f) / radius * (solid ? 1.f : -1.f);
+    }
+    float coverage(int x, int y) const {
         x = std::clamp(x, 0, rows.size.width * tile - 1);
         y = std::clamp(y, 0, rows.size.height / 2 - 1);
-        const auto count = [&](int j) {
-            return std::popcount((rows.at(x / tile, j) >> (2 * (x % tile))) & 3u);
-        };
-        return std::uint8_t(((count(y * 2) + count(y * 2 + 1)) * 255 + 2) / 4);
+        return fogCover(distance(2 * x + 1, 2 * y + 1));
     }
-    // Signed distance to the nearest opposite sub-sample within four logical pixels.
-    // The sign comes from the final union, so overlapped rocks never make interior seams.
-    std::uint8_t distance(int x, int y) const {
-        const auto inside = [&](int i, int j) {
-            i = std::clamp(i, 0, rows.size.width * 32 - 1);
-            return (rows.clampedAt(i / 32, j) >> (i % 32)) & 1u;
-        };
-        const auto sign = inside(x, y);
-        float best = 8.5f * 8.5f;
-        for (int j = -8; j < 8; ++j) {
-            const float dy = float(j) + .5f;
-            for (int i = -8; i < 8; ++i) {
-                const float dx = float(i) + .5f;
-                const float d = dx * dx + dy * dy;
-                if (d < best && inside(x + i, y + j) != sign) {
-                    best = d;
+
+    // The optical grid can end on a partial tile. Skip distance searches for uniform interiors.
+    template <class Write> void dense(GridSize size, int scale, Write write) const {
+        const int side = tile / scale;
+        for (int y = 0; y < size.height; y += side) {
+            for (int x = 0; x < size.width; x += side) {
+                const int cover = constant(x / side, y / side, radius);
+                for (int j = y; j < std::min(y + side, size.height); ++j) {
+                    for (int i = x; i < std::min(x + side, size.width); ++i) {
+                        write(i, j, cover);
+                    }
                 }
             }
         }
-        const float delta = (std::sqrt(best) - .5f) * (sign ? 1.f : -1.f);
-        return std::uint8_t(std::lround(127.5f + delta * (127.5f / 8)));
     }
 };
 } // namespace
 
-GridMap fogEdgeMap(PlaneRect view, GridSize window) {
+GridMap fogEdgeMap(PlaneRect view, GridSize window, WorldPoint pan) {
     if (view.empty() || !window.cells()) {
         return {};
     }
@@ -94,9 +121,21 @@ GridMap fogEdgeMap(PlaneRect view, GridSize window) {
     const auto extent = [&](double length) {
         return std::min(limit, tile * int(std::ceil((length * 1.25 / step + 2) / tile)));
     };
-    const GridSize size{extent(view.width()), extent(view.height())};
-    const double x = std::floor((view.left + view.width() / 2) / step) - size.width / 2;
-    const double y = std::floor((view.top + view.height() / 2) / step) - size.height / 2;
+    GridSize size{extent(view.width()), extent(view.height())};
+    double x = std::floor((view.left + view.width() / 2) / step) - size.width / 2;
+    double y = std::floor((view.top + view.height() / 2) / step) - size.height / 2;
+    // Give the worker four frames of travel on a fast pan. Extend only the leading edge, on
+    // whole tiles, without moving the lattice or giving up the guard when the camera reverses.
+    const auto extend = [&](double delta, double length, double& origin, int& count) {
+        const double travel = std::min(4 * std::abs(delta), .5 * length);
+        const int extra = std::min(limit - count, tile * int(travel / (step * tile)));
+        count += extra;
+        if (delta < 0) {
+            origin -= extra;
+        }
+    };
+    extend(pan.x, view.width(), x, size.width);
+    extend(pan.y, view.height(), y, size.height);
     return {{x * step, y * step, (x + size.width) * step, (y + size.height) * step}, size};
 }
 
@@ -114,6 +153,17 @@ bool coversView(const GridMap& map, PlaneRect view, GridSize window) {
            std::abs(map.cellWidth() / pitch(view, window) - 1) < .00001;
 }
 
+void makeFrontCover(const WorldGeometry& world, const GridMap& map, Grid<float>& cover) {
+    cover.reset(map.size);
+    if (!map.valid() || (world.rock.empty() && world.structures.empty())) {
+        return;
+    }
+    const Samples samples(world, map, FogEdges::Low);
+    samples.dense(map.size, 1, [&](int x, int y, int value) {
+        cover.at(x, y) = value >= 0 ? float(value) / 255 : samples.coverage(x, y);
+    });
+}
+
 FogMask makeFogMask(const WorldGeometry& world, const GridMap& map, FogEdges mode) {
     const auto [w, h] = map.size;
     if (mode == FogEdges::Low || !map.valid() || w % tile || h % tile || w > limit || h > limit) {
@@ -122,14 +172,14 @@ FogMask makeFogMask(const WorldGeometry& world, const GridMap& map, FogEdges mod
     FogMask result{};
     result.map = map;
     result.mode = mode;
-    const Samples samples(world, map);
+    const Samples samples(world, map, mode);
     const GridSize tiles{w / tile, h / tile};
     if (mode == FogEdges::Adaptive) {
         result.pages.reset(tiles);
         std::vector<std::pair<int, int>> active;
         for (int y = 0; y < tiles.height; ++y) {
             for (int x = 0; x < tiles.width; ++x) {
-                const int cover = samples.constant(x, y, 2);
+                const int cover = samples.constant(x, y, samples.radius + 2);
                 if (cover >= 0) {
                     result.pages.at(x, y)[3] = std::uint8_t(cover);
                 } else {
@@ -149,8 +199,9 @@ FogMask makeFogMask(const WorldGeometry& world, const GridMap& map, FogEdges mod
                 result.pages.at(tx, ty) = {std::uint8_t(px), std::uint8_t(py), 255, 0};
                 for (int y = 0; y < page; ++y) {
                     for (int x = 0; x < page; ++x) {
+                        const float value = samples.coverage(tx * tile + x - 1, ty * tile + y - 1);
                         result.pixels.at(px * page + x, py * page + y) =
-                            samples.coverage(tx * tile + x - 1, ty * tile + y - 1);
+                            std::uint8_t(std::lround(255 * value));
                     }
                 }
             }
@@ -159,28 +210,20 @@ FogMask makeFogMask(const WorldGeometry& world, const GridMap& map, FogEdges mod
         result.pages = {};
         result.mode = FogEdges::Native;
     }
-    if (mode == FogEdges::Sdf) {
-        result.pixels.reset({w / 4, h / 4});
-        for (int y = 0; y < tiles.height; ++y) {
-            for (int x = 0; x < tiles.width; ++x) {
-                const int cover = samples.constant(x, y, 8);
-                for (int j = 0; j < 4; ++j) {
-                    for (int i = 0; i < 4; ++i) {
-                        result.pixels.at(4 * x + i, 4 * y + j) =
-                            cover >= 0 ? std::uint8_t(cover)
-                                       : samples.distance(32 * x + 8 * i + 4, 32 * y + 8 * j + 4);
-                    }
-                }
-            }
+    const bool sdf = result.mode == FogEdges::Sdf;
+    const int scale = sdf ? 4 : 1;
+    result.pixels.reset({w / scale, h / scale});
+    samples.dense(result.pixels.size, scale, [&](int x, int y, int cover) {
+        auto& pixel = result.pixels.at(x, y);
+        if (cover >= 0) {
+            pixel = std::uint8_t(cover);
+        } else if (sdf) {
+            const float d = samples.distance(8 * x + 4, 8 * y + 4);
+            pixel = std::uint8_t(std::lround(127.5f * (1 + d)));
+        } else {
+            pixel = std::uint8_t(std::lround(255 * samples.coverage(x, y)));
         }
-    } else {
-        result.pixels.reset({w, h});
-        for (int y = 0; y < h; ++y) {
-            for (int x = 0; x < w; ++x) {
-                result.pixels.at(x, y) = samples.coverage(x, y);
-            }
-        }
-    }
+    });
     return result;
 }
 } // namespace prkos::aether

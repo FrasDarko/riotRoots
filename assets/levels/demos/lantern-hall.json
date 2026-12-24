@@ -1,0 +1,102 @@
+{
+  "version": 3,
+  "units": "m",
+  "nextObjectId": 1,
+  "terrain": {
+    "seed": 71,
+    "groundY": 0,
+    "curves": [
+      {"id": "quay", "points": [{"x": -4, "y": 0}, {"x": 16, "y": 0}, {"x": 34, "y": 0}, {"x": 52, "y": 0}]}
+    ],
+    "parameters": {"arches": 0, "legs": 0, "holeDensity": 0, "undercut": 0.1},
+    "look": {"version": 2, "palette": "ochre"}
+  },
+  "buildingsV1": {
+    "rooms": [
+      {"id": "arcade", "left": 0, "right": 48, "top": -9, "bottom": 0,
+       "windows": [
+         {"left": 0.6, "right": 10.8, "top": -8.6, "bottom": -0.5, "kind": "honeycomb", "seed": 3},
+         {"left": 12, "right": 22.8, "top": -8, "bottom": -0.5, "kind": "branches", "seed": 2},
+         {"left": 24, "right": 35.6, "top": -8.5, "bottom": -0.5, "kind": "longSpan", "seed": 1},
+         {"left": 36.8, "right": 47.4, "top": -8.5, "bottom": -0.5, "kind": "mosaic", "seed": 6}
+       ]}
+    ],
+    "platforms": [
+      {"id": "west", "points": [{"x": 1, "y": -3}, {"x": 7, "y": -3}], "supports": "indoors", "inherit": false, "ribM": 0.5},
+      {"id": "ramp", "points": [{"x": 9, "y": -1.6}, {"x": 13, "y": -3.4}, {"x": 17, "y": -3.4}], "supports": "indoors", "inherit": false, "ribM": 0.5},
+      {"id": "bridge", "points": [{"x": 19, "y": -4.4}, {"x": 28, "y": -4.4}], "supports": "indoors", "inherit": false, "ribM": 0.6},
+      {"id": "slope", "points": [{"x": 30, "y": -3.5}, {"x": 36, "y": -1.8}], "supports": "indoors", "inherit": false, "ribM": 0.5},
+      {"id": "east", "points": [{"x": 38, "y": -3.3}, {"x": 46, "y": -3.3}], "supports": "indoors", "inherit": false, "ribM": 0.55}
+    ]
+  },
+  "atmosphereV1": {
+    "density": 0.22, "gradient": 0.025, "referenceY": -3,
+    "colour": [0.26, 0.34, 0.51], "wind": {"x": 0.22, "y": -0.025},
+    "lamps": [
+      {"id": "lamp-01-1", "x": 1.5, "y": -1.51, "colour": [1, 0.32, 0.08], "strength": 2.6, "radiusM": 0.09, "reachM": 4.8},
+      {"id": "lamp-01-2", "x": 2.25, "y": -2.85, "colour": [1, 0.65, 0.16], "strength": 1.35, "radiusM": 0.12, "reachM": 4.8},
+      {"id": "lamp-01-3", "x": 1.05, "y": -4.89, "colour": [0.54, 0.18, 1], "strength": 2.1, "radiusM": 0.14, "reachM": 4.8},
+      {"id": "lamp-01-4", "x": 1.82, "y": -7.81, "colour": [1, 0.32, 0.08], "strength": 1.6, "radiusM": 0.08, "reachM": 4.8},
+      {"id": "lamp-02-1", "x": 4.5, "y": -1.25, "colour": [0.06, 0.72, 1], "strength": 2.6, "radiusM": 0.09, "reachM": 4.8},
+      {"id": "lamp-02-2", "x": 5.25, "y": -2.59, "colour": [0.27, 1, 0.65], "strength": 1.35, "radiusM": 0.12, "reachM": 4.8},
+      {"id": "lamp-02-3", "x": 4.05, "y": -5.41, "colour": [1, 0.12, 0.19], "strength": 2.1, "radiusM": 0.14, "reachM": 4.8},
+      {"id": "lamp-02-4", "x": 4.82, "y": -7.55, "colour": [0.06, 0.72, 1], "strength": 1.6, "radiusM": 0.08, "reachM": 4.8},
+      {"id": "lamp-03-1", "x": 7.5, "y": -0.99, "colour": [0.06, 0.72, 1], "strength": 2.6, "radiusM": 0.09, "reachM": 4.8},
+      {"id": "lamp-03-2", "x": 8.25, "y": -3.11, "colour": [0.27, 1, 0.65], "strength": 1.35, "radiusM": 0.12, "reachM": 4.8},
+      {"id": "lamp-03-3", "x": 7.05, "y": -5.15, "colour": [1, 0.12, 0.19], "strength": 2.1, "radiusM": 0.14, "reachM": 4.8},
+      {"id": "lamp-03-4", "x": 7.82, "y": -7.29, "colour": [0.06, 0.72, 1], "strength": 1.6, "radiusM": 0.08, "reachM": 4.8},
+      {"id": "lamp-04-1", "x": 10.5, "y": -1.51, "colour": [1, 0.65, 0.16], "strength": 2.6, "radiusM": 0.09, "reachM": 4.8},
+      {"id": "lamp-04-2", "x": 11.25, "y": -2.85, "colour": [0.54, 0.18, 1], "strength": 1.35, "radiusM": 0.12, "reachM": 4.8},
+      {"id": "lamp-04-3", "x": 10.05, "y": -4.89, "colour": [1, 0.32, 0.08], "strength": 2.1, "radiusM": 0.14, "reachM": 4.8},
+      {"id": "lamp-04-4", "x": 10.82, "y": -7.81, "colour": [1, 0.65, 0.16], "strength": 1.6, "radiusM": 0.08, "reachM": 4.8},
+      {"id": "lamp-05-1", "x": 13.5, "y": -1.25, "colour": [1, 0.65, 0.16], "strength": 2.6, "radiusM": 0.09, "reachM": 4.8},
+      {"id": "lamp-05-2", "x": 14.25, "y": -2.59, "colour": [0.54, 0.18, 1], "strength": 1.35, "radiusM": 0.12, "reachM": 4.8},
+      {"id": "lamp-05-3", "x": 13.05, "y": -5.41, "colour": [1, 0.32, 0.08], "strength": 2.1, "radiusM": 0.14, "reachM": 4.8},
+      {"id": "lamp-05-4", "x": 13.82, "y": -7.55, "colour": [1, 0.65, 0.16], "strength": 1.6, "radiusM": 0.08, "reachM": 4.8},
+      {"id": "lamp-06-1", "x": 16.5, "y": -0.99, "colour": [0.27, 1, 0.65], "strength": 2.6, "radiusM": 0.09, "reachM": 4.8},
+      {"id": "lamp-06-2", "x": 17.25, "y": -3.11, "colour": [1, 0.12, 0.19], "strength": 1.35, "radiusM": 0.12, "reachM": 4.8},
+      {"id": "lamp-06-3", "x": 16.05, "y": -5.15, "colour": [0.06, 0.72, 1], "strength": 2.1, "radiusM": 0.14, "reachM": 4.8},
+      {"id": "lamp-06-4", "x": 16.82, "y": -7.29, "colour": [0.27, 1, 0.65], "strength": 1.6, "radiusM": 0.08, "reachM": 4.8},
+      {"id": "lamp-07-1", "x": 19.5, "y": -2.06, "colour": [0.27, 1, 0.65], "strength": 0.25, "radiusM": 0.09, "reachM": 4.8},
+      {"id": "lamp-07-2", "x": 20.25, "y": -3.4000000000000004, "colour": [1, 0.12, 0.19], "strength": 0.25, "radiusM": 0.12, "reachM": 4.8},
+      {"id": "lamp-07-3", "x": 19.05, "y": -4.89, "colour": [0.06, 0.72, 1], "strength": 2.1, "radiusM": 0.14, "reachM": 4.8},
+      {"id": "lamp-07-4", "x": 19.82, "y": -7.81, "colour": [0.27, 1, 0.65], "strength": 1.6, "radiusM": 0.08, "reachM": 4.8},
+      {"id": "lamp-08-1", "x": 22.5, "y": -1.8, "colour": [0.54, 0.18, 1], "strength": 0.25, "radiusM": 0.09, "reachM": 4.8},
+      {"id": "lamp-08-2", "x": 23.25, "y": -3.1399999999999997, "colour": [1, 0.32, 0.08], "strength": 0.25, "radiusM": 0.12, "reachM": 4.8},
+      {"id": "lamp-08-3", "x": 22.05, "y": -5.41, "colour": [1, 0.65, 0.16], "strength": 2.1, "radiusM": 0.14, "reachM": 4.8},
+      {"id": "lamp-08-4", "x": 22.82, "y": -7.55, "colour": [0.54, 0.18, 1], "strength": 1.6, "radiusM": 0.08, "reachM": 4.8},
+      {"id": "lamp-09-1", "x": 24.5, "y": -1.05, "colour": [1, 0.72, 0.36], "strength": 7.5, "radiusM": 0.08, "reachM": 6.5},
+      {"id": "lamp-09-2", "x": 26.25, "y": -3.66, "colour": [1, 0.32, 0.08], "strength": 0.25, "radiusM": 0.12, "reachM": 4.8},
+      {"id": "lamp-09-3", "x": 25.05, "y": -5.15, "colour": [1, 0.65, 0.16], "strength": 2.1, "radiusM": 0.14, "reachM": 4.8},
+      {"id": "lamp-09-4", "x": 25.82, "y": -7.29, "colour": [0.54, 0.18, 1], "strength": 1.6, "radiusM": 0.08, "reachM": 4.8},
+      {"id": "lamp-10-1", "x": 28.5, "y": -2.06, "colour": [1, 0.12, 0.19], "strength": 0.25, "radiusM": 0.09, "reachM": 4.8},
+      {"id": "lamp-10-2", "x": 29.25, "y": -3.4000000000000004, "colour": [0.06, 0.72, 1], "strength": 0.25, "radiusM": 0.12, "reachM": 4.8},
+      {"id": "lamp-10-3", "x": 28.05, "y": -4.89, "colour": [0.27, 1, 0.65], "strength": 2.1, "radiusM": 0.14, "reachM": 4.8},
+      {"id": "lamp-10-4", "x": 28.82, "y": -7.81, "colour": [1, 0.12, 0.19], "strength": 1.6, "radiusM": 0.08, "reachM": 4.8},
+      {"id": "lamp-11-1", "x": 31.5, "y": -1.25, "colour": [1, 0.12, 0.19], "strength": 2.6, "radiusM": 0.09, "reachM": 4.8},
+      {"id": "lamp-11-2", "x": 32.25, "y": -2.59, "colour": [0.06, 0.72, 1], "strength": 1.35, "radiusM": 0.12, "reachM": 4.8},
+      {"id": "lamp-11-3", "x": 31.05, "y": -5.41, "colour": [0.27, 1, 0.65], "strength": 2.1, "radiusM": 0.14, "reachM": 4.8},
+      {"id": "lamp-11-4", "x": 31.82, "y": -7.55, "colour": [1, 0.12, 0.19], "strength": 1.6, "radiusM": 0.08, "reachM": 4.8},
+      {"id": "lamp-12-1", "x": 34.5, "y": -0.99, "colour": [1, 0.32, 0.08], "strength": 2.6, "radiusM": 0.09, "reachM": 4.8},
+      {"id": "lamp-12-2", "x": 35.25, "y": -3.11, "colour": [1, 0.65, 0.16], "strength": 1.35, "radiusM": 0.12, "reachM": 4.8},
+      {"id": "lamp-12-3", "x": 34.05, "y": -5.15, "colour": [0.54, 0.18, 1], "strength": 2.1, "radiusM": 0.14, "reachM": 4.8},
+      {"id": "lamp-12-4", "x": 34.82, "y": -7.29, "colour": [1, 0.32, 0.08], "strength": 1.6, "radiusM": 0.08, "reachM": 4.8},
+      {"id": "lamp-13-1", "x": 37.5, "y": -1.51, "colour": [1, 0.32, 0.08], "strength": 2.6, "radiusM": 0.09, "reachM": 4.8},
+      {"id": "lamp-13-2", "x": 38.25, "y": -2.85, "colour": [1, 0.65, 0.16], "strength": 1.35, "radiusM": 0.12, "reachM": 4.8},
+      {"id": "lamp-13-3", "x": 37.05, "y": -4.89, "colour": [0.54, 0.18, 1], "strength": 2.1, "radiusM": 0.14, "reachM": 4.8},
+      {"id": "lamp-13-4", "x": 37.82, "y": -7.81, "colour": [1, 0.32, 0.08], "strength": 1.6, "radiusM": 0.08, "reachM": 4.8},
+      {"id": "lamp-14-1", "x": 40.5, "y": -1.25, "colour": [0.06, 0.72, 1], "strength": 2.6, "radiusM": 0.09, "reachM": 4.8},
+      {"id": "lamp-14-2", "x": 41.25, "y": -2.59, "colour": [0.27, 1, 0.65], "strength": 1.35, "radiusM": 0.12, "reachM": 4.8},
+      {"id": "lamp-14-3", "x": 40.05, "y": -5.41, "colour": [1, 0.12, 0.19], "strength": 2.1, "radiusM": 0.14, "reachM": 4.8},
+      {"id": "lamp-14-4", "x": 40.82, "y": -7.55, "colour": [0.06, 0.72, 1], "strength": 1.6, "radiusM": 0.08, "reachM": 4.8},
+      {"id": "lamp-15-1", "x": 43.5, "y": -0.99, "colour": [0.06, 0.72, 1], "strength": 2.6, "radiusM": 0.09, "reachM": 4.8},
+      {"id": "lamp-15-2", "x": 44.25, "y": -3.11, "colour": [0.27, 1, 0.65], "strength": 1.35, "radiusM": 0.12, "reachM": 4.8},
+      {"id": "lamp-15-3", "x": 43.05, "y": -5.15, "colour": [1, 0.12, 0.19], "strength": 2.1, "radiusM": 0.14, "reachM": 4.8},
+      {"id": "lamp-15-4", "x": 43.82, "y": -7.29, "colour": [0.06, 0.72, 1], "strength": 1.6, "radiusM": 0.08, "reachM": 4.8},
+      {"id": "lamp-16-1", "x": 46.5, "y": -1.51, "colour": [1, 0.65, 0.16], "strength": 2.6, "radiusM": 0.09, "reachM": 4.8},
+      {"id": "lamp-16-2", "x": 47.25, "y": -2.85, "colour": [0.54, 0.18, 1], "strength": 1.35, "radiusM": 0.12, "reachM": 4.8},
+      {"id": "lamp-16-3", "x": 46.05, "y": -4.89, "colour": [1, 0.32, 0.08], "strength": 2.1, "radiusM": 0.14, "reachM": 4.8},
+      {"id": "lamp-16-4", "x": 46.82, "y": -7.81, "colour": [1, 0.65, 0.16], "strength": 1.6, "radiusM": 0.08, "reachM": 4.8}
+    ]
+  }
+}

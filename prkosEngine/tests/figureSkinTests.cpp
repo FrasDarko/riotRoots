@@ -242,6 +242,13 @@ void crawlerJ(const std::filesystem::path& assets) {
     const auto info = character::readSkinInfo(assets / "characters/crawler/skins/crawler-j");
     const auto mesh = std::make_shared<const model::Model>(character::skinModel(info, {.crawler = &rig}));
     const character::CrawlerSkin skin(mesh, rig);
+    const auto owners = skin.shadowJoints();
+    for (std::size_t j = 0; j < mesh->joints.size(); ++j) {
+        const auto& name = mesh->joints[j].name;
+        const bool major = name == "body" || name.starts_with("hip_") || name.starts_with("femur_") ||
+                           name.starts_with("tibia_") || name.starts_with("foot_");
+        require(owners.at(j) == (major ? int(j) : -1), "unexpected shadow joint for " + name);
+    }
     require(info.pulseEmission, "the glass follows the core pulse");
     require(mesh->images.size() == 3, "the skin embeds its colour, normal and packed surface maps");
     for (const auto& image : mesh->images) {

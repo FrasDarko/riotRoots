@@ -25,9 +25,9 @@
 /// layers (modes 1 and 2, or mode 3 together), and sharp elements go onto the output. GPU particles are not
 /// drawn yet: their colours and sizes over life would need the curves on the GPU (README.md, "Not yet").
 ///
-/// The transfer's records are one storage buffer for the up levels (16 bytes a record: L and R as half
-/// floats, T as a float) and two for the down pass (28 bytes: incoming light from each side and the
-/// measure, as floats), sized by `transferMemory`. The two orientations run one after the other and share
+/// The transfer uses one storage buffer for the up levels and two for the down pass. Each 16-byte
+/// record holds two RGB values as half floats and transmittance or measure as a float. The budget and
+/// GPU use the same `transferBuffers` layout. The two orientations run one after the other and share
 /// all three. Buffers whose lifetimes within the frame do not overlap share memory (`aliasOf`).
 ///
 /// GPU particles carry only visual consequences (AETHER_03): `gpuEligible` says which emitters may be
@@ -128,7 +128,9 @@ inline constexpr int maxGpuEmitters = 1024;
 /// @brief The passes and resources of a frame planned by `planTargets`.
 /// @param gpuParticles Capacity of the GPU particle buffer; 0: all particles stay on the CPU.
 /// Local lighting traces a small number of disc lights directly, with no hierarchy buffers.
-GpuPlan planGpu(const TargetPlan& plan, int gpuParticles, ShadowMethod method = ShadowMethod::Rhrc);
+/// @param directOverlay Draw into a borrowed HDR colour target without producing bloom.
+GpuPlan planGpu(const TargetPlan& plan, int gpuParticles, ShadowMethod method = ShadowMethod::Rhrc,
+                bool directOverlay = false);
 
 /// @brief Whether an emitter's particles have only visual consequences and may be simulated on the GPU:
 /// drawn as sprites, no events or lights depend on them, no sticking, world space.

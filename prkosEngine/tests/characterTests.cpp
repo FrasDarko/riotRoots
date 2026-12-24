@@ -140,6 +140,32 @@ int main(int argc, char** argv) try {
                 require(j >= 0, info.id + ": no joint for " + name);
                 return j;
             };
+            const auto owners = skin.shadowJoints();
+            const auto owner = [&](const std::string& name) {
+                return owners.at(std::size_t(jointNamed(name)));
+            };
+            require(owners.size() == model->joints.size() && owner("head") == jointNamed("head") &&
+                        owner("neck") == jointNamed("head") && owner("pelvis") == jointNamed("pelvis"),
+                    info.id + ": the head and pelvis need independent shadow capsules");
+            for (const auto bone : {"spine1", "spine2", "spine3", "clavicle_L", "clavicle_R"}) {
+                require(owner(bone) == jointNamed("spine2"), info.id + ": disconnected chest shadow");
+            }
+            for (const std::string side : {"_L", "_R"}) {
+                for (const std::string bone : {"upperarm", "forearm", "hand", "thigh", "shank", "foot"}) {
+                    require(owner(bone + side) == jointNamed(bone + side),
+                            info.id + ": missing limb shadow " + bone + side);
+                }
+                require(owner("toes" + side) == jointNamed("foot" + side),
+                        info.id + ": toes need to follow the foot shadow");
+                if (skin.hasFingers()) {
+                    for (const std::string finger : {"thumb", "index", "middle", "ring", "pinky"}) {
+                        for (int k = 1; k <= 3; ++k) {
+                            require(owner(finger + std::to_string(k) + side) == jointNamed("hand" + side),
+                                    info.id + ": fingers need to follow the hand shadow");
+                        }
+                    }
+                }
+            }
             // What the descriptor hides is not in the model.
             for (const model::Part& part : model->parts) {
                 for (const std::string& pattern : info.hide) {

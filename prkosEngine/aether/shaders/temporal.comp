@@ -1,0 +1,28 @@
+#version 450
+// The light lattice translates by whole cells. Alpha stores coverage, never brightness.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D current;
+layout(set = 0, binding = 1) uniform sampler2D coverage;
+layout(set = 0, binding = 2) uniform sampler2D history;
+layout(set = 1, binding = 0, rgba16f) uniform writeonly image2D result;
+layout(set = 2, binding = 0, std140) uniform Reprojection {
+    ivec4 shift; // xy in the old lattice, z enables history
+};
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(at, imageSize(result)))) return;
+    vec3 now = texelFetch(current, at, 0).rgb;
+    float mask = texelFetch(coverage, at, 0).r;
+    ivec2 from = at + shift.xy;
+    if (shift.z != 0 && all(greaterThanEqual(from, ivec2(0))) &&
+        all(lessThan(from, textureSize(history, 0)))) {
+        vec4 old = texelFetch(history, from, 0);
+        // Reject moving silhouettes, strong changes and coloured light switches.
+        if (abs(mask - old.a) < .02) {
+            vec3 change = abs(now - old.rgb) / max(max(now, old.rgb), vec3(.01));
+            float delta = max(change.r, max(change.g, change.b));
+            now = mix(now, old.rgb, .32 * (1. - smoothstep(.08, .32, delta)));
+        }
+    }
+    imageStore(result, at, vec4(now, mask));
+}

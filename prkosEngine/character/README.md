@@ -14,6 +14,12 @@ skins on disk. Changing how a character looks is choosing another folder: no ski
 
 Depends on: `math`, `model`, `rig`, `biped`, `crawler`, `figures` (JSON privately). Target: `prkos::character`.
 
+At upload, `skin.shadowJoints()` groups the spine and shoulders into one chest, the neck with the
+head, each hand with its fingers and each foot with its toes. The pelvis, head and main limb
+segments move independently. The Crawler uses its body, hips, femurs, tibias and feet. The surface
+shadows and Aether's optical masks share these capsules. The full joint palette still animates the
+visible model.
+
 ## Example
 
 ```cpp

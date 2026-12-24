@@ -119,15 +119,21 @@ the one the painter would cast with (`prkos::terrain::paint::shadowRay`). The te
 shadows cost and checks that they fall where the painter's do, that buildings and the rock shadow each
 other, and that those kept are the ones cast anew after a building came, changed or went.
 
-Lamps (`Appearance::lamps`, at most `maxLamps` a frame: the first that are on and reach the view) are
+Lamps (`Appearance::lamps`) that reach the view are
 point lights hanging where they are drawn in the plane characters move in, as if one of them carried
 it. They light the rock, the buildings and the models as the sun does (`shaders/lamp.glsl`):
 their light adds to the shading value with the level's diffuse share, by the inverse square of the
 distance and fading out at their reach, so the rock answers it along the material's ramp and turns the
-light's colour towards its own, and a building's material answers it as it answers the sun. They cast their
-shadows on the same lattice: `lampMarch.frag` sends a ray from each texel within a lamp's reach to the
+light's colour towards its own, and a building's material answers it as it answers the sun. All contribute even in crowded views.
+The four highest priorities (power, projected distance and overlap) receive detailed surface
+shadows. Near a tie with the next lamp the shadow fades continuously. The other lamps use lists
+per 128 × 128 pixel tile and the same distance, material and normal response. Only the four
+shadow channels need the lattice. `lampMarch.frag` sends a ray from each texel within a lamp's reach to the
 lamp (its depth changing in a straight line on the way), with the sun's skipping and bias, a lamp to a
 channel, and `shadowSoften.frag` softens them. A shadow takes as much of a lamp's light as of the sun's.
+The march, both blur passes and the models' cast shadows share the projected bounds of the lamps'
+reach. These include the vertical stretch of the oblique view and room for blur and interpolation.
+Overlapping areas are drawn once. When several areas cover most of the view, one draw covers it all.
 A lamp a model carries (`Lamp::carrier`) casts no shadow of that model: the hand that holds it does not
 darken its light. Four lamps add about 0.25 ms to a 1920 x 1080 view on the development machine's
 integrated GPU, and about 20 ms to the game's 1280 x 720 on a GeForce GT 710 (`docs/PERFORMANCE.md`); the
@@ -275,10 +281,11 @@ are sorted (opaque parts first, blended ones after).
 
 Their shadows are an approximation, found where they fall instead of drawn into the lattice: a figure is
 thin and moves by less than a texel from frame to frame, and the shadow of every polygon it has, cast on
-the lattice, flickered at its fingers, hair and edges. `ModelPass::upload` fits a capsule round the
-vertices each joint moves most (along the direction they spread most in, as thick as their root mean
-square distance from it), keeps the 32 largest and drops those thinner than a sixth of the thickest (a
-figure's fingers): the batter has 25, her bat one. Each frame `ModelPass::capsules` moves them by their
+the lattice, flickered at its fingers, hair and edges. `ModelPass::upload` groups vertices by their
+strongest joint. A skin can map these joints to larger parts with `uploadModel(model, shadowJoints)`.
+A value of -1 leaves a detail out of the fit. Each group gets a capsule along the direction its vertices
+spread most in, as thick as their root mean square distance from it. The renderer keeps the 32 largest
+and drops those thinner than a sixth of the thickest. Each frame `ModelPass::capsules` moves them by their
 joints' matrices, for at most 16 models and 96 capsules (`shaders/capsules.glsl`, a uniform block under
 SDL's 4 KiB). A capsule's shadow is found analytically for any point and any light: where the ray towards
 the light passes nearest to the capsule's segment, it takes all of the light within the capsule and less

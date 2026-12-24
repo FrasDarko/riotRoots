@@ -32,6 +32,20 @@ float lerpFloat(float a, float b, double t) {
 math::Vec2 lerpVec(math::Vec2 a, math::Vec2 b, double t) {
     return a + (b - a) * t;
 }
+
+/// Advancing one column adds the same phase to a wave anywhere on the grid.
+struct WavePhase {
+    double cosine = 1, sine = 0;
+
+    void set(double angle) {
+        cosine = std::cos(angle);
+        sine = std::sin(angle);
+    }
+
+    void advance(WavePhase step) {
+        *this = {cosine * step.cosine - sine * step.sine, sine * step.cosine + cosine * step.sine};
+    }
+};
 } // namespace
 
 Medium::Medium(const MediumSettings& settings) : config(settings), cachedWaves(swirlWaves()) {}
@@ -53,7 +67,7 @@ void Medium::clear() {
 std::size_t Medium::bytes() const {
     return (dynamic.cells.size() + dynamicNext.cells.size() + wallFine.cells.size()) * sizeof(float) +
            (push.cells.size() + pushNext.cells.size() + flow.cells.size()) * sizeof(math::Vec2) +
-           wall.cells.size() * sizeof(float);
+           wall.cells.size() * sizeof(float) + smokeRows.size() * sizeof(SmokeRange);
 }
 
 void Medium::shift(Grid<float>& field, Grid<float>& spare, CellShift by) {
@@ -211,7 +225,8 @@ float Medium::densityAt(WorldPoint p) const {
 }
 
 void Medium::step(double dt, double time, std::span<const MediumPush> pushes,
-                  std::span<const DensitySplat> sources, const CoverageMask& walls) {
+                  std::span<const DensitySplat> sources, const CoverageMask& walls, bool readVelocity,
+                  bool adaptiveSmoke) {
     if (!placed || dt <= 0) {
         return;
     }
@@ -273,13 +288,47 @@ void Medium::step(double dt, double time, std::span<const MediumPush> pushes,
         }
     }
 
+    const bool density = smoke || !sources.empty() || std::ranges::any_of(pushes, [](const MediumPush& p) {
+                             return p.kind == MediumKind::Puff || p.kind == MediumKind::Source;
+                         });
+    if (!readVelocity && !density) {
+        return;
+    }
+
     // 2. The velocity of this step: wind and swirl, pushes, and walls.
+    // Midpoints outside the velocity grid use freeVelocity. Bound each component there too.
+    double speed = std::max(std::abs(config.wind.x), std::abs(config.wind.y));
+    for (const auto& w : cachedWaves) {
+        speed += std::abs(w.amplitude) * std::max(std::abs(w.kx), std::abs(w.ky));
+    }
+    const bool swirl = config.swirl > 0 && config.swirlSizeM > 0;
+    std::array<WavePhase, 4> increment{}, phase{};
+    if (swirl) {
+        for (std::size_t k = 0; k < cachedWaves.size(); ++k) {
+            increment[k].set(cachedWaves[k].kx * vmap.cellWidth());
+        }
+    }
     for (int j = 0; j < vmap.size.height; j++) {
+        // Restart from the world-space phase on every row to bound accumulated error.
+        if (swirl) {
+            const WorldPoint start = vmap.cellCentre(0, j);
+            for (std::size_t k = 0; k < cachedWaves.size(); ++k) {
+                const auto& w = cachedWaves[k];
+                phase[k].set(w.kx * start.x + w.ky * start.y + w.omega * time + w.phase);
+            }
+        }
         for (int i = 0; i < vmap.size.width; i++) {
-            const WorldPoint c = vmap.cellCentre(i, j);
-            wall.at(i, j) = walls.sample(c);
-            const WorldPoint free = freeVelocity(c, time);
-            flow.at(i, j) = math::Vec2{free.x, free.y} + push.at(i, j);
+            wall.at(i, j) = walls.sample(vmap.cellCentre(i, j));
+            math::Vec2 v{config.wind.x, config.wind.y};
+            if (swirl) {
+                for (std::size_t k = 0; k < cachedWaves.size(); ++k) {
+                    const auto& w = cachedWaves[k];
+                    v.x += w.amplitude * w.ky * phase[k].cosine;
+                    v.y -= w.amplitude * w.kx * phase[k].cosine;
+                    phase[k].advance(increment[k]);
+                }
+            }
+            flow.at(i, j) = v + push.at(i, j);
         }
     }
     for (int j = 0; j < vmap.size.height; j++) {
@@ -300,38 +349,92 @@ void Medium::step(double dt, double time, std::span<const MediumPush> pushes,
                     v = v - n * into;
                 }
             }
+            speed = std::max(speed, std::max(std::abs(v.x), std::abs(v.y)));
         }
     }
 
     // Particles can still follow the velocity above when the only fog is the analytic atmosphere.
-    if (!smoke && sources.empty() && std::none_of(pushes.begin(), pushes.end(), [](const MediumPush& p) {
-            return p.kind == MediumKind::Puff || p.kind == MediumKind::Source;
-        })) {
+    if (!density) {
         return;
     }
-    // 3. Carry the density backwards along the flow (midpoint), never through a wall.
-    for (int j = 0; j < dmap.size.height; j++) {
-        for (int i = 0; i < dmap.size.width; i++) {
-            wallFine.at(i, j) = walls.sample(dmap.cellCentre(i, j));
-        }
-    }
+
+    // 3. Only a point within one step of nonzero density can receive smoke. Find the bounds
+    // after any shift or resampling. Leave a cell for the bilinear filter at the trace end.
+    const auto [width, height] = dmap.size;
     const double cell = dmap.cellWidth();
+    if (smoke) {
+        const int reach = int(std::min(std::ceil(speed * dt / cell), double(std::max(width, height)))) + 1;
+        smokeRows.assign(std::size_t(height), {width, 0});
+        for (int j = 0; j < height; ++j) {
+            int left = 0, right = width;
+            while (left < width && dynamic.at(left, j) <= 0) {
+                ++left;
+            }
+            if (left == width) {
+                continue;
+            }
+            while (right > left + 1 && dynamic.at(right - 1, j) <= 0) {
+                --right;
+            }
+            // Each source row can feed its neighbours, including across empty rows.
+            left = std::max(0, left - reach);
+            right = std::min(width, right + reach);
+            for (int y = std::max(0, j - reach); y < std::min(height, j + reach + 1); ++y) {
+                auto& range = smokeRows[std::size_t(y)];
+                range.left = std::min(range.left, left);
+                range.right = std::max(range.right, right);
+            }
+        }
+        dynamicNext.fill(0);
+    }
+    // Sample collision only where smoke travels or a source adds density. A trace can reach
+    // outside the destination bounds, so cache by the cell it actually visits.
+    wallFine.fill(-1.f);
+    const auto solid = [&](int x, int y) {
+        auto& coverage = wallFine.at(x, y);
+        if (coverage < 0) {
+            coverage = walls.sample(dmap.cellCentre(x, y));
+        }
+        return coverage >= .5f;
+    };
     const auto blocked = [&](WorldPoint p) {
         const WorldPoint c = dmap.toCells(p);
         const int x = int(std::floor(c.x)), y = int(std::floor(c.y));
-        return wallFine.inside(x, y) && wallFine.at(x, y) >= .5f;
+        return wallFine.inside(x, y) && solid(x, y);
     };
     const float fade = float(std::exp(-config.decay * dt));
-    for (int j = 0; smoke && j < dmap.size.height; j++) {
-        for (int i = 0; i < dmap.size.width; i++) {
-            if (wallFine.at(i, j) >= .5f) {
-                dynamicNext.at(i, j) = 0;
+    for (int j = 0; smoke && j < height; j++) {
+        const auto [left, right] = smokeRows[std::size_t(j)];
+        if (left >= right)
+            continue;
+        // Protect the central six metres and active plumes. Compute their span once per row.
+        double fineLeft = 0, fineRight = width;
+        if (adaptiveSmoke) {
+            fineLeft = width * .5 - 3 / dmap.cellWidth();
+            fineRight = width - fineLeft;
+            const auto preserve = [&](WorldPoint centre, double radius) {
+                if (std::abs(centre.y - dmap.cellCentre(0, j).y) > radius)
+                    return;
+                const double x = dmap.toCells(centre).x;
+                fineLeft = std::min(fineLeft, x - radius / dmap.cellWidth());
+                fineRight = std::max(fineRight, x + radius / dmap.cellWidth());
+            };
+            for (const auto& pushEvent : pushes)
+                preserve(pushEvent.centre,
+                         1 + std::max(pushEvent.radius, pushEvent.ringRadius + pushEvent.width));
+            for (const auto& source : sources)
+                preserve(source.centre, source.radius + 1);
+        }
+        for (int i = left; i < right; i++) {
+            if (solid(i, j)) {
                 continue;
             }
             const WorldPoint p = dmap.cellCentre(i, j);
             const WorldPoint v1 = sampleFlow(p);
             const WorldPoint mid{p.x - v1.x * dt / 2, p.y - v1.y * dt / 2};
-            const WorldPoint v2 = sampleFlow(mid);
+            // Only drop the midpoint sample in thin smoke. Keep every wall substep.
+            const bool far = i + .5 < fineLeft || i + .5 > fineRight;
+            const WorldPoint v2 = far && dynamic.at(i, j) < .15f ? v1 : sampleFlow(mid);
             const double dx = v2.x * dt, dy = v2.y * dt;
             // Substeps of at most half a cell, so that a wall one cell thick is always seen.
             const int steps = std::max(1, int(std::ceil(std::sqrt(dx * dx + dy * dy) / (.5 * cell))));
@@ -394,7 +497,7 @@ void Medium::step(double dt, double time, std::span<const MediumPush> pushes,
             for (int i = start; i < end; i++) {
                 const double d = row[std::size_t(i - start)];
                 const float value =
-                    wallFine.at(i, j) >= .5f ? 0.f : float(clampFinite(d, 0., config.maxDensity));
+                    d > 0 && !solid(i, j) ? float(clampFinite(d, 0., config.maxDensity)) : 0.f;
                 dynamic.at(i, j) = value;
                 smoke = smoke || value > 0;
             }

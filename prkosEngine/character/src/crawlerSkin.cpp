@@ -39,6 +39,18 @@ Affine about(Vec3 pivot, const Affine& turn) {
 }
 } // namespace
 
+std::vector<int> CrawlerSkin::shadowJoints() const {
+    std::vector<int> owners(links_.size(), -1);
+    for (std::size_t j = 0; j < links_.size(); ++j) {
+        const auto role = links_[j].role;
+        if (role == Role::Body || role == Role::Hip || role == Role::Femur || role == Role::Tibia ||
+            role == Role::Foot) {
+            owners[j] = int(j);
+        }
+    }
+    return owners;
+}
+
 CrawlerSkin::CrawlerSkin(std::shared_ptr<const model::Model> model, const crawler::Rig& rig,
                          const figures::CrawlerLook& look)
     : model_(std::move(model)), rig_(rig), glow_(look.glow) {

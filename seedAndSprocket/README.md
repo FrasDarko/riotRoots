@@ -54,11 +54,14 @@ corner with the frame rate what is lowered. `--without quality` fixes it.
 | B | the Crawler throws a seed to the batter |
 | C | the batter's aerial; Shift walks |
 | left click | put the one you drive there: in the air it falls, in rock or too close to it it goes to the nearest place with room. It starts there from now on, and a free camera follows it again |
+| right click | trigger an Aether explosion at the cursor in `--lantern-hall` or `--demo` |
 | R | respawn the one you drive, at its start or where you last clicked |
 | Tab | drive the other of the batter and the Crawler |
 | V | free camera (arrows or WASD fly it, the characters stand); V again: it goes back and follows |
 | F | frame the whole level (free camera) |
 | mouse wheel, Q / E | zoom |
+| − / + or F1 / F2 | reduce or increase fog density by 0.02, from 0 to 3. The grass lab keeps F1 and F2 |
+| Home | reset fog to the level or the launch value of `--fog` |
 | F3 | hide or show the frame rate (top left: frames a second, the time a frame takes, rock tiles in view that are late) |
 | Esc | quit |
 
@@ -75,10 +78,53 @@ swings, North is the aerial, the left shoulder walks, the right shoulder throws,
 switches. With one batter it joins the keyboard's player; with `--batters 2` (or `--crawlers 2`) the first
 gamepad plays the second one.
 
+## Lantern Hall
+
+Run from the repository root. Start in the middle with both characters and 64 hanging lamps.
+
+```sh
+build/release/bin/seed-and-sprocket --lantern-hall
+```
+
+Use **F** to frame the level, **V** to return to the character, the wheel to zoom and **Tab** to
+switch character. **F5** isolates the strongest lamp, between the two characters. **F4** switches
+only their shadows in fog. Compare the space to the left of the batter and to the right of the
+Crawler. Use `--focus 24.5 -1.15 9 --solo-lamp` for this view and add `--no-fog-actors` to see
+the same view without the two optical occluders. **F6** toggles occluders in the fog while retaining surface shadows. **F7**
+cycles through 64, 32, 16 and 8 hanging lamps across the hall. Only solo mode hides the carried lamp.
+**F3** toggles timings and the current lamp count. The grass lab retains its own function keys.
+Press **B** for a pitch, then swing with **J**. Add `--demo` for the scripted pitch and run.
+For a fixed overview add `--focus 24 -4 48`. With an ATLAS build, `--atlas stress` adds bursts.
+
+Right-click repeatedly to overlap flashes, sparks, debris and smoke. Aim at the floor or
+the underside of a platform to watch the bounce. If the click is just inside a surface,
+the game searches up to half a metre along the axes for open space. Deeper clicks are ignored.
+Manual explosions are visual effects only. They leave the character controls and game physics alone.
+
+Use `--explode X Y` once per starting explosion, in level metres. This works with other levels too.
+To see only the explosions' light sources in the hall, run
+
+```sh
+build/release/bin/seed-and-sprocket --lantern-hall --no-lamps --focus 24 -1.6 10 --explode 21.8 -.9 --explode 26.2 -.9
+```
+
+For repeatable comparisons use `--without quality`. Compare `--shadow-detail half` with
+`--focus-shadows`, which keeps full lamp shadow sampling near the controlled character and across
+depth edges, then blends to one sample per 2×2 block between 2.2 and 2.75 m. Run with
+`--no-fog-shadows` for the F6 comparison from launch. `--adaptive-smoke` reduces flow sampling
+for faint distant smoke, preserving the central six metres and active plumes.
+
 ## Aether in play
 
-The game loads the staged effect library with each world. Strikes produce sparks and seed bursts
-use `furnace-burst`. Gameplay owns the events and time. Pausing the session freezes its effects.
+World particles use the same 2 cm collision grid as the characters, including walls, floors,
+ceilings and openings. Sparks and debris bounce. Embers and smoke particles expire on contact.
+Smoke transport uses its own obstacle mask. Changing zoom, fog density or fog shadows leaves
+particle collisions active. For scripted tests, `--frames` with `--explode` reports total contacts,
+remaining particles and live effect instances when the run ends.
+
+The game loads the effect library and decodes the hit and burst sprite sheets while preparing
+each world. Strikes produce sparks and seed bursts use `furnace-burst`. Gameplay owns the events
+and time. Pausing the session freezes its effects.
 The [optional ATLAS panels](../atlas/README.md) keep their own preview instances and budgets.
 
 ```sh
@@ -92,13 +138,29 @@ More lights, line sources and luminous particles use R-HRC. The selection applie
 `--fog-edges adaptive` (default) keeps detailed terrain and building cover near the edges.
 Use `native` for a dense comparison, `sdf` for a quarter-resolution distance field or `low`
 for clipping on the optical grid. This setting leaves the lighting and simulation grids alone.
-Materials use the painter's own shadows and up to four lamps, including tagged effect lights.
+All lamps in range light surfaces, including tagged effect lights. Four receive detailed surface
+shadows and the rest use tiled lighting. Aether takes every lamp in the simulation window,
+regardless of player position, surface reach or surface shadow assignment. Each lamp contributes
+at full strength on screen and fades in the outer half of the off-screen margin. The fog controls
+preserve the authored vertical profile. The HUD shows the density at the level's reference height.
 `--no-aether` disables level fog and gameplay effects. `--no-lamps` removes scene lanterns.
 
 The optional [level record](../prkosEngine/level/README.md#atmosphere) sets colour, density, wind and
 lamps. Placed lamps replace automatic posts and the carried lantern remains. With no fog, smoke or
 effects the game skips optical rendering. SOKRAT can reduce resolution and transfer quality in
-interactive foggy levels. In ATLAS, **Quality** shows the method that actually ran.
+interactive foggy levels down to step 5 (96 cells on the long axis), keeping the lights on.
+In ATLAS, **Quality** shows the method that actually ran.
+
+At full quality the game draws the fog image at up to 768 pixels on its long side. It sizes smoke
+and flow from a separate 512-pixel reference before profile scaling. At 48 m of visible width the
+game caps the fog image at 512 pixels, the simulation reference at 384 pixels and the light grid
+at 128 cells per axis. These caps release below 40 m to avoid switching back and forth near the
+threshold. Lower quality limits still apply. The adaptive edge mask keeps the window's resolution.
+ATLAS can override the game defaults for comparisons.
+On a sustained slowdown the governor can lower surface shadows, then try cheaper smoke and
+decorative particles before reducing the light grid at step 3. The first smoke trial has its
+own cooldown. At light limits of 160 or below, R-HRC can reproject a previous sample for small
+changes. A camera cut, grid change or explosion resets that history.
 
 ## Layout
 

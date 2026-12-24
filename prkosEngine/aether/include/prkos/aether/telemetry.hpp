@@ -22,6 +22,7 @@ namespace prkos::aether {
 struct SimulationTelemetry {
     int instances = 0;
     int particles = 0;
+    int contacts = 0;              ///< New particle contacts with solid geometry this frame.
     std::array<int, 4> born{};     ///< Particles born this frame.
     std::array<int, 4> thinned{};  ///< Planned births a lower quality left out.
     std::array<int, 4> rejected{}; ///< Births refused because a capacity was full.

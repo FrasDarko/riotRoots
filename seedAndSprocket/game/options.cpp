@@ -36,7 +36,7 @@ std::string featureNames() {
 
 std::string usage() {
     return "usage: seed-and-sprocket [level.json] [--detail quarter|half|full] [--focus x y widthM] "
-           "[--meadow-lab | --grass-lab | --grass-100m] [--grass-mode MODE] [--frames N] "
+           "[--lantern-hall | --meadow-lab | --grass-lab | --grass-100m] [--grass-mode MODE] [--frames N] "
            "[--capture file.png] [--hidden] [--size W H] [--shadow-detail quarter|half|full] "
            "[--target-fps F] [--least-detail D] [--least-shadow-detail D] [--spawn x y] "
            "[--crawler-spawn x y] [--batters N] [--crawlers N] "
@@ -50,6 +50,8 @@ std::string usage() {
            "  --occlusion off|observe|on|adaptive [--occ-grid 96|128|160] [--occ-4m]  F10 disables at once\n"
            "  --probe CSV [--probe-images DIR] [--sweep]  bounded frame diagnostics\n"
            "  --grass-lab    Nursery / Grass Lab. --grass-100m loads its flat control. F1 shows controls.\n"
+           "  --lantern-hall Test 64 lamps and R-HRC at night. F4 actors, F5 solo, F6 fog shadows, F7 "
+           "lamps.\n"
            "  --meadow-lab   Play the 30 m Nursery meadow with four connected planting zones.\n"
            "  --grass-mode   off, base, one, two, wind, close, wire, mask, seams, joined, cut or fragments\n"
            "  --grass-test   normal, dense, stress, seam, edit or walk\n"
@@ -67,6 +69,11 @@ std::string usage() {
            "  --capture-at S  with --route and --capture: the frame after S seconds instead\n"
            "  --detail D    paint the rock at a quarter, half or the full (default) resolution of the\n"
            "                screen\n"
+           "  --no-fog-actors   ignore only character capsules in the fog (F4).\n"
+           "  --solo-lamp       isolate the strongest hanging light (F5).\n"
+           "  --no-fog-shadows  compare the same lighting without fog occluders.\n"
+           "  --focus-shadows  keep fine lamp shadows around the controlled character and depth edges.\n"
+           "  --adaptive-smoke  use cheaper transport for distant, faint smoke.\n"
            "  --shadow-detail D  cast the shadows at a quarter, half or the full (default) resolution of "
            "the screen\n"
            "  --target-fps F  the frame rate to hold (default 60) by drawing coarser when frames are late;\n"
@@ -87,9 +94,11 @@ std::string usage() {
            "  --day S       run a day in S seconds (default fixed summer dawn); 0 uses level light\n"
            "  --day-start F start at F of the day: 0 sunrise, .25 noon, .5 sunset, .75 midnight (default "
            ".01)\n"
-           "  --fog D       override level fog density, from 0 to 3\n"
+           "  --fog D       fog density 0 to 3. Adjust with -/+ or F1/F2 in play. Home resets it.\n"
            "  --fog-edges MODE   low, sdf, native or adaptive (default adaptive)\n"
            "  --aether-shadows METHOD   auto, rhrc or local (default auto)\n"
+           "  --explode X Y  trigger an explosion at level metres X Y on startup (repeatable).\n"
+           "                 Right-click in --demo or --lantern-hall for more explosions.\n"
            "  --no-aether   disable game atmosphere and gameplay effects\n"
            "  --no-lamps    no lanterns along the ground and none in the batter's hand\n"
            "  --hidden      do not show the window\n"
@@ -191,13 +200,15 @@ prkos::paint::Detail detailAfter(const char* option, int argc, char** argv, int&
 
 Options parseOptions(int argc, char** argv) {
     Options options;
-    bool explicitDay = false;
+    bool explicitDay = false, explicitMethod = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument = argv[i];
         if (argument == "--version") {
             options.version = true;
         } else if (argument == "--help" || argument == "-h") {
             options.help = true;
+        } else if (argument == "--lantern-hall") {
+            options.lanternHall = true;
         } else if (argument == "--meadow-lab") {
             options.meadowLab = true;
         } else if (argument == "--grass-lab" || argument == "--grass-100m") {
@@ -290,6 +301,16 @@ Options parseOptions(int argc, char** argv) {
             options.height = pixelsAfter("--size", argc, argv, i);
         } else if (argument == "--detail") {
             options.detail = detailAfter("--detail", argc, argv, i);
+        } else if (argument == "--no-fog-actors") {
+            options.fogActors = false;
+        } else if (argument == "--solo-lamp") {
+            options.soloLamp = true;
+        } else if (argument == "--no-fog-shadows") {
+            options.fogShadows = false;
+        } else if (argument == "--focus-shadows") {
+            options.focusShadows = true;
+        } else if (argument == "--adaptive-smoke") {
+            options.adaptiveSmoke = true;
         } else if (argument == "--shadow-detail") {
             options.shadowDetail = detailAfter("--shadow-detail", argc, argv, i);
         } else if (argument == "--least-detail") {
@@ -317,6 +338,9 @@ Options parseOptions(int argc, char** argv) {
             }
             options.focus = prkos::WorldPoint{values[0], values[1]};
             options.focusWidthM = values[2];
+        } else if (argument == "--explode") {
+            const double x = numberAfter("--explode", argc, argv, i);
+            options.explosions.push_back({x, numberAfter("--explode", argc, argv, i)});
         } else if (argument == "--spawn") {
             const double x = numberAfter("--spawn", argc, argv, i);
             options.spawn = prkos::WorldPoint{x, numberAfter("--spawn", argc, argv, i)};
@@ -379,6 +403,7 @@ Options parseOptions(int argc, char** argv) {
             if (choice == choices.end()) {
                 throw std::invalid_argument("--aether-shadows needs auto, rhrc or local");
             }
+            explicitMethod = true;
             options.shadowMethod = choice->method;
         } else if (argument == "--no-lamps") {
             options.lamps = false;
@@ -447,6 +472,21 @@ Options parseOptions(int argc, char** argv) {
         options.grassLab = true;
         options.fullGrass = options.level.filename() == "nursery_grass_lab_100m.json";
     }
+    if (options.lanternHall) {
+        if (options.grassLab || options.meadowLab || !options.level.empty()) {
+            throw std::invalid_argument("--lantern-hall already selects a level");
+        }
+        if (!explicitDay)
+            options.dayStart = .72;
+        if (!explicitMethod)
+            options.shadowMethod = prkos::aether::ShadowMethod::Rhrc;
+        if (!options.spawn) {
+            options.spawn = prkos::WorldPoint{23, -.25};
+            if (options.crawlers > 0 && !options.crawlerSpawn) {
+                options.crawlerSpawn = prkos::WorldPoint{26, -.25};
+            }
+        }
+    }
     if (options.meadowLab && (options.grassLab || !options.level.empty())) {
         throw std::invalid_argument("--meadow-lab already selects a level");
     }
@@ -500,6 +540,9 @@ Options parseOptions(int argc, char** argv) {
         if (options.crawlers > 0 && !options.crawlerSpawn) {
             options.crawlerSpawn = prkos::WorldPoint{4.5, -1};
         }
+    }
+    if (!options.aether && !options.explosions.empty()) {
+        throw std::invalid_argument("--explode needs Aether, remove --no-aether");
     }
     return options;
 }

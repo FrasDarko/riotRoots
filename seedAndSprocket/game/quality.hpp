@@ -4,7 +4,7 @@
 /// coarsest
 /// (`--least-detail`, `--least-shadow-detail`). Between them prkos::sokrat::QualityGovernor chooses by how
 /// long the frames take, one step at a time, and every change is written to the log with its reason and what
-/// came of it. A level with fog can also reduce Aether through its six steps. By default surface
+/// came of it. In fog, automatic quality stops at the coarsest step with light transfer. By default surface
 /// shadows may go down to half. The rock stays at its selected detail
 /// unless the player allows it. The quality is fixed with `--without quality` and, so that pictures and
 /// measurements stay the same, in a run of `--frames` unless it names a `--target-fps`.

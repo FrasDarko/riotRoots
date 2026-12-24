@@ -5,6 +5,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
 ## Works
 
 - Seed & Sprocket runs Aether in both builds. Hits make sparks and bursts use the furnace effect.
+  Right-click in the lantern hall or scripted demo to trigger an explosion. Use `--explode X Y`
+  for repeatable placement. Particles collide with the same bitmap as the characters.
   Levels can supply fog, wind and lamps through `atmosphereV1`. The renderer combines the game and
   ATLAS preview with one GPU lighting pass over terrain, buildings, posed actors and vegetation.
   Automatic selection uses local rays for compatible lights and R-HRC for more complex emission.
@@ -202,8 +204,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
 
 - Vegetation is decorative. Crawler activation and persistent plant interactions are still missing.
 
-- Foundry has no inspector for atmosphere records yet. Game fog uses a projected play plane and
-  the surface renderer accepts four lamps. MichelsonMorley owns full HDR display and bloom.
+- Foundry has no inspector for atmosphere records yet. Game fog uses a projected play plane.
+  Four light sources get detailed surface shadows. All other lamps in range use tiled lighting.
+  MichelsonMorley owns full HDR display and bloom.
   GPU particles, per-pass GPU attribution and physical residency counters remain unavailable.
 - Gameplay beyond batting: no enemies, pickups, progression, sound or scores. Levels have no spawn
   points yet.

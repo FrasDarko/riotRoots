@@ -10,7 +10,7 @@ void requireGpu(bool ok, const char* operation) {
     }
 }
 Shader loadShader(SDL_GPUDevice* device, const std::filesystem::path& path, SDL_GPUShaderStage stage,
-                  unsigned samples, unsigned uniforms) {
+                  unsigned samples, unsigned uniforms, unsigned storageBuffers) {
     size_t size = 0;
     std::unique_ptr<void, decltype(&SDL_free)> bytes(SDL_LoadFile(path.string().c_str(), &size), SDL_free);
     requireGpu(bool(bytes), "Read shader");
@@ -21,6 +21,7 @@ Shader loadShader(SDL_GPUDevice* device, const std::filesystem::path& path, SDL_
     info.format = SDL_GPU_SHADERFORMAT_SPIRV;
     info.stage = stage;
     info.num_samplers = samples;
+    info.num_storage_buffers = storageBuffers;
     info.num_uniform_buffers = uniforms;
     Shader shader{SDL_CreateGPUShader(device, &info), {device}};
     requireGpu(bool(shader), "Create shader");

@@ -70,10 +70,28 @@ Obstacles come in three masks, because they mean three things: what blocks light
 and the medium cannot enter (`collision`), and what stands in front of the medium for the camera (`front`).
 Missing inputs are safe: no sources, no extra light; no obstacles, open space; no medium, no fog.
 
+For world particles, `FrameInputs::particleSolids` can supply a gameplay query in metres and the
+smallest wall thickness to sample. The sweep probes at half that spacing and also checks explicit
+colliding shapes. This keeps particle paths independent of camera zoom and optical resolution.
+Without a query it samples the collision mask, which the medium always uses. The emitter selects
+`bounce`, `die`, `stick` or `none`. `SimulationTelemetry::contacts` counts new contacts each frame.
+Give one-shot emitters a positive duration, including emitters with just a burst at time zero.
+A zero duration keeps an emitter alive indefinitely even after all its particles have died.
+
 ## Playback controls
 
 - `Budget::transferLimit` caps the extended light grid, including its margin and two slack cells.
-  The profile still controls density, velocity, particles and output. Zero leaves the profile unchanged.
+  When a capped axis exceeds a power of two by at most 1/16 of that power, the planner fits square
+  cells to the boundary if both axes retain at least 32 cells. The visible area and margin stay covered.
+  A zero cap keeps the profile's lattice.
+- `Budget::mediumOutput` sizes density and velocity independently of the film, sprites and light grid.
+  An empty size follows the output. `WorldQuality::simulationWidth` selects its long side in pixels
+  before profile scaling. The CPU medium uses half the field dimensions.
+- GPU R-HRC keeps the power-of-two hierarchy but skips blocks wholly outside the grid. An odd last
+  block has one black, opaque sibling in the up pass. The down pass only computes active blocks.
+  Both directions store two half-precision RGB triples and a full-precision scalar per 16-byte record.
+  The down pass scales incoming light by 64 to preserve faint contributions and resolve removes that
+  factor. All accumulation stays in full precision. `transferBuffers` sizes the three shared buffers.
 - `AetherGpuOptions::reuseLighting` keeps the light, coverage and instant density for matching inputs.
   A changed grid, light mask, source, optical parameter or splat triggers a new transfer. Dynamic smoke
   also requires a fresh solve. The film and the ordered layers are always drawn with the current front mask.
@@ -87,7 +105,11 @@ Missing inputs are safe: no sources, no extra light; no obstacles, open space; n
   source radius and the pixel footprint. The frame reports `pixelShadows` and skips the grid solve.
   Leave the span unset for any incomplete geometry or partially transmitting wall.
 - With no emission the GPU can draw ambient fog and the effect layers alone. The CPU medium keeps
-  updating velocity for particles even when its dynamic density is empty.
+  updating velocity for particles even when its dynamic density is empty. Games with no external
+  velocity readers can set `SystemSettings::idleFlow` to false. Pushes still decay at every step.
+  The swirl starts at the world phase of each row and advances by a fixed angle per column.
+  Smoke transport bounds each row separately, allowing for the maximum displacement from
+  neighbouring rows and a bilinear filter guard. New sources can inject density anywhere on the grid.
 
 ## Connecting it
 
@@ -98,8 +120,21 @@ The module is part of `prkos_engine` (`prkos::aether`, below `core`, `math` and 
 (`engine.render.aether-gpu`) holds every stage to the CPU reference. The game and MichelsonMorley
 run these passes. The game uses `render::Atmosphere` to share the optical scene with ATLAS. Only
 MichelsonMorley has a full HDR display and bloom. Pass timings include the wait for the GPU fence.
+During playback, Atmosphere draws directly into its RGBA16F overlay and skips bloom attachments
+and the final blit. Readback, diagnostic views and pass timings retain the full output plan.
+With lighting reuse enabled, unchanged masks stay on the GPU. Local edits upload only the changed
+rectangles in up to twelve horizontal strips. Resizing or changing at least half the grid by area
+uploads the full mask with its transparent border. `maskUploadBytes` counts these R8 transfers.
 
 `WorldMasks` caches the solid contours, building cuts, structures and daylight on the target grid.
+On whole-cell pans the daylight fields shift and only exposed strips need new samples. When the
+display mask clips the fog, `MaskSettings::deferFront` lets the renderer request the optical
+fallback with `frontCover()` only if needed. Moving foreground shapes still receive a complete mask.
+Density, light transport and particle collisions use the gameplay plane. All four fog edge modes
+extend visible fog from the rock walk lines to their front lips by `walkFrontM`, leaving cave
+ceilings in place. Building cuts and sections follow the same projection as the drawn front faces.
+Fog fades over about 12 cm on each side of the silhouette, with half the fog visible at the
+edge. The display mask limits this radius to 3–8 logical pixels. Low uses the optical grid.
 Moving segments can attenuate light without changing particle collisions or hiding fog. A projected
 sun or moon sweep supplies direct visibility independently of the method used for nearby lamps.
 `shadowMethods` lists the stable method keys. `selectShadows` chooses a supported method before
@@ -107,9 +142,11 @@ sun or moon sweep supplies direct visibility independently of the method used fo
 sources. New methods need a capability check, a plan and matching renderer passes.
 
 The painter can defer the camera-facing cut until after upsampling. `fogEdgeMap` snaps a padded
-region to the world lattice. `makeFogMask` rasterises spans at two samples per axis and stores
+region to the world lattice. During a pan the leading edges gain up to four frames of travel,
+capped at half a view per axis and the same 4096-cell limit. A camera cut resets this prediction.
+`makeFogMask` rasterises spans at two samples per axis and stores
 either dense R8 coverage, a quarter-scale signed distance field or a table of 16 by 16 tiles.
-Uniform tiles hold a constant. Detailed tiles include their neighbours' samples for filtering.
+Uniform tiles hold a constant. Detailed tiles include the fade and a one-cell guard for filtering.
 When the table and padded tiles would exceed the dense representation the mask switches to dense.
 The logical grid is capped at 4096 cells per axis including the scroll margin.
 

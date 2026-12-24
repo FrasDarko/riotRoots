@@ -64,6 +64,7 @@ struct SystemSettings {
     /// preview (MichelsonMorley) sets this to restart them with the new one instead.
     bool restartChangedLayouts = false;
     MediumSettings medium{};
+    bool idleFlow = true; ///< Keep velocity available to external readers even without particles or smoke.
 };
 
 /// @brief What a quality profile lets the simulation keep (see quality.hpp for the whole profile).
@@ -77,6 +78,7 @@ struct SimulationQuality {
     /// tests and particles that follow the flow, which a coarse velocity field serves well.
     GridSize mediumDensity{240, 135};
     GridSize mediumVelocity{120, 68};
+    bool adaptiveSmoke = false;
 };
 
 /// @brief One element to draw: a sprite, or one segment of a trail or a beam.

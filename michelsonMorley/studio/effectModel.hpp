@@ -213,6 +213,8 @@ enum class ItemKind { Parameter, Texture, Emitter, Light };
 std::vector<Reference> referencesTo(const Json& effect, ItemKind kind, std::string_view id);
 /// @brief Add an emitter from the smallest valid template: {"id": <unique>, "rate": 10}.
 ModelEdit addEmitter(const JsonText& effect, std::string id = {});
+/// @brief Add a warm disc flash at the effect origin, with its own intensity and fade curve.
+ModelEdit addEffectLight(const JsonText& effect);
 /// @brief Duplicate an emitter with a new id. With `withSpawnedTargets`, the spawned-only emitters its
 /// events start are duplicated too and the copy's events are rewired to the copies (one command).
 ModelEdit duplicateEmitter(const JsonText& effect, std::string_view id, bool withSpawnedTargets = true);

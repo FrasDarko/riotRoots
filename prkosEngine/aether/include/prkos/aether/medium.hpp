@@ -9,7 +9,7 @@
 ///
 /// Its grids lie on a lattice fixed in the plane (`placeOnLattice`), so moving the camera moves no smoke:
 /// when the grids move by whole cells their content moves with them, and what comes into view starts empty.
-/// A cut or a change of size clears the dynamic density. Walls (the collision mask) take the velocity's
+/// A cut clears the dynamic density. Resizing resamples it. Walls (the collision mask) take the velocity's
 /// component into them away and stop the backward trace of the advection at the last open place, so smoke
 /// does not leak through a thin wall even where the density beyond it is zero.
 ///
@@ -34,6 +34,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace prkos::aether {
 /// @brief How the medium behaves when nothing pushes it. Starting values, to be tuned per level.
@@ -87,13 +88,15 @@ public:
     /// @details The density cell is `wanted.width() / densitySize.width` rounded to a ladder of half octaves
     /// (`cellLadder`), so that zooming changes it rarely; the velocity grid covers the same area with its
     /// own size. Within one cell size content moves by whole-cell shifts; a new cell size resamples it; `cut`
-    /// or a new grid size clears the dynamic density and the pushes.
+    /// clears the dynamic density and the pushes.
     void place(const PlaneRect& wanted, GridSize densitySize, GridSize velocitySize, bool cut);
 
     /// @brief Advance by one fixed step. Order inside: pushes, velocity (walls applied), advection of the
     /// density with walls, decay, sources (the splats of the previous step and continuous pushes), clamp.
+    /// When readVelocity is false and no density needs transport, only the pushes need updating.
     void step(double dt, double time, std::span<const MediumPush> pushes,
-              std::span<const DensitySplat> sources, const CoverageMask& walls);
+              std::span<const DensitySplat> sources, const CoverageMask& walls, bool readVelocity = true,
+              bool adaptiveSmoke = false);
 
     /// @return Velocity at a plane point, m/s: the grid's (which includes wind and swirl), or wind and swirl
     /// alone outside it.
@@ -155,6 +158,10 @@ private:
     Grid<math::Vec2> flow; ///< Total velocity of the last step: wind + swirl + push, walls applied.
     Grid<float> wall;      ///< Collision coverage on the velocity grid, of the last step.
     Grid<float> wallFine;  ///< The same on the density grid.
+    struct SmokeRange {
+        int left, right; ///< Possible destinations in a density row, right exclusive.
+    };
+    std::vector<SmokeRange> smokeRows;
     double lastTime = 0;
     bool placed = false;
 };

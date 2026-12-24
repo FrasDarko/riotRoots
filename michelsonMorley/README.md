@@ -102,6 +102,13 @@ three modes (Artist with the effect's parameters, Advanced with every field of A
 texture panel with its flipbook frames, the effect's timeline with a curve editor. A field that does not
 validate keeps the last valid preview and shows Aether's message on the field.
 
+**+ Light** adds a warm disc flash at the effect origin and opens Advanced and Curves. The flash
+starts at time zero and fades over 0.6 seconds. Set `start`, `duration`, `colour`, `radius` and
+`intensity` in Advanced. The `overTime` curve multiplies intensity over the duration. A duration
+of zero uses the first key throughout playback. The preview shows the light in the medium.
+With `alsoIn3D` enabled, a non-directional disc can also light game surfaces. **Scene → Add Light**
+places an independent light in the preview scene.
+
 **Scene.** The preview scene (`michelson-morley.scene/1`): instances of effects with their values,
 obstacles (block, disc, segment, polygon, grating, slit wall) with their roles for light, collision and the
 front mask, lights, fog, the camera, tracks and events. Viewport tools select, move, rotate, scale and add

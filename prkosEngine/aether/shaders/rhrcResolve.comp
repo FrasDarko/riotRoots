@@ -5,7 +5,7 @@
 // the light image, the second adds to it. One thread per cell of the image.
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 0, std430) readonly buffer Leaves {
-    float leafDown[]; // 7 floats a record: the down pass's last level
+    uvec4 leafDown[];
 };
 layout(set = 1, binding = 0, rgba16f) uniform image2D light;
 layout(set = 2, binding = 0, std140) uniform Orientation {
@@ -24,11 +24,12 @@ void main() {
     const int across = place.x == 1 ? texel.x : texel.y;
     vec3 sum = vec3(0);
     for (int d = -1; d <= 1; d++) {
-        const uint i = 7u * rhrcIndex(along, d, across, 1, shape.y);
-        sum += vec3(leafDown[i], leafDown[i + 1u], leafDown[i + 2u]) +
-               vec3(leafDown[i + 3u], leafDown[i + 4u], leafDown[i + 5u]);
+        vec3 il, ir;
+        float measure;
+        rhrcUnpack(leafDown[rhrcIndex(along, d, across, 1, shape.y)], il, ir, measure);
+        sum += il + ir;
     }
-    sum *= scale.x;
+    sum *= scale.x / rhrcIncomingScale;
     if (place.y == 1) {
         sum += imageLoad(light, texel).rgb;
     }

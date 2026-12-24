@@ -38,6 +38,8 @@ public:
     /// Compile once. Interactive tools may poll without blocking.
     bool warm(bool wait);
     bool warming() const;
+    /// Decode an effect's sprite sheets during loading, before the first draw.
+    void preloadPictures(const aether::EffectDefinition& effect);
     /// Forget decoded atlases after an asset reload. New keys retire stale GPU uploads.
     void reloadPictures();
     /// Borrow the current vegetation for the next begin only. Empty inputs remove it.

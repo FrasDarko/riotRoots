@@ -33,7 +33,7 @@ layout(set = 1, binding = 2, std140) uniform Sun {
     vec4 light;
     vec4 lampFrame; // The view's rise, metres per unit of depth, the number of lamps.
     vec4 lamps[8];  // Two for each: where it is drawn, its depth and its reach in metres; its colour, and
-                    // the model that carries it or -1.
+                    // the shadow weight.
     vec4 daylight;
     vec4 daylightFrame;
     vec4 skyLight, sunLight;
@@ -95,7 +95,7 @@ void castOn(vec3 p, float z, int self, out float sun, out vec4 lamp) {
         vec3 to = vec3(hangs.xy + vec2(0., lampFrame.x * lampDz), lampDz) - p;
         float d = length(to);
         if (d < hangs.w && d > 1e-3) {
-            lamp[i] = max(lamp[i], capsulesShadow(p, to / d, d, self, int(lamps[2 * i + 1].w)));
+            lamp[i] = max(lamp[i], capsulesShadow(p, to / d, d, self, i));
         }
     }
 }

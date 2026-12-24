@@ -21,6 +21,8 @@
         "spreadDeg": 40,
         "acceleration": [0, 9.8],
         "drag": 0.5,
+        "collision": "bounce",
+        "restitution": 0.35,
         "size": 0.04,
         "colourOverLife": [[0, [8, 5, 2]], [1, [2, 0.4, 0.1]]],
         "emissionOverLife": [[0, 0.4], [1, 0]]

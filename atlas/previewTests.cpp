@@ -36,6 +36,11 @@ void environmentAndStress(const std::filesystem::path& root, History& history) {
     quality.quality.thinKeep = .8f;
     quality.quality.sharpness = 12;
     quality.quality.lightLimit = 96;
+    quality.quality.simulationWidth = 127;
+    CHECK(preview.apply(quality) == Status::Invalid);
+    quality.quality.simulationWidth = 769;
+    CHECK(preview.apply(quality) == Status::Invalid);
+    quality.quality.simulationWidth = 256;
     CHECK(preview.quality().edges == fx::FogEdges::Adaptive);
     quality.quality.edges = fx::FogEdges(-1);
     CHECK(preview.apply(quality) == Status::Invalid);
