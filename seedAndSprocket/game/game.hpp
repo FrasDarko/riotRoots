@@ -176,7 +176,7 @@ private:
     std::uint32_t manualBursts{};
     std::size_t particleContacts{};
     void emitEffect(std::string_view id, prkos::WorldPoint point, std::uint32_t seed);
-    void explodeAt(prkos::WorldPoint point, bool nuclear);
+    void explodeAt(prkos::WorldPoint point);
     void playEffects();
     /// @brief Put the enemies into the level (Options::enemies).
     void placeEnemies();

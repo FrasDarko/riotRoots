@@ -10,9 +10,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   tunnels. Moonlight shines through the rear windows on rooms and characters alike, a little of it from
   the front; light strips and the lamp on the batter's head do the rest. A large arrow at an orb in
   reach shows where a strike now would send it.
-  Right-click in the hall or scripted demo for plasma, or Shift + right-click
-  for a mushroom cloud. Use `--explode X Y` or `--nuke X Y` for repeatable placement. The cloud and pressure front
-  follow the characters’ collision bitmap. Plasma shards leave trails through bounces and shed sparks
+  Right-click in the hall or scripted demo for plasma. Use `--explode X Y` for repeatable placement. Its
+  pressure front follows the characters’ collision bitmap. Plasma shards leave trails through bounces and shed sparks
   on impact. Optical flashes appear over the scenery.
   Particles, rays and fog are drawn at the window's resolution; only light, shadows and smoke are coarser.
   Pollen orbs float in the hall (`seedAndSprocket/enemies`): every swing in reach launches them, and

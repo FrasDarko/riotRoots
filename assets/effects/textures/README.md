@@ -8,15 +8,14 @@ The older orange fireball, smoke and spark files are placeholders, identified in
 
 | File | Grid | Cell | Frames | Stored as | Used by |
 | --- | --- | --- | --- | --- | --- |
-| `mushroom-cloud.png` | 8 × 8, read by rows | 256 px, 3 px padding | 64 | sRGB, straight alpha | `nuclear-burst`, emitter `cloud` |
 | `plasma-shards.png` | 4 × 2, read by rows | 96 px, 2 px padding | 8 | sRGB, straight alpha | `furnace-burst`, emitters `sparks` and `debris` |
 | `plasma.png` | 4 × 4, read by rows | 192 px, 3 px padding | 16 | sRGB, straight alpha | `furnace-burst`, emitter `fireball` |
 | `plasma-emission.png` | 4 × 4 | 192 px, 3 px padding | 16 | linear luminance mask | plasma emission |
-| `pressure-front.png` | 1 × 1 | 320 px | 1 | sRGB, straight alpha | `furnace-burst` and `nuclear-burst`, emitter `pressure-front` |
+| `pressure-front.png` | 1 × 1 | 320 px | 1 | sRGB, straight alpha | `furnace-burst`, emitter `pressure-front` |
 | `fireball.png` | 4 × 2, read by rows | 128 px, 2 px padding | 8 (0–7) | sRGB, straight alpha | original orange flame |
 | `fireball-emission.png` | 4 × 2 (same grid, half the pixels) | 64 px | 8 | linear luminance mask | orange flame emission |
-| `smoke.png` | 4 × 2, read by rows | 128 px, 2 px padding | 8 | sRGB, straight alpha | `furnace-burst` smoke and `nuclear-burst` billows |
-| `spark.png` | 1 × 1 | 32 px | 1 | sRGB, straight alpha | `spark-burst`, `nuclear-burst`, `pollen-burst` (additive) |
+| `smoke.png` | 4 × 2, read by rows | 128 px, 2 px padding | 8 | sRGB, straight alpha | `furnace-burst` smoke |
+| `spark.png` | 1 × 1 | 32 px | 1 | sRGB, straight alpha | `spark-burst`, `pollen-burst` (additive) |
 | `shards.png` | 4 × 1 | 64 px, 2 px padding | 4 | sRGB, straight alpha | `pollen-burst`, emitters `shards-*` (grey: the emitters colour it) |
 | `pollen-orb.png` | 1 × 1 | 256 px | 1 | sRGB, straight alpha | `pollen-orb`, emitter `body` |
 
