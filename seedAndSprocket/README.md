@@ -122,13 +122,16 @@ Use `--focus 21 -6 30` for the first hall, `--focus 36 -16 72` for its house, `-
 what lies under it or `--focus 0 0 545 --size 1920 410` for the whole level.
 With an ATLAS build, `--atlas stress` adds bursts.
 
-Glowing pollen orbs 25 cm across float along the floors, up to 160 of them. Every swing within 2 m of one hits
-it, with no aiming, and sends it off at 45 m/s where the arrow keys point. It explodes in its own colour, with
-shards in the colours of the rainbow, on the first wall, floor or ceiling; half of them bounce once before that.
-While one is in reach, a large arrow shows where it would
-fly if she struck now. It is back after 8 seconds and does no harm yet. `--enemies N` changes their
-number (0 to 400) and puts them into any other level too. Runs
-with `--frames` or `--route` have none unless it is given. See [enemies](enemies/README.md).
+Glowing pollen orbs 25 cm across float along the floors, up to 160 of them. Those in the
+picture come slowly to the character in play. Every swing hits one before her within 2 m, with no aiming, and
+sends it off at 45 m/s where the arrow keys point. A short press is a full swing; hold the key to keep the bat back
+and let go to strike. The orb explodes in its own colour, with shards in the colours of the rainbow, on the first
+wall, floor or ceiling; half of them bounce once before that. While one is in reach, a large arrow shows where it
+would fly if she struck now. It is back after 8 seconds and does no harm yet. `--enemies N` changes their number
+(0 to 400) and puts them into any other level too. Runs with `--frames` or `--route` have none unless it is given.
+
+Rooms and tunnels under the ground without windows are lit as at night, whatever the hour outside; some daylight
+comes in through openings. See [enemies](enemies/README.md).
 
 Right-click to scatter about 175 glowing fragments in two sizes. Each draws its own fading
 trail through the bounce. Larger pieces light the fog and can shed smaller sparks on impact.
@@ -215,6 +218,7 @@ seedAndSprocket/
   game/world.*        a loaded level: document → terrain → buildings → drawable scene
   game/dayCycle.*     the day passing: the sun's and the moon's light, the sky drawn behind the level
   game/lanterns.*     the lamps: lanterns hung along the ground, the one on the batter's head, their glow
+  game/batTrail.*     the glowing ribbon a swing leaves in the air
   game/launchArrow.*  the arrow at an enemy in reach: where it flies if it is struck now
   game/enemyEffects.* the effects that draw the enemies and their end
   game/loadingScreen.* the bar while a level loads

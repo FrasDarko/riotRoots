@@ -10,6 +10,9 @@
 /// to the behaviour. Nothing is drawn here, and there is no clock and no randomness: the same steps and hits
 /// give the same enemies.
 ///
+/// An enemy inside the picture knows where the character in play is (`Quarry`); what it makes of that is its
+/// behaviour's.
+///
 /// Units: game units of 4 cm, y down, seconds, as in the play library.
 ///
 /// @code
@@ -18,7 +21,8 @@
 ///   foes.spawn(enemies::EnemyKind::PollenOrb, {400, 300});
 ///   // every frame, after the session:
 ///   session.step(frameSeconds, frames);
-///   foes.step(secondsPlayed, session.strikeables(), session.events());
+///   foes.step(secondsPlayed, session.strikeables(), session.events(),
+///             enemies::Quarry{play::reachFrom(session.batter(0)), viewTopLeft, viewBottomRight});
 ///   for (const enemies::EnemyEvent& e : foes.events()) { /* EnemyEvent::Kind::Exploded at e.position */ }
 ///   for (const enemies::Enemy& e : foes.all()) { if (e.present()) { drawAt(e.drawnPosition); } }
 /// @endcode
@@ -28,12 +32,22 @@
 #include "play/strikes.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
 namespace seedAndSprocket::enemies {
 enum class EnemyKind : std::uint8_t {
     PollenOrb, ///< A glowing ball of pollen that floats about its home (pollenOrb.hpp).
+};
+
+/// @brief The character in play and the picture it is seen in: enemies inside the picture may go for it.
+struct Quarry {
+    prkos::math::Vec2 position{}; ///< About its shoulders.
+    prkos::math::Vec2 viewMin{}, viewMax{};
+    bool sees(prkos::math::Vec2 p) const {
+        return p.x >= viewMin.x && p.x <= viewMax.x && p.y >= viewMin.y && p.y <= viewMax.y;
+    }
 };
 
 /// @brief One enemy. A behaviour changes its state, place and speed; the rest belongs to `Enemies`.
@@ -46,7 +60,10 @@ struct Enemy {
     std::uint32_t id = 0; ///< Stable for its life, from 1.
     EnemyKind kind = EnemyKind::PollenOrb;
     State state = State::Idle;
-    prkos::math::Vec2 home{}; ///< Where it was placed.
+    prkos::math::Vec2 home{};  ///< Where it was placed, and where it returns to.
+    prkos::math::Vec2 haunt{}; ///< What it stays about now: its home until it has gone somewhere else.
+    /// The character in play, while the enemy is in the picture.
+    std::optional<prkos::math::Vec2> quarry{};
     prkos::math::Vec2 position{}, velocity{};
     prkos::math::Vec2 previousPosition{}; ///< One fixed step earlier.
     prkos::math::Vec2 drawnPosition{};    ///< Between the last two steps, for drawing.
@@ -112,7 +129,9 @@ public:
     /// @brief One drawn frame, after `Session::step`: take the hits of its events, run the fixed steps the
     /// time holds, and place every enemy for the bat's next frame.
     /// @param seconds Played time since the last call (none while the session is paused).
-    void step(double seconds, play::Strikeables& things, std::span<const play::PlayEvent> hits);
+    /// @param quarry The character in play and the picture; none: every enemy keeps to itself.
+    void step(double seconds, play::Strikeables& things, std::span<const play::PlayEvent> hits,
+              const std::optional<Quarry>& quarry = {});
 
     std::span<const Enemy> all() const {
         return enemies_;

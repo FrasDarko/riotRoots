@@ -238,10 +238,6 @@ void Session::animateBatter(int index, double dt, double a) {
 
     const biped::SwingInput si = b.swingInput(b.buttons, T.timing);
     b.keyAimDeg = si.aim;
-    // (standing with her back to the only thing in reach, she turns to it)
-    if (si.held && turnsToStrike(things_, b, arena_->solid)) {
-        b.body.facing = -b.body.facing;
-    }
     const MeetWorld world = meetWorld(b);
     // (the aim: the keys', or with a seed in reach the meet's - asked as the animator has decided the move,
     // from the swing as the last frame left it and the body's frame of the last frame moved with her)
@@ -256,7 +252,7 @@ void Session::animateBatter(int index, double dt, double a) {
         b.swingIn.aim = b.meet.aimDeg;
         // (no seed to meet: the bat goes to the thing it will hit)
         if (b.meet.k <= 0) {
-            if (const Strikeable* t = thingInReach(things_, b, b.body.facing, arena_->solid)) {
+            if (const Strikeable* t = thingInReach(things_, b, arena_->solid)) {
                 const Vec2 way = t->position - reachFrom(b);
                 const auto& aims = T.batter.swing.aim;
                 b.swingIn.aim = std::clamp(std::atan2(-way.y, std::abs(way.x)) * 180 / std::numbers::pi,

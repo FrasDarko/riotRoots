@@ -16,7 +16,11 @@ One page: what works, what is in progress, what is missing. Update it when that 
   on impact. Optical flashes appear over the scenery.
   Particles, rays and fog are drawn at the window's resolution; only light, shadows and smoke are coarser.
   Pollen orbs float in the hall (`seedAndSprocket/enemies`): every swing in reach launches them, and
-  they explode in their own colour and rainbow shards. A press is always a full swing. They are the module's first enemy and do no harm yet.
+  they explode in their own colour and rainbow shards. In the picture they come slowly to the
+  batter, and only those before her are hit. They are the module's first enemy and do no harm yet.
+  A short press is a full swing, a key held on keeps the bat back, and the swing leaves a glowing ribbon.
+  Rooms and tunnels under the ground without windows are lit as at night in the game (`prkos::daylightIn`);
+  Foundry still shows them by day.
   A bar shows the stage, the share and the time left while a level loads.
   Levels can supply fog, wind and lamps through `atmosphereV1`. The renderer combines the game and
   ATLAS preview with one GPU lighting pass over terrain, buildings, posed actors and vegetation.

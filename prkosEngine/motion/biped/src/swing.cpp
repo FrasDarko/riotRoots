@@ -272,7 +272,8 @@ SwingEvents swingUpdate(const SwingTuning& P, SwingState& st, const SwingInput& 
         st.frame = st.aim;
         st.Q = windQuantities(P, st);
         const bool full = st.c >= 1;
-        if (mode == SwingTuning::Mode::Press ? full : !held || (mode == SwingTuning::Mode::Jump && full)) {
+        if (mode == SwingTuning::Mode::Press ? full && !held
+                                             : !held || (mode == SwingTuning::Mode::Jump && full)) {
             // THE STRIKE: from where the wind-up is, toward this charge's contact and finish - after the
             // wait asked.
             // A quick tap can finish bringing the barrel back during the

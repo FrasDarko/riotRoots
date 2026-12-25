@@ -11,8 +11,14 @@ namespace {
 using prkos::math::Vec2;
 namespace biped = prkos::biped;
 
-bool inReach(const Strikeable& t, Vec2 from, prkos::collision::SolidQuery solid) {
+/// Whether a thing with a `reach` is before her, near enough and with no wall between. One that touches the
+/// line up through her is still before her.
+bool inReach(const Strikeable& t, const Batter& batter, prkos::collision::SolidQuery solid) {
+    const Vec2 from = reachFrom(batter);
     const Vec2 way = t.position - from;
+    if (way.x * batter.body.facing < -t.radius) {
+        return false;
+    }
     const double far = std::hypot(way.x, way.y);
     if (t.reach <= 0 || far > t.reach) {
         return false;
@@ -42,12 +48,16 @@ void strikeInReach(Batter& B, int me, const Strikeables& things, const StrikeWor
         B.thingsInReach.clear();
         return;
     }
-    const Vec2 from = reachFrom(B);
+    // (while the key is held she only waits: what counts is what is before her as she lets go)
+    if ((st.phase == biped::SwingPhase::Wind && st.held) || B.thingsFacing != B.body.facing) {
+        B.thingsInReach.clear();
+        B.thingsFacing = B.body.facing;
+    }
     const auto known = [](const std::vector<std::uint32_t>& ids, std::uint32_t id) {
         return std::ranges::find(ids, id) != ids.end();
     };
     for (const Strikeable& t : things.all()) {
-        if (!known(B.thingsInReach, t.id) && inReach(t, from, W.solid)) {
+        if (!known(B.thingsInReach, t.id) && inReach(t, B, W.solid)) {
             B.thingsInReach.push_back(t.id);
         }
     }
@@ -70,15 +80,14 @@ Vec2 reachFrom(const Batter& batter) {
     return batter.drawnPosition - Vec2{0, 1.3 * unitsPerMetre};
 }
 
-const Strikeable* thingInReach(const Strikeables& things, const Batter& batter, int side,
+const Strikeable* thingInReach(const Strikeables& things, const Batter& batter,
                                prkos::collision::SolidQuery solid) {
     const Vec2 from = reachFrom(batter);
     const Strikeable* nearest = nullptr;
     double best = 0;
     for (const Strikeable& t : things.all()) {
         const double far = std::hypot(t.position.x - from.x, t.position.y - from.y);
-        if ((side == 0 || (t.position.x - from.x) * side >= 0) && (!nearest || far < best) &&
-            inReach(t, from, solid)) {
+        if ((!nearest || far < best) && inReach(t, batter, solid)) {
             nearest = &t;
             best = far;
         }
@@ -86,24 +95,17 @@ const Strikeable* thingInReach(const Strikeables& things, const Batter& batter, 
     return nearest;
 }
 
-bool turnsToStrike(const Strikeables& things, const Batter& batter, prkos::collision::SolidQuery solid) {
-    return batter.intent.move == 0 && batter.animator().swingState().phase == biped::SwingPhase::Off &&
-           !thingInReach(things, batter, batter.body.facing, solid) &&
-           thingInReach(things, batter, -batter.body.facing, solid);
-}
-
 std::vector<Launch> launchesNow(const Strikeables& things, const Batter& batter, const ShotTuning& shot,
                                 prkos::collision::SolidQuery solid) {
     std::vector<Launch> launches;
     const biped::SwingState& st = batter.animator().swingState();
     const bool striking = st.phase == biped::SwingPhase::Strike;
-    const int facing = turnsToStrike(things, batter, solid) ? -batter.body.facing : batter.body.facing;
-    const Vec2 way = launchWay(shot, striking ? batter.strikeKeyAimDeg : batter.keyAimDeg, facing);
-    const Vec2 from = reachFrom(batter);
+    const Vec2 way =
+        launchWay(shot, striking ? batter.strikeKeyAimDeg : batter.keyAimDeg, batter.body.facing);
     for (const Strikeable& t : things.all()) {
         const bool struck =
             striking && std::ranges::find(batter.struckThings, t.id) != batter.struckThings.end();
-        if (!struck && inReach(t, from, solid)) {
+        if (!struck && inReach(t, batter, solid)) {
             launches.push_back({t.id, t.position, way});
         }
     }

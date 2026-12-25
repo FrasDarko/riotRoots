@@ -56,12 +56,13 @@ std::uint32_t Enemies::spawn(EnemyKind kind, Vec2 home) {
     Enemy enemy;
     enemy.id = std::uint32_t(enemies_.size() + 1);
     enemy.kind = kind;
-    enemy.home = enemy.position = enemy.previousPosition = enemy.drawnPosition = home;
+    enemy.home = enemy.haunt = enemy.position = enemy.previousPosition = enemy.drawnPosition = home;
     enemies_.push_back(enemy);
     return enemy.id;
 }
 
-void Enemies::step(double seconds, play::Strikeables& things, std::span<const play::PlayEvent> hits) {
+void Enemies::step(double seconds, play::Strikeables& things, std::span<const play::PlayEvent> hits,
+                   const std::optional<Quarry>& quarry) {
     events_.clear();
     for (const play::PlayEvent& hit : hits) {
         if (hit.kind != play::PlayEvent::Kind::ThingStruck) {
@@ -73,6 +74,12 @@ void Enemies::step(double seconds, play::Strikeables& things, std::span<const pl
         }
     }
 
+    for (Enemy& enemy : enemies_) {
+        enemy.quarry.reset();
+        if (quarry && enemy.present() && quarry->sees(enemy.position)) {
+            enemy.quarry = quarry->position;
+        }
+    }
     constexpr double fixed = prkos::platformer::fixedStepSeconds;
     accumulator_ += std::max(0., seconds);
     // (as Session::step: several frames may add up to a step within rounding)

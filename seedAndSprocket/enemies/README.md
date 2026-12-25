@@ -21,14 +21,17 @@ for (prkos::math::Vec2 home : enemies::pollenHomes(levelArena.arena(), walks, {.
     foes.spawn(enemies::EnemyKind::PollenOrb, home);
 }
 // every frame, after the session:
-foes.step(secondsPlayed, session.strikeables(), session.events());
+foes.step(secondsPlayed, session.strikeables(), session.events(),
+          enemies::Quarry{play::reachFrom(session.batter(0)), viewTopLeft, viewBottomRight});
 for (const enemies::EnemyEvent& event : foes.events()) { /* Launched, Bounced, Exploded, Returned */ }
 ```
 
 ## The pollen orb
 
-A glowing ball 25 cm across. It floats slowly within a metre of its home and turns away from walls. Every swing
-within 2 m hits it (`Strikeable::reach`): the bat goes to it, and a batter with her back to it turns round. It
+A glowing ball 25 cm across. It floats slowly within a metre of its home and turns away from walls. In the
+picture (`Quarry`) it comes at 0.8 m/s to the character in play, slides along what is in its way and stops about
+a metre beside her; out of the picture it stays where it has come to. Every swing within 2 m hits it when it is
+before the batter (`Strikeable::reach`): the bat goes to it. It
 flies off at 45 m/s where the keys aim, and `play::Session::launchesOf()` tells beforehand which way that is (the
 game draws it as an arrow). Half of the launches bounce once; then it explodes on the next wall,
 floor or ceiling. It returns to its home after 8 s. It does no harm yet.

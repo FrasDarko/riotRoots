@@ -33,14 +33,18 @@ void PollenOrb::step(Enemy& enemy, const play::Arena& arena, double seconds,
                      std::vector<EnemyEvent>& events) const {
     switch (enemy.state) {
     case Enemy::State::Idle:
-        drift(enemy, arena, seconds);
+        if (enemy.quarry) {
+            follow(enemy, arena, seconds);
+        } else {
+            drift(enemy, arena, seconds);
+        }
         break;
     case Enemy::State::Launched:
         fly(enemy, arena, seconds, events);
         break;
     case Enemy::State::Gone:
         if (enemy.stateSeconds >= tuning_.respawnSeconds) {
-            enemy.position = enemy.previousPosition = enemy.home;
+            enemy.position = enemy.previousPosition = enemy.haunt = enemy.home;
             enemy.velocity = {};
             enemy.enter(Enemy::State::Idle);
             events.push_back({EnemyEvent::Kind::Returned, enemy.id, enemy.kind, enemy.position});
@@ -59,13 +63,41 @@ void PollenOrb::struck(Enemy& enemy, const Hit& hit, std::vector<EnemyEvent>& ev
     events.push_back({EnemyEvent::Kind::Launched, enemy.id, enemy.kind, enemy.position});
 }
 
+void PollenOrb::follow(Enemy& enemy, const play::Arena& arena, double seconds) const {
+    // Each has a place of its own on the side it comes from, so that several do not gather in one point.
+    const double t = enemy.ageSeconds, own = double(enemy.id);
+    const auto share = [own](double step) { return own * step - std::floor(own * step); };
+    const Vec2 quarry = *enemy.quarry;
+    const double side = enemy.position.x < quarry.x ? -1 : 1;
+    const Vec2 beside{side * (tuning_.nearM + tuning_.asideM * share(.618034)),
+                      -.6 + 1.1 * share(.754878) + .12 * std::sin(1.3 * t + own)};
+    const Vec2 to = quarry + beside * unitsPerMetre - enemy.position;
+    constexpr double pull = 1.6, ease = 2.2; // 1/s
+    Vec2 wanted = to * pull;
+    const double most = tuning_.followSpeed * unitsPerMetre;
+    if (const double speed = lengthOf(wanted); speed > most) {
+        wanted = wanted * (most / speed);
+    }
+    enemy.velocity = enemy.velocity + (wanted - enemy.velocity) * std::min(1., ease * seconds);
+    // It slides along what is in its way.
+    const Vec2 step = enemy.velocity * seconds;
+    for (const Vec2 part : {step, Vec2{step.x, 0}, Vec2{0, step.y}}) {
+        if (!discBlocked(arena, enemy.position + part, radius())) {
+            enemy.position = enemy.position + part;
+            enemy.velocity = {part.x == 0 ? 0 : enemy.velocity.x, part.y == 0 ? 0 : enemy.velocity.y};
+            break;
+        }
+    }
+    enemy.haunt = enemy.position; // out of the picture it stays where it has come to
+}
+
 void PollenOrb::drift(Enemy& enemy, const play::Arena& arena, double seconds) const {
     // Two slow waves of different length each way, out of step from orb to orb, give a path that does not
     // visibly repeat. The orb is drawn towards the point on it, never faster than it floats.
     const double t = enemy.ageSeconds, own = double(enemy.id) * 2.399963;
     const Vec2 wander{(.7 * std::sin(.31 * t + own) + .3 * std::sin(.73 * t + 2 * own)) * tuning_.driftM,
                       (.65 * std::sin(.52 * t + 3 * own) + .35 * std::sin(1.1 * t + own)) * tuning_.bobM};
-    const Vec2 to = enemy.home + wander * unitsPerMetre - enemy.position;
+    const Vec2 to = enemy.haunt + wander * unitsPerMetre - enemy.position;
     constexpr double pull = 1.6, ease = 2.2; // 1/s
     Vec2 wanted = to * pull;
     const double most = tuning_.driftSpeed * unitsPerMetre;

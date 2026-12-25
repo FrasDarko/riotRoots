@@ -38,7 +38,8 @@
 
 namespace seedAndSprocket::play {
 
-/// @brief The swing's game settings. A press is enough: every swing is a full one.
+/// @brief The swing's game settings. A short press is a full swing; held on, the bat stays back until the
+/// key is let go.
 struct SwingSettings {
     prkos::biped::SwingTuning::Mode mode = prkos::biped::SwingTuning::Mode::Press;
     double chargeSeconds = 0.14; ///< s to a full charge.
@@ -138,8 +139,11 @@ public:
     std::optional<PlannedBarrel> lastBarrel; ///< The plan's barrel tested last frame.
     std::vector<std::uint32_t> struckThings; ///< The strikeable things this strike has hit.
     int struckThingsStrike = -1;
-    std::vector<std::uint32_t> thingsInReach; ///< Things with a `reach` met since this swing's wind-up.
-    double strikeKeyAimDeg = 0;               ///< The keys' aim as this strike began.
+    /// Things with a `reach` that were before her since the key of this swing was let go, and the way she
+    /// faced then.
+    std::vector<std::uint32_t> thingsInReach;
+    int thingsFacing = 0;
+    double strikeKeyAimDeg = 0; ///< The keys' aim as this strike began.
     BattingHelp help;
     bool pendingJump = false; // an edge asked for in a frame that had no step yet
     bool pendingAerial = false;

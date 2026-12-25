@@ -21,6 +21,7 @@
 #endif
 #include "arena/levelArena.hpp"
 #include "enemies/enemies.hpp"
+#include "game/batTrail.hpp"
 #include "game/dayCycle.hpp"
 #include "game/enemyEffects.hpp"
 #include "game/lanterns.hpp"
@@ -180,6 +181,8 @@ private:
     void playEffects();
     /// @brief Put the enemies into the level (Options::enemies).
     void placeEnemies();
+    /// @return Whom the enemies in the picture go for, and that picture; none before one was shown.
+    std::optional<enemies::Quarry> quarry() const;
     prkos::paint::AtmosphereLayer drawEffects(const prkos::Camera& view, const prkos::Viewport& viewport,
                                               const prkos::paint::GrassPass* grass);
     std::optional<prkos::paint::VegetationScene> vegetation;
@@ -206,6 +209,7 @@ private:
     std::optional<DayCycle> day;           ///< Fixed or moving sky, absent for authored level lighting.
     prkos::sokrat::LightSteps shadowSteps; ///< When the day's shadows are cast anew.
     double shadowsMovedPx = 0;             ///< How far they moved in this frame when they were.
+    std::vector<BatTrail> batTrails;       ///< By batter.
     std::optional<Lanterns> lanterns;      ///< The lamps, when there are any.
     Quality quality;                       ///< How finely it is drawn.
     prkos::paint::Appearance look;  ///< How the level is drawn: its view, the sky's light and the lamps.

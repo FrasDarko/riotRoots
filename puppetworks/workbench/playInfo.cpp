@@ -69,7 +69,8 @@ std::string swingInfo(const sp::SwingSettings& s, double twoHandsFrom) {
                " %); release: the strike. Held at full it waits.";
     }
     if (s.mode == prkos::biped::SwingTuning::Mode::Press) {
-        return "Press J or X: a full swing every time, however short the press (two hands).";
+        return "Press J or X: a full swing, however short the press (two hands). Held on: the bat stays back "
+               "until release.";
     }
     return "Press J or X: winds up at once, stronger the longer it is held; release: the strike - at full "
            "charge it strikes by itself.";

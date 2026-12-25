@@ -536,6 +536,20 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
     SDL_Log("Level ready in %.1f ms", world.loadMs());
 }
 
+std::optional<enemies::Quarry> Game::quarry() const {
+    const auto who = session.controls().driven(0);
+    const prkos::Viewport viewport = window.viewport();
+    if (!who || !prkos::platform::drawable(viewport)) {
+        return {};
+    }
+    const auto at = who->kind == play::CharacterKind::Batter ? play::reachFrom(session.batter(who->index))
+                                                             : levelArena.toUnits(lookPoint(*who));
+    const auto corner = [&](double x, double y) {
+        return levelArena.toUnits(shown.unproject({x, y}, viewport));
+    };
+    return enemies::Quarry{at, corner(0, 0), corner(viewport.pixelWidth, viewport.pixelHeight)};
+}
+
 void Game::placeEnemies() {
     if (options.enemies == 0) {
         return;
@@ -1042,7 +1056,11 @@ void Game::runSession(double frameSeconds) {
     const double playedBefore = session.simulatedSeconds();
     session.step(frameSeconds,
                  std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
-    foes.step(session.simulatedSeconds() - playedBefore, session.strikeables(), session.events());
+    foes.step(session.simulatedSeconds() - playedBefore, session.strikeables(), session.events(), quarry());
+    batTrails.resize(std::size_t(session.batterCount()));
+    for (int i = 0; i < session.batterCount(); ++i) {
+        batTrails[std::size_t(i)].follow(session.batter(i), tuning.batter.swing, session.simulatedSeconds());
+    }
     playEffects();
     if (vegetation && !vegetation->patches.empty()) {
         std::array<prkos::paint::GrassContact, prkos::paint::GrassMotion::actors> feet{};
@@ -1315,6 +1333,10 @@ bool Game::draw(double alpha) {
     Lanterns::drawBeam(renderer, view, viewport, look.lamps, levelArena);
     Lanterns::drawGlows(renderer, view, viewport, look.lamps,
                         level.atmosphere && air.last.reference.transferRan);
+    for (const BatTrail& trail : batTrails) {
+        trail.draw(renderer, view, viewport, levelArena.originM(), look.perspective.rise,
+                   session.simulatedSeconds());
+    }
     for (int i = 0; i < session.batterCount(); ++i) {
         for (const auto& launch : session.launchesOf(i)) {
             drawLaunchArrow(renderer, view, viewport, levelArena.toMetres(launch.from), launch.direction,

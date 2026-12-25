@@ -1,5 +1,6 @@
 /// @file
-/// @brief The pollen orb: a glowing ball 25 cm across that floats about its home, flies off a bat and
+/// @brief The pollen orb: a glowing ball 25 cm across that floats about its home, comes slowly to a
+/// character who has it in the picture, flies off a bat and
 /// explodes on the wall, floor or ceiling it meets. Half of them come back from the first one and explode on
 /// the next.
 /// @details It does no harm yet. After an explosion it stays away for `respawnSeconds` and returns to its
@@ -21,13 +22,15 @@ namespace seedAndSprocket::enemies {
 /// @brief How a pollen orb looks for the bat and moves, in metres and seconds.
 struct PollenOrbTuning {
     double diameterM = .25;
-    double driftM = .9, bobM = .28; ///< How far it strays from its home, sideways and up or down.
-    double driftSpeed = .45;        ///< Fastest it floats, m/s.
-    double reachM = 2;              ///< Every swing this near hits it, from the batter's shoulders.
-    double launchSpeed = 45;        ///< Off the bat, m/s.
-    double bounceChance = .5;       ///< That it comes back from the first wall instead of exploding.
-    double bounceKeeps = .85;       ///< Share of its speed after that.
-    double gravity = 3;             ///< On an orb in flight, m/s²: it is light.
+    double driftM = .9, bobM = .28;  ///< How far it strays from its home, sideways and up or down.
+    double driftSpeed = .45;         ///< Fastest it floats, m/s.
+    double followSpeed = .8;         ///< Fastest it comes to the character in play, m/s.
+    double nearM = .95, asideM = .7; ///< It stops this far beside the character, or up to so much further.
+    double reachM = 2;        ///< Every swing this near hits it, from the shoulders of a batter facing it.
+    double launchSpeed = 45;  ///< Off the bat, m/s.
+    double bounceChance = .5; ///< That it comes back from the first wall instead of exploding.
+    double bounceKeeps = .85; ///< Share of its speed after that.
+    double gravity = 3;       ///< On an orb in flight, m/s²: it is light.
     double respawnSeconds = 8;
 };
 
@@ -42,6 +45,7 @@ public:
 
 private:
     void drift(Enemy& enemy, const play::Arena& arena, double seconds) const;
+    void follow(Enemy& enemy, const play::Arena& arena, double seconds) const;
     void fly(Enemy& enemy, const play::Arena& arena, double seconds, std::vector<EnemyEvent>& events) const;
     PollenOrbTuning tuning_;
 };
