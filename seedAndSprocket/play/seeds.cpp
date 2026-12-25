@@ -138,13 +138,6 @@ auto findNamed(const V& list, std::string_view name) -> decltype(list.front().be
     }
     return nullptr;
 }
-template <typename V> std::vector<std::string_view> namesOf(const V& list) {
-    std::vector<std::string_view> out;
-    for (const auto& n : list) {
-        out.push_back(n.name);
-    }
-    return out;
-}
 } // namespace
 
 void SeedBehaviours::addStruck(std::string name, Struck behaviour) {
@@ -164,15 +157,6 @@ SeedBehaviours::Landed SeedBehaviours::landed(std::string_view name) const {
 }
 SeedBehaviours::Resting SeedBehaviours::resting(std::string_view name) const {
     return findNamed(resting_, name);
-}
-std::vector<std::string_view> SeedBehaviours::struckNames() const {
-    return namesOf(struck_);
-}
-std::vector<std::string_view> SeedBehaviours::landedNames() const {
-    return namesOf(landed_);
-}
-std::vector<std::string_view> SeedBehaviours::restingNames() const {
-    return namesOf(resting_);
 }
 
 // ---- kinds

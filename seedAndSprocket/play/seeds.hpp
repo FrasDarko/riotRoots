@@ -170,11 +170,6 @@ public:
     Landed landed(std::string_view name) const;
     Resting resting(std::string_view name) const;
 
-    /// @return The names, for a tool's choice.
-    std::vector<std::string_view> struckNames() const;
-    std::vector<std::string_view> landedNames() const;
-    std::vector<std::string_view> restingNames() const;
-
 private:
     template <typename F> struct Named {
         std::string name;
