@@ -61,6 +61,25 @@ std::uint32_t Enemies::spawn(EnemyKind kind, Vec2 home) {
     return enemy.id;
 }
 
+int Enemies::roomAt(Vec2 place) const {
+    const auto found = std::ranges::find_if(rooms_, [&](const Room& room) {
+        return place.x >= room.min.x && place.x < room.max.x && place.y >= room.min.y && place.y < room.max.y;
+    });
+    return found == rooms_.end() ? -1 : int(found - rooms_.begin());
+}
+
+bool Enemies::clear(Vec2 from, Vec2 to) const {
+    const Vec2 way = to - from;
+    const int parts = int(std::hypot(way.x, way.y)); // about every 4 cm
+    for (int i = 1; i < parts; ++i) {
+        const Vec2 p = from + way * (double(i) / parts);
+        if (arena_->solid(p.x, p.y)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void Enemies::step(double seconds, play::Strikeables& things, std::span<const play::PlayEvent> hits,
                    const std::optional<Quarry>& quarry) {
     events_.clear();
@@ -74,9 +93,12 @@ void Enemies::step(double seconds, play::Strikeables& things, std::span<const pl
         }
     }
 
+    const int quarryRoom = quarry ? roomAt(quarry->position) : -1;
     for (Enemy& enemy : enemies_) {
         enemy.quarry.reset();
-        if (quarry && enemy.present() && quarry->sees(enemy.position)) {
+        if (quarry && enemy.present() && quarry->sees(enemy.position) &&
+            roomAt(enemy.position) == quarryRoom &&
+            (quarryRoom >= 0 || clear(enemy.position, quarry->position))) {
             enemy.quarry = quarry->position;
         }
     }

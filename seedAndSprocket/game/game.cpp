@@ -215,6 +215,18 @@ void Game::pollLevel() {
 }
 #endif
 
+namespace {
+/// The level's rooms as the enemies know them.
+std::vector<enemies::Room> roomsOf(const World& world, const arena::LevelArena& level) {
+    std::vector<enemies::Room> rooms;
+    for (const auto& room : world.rooms()) {
+        const prkos::Bounds& b = room.bounds;
+        rooms.push_back({level.toUnits({b.left, b.top}), level.toUnits({b.right, b.bottom})});
+    }
+    return rooms;
+}
+} // namespace
+
 Game::Game(const Options& requested, prkos::platform::Window& display,
            prkos::platform::GraphicsDevice& device, std::unique_ptr<World> prepared, LoadingScreen& loading)
     : options(requested), window(display), graphics(device),
@@ -231,7 +243,7 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
       levelArena(world.ground(), world.bounds(), startOf(requested)),
       seedKinds(play::loadSeedKinds(prkos::platform::assetRoot() / "seeds" / "kinds.json", behaviours)),
       session(levelArena.arena(), tuning, seedKinds, behaviours, setupOf(requested)),
-      foes(levelArena.arena()), wardrobe(prkos::platform::assetRoot(), &painter),
+      foes(levelArena.arena(), roomsOf(world, levelArena)), wardrobe(prkos::platform::assetRoot(), &painter),
       machines(prkos::platform::assetRoot(), &painter), pods(&painter), cast(wardrobe, machines, pods),
       scripted(session.actions().set),
       shadowSteps({.pixels = requested.features.shadowSteps ? requested.shadowStepPixels : 0,
@@ -1057,6 +1069,7 @@ void Game::runSession(double frameSeconds) {
     session.step(frameSeconds,
                  std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
     foes.step(session.simulatedSeconds() - playedBefore, session.strikeables(), session.events(), quarry());
+    launchTrails.follow(foes, session.simulatedSeconds());
     batTrails.resize(std::size_t(session.batterCount()));
     for (int i = 0; i < session.batterCount(); ++i) {
         batTrails[std::size_t(i)].follow(session.batter(i), tuning.batter.swing, session.simulatedSeconds());
@@ -1333,6 +1346,7 @@ bool Game::draw(double alpha) {
     Lanterns::drawBeam(renderer, view, viewport, look.lamps, levelArena);
     Lanterns::drawGlows(renderer, view, viewport, look.lamps,
                         level.atmosphere && air.last.reference.transferRan);
+    launchTrails.draw(renderer, view, viewport, levelArena, session.simulatedSeconds());
     for (const BatTrail& trail : batTrails) {
         trail.draw(renderer, view, viewport, levelArena.originM(), look.perspective.rise,
                    session.simulatedSeconds());

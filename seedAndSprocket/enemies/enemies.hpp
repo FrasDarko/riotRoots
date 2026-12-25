@@ -10,8 +10,9 @@
 /// to the behaviour. Nothing is drawn here, and there is no clock and no randomness: the same steps and hits
 /// give the same enemies.
 ///
-/// An enemy inside the picture knows where the character in play is (`Quarry`); what it makes of that is its
-/// behaviour's.
+/// An enemy inside the picture and in the same room (`Room`) knows where the character in play is
+/// (`Quarry`); what it makes of that is its behaviour's. Where one of them is in no room, outside or in a
+/// tunnel, both have to be and nothing solid may lie between them.
 ///
 /// Units: game units of 4 cm, y down, seconds, as in the play library.
 ///
@@ -34,6 +35,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace seedAndSprocket::enemies {
@@ -41,7 +43,12 @@ enum class EnemyKind : std::uint8_t {
     PollenOrb, ///< A glowing ball of pollen that floats about its home (pollenOrb.hpp).
 };
 
-/// @brief The character in play and the picture it is seen in: enemies inside the picture may go for it.
+/// @brief A room of the level, a rectangle in the arena's units.
+struct Room {
+    prkos::math::Vec2 min{}, max{};
+};
+
+/// @brief The character in play and the picture it is seen in: enemies in it and in its room may go for it.
 struct Quarry {
     prkos::math::Vec2 position{}; ///< About its shoulders.
     prkos::math::Vec2 viewMin{}, viewMax{};
@@ -62,7 +69,7 @@ struct Enemy {
     State state = State::Idle;
     prkos::math::Vec2 home{};  ///< Where it was placed, and where it returns to.
     prkos::math::Vec2 haunt{}; ///< What it stays about now: its home until it has gone somewhere else.
-    /// The character in play, while the enemy is in the picture.
+    /// The character in play, while the enemy is in the picture and in the same room.
     std::optional<prkos::math::Vec2> quarry{};
     prkos::math::Vec2 position{}, velocity{};
     prkos::math::Vec2 previousPosition{}; ///< One fixed step earlier.
@@ -121,8 +128,9 @@ const Behaviour& behaviourOf(EnemyKind kind);
 
 class Enemies {
 public:
-    /// @param arena Borrowed: must outlive this object.
-    explicit Enemies(const play::Arena& arena) : arena_(&arena) {}
+    /// @param arena Borrowed: must outlive this object. @param rooms The level's; none: all is outside.
+    explicit Enemies(const play::Arena& arena, std::vector<Room> rooms = {})
+        : arena_(&arena), rooms_(std::move(rooms)) {}
     /// @return The new enemy's id.
     std::uint32_t spawn(EnemyKind kind, prkos::math::Vec2 home);
 
@@ -142,7 +150,12 @@ public:
     }
 
 private:
+    /// @return The index of the room a place lies in, or -1.
+    int roomAt(prkos::math::Vec2 place) const;
+    /// @return Whether nothing solid lies on the straight way.
+    bool clear(prkos::math::Vec2 from, prkos::math::Vec2 to) const;
     const play::Arena* arena_;
+    std::vector<Room> rooms_;
     std::vector<Enemy> enemies_;
     std::vector<EnemyEvent> events_;
     double accumulator_ = 0;

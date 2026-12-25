@@ -1,12 +1,14 @@
 // game.enemies.<rule>: the enemies of a level (seedAndSprocket/enemies).
 //   drift  an orb floats slowly near its home, never into the level, the same at every frame rate
-//   follow in the picture it comes slowly to the character in play, round what is in its way, not on top
+//   follow in the picture and in the same room it comes slowly to the character in play, round what is in its
+//   way, not on top
 //          of the others; out of it, it stays where it has come to
+//   rooms  not from another room, from outside into one or, outside, from behind a wall
 //   hold   a key held on keeps the bat back; let go, it strikes what is before her then
 //   bat    every swing, however short the press, sends off an orb in reach before her, once, none behind her
 //          and it flies where launchesOf() showed
-//   wall   half of the flying orbs come back from the first wall; each explodes once and returns
-//   homes  places along the ground: free, apart, within reach of a bat, away from the start
+//   wall   half of the flying orbs come back from each wall, at most four times; each explodes once and
+//   returns homes  places along the ground: free, apart, within reach of a bat, away from the start
 // Usage: enemies_tests <rule>
 #include "enemies/pollenOrb.hpp"
 #include "play/session.hpp"
@@ -33,12 +35,16 @@ double distance(Vec2 a, Vec2 b) {
     return std::hypot(a.x - b.x, a.y - b.y);
 }
 
-// A floor at y 560 and a wall from x 700 on.
-play::Course hall() {
+// A floor at y 560 and a wall from x 700 on; `closed`: one on the left and a ceiling too.
+play::Course hall(bool closed = false) {
     play::Course course;
     course.name = "hall";
     course.polygons = {{{0, 560}, {3200, 560}, {3200, 700}, {0, 700}},
                        {{700, 0}, {720, 0}, {720, 560}, {700, 560}}};
+    if (closed) {
+        course.polygons.push_back({{0, 0}, {20, 0}, {20, 560}, {0, 560}});
+        course.polygons.push_back({{0, 0}, {720, 0}, {720, 20}, {0, 20}});
+    }
     course.spawns.batters = {{400, 559}};
     return course;
 }
@@ -107,6 +113,27 @@ void follow() {
     }
 }
 
+// A room to the left of x 500 and one to the right, open to each other; the wall at x 700 ends the second.
+void rooms() {
+    const play::CourseMap map(hall());
+    const play::Arena arena = map.arena();
+    const std::vector<enemies::Room> two{{{0, 300}, {500, 560}}, {{500, 300}, {700, 560}}};
+    const auto comes = [&](const std::vector<enemies::Room>& level, Vec2 orb, Vec2 her) {
+        enemies::Enemies foes(arena, level);
+        play::Strikeables things;
+        foes.spawn(enemies::EnemyKind::PollenOrb, orb);
+        for (int i = 0; i < 8 * 60; ++i) {
+            foes.step(1. / 60, things, {}, enemies::Quarry{her, {0, 0}, {3200, 700}});
+        }
+        return distance(foes.all()[0].position, her) < distance(orb, her) - 2 * 25;
+    };
+    require(comes(two, {300, 500}, {450, 527}), "it must come to her in its room");
+    require(!comes(two, {600, 500}, {450, 527}), "it came from the next room");
+    require(!comes(two, {900, 500}, {650, 527}), "it came from outside into a room");
+    require(comes({}, {600, 500}, {450, 527}), "outside it must come when nothing is between them");
+    require(!comes({}, {900, 500}, {650, 527}), "outside it came from behind a wall");
+}
+
 void hold() {
     for (const int hz : {30, 60, 120}) {
         const play::CourseMap map(hall());
@@ -150,7 +177,7 @@ void bat() {
     for (const int hz : {30, 60, 120}) {
         for (const double degrees : {0., 40., 90., 140., 180., 205., 335.}) {
             for (const double metres : {.35, 1.1, 1.8}) {
-                const play::CourseMap map(hall());
+                const play::CourseMap map(hall(true));
                 const play::Arena arena = map.arena();
                 const play::SeedBehaviours behaviours;
                 const play::SeedKinds kinds(behaviours);
@@ -201,15 +228,15 @@ void bat() {
                 }
                 require(launched == before,
                         "a swing must send an orb before her flying once, none behind her");
-                require(exploded == launched && bounced <= 1, "a struck orb must explode where it lands");
+                require(exploded == launched && bounced <= 4, "a struck orb must explode where it lands");
             }
         }
     }
 }
 
-// Half of the launched orbs come back from the first wall, none from the second.
+// Half of the launched orbs come back from the first wall, half of those from the second, none from a fifth.
 void wall() {
-    const play::CourseMap map(hall());
+    const play::CourseMap map(hall(true));
     const play::Arena arena = map.arena();
     for (const int hz : {24, 60, 144}) {
         enemies::Enemies foes(arena);
@@ -233,24 +260,30 @@ void wall() {
             for (const auto& event : foes.events()) {
                 if (event.kind == enemies::EnemyEvent::Kind::Bounced) {
                     ++bounced[event.enemy];
-                    require(event.position.x > 690 && event.position.x < 700 - radius + .01,
-                            "it must come back from the wall's face");
-                    require(foes.all()[event.enemy - 1].velocity.x < 0, "it must fly back");
+                    if (bounced[event.enemy] == 1) {
+                        require(event.position.x > 690 && event.position.x < 700 - radius + .01,
+                                "it must come back from the wall's face");
+                        require(foes.all()[event.enemy - 1].velocity.x < 0, "it must fly back");
+                    }
                 } else if (event.kind == enemies::EnemyEvent::Kind::Exploded) {
                     ++exploded[event.enemy];
                     require(!arena.solid(event.position.x, event.position.y), "it exploded inside the wall");
-                    require(bounced[event.enemy] == 1 || event.position.x > 690, "it exploded in the air");
+                    require(bounced[event.enemy] > 0 || event.position.x > 690, "it exploded in the air");
                 }
                 returned[event.enemy] += event.kind == enemies::EnemyEvent::Kind::Returned;
             }
             foes.step(1. / hz, things, {});
         }
-        int back = 0;
+        int back = 0, again = 0, most = 0;
         for (int i = 1; i <= count; ++i) {
-            require(exploded[i] == 1 && returned[i] == 1 && bounced[i] <= 1, "one explosion and one return");
-            back += bounced[i];
+            require(exploded[i] == 1 && returned[i] == 1 && bounced[i] <= 4, "one explosion and one return");
+            back += bounced[i] > 0;
+            again += bounced[i] > 1;
+            most = std::max(most, bounced[i]);
         }
         require(back > .4 * count && back < .6 * count, "about half of them bounce");
+        require(again > .15 * count && again < .35 * count, "and half of those again");
+        require(most == 4, "a few come back four times");
         require(std::ranges::all_of(foes.all(),
                                     [&](const auto& orb) {
                                         return orb.state == enemies::Enemy::State::Idle &&
@@ -288,6 +321,8 @@ int main(int argc, char** argv) {
         drift();
     } else if (rule == "follow") {
         follow();
+    } else if (rule == "rooms") {
+        rooms();
     } else if (rule == "hold") {
         hold();
     } else if (rule == "bat") {
@@ -297,7 +332,7 @@ int main(int argc, char** argv) {
     } else if (rule == "homes") {
         homes();
     } else {
-        std::fprintf(stderr, "usage: enemies_tests drift|follow|hold|bat|wall|homes\n");
+        std::fprintf(stderr, "usage: enemies_tests drift|follow|rooms|hold|bat|wall|homes\n");
         return 2;
     }
     std::printf("game.enemies.%s: %d failed\n", argv[1], failed);

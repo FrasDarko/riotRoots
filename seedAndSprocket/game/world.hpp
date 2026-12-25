@@ -47,6 +47,10 @@ public:
     double buildingDepthM() const {
         return document.buildingStyle.depthM;
     }
+    /// The authored rooms of the buildings.
+    const std::vector<prkos::buildings::Room>& rooms() const {
+        return document.buildingRooms;
+    }
     const prkos::LevelAtmosphere& atmosphere() const {
         return document.atmosphere;
     }

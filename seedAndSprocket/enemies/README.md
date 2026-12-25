@@ -29,12 +29,12 @@ for (const enemies::EnemyEvent& event : foes.events()) { /* Launched, Bounced, E
 ## The pollen orb
 
 A glowing ball 25 cm across. It floats slowly within a metre of its home and turns away from walls. In the
-picture (`Quarry`) it comes at 0.8 m/s to the character in play, slides along what is in its way and stops about
+picture and in the same room (`Quarry`, `Room`) it comes at 0.8 m/s to the character in play, slides along what is in its way and stops about
 a metre beside her; out of the picture it stays where it has come to. Every swing within 2 m hits it when it is
 before the batter (`Strikeable::reach`): the bat goes to it. It
 flies off at 45 m/s where the keys aim, and `play::Session::launchesOf()` tells beforehand which way that is (the
-game draws it as an arrow). Half of the launches bounce once; then it explodes on the next wall,
-floor or ceiling. It returns to its home after 8 s. It does no harm yet.
+game draws it as an arrow). From each wall, floor or ceiling it comes back half
+of the time, at most four times in one flight; then it explodes there. It returns to its home after 8 s. It does no harm yet.
 
 ## Adding an enemy
 

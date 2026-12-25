@@ -1,8 +1,8 @@
 /// @file
 /// @brief The pollen orb: a glowing ball 25 cm across that floats about its home, comes slowly to a
-/// character who has it in the picture, flies off a bat and
-/// explodes on the wall, floor or ceiling it meets. Half of them come back from the first one and explode on
-/// the next.
+/// character in the same room who has it in the picture, flies off a bat and
+/// explodes on a wall, floor or ceiling. From each it meets it comes back half of the time, at most
+/// four times in one flight.
 /// @details It does no harm yet. After an explosion it stays away for `respawnSeconds` and returns to its
 /// home. One that flies out of the level returns in the same way, without an explosion.
 ///
@@ -28,8 +28,9 @@ struct PollenOrbTuning {
     double nearM = .95, asideM = .7; ///< It stops this far beside the character, or up to so much further.
     double reachM = 2;        ///< Every swing this near hits it, from the shoulders of a batter facing it.
     double launchSpeed = 45;  ///< Off the bat, m/s.
-    double bounceChance = .5; ///< That it comes back from the first wall instead of exploding.
-    double bounceKeeps = .85; ///< Share of its speed after that.
+    double bounceChance = .5; ///< That it comes back from a wall instead of exploding.
+    int mostBounces = 4;      ///< In one flight.
+    double bounceKeeps = .85; ///< Share of its speed after each.
     double gravity = 3;       ///< On an orb in flight, m/s²: it is light.
     double respawnSeconds = 8;
 };

@@ -25,6 +25,7 @@
 #include "game/dayCycle.hpp"
 #include "game/enemyEffects.hpp"
 #include "game/lanterns.hpp"
+#include "game/launchTrail.hpp"
 #include "game/loadingScreen.hpp"
 #include "game/options.hpp"
 #include "game/quality.hpp"
@@ -209,12 +210,13 @@ private:
     std::optional<DayCycle> day;           ///< Fixed or moving sky, absent for authored level lighting.
     prkos::sokrat::LightSteps shadowSteps; ///< When the day's shadows are cast anew.
     double shadowsMovedPx = 0;             ///< How far they moved in this frame when they were.
-    std::vector<BatTrail> batTrails;       ///< By batter.
-    std::optional<Lanterns> lanterns;      ///< The lamps, when there are any.
-    Quality quality;                       ///< How finely it is drawn.
-    prkos::paint::Appearance look;  ///< How the level is drawn: its view, the sky's light and the lamps.
-    bool lastFrameComplete = false; ///< The last picture was complete (no rock was still being painted).
-    FreeCamera camera;              ///< While it is flown (FreeCamera::fly) the characters stand.
+    LaunchTrails launchTrails;
+    std::vector<BatTrail> batTrails;  ///< By batter.
+    std::optional<Lanterns> lanterns; ///< The lamps, when there are any.
+    Quality quality;                  ///< How finely it is drawn.
+    prkos::paint::Appearance look;    ///< How the level is drawn: its view, the sky's light and the lamps.
+    bool lastFrameComplete = false;   ///< The last picture was complete (no rock was still being painted).
+    FreeCamera camera;                ///< While it is flown (FreeCamera::fly) the characters stand.
     std::optional<play::CharacterRef>
         followed;        ///< Whom the camera follows or goes to; none while it is free.
     prkos::Camera shown; ///< The view of the last picture: what a click points into.

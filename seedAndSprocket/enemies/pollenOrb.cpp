@@ -12,9 +12,10 @@ double lengthOf(Vec2 v) {
     return std::hypot(v.x, v.y);
 }
 
-/// @return A number from 0 to 1, the same for the same launch of the same orb.
-double chanceOf(const Enemy& enemy) {
-    std::uint32_t x = enemy.id * 0x9e3779b9u ^ std::uint32_t(enemy.launches) * 0x85ebca6bu;
+/// @return A number from 0 to 1, the same for the same wall in the same launch of the same orb.
+double chanceOf(const Enemy& enemy, int wall) {
+    std::uint32_t x = enemy.id * 0x9e3779b9u ^ std::uint32_t(enemy.launches) * 0x85ebca6bu ^
+                      std::uint32_t(wall) * 0xc2b2ae35u;
     x = (x ^ (x >> 16)) * 0x7feb352du;
     x = (x ^ (x >> 15)) * 0x846ca68bu;
     return double(x ^ (x >> 16)) / 4294967296.;
@@ -58,7 +59,11 @@ void PollenOrb::struck(Enemy& enemy, const Hit& hit, std::vector<EnemyEvent>& ev
     const double speed = tuning_.launchSpeed * unitsPerMetre;
     enemy.velocity = sent > 0 ? hit.velocity * (speed / sent) : Vec2{0, -speed};
     ++enemy.launches;
-    enemy.bouncesLeft = chanceOf(enemy) < tuning_.bounceChance ? 1 : 0;
+    enemy.bouncesLeft = 0;
+    while (enemy.bouncesLeft < tuning_.mostBounces &&
+           chanceOf(enemy, enemy.bouncesLeft) < tuning_.bounceChance) {
+        ++enemy.bouncesLeft;
+    }
     enemy.enter(Enemy::State::Launched);
     events.push_back({EnemyEvent::Kind::Launched, enemy.id, enemy.kind, enemy.position});
 }
