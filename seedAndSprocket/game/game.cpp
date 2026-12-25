@@ -285,11 +285,6 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
                 preload("pollen-burst");
                 preload("pollen-shards");
             }
-            // Keep the 64-frame cloud atlas out of regular play.
-            if (options.demo || options.lanternHall ||
-                std::ranges::any_of(options.explosions, &Options::Explosion::nuclear)) {
-                preload("nuclear-burst");
-            }
         });
     }
 
@@ -621,8 +616,8 @@ int Game::runWorld(LoadingScreen& loading) {
     }
     loading.finish();
     clicked.reset(); // nothing was shown yet to click on
-    for (const auto& [point, nuclear] : options.explosions) {
-        explodeAt(point, nuclear);
+    for (const auto point : options.explosions) {
+        explodeAt(point);
     }
     struct Probe {
         size_t id, step;
@@ -1016,7 +1011,7 @@ bool Game::handleEvents() {
                     clicked = point;
                 } else if (event.button.button == SDL_BUTTON_RIGHT && frameId && options.aether &&
                            (options.demo || options.lanternHall)) {
-                    explodeAt(point, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0);
+                    explodeAt(point);
                 }
             }
             break;
@@ -1482,7 +1477,7 @@ void Game::countFrame(Uint64 now, double workMs) {
                       "Fog +/- %.2f  F4 actors %s  F5 solo %s  F6 shadows %s  F7 lamps %zu%s", fogDensity(),
                       options.fogActors && options.fogShadows ? "on" : "off", options.soloLamp ? "on" : "off",
                       options.fogShadows ? "on" : "off", options.soloLamp && count ? size_t(1) : count,
-                      options.demo || options.lanternHall ? "  RMB plasma  Shift+RMB nuke" : "");
+                      options.demo || options.lanternHall ? "  RMB plasma" : "");
     }
     f.since = now;
     f.frames = 0;

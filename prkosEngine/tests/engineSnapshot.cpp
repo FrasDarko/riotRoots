@@ -228,6 +228,9 @@ public:
         add(w.ribs);
         add(w.area);
         add(w.limited);
+        if (w.roof) {
+            add(w.roof);
+        }
     }
     /// What is cast of a building but its supports and windows, which have lines of their own.
     void add(const buildings::Building& b) {

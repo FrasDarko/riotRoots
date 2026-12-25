@@ -18,11 +18,12 @@ layout(set = 3, binding = 0, std140) uniform Casters {
     vec4 capsules[192];
 };
 #include "capsules.glsl"
+#include "latticeDepth.glsl"
 
 void main() {
     ivec2 here = ivec2(gl_FragCoord.xy);
     shadow = texelFetch(under, here, 0);
-    float z = texelFetch(depth, here, 0).r;
+    float z = depthOf(texelFetch(depth, here, 0).r);
     if (z >= 1e29) {
         return;
     }

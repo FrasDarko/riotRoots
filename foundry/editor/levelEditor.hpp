@@ -364,6 +364,7 @@ private:
     /// (Backdrop::cut), made with the meshes. With the material renderer they are drawn in its pass, in their
     /// material and covered by the rock left in front of them; without it plain, and uncut over the rock.
     std::shared_ptr<const std::vector<prkos::paint::BuildingVertex>> buildingVertices, hiddenVertices;
+    std::shared_ptr<const std::vector<prkos::paint::BuildingVertex>> buildingGlass, hiddenGlass;
     /// What the cached picture shows of them.
     struct PaintedBuildings {
         std::shared_ptr<const std::vector<prkos::paint::BuildingVertex>> front, behind;
@@ -432,6 +433,7 @@ private:
     /// The chosen window as the drag in progress would leave it; none outside such a drag.
     std::optional<prkos::buildings::Window> windowDraft;
     prkos::buildings::WindowKind windowKind = prkos::buildings::WindowKind::Mosaic; ///< Of the next one.
+    bool windowInRoof = false; ///< Whether the next one goes into the roof of its room.
     /// @return The windows of a room or a tunnel; null for anything else. Borrowed until the next edit.
     const std::vector<prkos::buildings::Window>* windowsOf(const prkos::Id& owner) const;
     /// @return The chosen window, if it is still there.
@@ -457,6 +459,8 @@ private:
     std::uint32_t freshWindowSeed() const;
     /// @brief The choice of the next window's kind, in the toolbar and the inspector.
     void chooseWindowKind();
+    /// Whether a new window of a room or a tunnel goes into its roof.
+    bool newInRoof(const prkos::Id& owner) const;
     void drawWindowGuides(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& view,
                           float scale);
     /// @brief The inspector's section for the windows of a room or tunnel. `wall`: where its rear wall is.

@@ -16,7 +16,7 @@ layout(set = 3, binding = 0, std140) uniform Ray {
 
 void main() {
     ivec2 here = ivec2(gl_FragCoord.xy);
-    float z = texelFetch(depth, here, 0).r;
+    float z = depthOf(texelFetch(depth, here, 0).r);
     shadow = 0.;
     if (z >= EMPTY) {
         return;

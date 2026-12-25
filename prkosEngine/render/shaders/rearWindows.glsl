@@ -8,6 +8,7 @@
 // `backM` how far behind it the rear wall stands, `towards` the direction towards the light (z < 0),
 // `metresPerUnit` and `rise` the view's. Returns the share of the direct light that reaches the surface (x) and
 // the lit share of the air between it and the front (y), both 0 to 1.
+#include "latticeDepth.glsl"
 vec2 rearWindowLight(sampler2D depthMap, vec4 lattice, vec2 size, vec2 position, float z, float surfaceM,
                      float backM, vec3 towards, float metresPerUnit, float rise) {
     float surface = clamp(surfaceM, 0., backM);
@@ -34,7 +35,9 @@ vec2 rearWindowLight(sampler2D depthMap, vec4 lattice, vec2 size, vec2 position,
         vec2 p = start + offset * t;
         if (any(lessThan(p, vec2(0))) || any(greaterThanEqual(p, size))) break;
         float depth = texelFetch(depthMap, ivec2(p), 0).r;
-        if (depth < depthAtFront + .12 / metresPerUnit) {
+        bool stopped = isThin(depth) ? stops(depth, depthAtFront + (surface + t * backM) / metresPerUnit, 0.)
+                                     : depth < depthAtFront + .12 / metresPerUnit;
+        if (stopped) {
             if (t <= toWall) direct = 0.;
             break;
         }

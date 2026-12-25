@@ -10,9 +10,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   tunnels. Moonlight shines through the rear windows on rooms and characters alike, a little of it from
   the front; light strips and the lamp on the batter's head do the rest. A large arrow at an orb in
   reach shows where a strike now would send it.
-  Right-click in the hall or scripted demo for plasma, or Shift + right-click
-  for a mushroom cloud. Use `--explode X Y` or `--nuke X Y` for repeatable placement. The cloud and pressure front
-  follow the characters’ collision bitmap. Plasma shards leave trails through bounces and shed sparks
+  Right-click in the hall or scripted demo for plasma. Use `--explode X Y` for repeatable placement. Its
+  pressure front follows the characters’ collision bitmap. Plasma shards leave trails through bounces and shed sparks
   on impact. Optical flashes appear over the scenery.
   Particles, rays and fog are drawn at the window's resolution; only light, shadows and smoke are coarser.
   Pollen orbs float in the hall (`seedAndSprocket/enemies`): every swing in reach launches them, at another
@@ -104,7 +103,10 @@ One page: what works, what is in progress, what is missing. Update it when that 
   with ribs, a clerestory, vents), and the openings, clean ceramic frames and ribs are cast from it by
   seed. They follow the finished building: floors, decks, supports and rock keep their place, whichever was
   drawn first, and only the windows a change reaches are worked out again. A platform can ask for columns
-  inside a room. Windows are open; there is no glass, and no light of its own comes in through them.
+  inside a room. Windows in walls are open, without glass. The same windows can lie in the roof of a
+  room, with glass, where nothing lies on it: they reach over its front and its back edge, sun and
+  moon shine in, their frames and ribs cast shadows into the room, and the roof stays solid to walk
+  on.
 - Buildings also have tunnels: the designer clicks their points in the Building tool's Tunnel mode,
   with snapping (tunnel ends, openings, tunnel lines, room floors, the grid), 15 degree steps and a
   live cast. One tunnel is a corridor, a slope and a shaft in turn; its line is its floor (exactly

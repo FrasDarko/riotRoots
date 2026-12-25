@@ -1,6 +1,6 @@
 /// @file
-/// @brief Windows through the rear wall of a room or a tunnel: what the designer chooses, and what is cast
-/// from it.
+/// @brief Windows through the rear wall of a room or a tunnel, and through the roof of a room: what the
+/// designer chooses, and what is cast from it.
 /// @details A window is authored as a rectangle on the wall and a kind. The rectangle says where windows are
 /// wanted; which openings there are, and where, is derived from the finished building (generate()):
 ///
@@ -20,6 +20,13 @@
 /// The frame and the ribs are the building's own ceramic, left clean, and a shallow groove runs round each
 /// frame. Windows are open: what lies behind the building shows through them. A vent is blind: a recess with
 /// a bottom, for tunnels and rooms inside the rock.
+///
+/// **In a roof.** A window of a room can lie in its roof instead of its rear wall (Window::roof): the same
+/// kinds, cast by the same steps. The front of the roof, its top as the level's view shows it running
+/// back and its back are one more wall to them, laid out flat: so they lie halfway back and reach as far over
+/// the one edge as over the other. It is free where the finished roof has nothing on it, no opening in it and
+/// the sky over it. Of the rectangle only the left and the right count there. Its openings are glazed:
+/// light passes, characters do not, for the roof stays as solid as it was (Building::section).
 ///
 /// @code
 ///   using namespace prkos::buildings;
@@ -47,7 +54,7 @@ enum class WindowKind : std::uint8_t {
     BranchNetwork, ///< A panorama: a main rib across it with a few branches.
     LongSpan,      ///< A panorama: a fork of thin ribs at either end, the middle free.
     Clerestory,    ///< A shallow band of openings along the top of what is free of the wall.
-    Vent,          ///< A few shallow blind recesses.
+    Vent,          ///< A few shallow blind recesses. Not in a roof.
 };
 inline constexpr std::size_t windowKindCount = 7;
 /// @return Whether windows of this kind have one large opening with ribs.
@@ -59,9 +66,12 @@ struct Window {
     Bounds bounds{};    ///< Where windows are wanted, in the level's plane; never changed by what is cast.
     double radiusM = 1; ///< How round the corners of its openings are at most.
     WindowKind kind = WindowKind::Plain;
-    int cells = 0;        ///< How many openings a mosaic, or cells a honeycomb, aims for; 0: by the area.
-    double variety = 1;   ///< How unlike in size the cells are: 0 all alike, 1 the three classes.
-    double organic = 1;   ///< How far the borders between cells, the outline and the ribs bend, 0 to 2.
+    bool roof = false; ///< In the roof of its room, over the rectangle's width, not in its rear wall.
+    /// How many openings a mosaic or cells a honeycomb aims for; 0: by the area.
+    int cells = 0;
+    double variety = 1; ///< How unlike in size the cells are: 0 all alike, 1 the three classes.
+    /// How far the borders between cells, the outline and the ribs bend, 0 to 2.
+    double organic = 1;
     double gapM = .18;    ///< The wall left between two frames of a mosaic.
     double frameM = .11;  ///< How wide a frame is on the wall's face.
     double ribM = .22;    ///< How wide the main ribs of a panorama are; branches .6 of it.
@@ -71,8 +81,8 @@ struct Window {
     bool valid() const;
     bool operator==(const Window&) const = default;
 };
-/// @return A window of a kind over a rectangle, with the sizes that suit the kind.
-Window windowOf(WindowKind kind, const Bounds& bounds);
+/// @return A window of a kind over a rectangle, with the sizes that suit the kind on a wall or in a roof.
+Window windowOf(WindowKind kind, const Bounds& bounds, bool roof = false);
 
 /// @brief One opening at its narrowest: the edge the rounding of its frame or of a rib ends in.
 struct WindowPane {
@@ -90,14 +100,26 @@ struct WindowFrame {
     std::vector<WindowPane> panes;
     bool operator==(const WindowFrame&) const = default;
 };
+/// @brief A stretch of a room's roof that has windows in it.
+struct RoofStretch {
+    /// Its outer face and its ceiling, left to right, on the lines of Building::section; both begin and end
+    /// at the same x.
+    std::vector<WorldPoint> top, ceiling;
+    double depthM{}; ///< How far back it runs.
+    bool operator==(const RoofStretch&) const = default;
+};
 /// @brief A window as cast: derived, for the eye only. It adds no walking line and no collision.
 struct CastWindow {
     Id owner;            ///< The room or the tunnel.
     std::size_t index{}; ///< Into its windows.
-    double faceM{};      ///< How far behind the gameplay plane the wall's inner face lies.
+    double faceM{};      ///< How far behind the gameplay plane the wall's inner face lies; 0 in a roof.
     /// How deep it is: the wall's thickness, or a vent's recess, whose bottom lies there.
     double thicknessM{};
-    bool blind{};     ///< It ends in a bottom.
+    bool blind{}; ///< It ends in a bottom.
+    /// It lies in a roof (Building::roofs). Its frames and ribs are then laid out flat, as the view shows
+    /// the front and the top: a place `z` behind the front is the default view's rise times z higher. Over
+    /// the top's far edge they go on down the back.
+    bool roof{};
     double roundM{};  ///< The radius its frames' inner edges curve back with, at most.
     double grooveM{}; ///< How wide the groove round each frame is.
     std::vector<WindowFrame> frames;

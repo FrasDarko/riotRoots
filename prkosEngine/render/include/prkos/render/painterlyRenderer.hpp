@@ -232,7 +232,7 @@ struct BuildingVertex {
     float x{}, y{}; ///< Where it is drawn, level metres (prkos::buildings::MeshVertex).
     float depthM{}; ///< How far behind the buildings' front it lies, metres.
     /// The surface's normal (x right, y down, z towards the viewer) times 127, and how much of the level's
-    /// light gets there (prkos::buildings::openness), 0..127.
+    /// light gets there (prkos::buildings::openness), 1..127, below zero on what is `thin`.
     std::array<std::int8_t, 4> normal{};
     /// The minerals and the sediment on it where it meets the rock (prkos/procgen/terrainContact/shell.hpp),
     /// then the clean ceramic of a window and how far across the groove round it the place lies
@@ -277,6 +277,9 @@ struct Backdrop {
     /// Triangles of buildings drawn before the rock, which covers them (prkos::buildings::drawnInFront says
     /// which those are): in the same material and light, without shadows. Null: none.
     std::shared_ptr<const std::vector<BuildingVertex>> buildingsBehind{};
+    /// The glass of the two (prkos::buildings::Mesh::glass), each blended over its buildings once they are
+    /// drawn; it casts no shadow. Null: none.
+    std::shared_ptr<const std::vector<BuildingVertex>> glass{}, glassBehind{};
     /// What the buildings are cast from, and the colours of what has settled on them
     /// (terrain::paint::ochre::settling()). Read every frame: a change uploads nothing.
     prkos::buildings::Material buildingMaterial{};

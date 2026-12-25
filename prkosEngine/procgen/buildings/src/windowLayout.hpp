@@ -7,8 +7,9 @@
 /// an opening goes and its neighbours take its place. At the end all borders are bent by one smooth
 /// displacement of the plane, so two neighbours always share the same curve.
 ///
-/// branchLines() and spanLines() give the centre lines of a panorama's ribs, as Bézier curves between points
-/// on the rim and forks inside it. Every line ends on another or beyond the rim, inside the frame.
+/// branchLines(), spanLines() and, in a roof, bandLines() give the centre lines of a panorama's ribs, as
+/// Bézier curves between points on the rim and forks inside it. Every line ends on another or beyond the rim,
+/// inside the frame.
 #pragma once
 #include "planeField.hpp"
 #include <cstdint>
@@ -69,6 +70,10 @@ std::vector<RibLine> branchLines(const Ring& rim, const PlaneGrid& grid, std::sp
 /// A fork of ribs at either end of an opening, at one end only when it is short.
 std::vector<RibLine> spanLines(const Ring& rim, const PlaneGrid& grid, std::span<const float> inside,
                                double organic, int leaveOut, LayoutRandom& random);
+/// Forks of ribs one after another along a low band, as a roof shows it, each the other way up than the last;
+/// with `endsOnly` one at either end and the middle free. Sizes follow the height of the band.
+std::vector<RibLine> bandLines(const Ring& rim, const PlaneGrid& grid, std::span<const float> inside,
+                               double organic, bool endsOnly, LayoutRandom& random);
 /// @return How far every node lies from a line, exact up to `bandM`.
 std::vector<float> lineDistance(std::span<const WorldPoint> line, const PlaneGrid& grid, double bandM);
 } // namespace prkos::buildings::detail

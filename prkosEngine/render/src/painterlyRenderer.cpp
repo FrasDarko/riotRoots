@@ -286,7 +286,7 @@ struct PainterlyRenderer::Impl {
     /// against, their triangles, and the depth of these in the shadow lattice; the field of what they take
     /// (four floats a texel: the distance to the cut, the depth, the distance to the envelope) and the
     /// object it was uploaded from.
-    Pipeline rockCut, buildingPaint, buildingDepth, buildingSkin, buildingSkinNone;
+    Pipeline rockCut, buildingPaint, buildingGlass, buildingDepth, buildingSkin, buildingSkinNone;
     Texture cut;
     std::shared_ptr<const buildings::CutField> cutShown;
     /// Triangles of buildings on the GPU, and the object they were uploaded from: those set into the rock,
@@ -300,6 +300,7 @@ struct PainterlyRenderer::Impl {
         std::shared_ptr<const std::vector<BuildingVertex>> shown;
     };
     BuildingSet buildingsSet, buildingsBehind;
+    BuildingSet glassSet, glassBehind;       ///< Their glass (Backdrop::glass, Backdrop::glassBehind).
     bool nearBuildings = true;               ///< Appearance::nearBuildings, of this frame.
     std::vector<TriangleRuns::Run> runsNear; ///< What findTriangles found last.
     /// The fine surface of their material, loaded with the first building.
@@ -486,6 +487,10 @@ struct PainterlyRenderer::Impl {
         buildingPaint = buildingPipeline(
             dev, buildingVertex.get(),
             loadShader(dev, shaders / "building.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 3, 1).get(),
+            depthFormat);
+        buildingGlass = buildingPipeline(
+            dev, buildingVertex.get(),
+            loadShader(dev, shaders / "glass.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1).get(),
             depthFormat);
         buildingDepth = latticePipeline(
             dev, buildingVertex.get(),
@@ -795,7 +800,11 @@ struct PainterlyRenderer::Impl {
             ++buildingUploads;
         }
         show(buildingsBehind, level.buildingsBehind);
-        stats.meshBytes += size_t(buildingsSet.count + buildingsBehind.count) * sizeof(BuildingVertex);
+        show(glassSet, level.glass);
+        show(glassBehind, level.glassBehind);
+        stats.meshBytes +=
+            size_t(buildingsSet.count + buildingsBehind.count + glassSet.count + glassBehind.count) *
+            sizeof(BuildingVertex);
         stats.buildings.all = size_t(buildingsSet.count + buildingsBehind.count) / 3;
         if (!ceramic && (buildingsSet.count || buildingsBehind.count)) {
             loadCeramic();
@@ -1152,6 +1161,27 @@ struct PainterlyRenderer::Impl {
             stats.occlusion.cpuMs += double(SDL_GetTicksNS() - start) * 1e-6;
         }
         stats.buildings.picture += drawBuildingTriangles(cmd, pass, set, frame, zLo, stats, selected);
+    }
+    /// Blend the glass of a set of buildings over them, in the pass drawBuildings drew them in: where the
+    /// rock left in front of them covers it, it is covered too.
+    void drawGlass(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const BuildingSet& set,
+                   const Bounds& seen, const Camera& camera, const Viewport& viewport, RenderStats& stats) {
+        if (!set.count || !findTriangles(set, seen)) {
+            return;
+        }
+        const double ppm = camera.pixelsPerMeter(viewport);
+        SDL_BindGPUGraphicsPipeline(pass, buildingGlass.get());
+        std::array<float, 16> lit{};
+        std::ranges::copy(skyTints, lit.begin());
+        std::ranges::copy(towardsSky, lit.begin() + 8);
+        lit[11] = float(rise);
+        lit[12] = buildings::ambientLight;
+        lit[13] = buildings::directLight;
+        SDL_PushGPUFragmentUniformData(cmd, 0, lit.data(), sizeof(lit));
+        drawBuildingTriangles(cmd, pass, set,
+                              {float(camera.center.x), float(camera.center.y), float(2 * ppm / width),
+                               float(-2 * ppm / height)},
+                              lampDepth() - Lattice::span / 2, stats);
     }
     /// Make room for a lattice of w x h texels.
     /// @return True when its textures were made anew: what they kept is gone.
@@ -2292,23 +2322,26 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
     const auto light = Impl::levelLight(level);
     const double pixel = 1 / camera.pixelsPerMeter(viewport);
     const Bounds seen{view.left - pixel, view.right + pixel, view.top - pixel, view.bottom + pixel};
-    const auto drawBuildings = [&](const Impl::BuildingSet& set) {
+    const auto drawBuildings = [&](const Impl::BuildingSet& set, const Impl::BuildingSet& glass) {
         if (impl->findTriangles(set, seen)) {
             auto* pass = impl->beginPass(cmd, first, true);
             impl->drawBuildings(cmd, pass, set, level, camera, viewport, look, light,
                                 sunlight(look.perspective), stats);
+            if (look.view == View::Lit) {
+                impl->drawGlass(cmd, pass, glass, seen, camera, viewport, stats);
+            }
             SDL_EndGPURenderPass(pass);
             first = false;
         }
     };
-    drawBuildings(impl->buildingsBehind);
+    drawBuildings(impl->buildingsBehind, impl->glassBehind);
     if (!level.rock.empty()) {
         auto* pass = impl->beginPass(cmd, first);
         impl->drawRock(cmd, pass, level.rock, camera, viewport, stats);
         SDL_EndGPURenderPass(pass);
         first = false;
     }
-    drawBuildings(impl->buildingsSet);
+    drawBuildings(impl->buildingsSet, impl->glassSet);
     auto overlay = [&](SDL_GPUTexture* image, float brightness, const AtmosphereLayer& air = {}) {
         if (!image) {
             return;

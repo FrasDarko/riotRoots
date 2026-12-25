@@ -20,6 +20,8 @@ std::shared_ptr<const std::vector<BuildingVertex>> shared(std::vector<BuildingVe
 void BuildingScene::show(Backdrop& backdrop) const {
     backdrop.buildings = front;
     backdrop.buildingsBehind = behind;
+    backdrop.glass = glass;
+    backdrop.glassBehind = glassBehind;
     backdrop.cut = cut;
     backdrop.buildingMaterial = material;
     backdrop.settling = settling;
@@ -56,6 +58,8 @@ BuildingScene prepareBuildingScene(const LevelDocument& document, std::span<cons
         scene.cut = std::make_shared<const buildings::CutField>(std::move(cut));
     }
     scene.behind = shared(buildingVertices(layers.behind));
+    scene.glass = glassVertices(layers.front);
+    scene.glassBehind = glassVertices(layers.behind);
     if (traces.valid()) {
         // They are for the eye only: a level plays and shows its buildings without them.
         try {
