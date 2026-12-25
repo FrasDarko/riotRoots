@@ -341,6 +341,16 @@ void drawSprite(Grid<Paint>& image, const GridMap& map, const SpriteInstance& s,
     }
 }
 
+/// How much of a ribbon's colour lies `d` metres from its line: a sharp edge one cell wide, or with a
+/// softness a smooth fall over that share of its half width (sprite.frag does the same).
+float ribbonEdge(double d, double half, double cell, float softness) {
+    if (softness <= 0) {
+        return float(std::clamp((half - d) / cell + .5, 0., 1.));
+    }
+    const double x = std::clamp((half - d) / std::max(cell, softness * half), 0., 1.);
+    return float(x * x * (3 - 2 * x));
+}
+
 /// Draw one ribbon: each cell takes the strongest of its segments, so joints are not covered twice.
 void drawRibbon(Grid<Paint>& image, const GridMap& map, const Ribbon& r, Dirty& dirty) {
     if (r.points.size() < 2 || !(r.widthM > 0)) {
@@ -364,7 +374,7 @@ void drawRibbon(Grid<Paint>& image, const GridMap& map, const Ribbon& r, Dirty& 
             for (std::size_t k = 0; k + 1 < r.points.size(); ++k) {
                 double t = 0;
                 const double d = distanceToSegment(p, r.points[k], r.points[k + 1], &t);
-                const float edge = float(std::clamp((half - d) / soft + .5, 0., 1.));
+                const float edge = ribbonEdge(d, half, soft, r.softness);
                 const float fa = k < r.fade.size() ? r.fade[k] : 1.f;
                 const float fb = k + 1 < r.fade.size() ? r.fade[k + 1] : 1.f;
                 strongest = std::max(strongest, edge * (fa + (fb - fa) * float(t)));

@@ -1271,6 +1271,20 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                         if (r.blend == aether::Blend::Additive) {
                             colour.a = 0;
                         }
+                        const auto way = [&](std::size_t p) {
+                            const double x = r.points[p + 1].x - r.points[p].x,
+                                         y = r.points[p + 1].y - r.points[p].y, len = std::hypot(x, y);
+                            return len > 0 ? WorldPoint{x / len, y / len} : WorldPoint{};
+                        };
+                        // Two segments part along the line that halves the angle between them, so that a bend
+                        // is neither covered twice nor left open: the normal of that line, along the ribbon.
+                        // (straight back: each ends square)
+                        const auto parting = [&](std::size_t p, std::size_t own) {
+                            const WorldPoint before = way(p - 1), after = way(p);
+                            const double x = before.x + after.x, y = before.y + after.y,
+                                         len = std::hypot(x, y);
+                            return len > 1e-3 ? WorldPoint{x / len, y / len} : way(own);
+                        };
                         for (std::size_t p = 0; p + 1 < r.points.size(); ++p) {
                             SpriteRecord rec;
                             rec.placement = {float(r.points[p].x), float(r.points[p].y),
@@ -1279,7 +1293,11 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                             const float fb = p + 1 < r.fade.size() ? r.fade[p + 1] : 1.f;
                             rec.turn = {float(r.widthM / 2), float(soft), fa, fb};
                             rec.colour = {colour.r, colour.g, colour.b, colour.a};
-                            rec.cellA = {p == 0 ? 1.f : 0.f, p + 2 == r.points.size() ? 1.f : 0.f, 0, 0};
+                            rec.cellA = {p == 0 ? 1.f : 0.f, p + 2 == r.points.size() ? 1.f : 0.f, r.softness,
+                                         0};
+                            const WorldPoint na = p == 0 ? WorldPoint{} : parting(p, p),
+                                             nb = p + 2 == r.points.size() ? WorldPoint{} : parting(p + 1, p);
+                            rec.cellB = {float(na.x), float(na.y), float(nb.x), float(nb.y)};
                             rec.flags = {2, 1, cut, 0};
                             sprites.push_back(rec);
                         }

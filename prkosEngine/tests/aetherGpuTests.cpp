@@ -462,6 +462,44 @@ void frame(Bench& bench, const fs::path& fixtures) {
     }
 }
 
+/// A soft ribbon with a gentle and a sharp bend, fading along its way, as the CPU draws it.
+void softRibbon(Bench& bench) {
+    EffectLibrary library;
+    require(library
+                .stage(R"({
+        "schema":"prkos.aether.effect/1","id":"streak","emitters":[
+        {"id":"line","shape":{"kind":"segment","offset":[-2,0],"to":[2,0]},
+         "particle":{"colourOverLife":[[0,[1,0.6,0.2]],[1,[1,0.6,0.2]]],
+                     "emissionOverLife":[[0,5],[1,5]]},
+         "render":{"kind":"beam","blend":"additive","width":0.8,"softness":1}}]})",
+                       "streak")
+                .accepted,
+            "the streak was refused");
+    library.commit();
+    EffectSystem effects(library, {.stepSeconds = 1. / 60});
+    FrameContext f;
+    f.current.viewport = {1920, 1080, 1920, 1080};
+    f.previous = f.current;
+    f.output = {480, 270};
+    f.frame = 1;
+    f.elapsedSeconds = 1. / 60;
+    const Handle streak = effects.create("streak", {}, 1);
+    effects.start(streak);
+    const std::vector<WorldPoint> line{{-5, -1}, {-1, 0}, {2, 2}, {2.5, -2}, {5, -1}};
+    const std::vector<float> fades{0, 1, .8f, .6f, 0};
+    effects.setPolyline(streak, "line", line, fades);
+    const FrameProducts& products = effects.beginFrame(f, {});
+    require(products.ribbons.size() == 1, "the ribbon is missing");
+    const TargetPlan plan = planTargets({.profile = Profile::Medium}, {480, 270}, products.visible, 2);
+    const ReferenceSettings settings;
+    const ReferenceFrame cpu = renderReference(plan, products, {}, nullptr, settings);
+    const render::AetherGpuFrame gpu = bench.gpu->render(plan, products, {}, nullptr, settings, {});
+    require(gpu.ok, "the GPU frame failed: " + gpu.error);
+    const double output = relativeL1(gpu.reference.output, cpu.output, paintDiff);
+    require(output < .03, "a soft ribbon differs by " + percent(output));
+    std::cout << "soft ribbon: output " << percent(output) << '\n';
+}
+
 /// Fog off: no splats, no transfer, the elements alone, as on the CPU; and an empty frame is transparent.
 void without(Bench& bench) {
     const TargetPlan plan = planTargets({.profile = Profile::Low}, {64, 36}, {0, 0, 16, 9}, .5);
@@ -675,6 +713,7 @@ int main(int argc, char** argv) {
             pixelShadows(bench);
             housing(bench);
             frame(bench, argv[2]);
+            softRibbon(bench);
             without(bench);
             splitOverlay(bench);
             medium(bench);

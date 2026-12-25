@@ -110,6 +110,7 @@ struct Ribbon {
     std::vector<WorldPoint> points; ///< Oldest first.
     std::vector<float> fade;        ///< 0 to 1 per point: alpha towards the old end.
     float widthM = .05f;
+    float softness = 0; ///< Share of the half width its edge fades over.
     Rgba colour{};
     const EffectDefinition* effect = nullptr;
     int texture = -1;
@@ -180,8 +181,10 @@ public:
     void release(Handle h); ///< Erase it when it ends.
     void setTransform(Handle h, const Transform& at, bool jump = false);
     void setParameter(Handle h, std::string_view name, double value);
-    /// @brief The points of a beam emitter (arcs, lasers), in the instance's local frame.
-    void setPolyline(Handle h, std::string_view emitter, std::span<const WorldPoint> points);
+    /// @brief The points of a beam emitter (arcs, lasers, streaks), in the instance's local frame.
+    /// @param fades Per point the share of its colour and light, 0 to 1; none: all of it everywhere.
+    void setPolyline(Handle h, std::string_view emitter, std::span<const WorldPoint> points,
+                     std::span<const float> fades = {});
 
     /// @brief Whether the handle still names an instance.
     bool alive(Handle h) const;
@@ -251,6 +254,7 @@ private:
         std::uint32_t triggers = 0;       ///< Triggers of its events so far (random stream of events).
         std::vector<double> tokens;       ///< Per event: allowance left under maxPerSecond.
         std::vector<WorldPoint> polyline; ///< Beam emitters: local points.
+        std::vector<float> fades;         ///< Per point of it; or none.
     };
     struct Instance {
         std::shared_ptr<const EffectDefinition> effect;
@@ -323,6 +327,7 @@ private:
         std::string name{};
         double value = 0;
         std::vector<WorldPoint> points{};
+        std::vector<float> fades{};
     };
 
     void apply(const Command& c);

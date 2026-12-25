@@ -459,7 +459,7 @@ RenderDef readRender(const Object& parent, const std::vector<TextureDef>& textur
     Object o(parent.c, *v, parent.at("render"),
              {"kind", "texture", "anchor", "blend", "order", "group", "layer", "animation", "emission",
               "density", "occlusion", "onlyThroughMedium", "bloomScale", "importance", "trailStrength",
-              "trailPoints", "trailSeconds", "width"});
+              "trailPoints", "trailSeconds", "width", "softness"});
     r.kind = o.choice("kind", RenderKind::Sprite,
                       {{"none", RenderKind::None},
                        {"sprite", RenderKind::Sprite},
@@ -506,6 +506,7 @@ RenderDef readRender(const Object& parent, const std::vector<TextureDef>& textur
     r.trailPoints = o.integer("trailPoints", 16, 2, 64); // maxTrailPoints in system.hpp
     r.trailSeconds = o.num("trailSeconds", .25, 1e-3, 60);
     r.widthM = o.num("width", .05, 1e-4, 100);
+    r.softness = float(o.num("softness", 0, 0, 1));
     // A map channel needs the map; say which one is missing instead of drawing nothing later.
     const auto needsMap = [&](const ChannelSource& s, const char* key, const std::string TextureDef::* map) {
         if (s.kind != ChannelKind::Map) {

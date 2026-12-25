@@ -132,6 +132,7 @@ struct RenderDef {
     int trailPoints = 16;      ///< Trail: most points kept.
     double trailSeconds = .25; ///< Trail: longest age of a point.
     double widthM = .05;       ///< Trail and beam: width, metres.
+    float softness = 0; ///< Trail and beam: share of the half width its edge fades over; 0: a sharp edge.
 
     bool hasTrail() const {
         return kind == RenderKind::Trail || (kind == RenderKind::Sprite && trailStrength > 0);

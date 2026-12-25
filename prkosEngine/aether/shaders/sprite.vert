@@ -9,8 +9,8 @@ struct Sprite {
                     // Segment: half width, the soft edge (metres), fade at a and at b
     vec4 colour;    // premultiplied linear HDR; a = 0 for additive light
     vec4 cellA;     // sprite: atlas rectangle of frame a: u0, v0, u1, v1 (padding inset). Segment: 1 when
-                    // the line ends round at a, at b
-    vec4 cellB;     // of frame b
+                    // the line ends round at a, at b; its softness
+    vec4 cellB;     // of frame b. Segment: the normals of the lines that part it from its neighbours at a, at b
     vec4 flags;     // 1: textured, 2: a ribbon's segment, else a soft dot; bloom scale; 1: cut where
                     // something stands in front of the medium
 };

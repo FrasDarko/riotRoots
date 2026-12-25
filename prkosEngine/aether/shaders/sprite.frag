@@ -2,8 +2,9 @@
 #extension GL_GOOGLE_include_directive : require
 // One sprite's pixels: the atlas (premultiplied linear; two frames blended with the same weight for every
 // channel) or a soft dot (1 - r^2)^2, times the sprite's colour; a ribbon's segment: its colour times the
-// edge clamp((w/2 - distance) / soft + 1/2, 0, 1) and the fade along it (drawRibbon in reference.cpp; ends
-// between two segments are cut flat, so a straight line is not covered twice where they meet). Elements
+// edge clamp((w/2 - distance) / soft + 1/2, 0, 1), or its softer fall, and the fade along it (drawRibbon in
+// reference.cpp; two segments are cut along the line that halves the angle between them, so neither a straight
+// line nor a bend is covered twice where they meet). Elements
 // behind or inside the medium are cut where something stands in front of it. Target 0 gets the colour,
 // target 1 the share that should bloom; both blend ONE, ONE_MINUS_SRC_ALPHA (premultiplied over), so the
 // bloom is covered like the colour.
@@ -42,13 +43,16 @@ void main() {
         const vec2 ab = b - a;
         const float len2 = dot(ab, ab);
         const float raw = len2 > 0.0 ? dot(uvA - a, ab) / len2 : 0.0;
-        // A flat end where another segment goes on: outside the segment's span belongs to the neighbour.
-        if ((raw < 0.0 && ends.x < 0.5) || (raw > 1.0 && ends.y < 0.5)) {
+        const vec4 partings = rows[6 * index + 4];
+        // Where another segment goes on, what lies beyond the line between them belongs to it.
+        if ((ends.x < 0.5 && dot(uvA - a, partings.xy) < 0.0) ||
+            (ends.y < 0.5 && dot(uvA - b, partings.zw) >= 0.0)) {
             discard;
         }
         const float k = clamp(raw, 0.0, 1.0);
         const float d = length(uvA - (a + k * ab));
-        const float edge = clamp((turn.x - d) / turn.y + 0.5, 0.0, 1.0);
+        const float edge = ends.z > 0.0 ? smoothstep(0.0, 1.0, (turn.x - d) / max(turn.y, ends.z * turn.x))
+                                        : clamp((turn.x - d) / turn.y + 0.5, 0.0, 1.0);
         t = vec4(edge * mix(turn.z, turn.w, k));
     } else if (flags.x > 0.5) {
         t = mix(texture(atlas, uvA), texture(atlas, uvB), flags.w);

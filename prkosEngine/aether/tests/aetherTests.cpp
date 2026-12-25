@@ -273,6 +273,48 @@ void timing() {
     require(xs.back() < 2 * step, "a particle moved further than the step it lived");
 }
 
+/// A beam's line: along its emitter's segment by itself, or as given; each point's fade reaches its colour
+/// and its light.
+void beams() {
+    EffectLibrary library;
+    const auto effect = library.stage(R"({
+        "schema":"prkos.aether.effect/1","id":"streak","emitters":[
+        {"id":"line","shape":{"kind":"segment","offset":[-2,0],"to":[2,0]},
+         "particle":{"colourOverLife":[[0,[1,0.6,0.2]],[1,[1,0.6,0.2]]],
+                     "emissionOverLife":[[0,5],[1,5]]},
+         "render":{"kind":"beam","blend":"additive","width":0.8,"softness":1}}]})",
+                                      "streak");
+    require(effect.accepted, listOf(effect.problems));
+    library.commit();
+    EffectSystem system(library, {.stepSeconds = 1. / 60});
+    const Handle streak = system.create("streak", {}, 1);
+    system.start(streak);
+    const auto lightOf = [](const FrameProducts& products) {
+        double sum = 0;
+        for (const FieldSplat& s : products.splats) {
+            sum += s.emission.peak();
+        }
+        return sum;
+    };
+    const auto& alone = system.beginFrame(frameOf(1, 1. / 60), {});
+    require(alone.ribbons.size() == 1, "a beam without a line was not drawn along its segment");
+    const Ribbon& own = alone.ribbons.front();
+    require(own.softness == 1 && own.points.size() == own.fade.size() && own.fade.front() < .01f &&
+                own.fade.back() < .01f && own.fade[own.fade.size() / 2] > .95f,
+            "a beam along its segment does not go out at both ends");
+    const std::array<WorldPoint, 3> line{WorldPoint{0, 0}, WorldPoint{1, 0}, WorldPoint{1, 1}};
+    system.setPolyline(streak, "line", line);
+    const double full = lightOf(system.beginFrame(frameOf(2, 1. / 60), {}));
+    const std::array<float, 3> fades{0, .5f, 0};
+    system.setPolyline(streak, "line", line, fades);
+    const auto& faded = system.beginFrame(frameOf(3, 1. / 60), {});
+    require(faded.ribbons.size() == 1 && faded.ribbons.front().points.size() == 3 &&
+                std::ranges::equal(faded.ribbons.front().fade, fades),
+            "the fades given with a line did not reach its ribbon");
+    require(full > 0 && lightOf(faded) > 0 && lightOf(faded) < .6 * full,
+            "the fades given with a line did not dim its light");
+}
+
 void collisions() {
     EffectLibrary library;
     const auto effect = library.stage(R"({
@@ -1260,6 +1302,7 @@ int main(int argc, char** argv) {
                                                   {"random", streams},
                                                   {"worldMasks", worldMasks},
                                                   {"fogEdges", fogEdges},
+                                                  {"beams", beams},
                                                   {"gpuPlan", gpuPlan}};
     try {
         const auto rule = rules.find(argc > 1 ? argv[1] : "");

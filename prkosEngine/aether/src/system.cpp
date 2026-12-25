@@ -121,11 +121,13 @@ void EffectSystem::setParameter(Handle h, std::string_view name, double value) {
     commands.push_back(
         {.kind = Command::Kind::Parameter, .handle = h, .name = std::string(name), .value = value});
 }
-void EffectSystem::setPolyline(Handle h, std::string_view emitter, std::span<const WorldPoint> points) {
+void EffectSystem::setPolyline(Handle h, std::string_view emitter, std::span<const WorldPoint> points,
+                               std::span<const float> fades) {
     commands.push_back({.kind = Command::Kind::Polyline,
                         .handle = h,
                         .name = std::string(emitter),
-                        .points = std::vector<WorldPoint>(points.begin(), points.end())});
+                        .points = {points.begin(), points.end()},
+                        .fades = {fades.begin(), fades.end()}});
 }
 
 bool EffectSystem::alive(Handle h) const {
@@ -236,6 +238,7 @@ void EffectSystem::apply(const Command& c) {
         const int e = in->effect->emitterIndex(c.name);
         if (e >= 0) {
             in->emitters[std::size_t(e)].polyline = c.points;
+            in->emitters[std::size_t(e)].fades = c.fades;
         }
         break;
     }
@@ -1159,6 +1162,7 @@ void EffectSystem::finishFrame(const FrameContext& frame, const FrameInputs& inp
             const std::size_t base = std::size_t(p.trail) * maxTrailPoints;
             const bool attached = r.kind == RenderKind::Sprite;
             ribbon.widthM = float(r.widthM * in->transform.scale);
+            ribbon.softness = r.softness;
             const double tolerance = .18 * ribbon.widthM;
             int lastKept = p.trailCount;
             ribbon.points.reserve(std::size_t(p.trailCount));
@@ -1228,7 +1232,8 @@ void EffectSystem::finishFrame(const FrameContext& frame, const FrameInputs& inp
         }
     }
 
-    // Beams: a strip along each beam emitter's polyline, its light sampled along its length.
+    // Beams: a strip along each beam emitter's polyline (or its segment, for one that has none yet), its
+    // light sampled along its length.
     for (const Handle h : instances.handles()) {
         const Instance* in = instances.get(h);
         if (!in || in->state != Instance::State::Playing) {
@@ -1237,8 +1242,24 @@ void EffectSystem::finishFrame(const FrameContext& frame, const FrameInputs& inp
         const EffectDefinition& effect = *in->effect;
         for (std::size_t ei = 0; ei < effect.emitters.size(); ei++) {
             const EmitterDef& e = effect.emitters[ei];
-            const std::vector<WorldPoint>& line = in->emitters[ei].polyline;
-            if (e.render.kind != RenderKind::Beam || line.size() < 2) {
+            if (e.render.kind != RenderKind::Beam) {
+                continue;
+            }
+            const bool own = in->emitters[ei].polyline.size() > 1;
+            std::vector<WorldPoint> segment;
+            std::vector<float> segmentFades;
+            if (!own && e.shape.kind == EmitterShapeKind::Segment) {
+                constexpr int parts = 24;
+                for (int k = 0; k <= parts; ++k) {
+                    const double f = double(k) / parts;
+                    const WorldPoint from = e.shape.offset, to = e.shape.to;
+                    segment.push_back({from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f});
+                    segmentFades.push_back(float(4 * f * (1 - f)));
+                }
+            }
+            const std::vector<WorldPoint>& line = own ? in->emitters[ei].polyline : segment;
+            const std::vector<float>& fades = own ? in->emitters[ei].fades : segmentFades;
+            if (line.size() < 2) {
                 continue;
             }
             Ribbon ribbon;
@@ -1263,9 +1284,10 @@ void EffectSystem::finishFrame(const FrameContext& frame, const FrameInputs& inp
                     }
                 }
                 ribbon.points.push_back(q);
-                ribbon.fade.push_back(1);
+                ribbon.fade.push_back(k < fades.size() ? std::clamp(fades[k], 0.f, 1.f) : 1.f);
             }
             ribbon.widthM = float(e.render.widthM * in->transform.scale);
+            ribbon.softness = e.render.softness;
             ribbon.colour = {colour.r * alpha, colour.g * alpha, colour.b * alpha,
                              e.render.blend == Blend::Additive ? 0.f : alpha};
             ribbon.effect = &effect;
@@ -1288,7 +1310,11 @@ void EffectSystem::finishFrame(const FrameContext& frame, const FrameInputs& inp
                         FieldSplat splat;
                         splat.centre = {a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f};
                         splat.radius = ribbon.widthM;
-                        splat.emission = colour * float(perMetre * len / n);
+                        const double fade = ribbon.fade[k - 1] + (ribbon.fade[k] - ribbon.fade[k - 1]) * f;
+                        if (fade <= 0) {
+                            continue;
+                        }
+                        splat.emission = colour * float(perMetre * fade * len / n);
                         products.splats.push_back(splat);
                     }
                 }

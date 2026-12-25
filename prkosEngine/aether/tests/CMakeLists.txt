@@ -10,7 +10,7 @@ prkos_warnings(aether_tests)
 prkos_windows_runtime(aether_tests)
 
 foreach(rule loader lifetime time collisions subemitters atlas mapping medium transmittance barrier reciprocity edges
-        gatherScatter memory quality composition housing random gpuPlan worldMasks fogEdges)
+        gatherScatter memory quality composition housing random gpuPlan worldMasks fogEdges beams)
     add_test(NAME aether.${rule} COMMAND aether_tests ${rule} "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endforeach()
 

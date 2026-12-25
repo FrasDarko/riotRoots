@@ -251,6 +251,7 @@ FieldDefault defaultOf(NodeKind kind, std::string_view key) {
             {"bloomScale", is(double(r.bloomScale))},
             {"importance", is(double(r.importance))},
             {"trailStrength", is(double(r.trailStrength))},
+            {"softness", is(double(r.softness))},
             {"trailPoints", is(r.trailPoints)},
             {"trailSeconds", is(r.trailSeconds)},
             {"width", is(r.widthM)},

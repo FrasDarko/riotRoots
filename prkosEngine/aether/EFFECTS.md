@@ -129,7 +129,7 @@ A static picture is a 1 x 1 grid. A flipbook is a regular grid of cells read by 
 
 | Field | Meaning | Default |
 | --- | --- | --- |
-| `kind` | `sprite`, `trail` (a ribbon through recent positions), `beam` (along a line the game sets), `none`. | sprite |
+| `kind` | `sprite`, `trail` (a ribbon through recent positions), `beam` (along a line the game sets, without one along the emitter's `segment`, fading at both ends), `none`. | sprite |
 | `texture` | Id of a texture; without one a soft round dot. | dot |
 | `anchor` | Point of the picture on the particle, 0 to 1. | `[0.5, 0.5]` |
 | `blend` | `premultiplied` (covers what is behind) or `additive` (adds light, covers nothing). | premultiplied |
@@ -142,6 +142,7 @@ A static picture is a 1 x 1 grid. A flipbook is a regular grid of cells read by 
 | `importance` | 0 to 1: what lower quality keeps longest. | 1 |
 | `trailStrength` | On a sprite, add a fading ribbon along its actual path, including bounces. Sets the fraction of the sprite colour at the tip, from 0 to 1. | 0, disabled |
 | `trailPoints`, `trailSeconds`, `width` | Trails and beams: points kept (at most 64), longest age, width in metres. | 16, 0.25, 0.05 |
+| `softness` | Trails and beams: the share of the half width over which the edge fades smoothly. 0 is a band with a sharp edge, 1 a soft glow brightest in the middle. | 0 |
 
 A flame whose picture already glows: `"bloomScale": 0.3` and `"emission": "luminance"` keep its light in
 the fog while the bloom stays modest. A dark smoke sprite that also fills the medium would darken twice;
