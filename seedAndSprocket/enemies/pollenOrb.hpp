@@ -2,7 +2,7 @@
 /// @brief The pollen orb: a glowing ball 25 cm across that floats about its home, comes slowly to a
 /// character in the same room who has it in the picture, flies off a bat and
 /// explodes on a wall, floor or ceiling. From each it meets it comes back four times in five, at most
-/// four times in one flight.
+/// four times in one flight. One in flight that runs into another sends it flying as well.
 /// @details It does no harm yet. After an explosion it stays away for `respawnSeconds` and returns to its
 /// home. One that flies out of the level returns in the same way, without an explosion.
 ///
@@ -40,14 +40,17 @@ public:
     explicit PollenOrb(const PollenOrbTuning& tuning = {}) : tuning_(tuning) {}
     double radius() const override;
     double reach() const override;
+    double gravity() const override;
     void step(Enemy& enemy, const play::Arena& arena, double seconds,
               std::vector<EnemyEvent>& events) const override;
     void struck(Enemy& enemy, const Hit& hit, std::vector<EnemyEvent>& events) const override;
+    void metLevel(Enemy& enemy, prkos::math::Vec2 normal, std::vector<EnemyEvent>& events) const override;
+    void metEnemy(Enemy& enemy, prkos::math::Vec2 velocity, std::vector<EnemyEvent>& events) const override;
 
 private:
+    void launch(Enemy& enemy, prkos::math::Vec2 velocity, std::vector<EnemyEvent>& events) const;
     void drift(Enemy& enemy, const play::Arena& arena, double seconds) const;
     void follow(Enemy& enemy, const play::Arena& arena, double seconds) const;
-    void fly(Enemy& enemy, const play::Arena& arena, double seconds, std::vector<EnemyEvent>& events) const;
     PollenOrbTuning tuning_;
 };
 

@@ -1,5 +1,5 @@
 /// @file
-/// @brief The glowing streak an enemy leaves behind it when a bat has sent it flying: from where it was
+/// @brief The glowing streak an enemy leaves behind it when it has been sent flying: from where it was
 /// struck, round every bounce, to where it bursts.
 /// @details It is an Aether effect (`assets/effects/pollen-streak.json`: colours, widths, softness and
 /// light); this keeps the way the enemy has flown and gives it to the effect's beams. The streak comes up

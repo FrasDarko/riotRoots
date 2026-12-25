@@ -8,10 +8,15 @@
 //   bat    every swing, however short the press, sends off an orb in reach before her, once, none behind her
 //          and it flies where launchesOf() showed
 //   wall   four in five of the flying orbs come back from each wall, at most four times; each explodes once
-//   and returns homes  places along the ground: free, apart, within reach of a bat, away from the start
+//   and returns
+//   collide  an orb in flight that runs into another sends it off as fast as it came and keeps its speed; the
+//            angles are those of two equal masses; none is flown through, a row of them goes on, and two in
+//            flight turn each other aside
+//   homes  places along the ground: free, apart, within reach of a bat, away from the start
 // Usage: enemies_tests <rule>
 #include "enemies/pollenOrb.hpp"
 #include "play/session.hpp"
+#include "prkos/schrodinger/disc.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -66,7 +71,8 @@ void drift() {
             travelled += distance(before, foes.all()[0].position);
             for (const auto& orb : foes.all()) {
                 require(distance(orb.position, orb.home) < 1.3 * 25, "an orb left its home");
-                require(!enemies::discBlocked(arena, orb.position, radius), "an orb is in the wall");
+                require(!prkos::schrodinger::discTouches(arena.solid, orb.position, radius),
+                        "an orb is in the wall");
                 require(std::hypot(orb.velocity.x, orb.velocity.y) < .5 * 25, "an orb floats too fast");
             }
             require(foes.events().empty() && things.all().size() == 2, "a floating orb did something");
@@ -94,7 +100,8 @@ void follow() {
             foes.step(1. / hz, things, {}, seen);
             for (const auto& orb : foes.all()) {
                 require(std::hypot(orb.velocity.x, orb.velocity.y) < .81 * 25, "it must come slowly");
-                require(!enemies::discBlocked(arena, orb.position, radius), "an orb is in the wall");
+                require(!prkos::schrodinger::discTouches(arena.solid, orb.position, radius),
+                        "an orb is in the wall");
             }
         }
         for (int i = 0; i < 3; ++i) {
@@ -295,6 +302,97 @@ void wall() {
     }
 }
 
+play::PlayEvent strike(const enemies::Enemy& orb, Vec2 velocity) {
+    return {.kind = play::PlayEvent::Kind::ThingStruck,
+            .thing = orb.thing,
+            .point = orb.position,
+            .velocity = velocity};
+}
+
+void collide() {
+    using Kind = enemies::EnemyEvent::Kind;
+    const play::CourseMap map(hall(true));
+    const play::Arena arena = map.arena();
+    const auto speedOf = [](const enemies::Enemy& orb) { return length(orb.velocity); };
+    for (const int hz : {24, 60, 144}) {
+        // Past the middle by a share of the radius: 2 is a graze.
+        for (const double aside : {-2.3, -1.8, -1.2, -.6, -.05, .3, .9, 1.5, 1.9, 2.3}) {
+            enemies::Enemies foes(arena);
+            play::Strikeables things;
+            foes.spawn(enemies::EnemyKind::PollenOrb, {200, 300});
+            foes.spawn(enemies::EnemyKind::PollenOrb, {330, 300 + aside * radius});
+            foes.step(1. / hz, things, {});
+            const std::vector<play::PlayEvent> hits{strike(foes.all()[0], {500, 0})};
+            foes.step(1. / hz, things, hits);
+            int launched = 0, deflected = 0;
+            // (until just before the wall, 370 units on)
+            for (double flown = 0; flown < .3; flown += 1. / hz) {
+                for (const auto& event : foes.events()) {
+                    launched += event.kind == Kind::Launched && event.enemy == 2;
+                    if (event.kind != Kind::Deflected) {
+                        continue;
+                    }
+                    const auto &first = foes.all()[0], &second = foes.all()[1];
+                    require(event.enemy == 1 && event.position.x > 318 && event.position.x < 331,
+                            "the first must meet the second where it hangs");
+                    const double pull = 3 * 25. / hz + 2; // gravity since then
+                    ++deflected;
+                    require(std::abs(speedOf(first) - 45 * 25) < pull, "the first keeps its speed");
+                    require(std::abs(speedOf(second) - 45 * 25) < pull, "and gives it to the second");
+                    const double cosine =
+                        dot(first.velocity, second.velocity) / speedOf(first) / speedOf(second);
+                    require(std::abs(cosine) < .1, "two equal masses part at a right angle");
+                    require(second.velocity.x > 0 && second.velocity.y * aside > 0 &&
+                                first.velocity.y * aside < 0,
+                            "each goes to its own side");
+                }
+                foes.step(1. / hz, things, {});
+            }
+            require(launched == (std::abs(aside) < 2) && deflected == launched,
+                    "it must hit what is in its way, and nothing else");
+        }
+
+        // A row of three, a little off one line: each sends the next one off.
+        enemies::Enemies row(arena);
+        play::Strikeables things;
+        for (int i = 0; i < 4; ++i) {
+            row.spawn(enemies::EnemyKind::PollenOrb, {150. + 60 * i, 300});
+        }
+        row.step(1. / hz, things, {});
+        const std::vector<play::PlayEvent> first{strike(row.all()[0], {500, 0})};
+        row.step(1. / hz, things, first);
+        int sent = 0;
+        for (int i = 0; i < hz / 2; ++i) {
+            for (const auto& event : row.events()) {
+                sent += event.kind == Kind::Launched;
+            }
+            row.step(1. / hz, things, {});
+        }
+        require(sent >= 3, "a struck orb must send off the next as well");
+
+        // Two in flight towards one another.
+        enemies::Enemies two(arena);
+        play::Strikeables others;
+        two.spawn(enemies::EnemyKind::PollenOrb, {200, 300});
+        two.spawn(enemies::EnemyKind::PollenOrb, {500, 303});
+        two.step(1. / hz, others, {});
+        const std::vector<play::PlayEvent> both{strike(two.all()[0], {500, 0}),
+                                                strike(two.all()[1], {-500, 0})};
+        two.step(1. / hz, others, both);
+        int turned = 0;
+        for (int i = 0; i < hz / 5; ++i) {
+            for (const auto& event : two.events()) {
+                if (event.kind == Kind::Deflected) {
+                    ++turned;
+                    require(event.position.x > 340 && event.position.x < 360, "they meet half way");
+                }
+            }
+            two.step(1. / hz, others, {});
+        }
+        require(turned == 2 && two.all()[0].launches == 1, "two in flight must turn each other aside, once");
+    }
+}
+
 void homes() {
     const play::CourseMap map(hall());
     const play::Arena arena = map.arena();
@@ -303,7 +401,7 @@ void homes() {
     const auto places = enemies::pollenHomes(arena, walks, {.count = 12});
     require(places.size() == 12, "a long floor has room for all");
     for (std::size_t i = 0; i < places.size(); ++i) {
-        require(!enemies::discBlocked(arena, places[i], .45 * 25), "no room around a home");
+        require(!prkos::schrodinger::discTouches(arena.solid, places[i], .45 * 25), "no room around a home");
         const double high = (560 - places[i].y) / 25;
         require(high > .9 && high < 1.6, "a home out of a bat's reach");
         require(distance(places[i], arena.spawns.batters[0]) >= 2.5 * 25, "a home where she starts");
@@ -330,10 +428,12 @@ int main(int argc, char** argv) {
         bat();
     } else if (rule == "wall") {
         wall();
+    } else if (rule == "collide") {
+        collide();
     } else if (rule == "homes") {
         homes();
     } else {
-        std::fprintf(stderr, "usage: enemies_tests drift|follow|rooms|hold|bat|wall|homes\n");
+        std::fprintf(stderr, "usage: enemies_tests drift|follow|rooms|hold|bat|wall|collide|homes\n");
         return 2;
     }
     std::printf("game.enemies.%s: %d failed\n", argv[1], failed);

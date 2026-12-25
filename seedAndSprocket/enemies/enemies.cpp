@@ -2,11 +2,10 @@
 
 #include "enemies/pollenOrb.hpp"
 #include "prkos/motion/platformer/step.hpp"
+#include "prkos/schrodinger/impact.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <numbers>
 
 namespace seedAndSprocket::enemies {
 using prkos::math::Vec2;
@@ -18,38 +17,6 @@ const Behaviour& behaviourOf(EnemyKind kind) {
         return pollenOrb;
     }
     return pollenOrb;
-}
-
-namespace {
-/// The directions of a disc's rim that are tested.
-const std::array<Vec2, 12>& rim() {
-    static const auto directions = [] {
-        std::array<Vec2, 12> points;
-        for (std::size_t i = 0; i < points.size(); ++i) {
-            const double angle = 2 * std::numbers::pi * double(i) / double(points.size());
-            points[i] = {std::cos(angle), std::sin(angle)};
-        }
-        return points;
-    }();
-    return directions;
-}
-} // namespace
-
-bool discBlocked(const play::Arena& arena, Vec2 centre, double radius) {
-    return arena.solid(centre.x, centre.y) || std::ranges::any_of(rim(), [&](Vec2 direction) {
-               return arena.solid(centre.x + direction.x * radius, centre.y + direction.y * radius);
-           });
-}
-
-Vec2 wayOut(const play::Arena& arena, Vec2 centre, double radius) {
-    Vec2 out{};
-    for (const Vec2 direction : rim()) {
-        if (arena.solid(centre.x + direction.x * radius, centre.y + direction.y * radius)) {
-            out = out - direction;
-        }
-    }
-    const double length = std::hypot(out.x, out.y);
-    return length > 1e-6 ? out * (1 / length) : Vec2{};
 }
 
 std::uint32_t Enemies::spawn(EnemyKind kind, Vec2 home) {
@@ -78,6 +45,58 @@ bool Enemies::clear(Vec2 from, Vec2 to) const {
         }
     }
     return true;
+}
+
+void Enemies::fly(double seconds) {
+    namespace physics = prkos::schrodinger;
+    using State = Enemy::State;
+    if (std::ranges::none_of(enemies_, [](const Enemy& e) { return e.state == State::Launched; })) {
+        return;
+    }
+    bodies_.clear();
+    present_.clear();
+    for (std::size_t i = 0; i < enemies_.size(); ++i) {
+        const Enemy& enemy = enemies_[i];
+        if (!enemy.present()) {
+            continue;
+        }
+        const Behaviour& behaviour = behaviourOf(enemy.kind);
+        physics::Body body{.position = enemy.previousPosition, .radius = behaviour.radius()};
+        if (enemy.state == State::Launched) {
+            body.velocity = enemy.velocity;
+            body.acceleration = {0, behaviour.gravity()};
+        } else { // it has moved by itself: that is its way in this step
+            body.velocity = (enemy.position - enemy.previousPosition) * (1 / seconds);
+            body.seeks = false;
+        }
+        bodies_.push_back(body);
+        present_.push_back(i);
+    }
+
+    const auto contacts = stepper_.step(bodies_, seconds, arena_->solid);
+    for (std::size_t k = 0; k < bodies_.size(); ++k) {
+        if (Enemy& enemy = enemies_[present_[k]]; enemy.state == State::Launched) {
+            enemy.position = bodies_[k].position;
+            enemy.velocity = bodies_[k].velocity;
+        }
+    }
+    for (const physics::Contact& contact : contacts) {
+        Enemy& enemy = enemies_[present_[contact.body]];
+        const Behaviour& behaviour = behaviourOf(enemy.kind);
+        if (contact.withLevel()) {
+            behaviour.metLevel(enemy, contact.normal, events_);
+            continue;
+        }
+        const physics::Body &a = bodies_[contact.body], &b = bodies_[std::size_t(contact.other)];
+        Enemy& other = enemies_[present_[std::size_t(contact.other)]];
+        const physics::Moving first{a.velocity, a.mass}, second{b.velocity, b.mass};
+        const double speed = std::max(length(a.velocity), length(b.velocity));
+        const physics::Impact after =
+            physics::atOneSpeed(physics::impact(first, second, contact.normal), first, contact.normal, speed);
+        other.position = b.position; // (one that floated is stopped where it was hit)
+        behaviour.metEnemy(enemy, after.first, events_);
+        behaviourOf(other.kind).metEnemy(other, after.second, events_);
+    }
 }
 
 void Enemies::step(double seconds, play::Strikeables& things, std::span<const play::PlayEvent> hits,
@@ -112,6 +131,7 @@ void Enemies::step(double seconds, play::Strikeables& things, std::span<const pl
             enemy.ageSeconds += fixed;
             behaviourOf(enemy.kind).step(enemy, *arena_, fixed, events_);
         }
+        fly(fixed);
         accumulator_ = std::max(0., accumulator_ - fixed);
     }
 

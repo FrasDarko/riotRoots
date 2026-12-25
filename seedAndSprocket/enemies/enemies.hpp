@@ -10,6 +10,11 @@
 /// to the behaviour. Nothing is drawn here, and there is no clock and no randomness: the same steps and hits
 /// give the same enemies.
 ///
+/// The physics is the engine's (`prkos::schrodinger`): it moves every enemy in flight, stops it at the first
+/// thing in its way and gives the angles of an impact. An enemy in flight that runs into another sends that
+/// one flying too: both go where the law of momentum sends two of the same mass, both as fast as the faster
+/// one came.
+///
 /// An enemy inside the picture and in the same room (`Room`) knows where the character in play is
 /// (`Quarry`); what it makes of that is its behaviour's. Where one of them is in no room, outside or in a
 /// tunnel, both have to be and nothing solid may lie between them.
@@ -31,6 +36,7 @@
 #include "play/course.hpp"
 #include "play/events.hpp"
 #include "play/strikes.hpp"
+#include "prkos/schrodinger/stepper.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -61,7 +67,7 @@ struct Quarry {
 struct Enemy {
     enum class State : std::uint8_t {
         Idle,     ///< Going about its business.
-        Launched, ///< Sent flying by a bat.
+        Launched, ///< Sent flying by a bat or by another enemy in flight.
         Gone,     ///< Out of play until it returns to its home.
     };
     std::uint32_t id = 0; ///< Stable for its life, from 1.
@@ -76,7 +82,7 @@ struct Enemy {
     prkos::math::Vec2 drawnPosition{};    ///< Between the last two steps, for drawing.
     double stateSeconds = 0;              ///< How long it has been in this state.
     double ageSeconds = 0;                ///< How long since it was placed.
-    int launches = 0;                     ///< How often a bat has sent it flying.
+    int launches = 0;                     ///< How often it has been sent flying.
     int bouncesLeft = 0;                  ///< In flight: walls it still comes back from.
     std::uint32_t thing = 0;              ///< Its id among the session's strikeable things; 0: none now.
     bool present() const {
@@ -91,10 +97,11 @@ struct Enemy {
 /// @brief What happened to an enemy in the last `Enemies::step`.
 struct EnemyEvent {
     enum class Kind : std::uint8_t {
-        Launched, ///< A bat sent it flying.
-        Bounced,  ///< In flight it came back from the level.
-        Exploded, ///< It hit the level and burst there.
-        Returned, ///< It is back at its home.
+        Launched,  ///< A bat, or another enemy in flight, sent it flying.
+        Bounced,   ///< In flight it came back from the level.
+        Deflected, ///< In flight it ran into another enemy and goes on another way.
+        Exploded,  ///< It hit the level and burst there.
+        Returned,  ///< It is back at its home.
     };
     Kind kind = Kind::Launched;
     std::uint32_t enemy = 0;
@@ -118,10 +125,20 @@ public:
     virtual double reach() const {
         return 0;
     }
-    /// @brief One fixed step. @param events Append what happened.
+    /// @return Its pull downwards in flight, units/s².
+    virtual double gravity() const {
+        return 0;
+    }
+    /// @brief One fixed step. In flight `Enemies` moves it: there is nothing to do but to end the flight.
+    /// @param events Append what happened.
     virtual void step(Enemy& enemy, const play::Arena& arena, double seconds,
                       std::vector<EnemyEvent>& events) const = 0;
     virtual void struck(Enemy& enemy, const Hit& hit, std::vector<EnemyEvent>& events) const = 0;
+    /// @brief In flight it met the level. @param normal Out of the level, of length 1; zero: it is stuck.
+    virtual void metLevel(Enemy& enemy, prkos::math::Vec2 normal, std::vector<EnemyEvent>& events) const = 0;
+    /// @brief It ran into another enemy, or one in flight ran into it. @param velocity Where that sends it.
+    virtual void metEnemy(Enemy& enemy, prkos::math::Vec2 velocity,
+                          std::vector<EnemyEvent>& events) const = 0;
 };
 /// @return The behaviour of a kind; lives as long as the program.
 const Behaviour& behaviourOf(EnemyKind kind);
@@ -154,15 +171,16 @@ private:
     int roomAt(prkos::math::Vec2 place) const;
     /// @return Whether nothing solid lies on the straight way.
     bool clear(prkos::math::Vec2 from, prkos::math::Vec2 to) const;
+    /// @brief A step of those in flight: what each meets first, the level or another enemy.
+    void fly(double seconds);
     const play::Arena* arena_;
     std::vector<Room> rooms_;
     std::vector<Enemy> enemies_;
     std::vector<EnemyEvent> events_;
     double accumulator_ = 0;
+    prkos::schrodinger::Stepper stepper_;
+    std::vector<prkos::schrodinger::Body> bodies_; ///< Of `fly`: those of `present_`, reused every step.
+    std::vector<std::size_t> present_;             ///< The present enemies by index.
 };
 
-/// @return Whether a disc touches the level: its centre or any of twelve points round its rim.
-bool discBlocked(const play::Arena& arena, prkos::math::Vec2 centre, double radius);
-/// @return The way out of the level for a disc that touches it, of length 1; zero when there is none.
-prkos::math::Vec2 wayOut(const play::Arena& arena, prkos::math::Vec2 centre, double radius);
 } // namespace seedAndSprocket::enemies

@@ -8,7 +8,7 @@ Headless: the game draws them (`game/enemyEffects`).
 | `enemies/enemies.hpp` | `Enemies`: owns and steps them, registers them with the bat, reports `EnemyEvent`s; `Behaviour`: how one kind acts |
 | `enemies/pollenOrb.hpp` | `PollenOrb` and its tuning; `pollenHomes()`: places for orbs along the walkable ground |
 
-Depends on: `play`. Target: `seedAndSprocket::enemies`.
+Depends on: `play`, `prkos::schrodinger` (the physics of flight and impacts). Target: `seedAndSprocket::enemies`.
 
 ## Example
 
@@ -23,7 +23,7 @@ for (prkos::math::Vec2 home : enemies::pollenHomes(levelArena.arena(), walks, {.
 // every frame, after the session:
 foes.step(secondsPlayed, session.strikeables(), session.events(),
           enemies::Quarry{play::reachFrom(session.batter(0)), viewTopLeft, viewBottomRight});
-for (const enemies::EnemyEvent& event : foes.events()) { /* Launched, Bounced, Exploded, Returned */ }
+for (const enemies::EnemyEvent& event : foes.events()) { /* Launched, Bounced, Deflected, Exploded, Returned */ }
 ```
 
 ## The pollen orb
@@ -36,10 +36,17 @@ flies off at 45 m/s where the keys aim, and `play::Session::launchesOf()` tells 
 game draws it as an arrow). From each wall, floor or ceiling it comes back four
 times in five, at most four times in one flight; then it explodes there. It returns to its home after 8 s. It does no harm yet.
 
+One in flight that runs into another sends it flying too, and that one the next. The angles are those of two
+equal masses whose momentum is kept: the struck orb goes along the line between their middles, the first at a
+right angle to it. The speeds are not: the first keeps its own and the second gets the same. Hit exactly in the
+middle, where the first would stop, both go straight on. Two in flight turn each other aside.
+
 ## Adding an enemy
 
 1. Add its kind to `EnemyKind`.
-2. Write its `Behaviour` in a file of its own. The object has no state: what changes is in `Enemy`.
+2. Write its `Behaviour` in a file of its own. The object has no state: what changes is in `Enemy`. In flight
+   (`State::Launched`) `Enemies` moves it with the engine's physics and tells it what it met (`metLevel`,
+   `metEnemy`).
 3. Put it into the table in `enemies.cpp`.
 4. Give it a look in `game/enemyEffects.cpp`: an effect while it lives and one for its end.
 5. Test its rules in `tests/enemiesTests.cpp`.

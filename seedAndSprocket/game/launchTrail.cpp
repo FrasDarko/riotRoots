@@ -40,12 +40,13 @@ void LaunchTrails::follow(const enemies::Enemies& foes, double seconds) {
         const auto found = std::ranges::find(trails_.rbegin(), trails_.rend(), enemy, &Trail::enemy);
         return found == trails_.rend() ? nullptr : &*found;
     };
-    std::vector<std::uint32_t> turned; // drawn between two steps, it may still lie before the wall it met
+    std::vector<std::uint32_t> turned; // drawn between two steps, it may still lie before what it met
     for (const auto& event : foes.events()) {
         if (event.kind == Event::Launched) {
             trails_.push_back({.enemy = event.enemy, .places = {}, .effect = {}});
             trails_.back().add(seconds, event.position);
-        } else if (event.kind == Event::Bounced || event.kind == Event::Exploded) {
+        } else if (event.kind == Event::Bounced || event.kind == Event::Deflected ||
+                   event.kind == Event::Exploded) {
             if (Trail* trail = trailOf(event.enemy)) {
                 trail->add(seconds, event.position);
                 turned.push_back(event.enemy);

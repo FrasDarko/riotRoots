@@ -3,7 +3,7 @@
 #   play/   the game's rules, headless: courses, batters, the Crawler, seeds, hits, controls, sessions
 #   puppetMaster/  what characters can do, measured on the play library or read off its tunings (headless)
 #   arena/  a level's ground as the arena they are played in, and where characters start (headless)
-#   enemies/  a level's enemies: how each kind moves and what a bat does to it (headless)
+#   enemies/  a level's enemies: how each kind moves, what a bat does to it and what it runs into (headless)
 #   view/   the camera: flown, following or on its way to another character; how far loading is (headless)
 #   stage/  a session shown with the renderer: skins on the GPU, characters and seeds as model instances
 #   app/    process entry point
@@ -30,7 +30,7 @@ add_library(seedAndSprocket_enemies STATIC ${enemies_sources})
 add_library(seedAndSprocket::enemies ALIAS seedAndSprocket_enemies)
 target_include_directories(seedAndSprocket_enemies PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(seedAndSprocket_enemies PUBLIC cxx_std_20)
-target_link_libraries(seedAndSprocket_enemies PUBLIC seedAndSprocket::play)
+target_link_libraries(seedAndSprocket_enemies PUBLIC seedAndSprocket::play prkos::schrodinger)
 prkos_warnings(seedAndSprocket_enemies)
 prkos_deterministic_math(seedAndSprocket_enemies)
 
