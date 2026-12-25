@@ -128,7 +128,8 @@ light's colour towards its own, and a building's material answers it as it answe
 The four highest priorities (power, projected distance and overlap) receive detailed surface
 shadows. Near a tie with the next lamp the shadow fades continuously. The other lamps use lists
 per 128 × 128 pixel tile and the same distance, material and normal response. Only the four
-shadow channels need the lattice. `lampMarch.frag` sends a ray from each texel within a lamp's reach to the
+shadow channels need the lattice. A lamp with an `apertureRad` shines only into that cone around its
+`direction`, with a soft edge; `fogShare` 0 keeps a lamp out of the fog. `lampMarch.frag` sends a ray from each texel within a lamp's reach to the
 lamp (its depth changing in a straight line on the way), with the sun's skipping and bias, a lamp to a
 channel, and `shadowSoften.frag` softens them. A shadow takes as much of a lamp's light as of the sun's.
 The march, both blur passes and the models' cast shadows share the projected bounds of the lamps'

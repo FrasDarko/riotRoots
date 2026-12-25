@@ -63,6 +63,11 @@ struct Lamp {
     std::uint64_t id{};    ///< Stable across camera sorting, below the effect source range.
     double radiusM = .05;  ///< Radius in the optical plane.
     double stripLengthM{}; ///< Horizontal fixture length. One optical source at its centre.
+    /// A lamp that shines one way: full opening angle, radians, with a soft edge; 0: it shines all round.
+    float apertureRad = 0;
+    std::array<float, 3> direction{1, 0,
+                                   0}; ///< Where it shines: x right, y down, z towards the viewer; unit.
+    float fogShare = 1;                ///< Of its strength, what lights the fog; 0: the fog does not see it.
     bool operator==(const Lamp&) const = default;
 };
 /// Number of detailed surface shadow channels. Additional lamps use tiled lighting.

@@ -201,6 +201,8 @@ public:
     Strikeables& strikeables() {
         return things_;
     }
+    /// @return The things batter `index` hits without aiming if she swings now, and where each would fly.
+    std::vector<Launch> launchesOf(int index) const;
     /// @brief A Crawler throws a seed to a batter (the throw action does this for the source's Crawlers,
     /// to the nearest batter). @return The seed's id, or 0 when the batter is too far.
     std::uint32_t throwSeed(int crawler, int batter);

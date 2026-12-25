@@ -239,9 +239,7 @@ void Session::animateBatter(int index, double dt, double a) {
     const biped::SwingInput si = b.swingInput(b.buttons, T.timing);
     b.keyAimDeg = si.aim;
     // (standing with her back to the only thing in reach, she turns to it)
-    if (si.held && b.animator().swingState().phase == biped::SwingPhase::Off && b.intent.move == 0 &&
-        !thingInReach(things_, b, b.body.facing, arena_->solid) &&
-        thingInReach(things_, b, -b.body.facing, arena_->solid)) {
+    if (si.held && turnsToStrike(things_, b, arena_->solid)) {
         b.body.facing = -b.body.facing;
     }
     const MeetWorld world = meetWorld(b);
@@ -342,6 +340,10 @@ void Session::animateBatter(int index, double dt, double a) {
             break;
         }
     }
+}
+
+std::vector<Launch> Session::launchesOf(int index) const {
+    return launchesNow(things_, batter(index), tuning_->shot, arena_->solid);
 }
 
 bool Session::waiting(int source) const {

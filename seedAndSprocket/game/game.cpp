@@ -1,5 +1,7 @@
 #include "game/game.hpp"
 
+#include "game/launchArrow.hpp"
+
 #include "enemies/pollenOrb.hpp"
 #include "play/playState.hpp"
 
@@ -1310,8 +1312,15 @@ bool Game::draw(double alpha) {
     if (measureGrass) {
         lab.cpu += drawn.grassMs + (SDL_GetTicksNS() - grassBegin) * 1e-6;
     }
+    Lanterns::drawBeam(renderer, view, viewport, look.lamps, levelArena);
     Lanterns::drawGlows(renderer, view, viewport, look.lamps,
                         level.atmosphere && air.last.reference.transferRan);
+    for (int i = 0; i < session.batterCount(); ++i) {
+        for (const auto& launch : session.launchesOf(i)) {
+            drawLaunchArrow(renderer, view, viewport, levelArena.toMetres(launch.from), launch.direction,
+                            session.simulatedSeconds());
+        }
+    }
     if (options.grassMode == "reveal")
         labShutter(viewport.pixelWidth, viewport.pixelHeight);
 
@@ -1373,9 +1382,6 @@ bool Game::draw(double alpha) {
 }
 
 int Game::lanternCarrier() const {
-    if (options.lanternHall) {
-        return -1;
-    }
     if (const auto who = session.controls().driven(0); who && who->kind == play::CharacterKind::Batter) {
         return who->index;
     }

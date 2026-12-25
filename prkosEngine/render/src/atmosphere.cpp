@@ -312,7 +312,7 @@ void Atmosphere::begin(const fx::FrameContext& frame, const Environment& env,
     s.apertures.clear();
     for (const auto& lamp : look.lamps) {
         const auto p = lamp.position;
-        if (lamp.strength <= 0 || !area.contains(p.x, p.y)) {
+        if (lamp.strength <= 0 || lamp.fogShare <= 0 || !area.contains(p.x, p.y)) {
             continue;
         }
         // Fog transfer sees the whole optical window, independently of surface reach and
@@ -325,7 +325,10 @@ void Atmosphere::begin(const fx::FrameContext& frame, const Environment& env,
                              .position = p,
                              .radius = lamp.radiusM,
                              .colour = rgb(lamp.colour),
-                             .intensity = lamp.strength * t * t * (3. - 2. * t)});
+                             .intensity = lamp.strength * lamp.fogShare * t * t * (3. - 2. * t),
+                             .directional = lamp.apertureRad > 0,
+                             .directionRad = std::atan2(lamp.direction[1], lamp.direction[0]),
+                             .apertureRad = lamp.apertureRad});
         if (lamp.carrier >= 0) {
             s.apertures.push_back(p);
         }

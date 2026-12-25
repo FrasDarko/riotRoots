@@ -8,7 +8,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   Lantern Hall is generated (`prkosEngine/procgen/warren`): 270 rooms in six houses over a canyon and
   five buried under them, over 540 m, joined by doors, hatches, shared corners, ramps, bridges and
   tunnels. Moonlight shines through the rear windows on rooms and characters alike, a little of it from
-  the front; light strips do the rest and the batter carries no lantern.
+  the front; light strips and the lamp on the batter's head do the rest. A large arrow at an orb in
+  reach shows where a strike now would send it.
   Right-click in the hall or scripted demo for plasma, or Shift + right-click
   for a mushroom cloud. Use `--explode X Y` or `--nuke X Y` for repeatable placement. The cloud and pressure front
   follow the characters’ collision bitmap. Plasma shards leave trails through bounces and shed sparks
@@ -170,7 +171,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   (supports let them pass), and they look as in Foundry, set into the rock with their material and the traces
   where they meet it (`prkos/runtime/buildingScene.hpp`), in the day's light and the lamps'. Play starts in fixed
   summer dawn light. The sun and moon move when `--day S` supplies a positive period. Lanterns hang
-  along the ground and the batter carries one.
+  along the ground and the batter has a lamp on her head that shines where she looks.
 - Puppetworks, the character workbench: a Course page (the course edited with the mouse while
   playing, players and who drives what, panels of every tuning, the reaction test), a Rig page (poses,
   gaits, style, joint editor, self tests) and a Curves page (speed, jump and climb graphs with live

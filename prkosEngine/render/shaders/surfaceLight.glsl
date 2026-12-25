@@ -24,6 +24,7 @@ layout(set = 3, binding = 1, std140) uniform Sun {
     // The sky's light (prkos::paint::SkyLight; all ones in the level's own): of the ambient light and of the
     // sun's, the colour at a luma of one and the strength.
     vec4 skyLight, sunLight;
+    vec4 lampCones[4]; // Where each shines and the cosine of half its opening (lamp.glsl).
 };
 vec3 lampLight(int i, vec2 positionM, float z, out vec3 towards);
 vec3 compressed(vec3 c);

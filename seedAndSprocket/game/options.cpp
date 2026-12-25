@@ -103,7 +103,7 @@ std::string usage() {
            "                 In --demo or --lantern-hall right-click for plasma, Shift+right-click for a "
            "mushroom cloud.\n"
            "  --no-aether   disable game atmosphere and gameplay effects\n"
-           "  --no-lamps    no lanterns along the ground and none in the batter's hand\n"
+           "  --no-lamps    no lanterns along the ground and none on the batter's head\n"
            "  --hidden      do not show the window\n"
            "  --sync        wait for the GPU every frame, so that --frames times its work too\n"
            "  --route NAME  move the camera from --focus on, at the speed of play and without waiting for\n"

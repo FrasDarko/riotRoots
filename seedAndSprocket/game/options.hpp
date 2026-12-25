@@ -122,7 +122,7 @@ struct Options {
     prkos::aether::ShadowMethod shadowMethod = prkos::aether::ShadowMethod::Automatic;
     prkos::aether::FogEdges fogEdges = prkos::aether::FogEdges::Adaptive;
     bool aether = true;
-    bool lamps = true; ///< Lanterns hang along the ground and the batter carries one (Lanterns).
+    bool lamps = true; ///< Lanterns hang along the ground and the batter has one on her head (Lanterns).
     /// Wait for the GPU to finish each frame, so that the frame timings hold its work (a measurement).
     bool synchronize = false;
     /// Follow this camera route (Route::named) from `focus` on, or the characters where the route leads no

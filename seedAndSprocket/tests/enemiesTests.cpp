@@ -1,6 +1,7 @@
 // game.enemies.<rule>: the enemies of a level (seedAndSprocket/enemies).
 //   drift  an orb floats slowly near its home, never into the level, the same at every frame rate
 //   bat    every swing, however short the press, sends off an orb in reach on any side, once
+//          and it flies where launchesOf() showed
 //   wall   half of the flying orbs come back from the first wall; each explodes once and returns
 //   homes  places along the ground: free, apart, within reach of a bat, away from the start
 // Usage: enemies_tests <rule>
@@ -95,7 +96,13 @@ void bat() {
                                       return buttons;
                                   });
                 int launched = 0, exploded = 0, bounced = 0;
+                Vec2 foretold{};
                 for (; frame < 5 * hz; ++frame) {
+                    // (what the arrow shows just before the press)
+                    if (const auto now = session.launchesOf(0); frame == hz / 4) {
+                        require(now.size() == 1, "an orb in reach must have an arrow");
+                        foretold = now.empty() ? Vec2{} : now[0].direction;
+                    }
                     session.step(1. / hz, {});
                     foes.step(1. / hz, session.strikeables(), session.events());
                     for (const auto& event : foes.events()) {
@@ -104,6 +111,8 @@ void bat() {
                             require(frame - pressedAt < .5 * hz, "the hit comes late");
                             const Vec2 v = foes.all()[0].velocity;
                             require(std::abs(v.x) > 35 * 25, "it flies off too slowly");
+                            require(distance(foretold * (45. * 25), v) < 25,
+                                    "it flies where the arrow showed");
                             require(std::abs(way.x) < .1 || v.x * way.x > 0, "it must fly away from her");
                         }
                         exploded += event.kind == enemies::EnemyEvent::Kind::Exploded;

@@ -577,7 +577,7 @@ struct PainterlyRenderer::Impl {
         }
     }
 
-    // One header per 128-pixel tile, then pairs of position and colour for all
+    // One header per 128-pixel tile, then three rows, position, colour and cone, for all
     // additional lights that can reach that tile. Reuse staging and GPU allocations.
     void uploadLampTiles(SDL_GPUCommandBuffer* cmd, const Camera& camera, const Viewport& viewport) {
         constexpr int tile = 128;
@@ -608,6 +608,7 @@ struct PainterlyRenderer::Impl {
                     auto& bin = bins[size_t(y * lampColumns + x)];
                     bin.push_back({float(at.x), float(at.y), 0, lamp.reachM});
                     bin.push_back({c[0] * lamp.strength, c[1] * lamp.strength, c[2] * lamp.strength, 0});
+                    bin.push_back(coneOf(lamp));
                 }
         }
         size_t count = bins.size();
@@ -681,6 +682,19 @@ struct PainterlyRenderer::Impl {
                 float(l.h),
                 l.lampsCast ? 1.f : 0.f,
                 0};
+    }
+    /// Where a lamp shines and the cosine of half its opening; -1 all round.
+    static LampRow coneOf(const Lamp& lamp) {
+        const auto& d = lamp.direction;
+        return {d[0], d[1], d[2], lamp.apertureRad > 0 ? std::cos(lamp.apertureRad / 2) : -1.f};
+    }
+    /// The cones of the lamps with shadow channels: the last rows of every block with lampBlock().
+    std::array<float, 16> coneBlock() const {
+        std::array<float, 16> block{};
+        for (size_t i = 0; i < lamps.size(); ++i) {
+            std::ranges::copy(coneOf(lamps[i]), block.begin() + std::ptrdiff_t(4 * i));
+        }
+        return block;
     }
     /// The lamps lighting this frame as lamp.glsl takes them, in the frame latticeBlock() describes: the
     /// view's rise, one over the terrain's units per metre, their number; then for each where it is drawn,
@@ -1066,7 +1080,7 @@ struct PainterlyRenderer::Impl {
         auto* lampBuffer = lampTiles.get();
         SDL_BindGPUFragmentStorageBuffers(pass, 0, &lampBuffer, 1);
         // the lattice, the level's light on a building, the lamps and the sky's light
-        std::array<float, 64> lit{};
+        std::array<float, 80> lit{};
         std::ranges::copy(latticeBlock({}), lit.begin());
         if (!setIn) {
             lit[3] = lit[6] = 0; // the lattice knows nothing of what the rock covers
@@ -1092,6 +1106,7 @@ struct PainterlyRenderer::Impl {
         }
         lit[60] = skyFront;
         lit[61] = float(gameplayDepthM);
+        std::ranges::copy(coneBlock(), lit.begin() + 64);
         SDL_PushGPUFragmentUniformData(cmd, 0, lit.data(), sizeof(lit));
         const auto material = ceramicBlock(level, look);
         SDL_PushGPUFragmentUniformData(cmd, 1, &material, sizeof(material));
@@ -1952,11 +1967,12 @@ struct PainterlyRenderer::Impl {
         auto* lampBuffer = lampTiles.get();
         SDL_BindGPUFragmentStorageBuffers(pass, 0, &lampBuffer, 1);
         // the lattice, the lamps and the sky's light, in level metres
-        std::array<float, 56> light{};
+        std::array<float, 72> light{};
         std::ranges::copy(latticeBlock({}), light.begin());
         std::ranges::copy(lampBlock({}), light.begin() + 8);
         std::ranges::copy(skyTints, light.begin() + 44);
         light[52] = skyFront;
+        std::ranges::copy(coneBlock(), light.begin() + 56);
         SDL_PushGPUFragmentUniformData(cmd, 0, light.data(), sizeof(light));
         const auto cuts = cutBlock(); // what the buildings take is not drawn
         SDL_PushGPUFragmentUniformData(cmd, 2, cuts.data(), sizeof(cuts));
@@ -2067,6 +2083,7 @@ struct PainterlyRenderer::Impl {
             std::ranges::copy(daylightBlock(camera.center), sun.begin() + 48);
         }
         std::ranges::copy(skyTints, sun.begin() + 56);
+        std::ranges::copy(coneBlock(), sun.begin() + 64);
         const auto& l = lattice;
         if (level) {
             sun[7] = l.cast && towards[2] < 0 ? rearWallM : 0.f;

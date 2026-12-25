@@ -97,6 +97,16 @@ void strikeFrame(Batter& batter, int batterIndex, Seeds& seeds, Strikeables& thi
 
 /// @return Where a batter's reach for things is measured from: about her shoulders.
 prkos::math::Vec2 reachFrom(const Batter& batter);
+/// @brief A thing in a batter's reach, and where a strike now would send it.
+struct Launch {
+    std::uint32_t thing = 0;
+    prkos::math::Vec2 from{}, direction{}; ///< Its centre; of length 1.
+};
+/// @brief What a press of the swing now would hit without aiming, and the way each would go.
+std::vector<Launch> launchesNow(const Strikeables& things, const Batter& batter, const ShotTuning& shot,
+                                prkos::collision::SolidQuery solid);
+/// @return Whether she turns round to strike: standing, with something in reach only behind her.
+bool turnsToStrike(const Strikeables& things, const Batter& batter, prkos::collision::SolidQuery solid);
 /// @return The nearest thing with a `reach` that a batter has in reach, or null.
 /// @param side Only those on this side of her (-1 or 1); 0: on either.
 const Strikeable* thingInReach(const Strikeables& things, const Batter& batter, int side,

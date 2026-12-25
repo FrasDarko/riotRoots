@@ -8,7 +8,7 @@
 /// instances the renderer lights and shadows with the level. The camera follows the character the
 /// keyboard drives, or flies free (V); a click puts that character, and its spawn, where it points. The sun
 /// stays low by default. DayCycle can also advance with play. Lanterns hang along the ground and the
-/// batter carries one (Lanterns).
+/// batter has a lamp on her head (Lanterns).
 ///
 /// @code
 ///   seedAndSprocket::Options options = seedAndSprocket::parseOptions(argc, argv);

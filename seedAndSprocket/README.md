@@ -38,8 +38,9 @@ the level moves the start of the one you drive (with F and a click you are anywh
 The game holds the light at summer dawn, around 05:30. The low sun on the left lights the horizon
 under a cooler sky. Use `--day-start F` to hold another hour, `--day S` for a moving day lasting S
 seconds or `--day 0` for the level's authored light. Six
-lanterns hang along the ground around where play starts, and the batter carries one in her left hand
-(`--no-lamps` takes them away). On a weak GPU both are expensive; see `docs/PERFORMANCE.md`.
+lanterns hang along the ground around where play starts, and the batter has a lamp on her head that
+shines where she looks (`--no-lamps` takes them all away). On a weak GPU both are expensive; see
+`docs/PERFORMANCE.md`.
 
 When frames are late for two seconds on end (60 a second, `--target-fps`), the game draws coarser: the shadows
 down to half the resolution, the rock only if `--least-detail` allows it. It takes a step back that did not
@@ -124,7 +125,9 @@ With an ATLAS build, `--atlas stress` adds bursts.
 Glowing pollen orbs 25 cm across float along the floors, up to 160 of them. Every swing within 2 m of one hits
 it, with no aiming, and sends it off at 45 m/s where the arrow keys point. It explodes in its own colour, with
 shards in the colours of the rainbow, on the first wall, floor or ceiling; half of them bounce once before that.
-It is back after 8 seconds and does no harm yet. `--enemies N` changes their number (0 to 400) and puts them into any other level too. Runs
+While one is in reach, a large arrow shows where it would
+fly if she struck now. It is back after 8 seconds and does no harm yet. `--enemies N` changes their
+number (0 to 400) and puts them into any other level too. Runs
 with `--frames` or `--route` have none unless it is given. See [enemies](enemies/README.md).
 
 Right-click to scatter about 175 glowing fragments in two sizes. Each draws its own fading
@@ -186,7 +189,7 @@ preserve the authored vertical profile. The HUD shows the density at the level's
 `--no-aether` disables level fog and gameplay effects. `--no-lamps` removes scene lanterns.
 
 The optional [level record](../prkosEngine/level/README.md#atmosphere) sets colour, density, wind and
-lamps. Placed lamps replace automatic posts. Outside Lantern Hall the batter keeps her lantern.
+lamps. Placed lamps replace automatic posts. The batter keeps the lamp on her head.
 With no fog, smoke or effects the game skips optical rendering. SOKRAT can reduce resolution and
 transfer quality in interactive foggy levels down to step 5 (96 cells on the long axis), keeping the
 lights on.
@@ -211,7 +214,8 @@ seedAndSprocket/
   game/options.*      the command line
   game/world.*        a loaded level: document → terrain → buildings → drawable scene
   game/dayCycle.*     the day passing: the sun's and the moon's light, the sky drawn behind the level
-  game/lanterns.*     the lamps: lanterns hung along the ground, the one the batter carries, their glow
+  game/lanterns.*     the lamps: lanterns hung along the ground, the one on the batter's head, their glow
+  game/launchArrow.*  the arrow at an enemy in reach: where it flies if it is struck now
   game/enemyEffects.* the effects that draw the enemies and their end
   game/loadingScreen.* the bar while a level loads
   game/quality.*      how finely the rock and the shadows are drawn, by how long the frames take

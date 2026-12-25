@@ -5,6 +5,7 @@
 #include "prkos/motion/biped/body.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace seedAndSprocket {
 namespace {
@@ -13,10 +14,11 @@ constexpr double behindStartM = 10.5;
 /// Their reach and strength (prkos::paint::Lamp), and their colours in turn: a candle's, an oil lamp's.
 constexpr float hungReachM = 4.5f, hungStrength = 1.5f;
 constexpr std::array<std::array<float, 3>, 2> hungColours{{{1, .78f, .52f}, {1, .64f, .38f}}};
-/// The carried lantern's, and how far below the middle of her hand it hangs, metres.
-constexpr float carriedReachM = 4.5f, carriedStrength = .7f;
-constexpr std::array<float, 3> carriedColour{1, .82f, .6f};
-constexpr double belowHandM = .12;
+/// The head's lamp: its reach, strength, opening and colour, how far before the head's
+/// middle it sits, how much it shines into the depth, and how fast it follows the head, 1/s.
+constexpr float headReachM = 16, headStrength = 38, headApertureRad = .8f;
+constexpr std::array<float, 3> headColour{1, .93f, .8f};
+constexpr double beforeHeadM = .14, intoDepth = .35, followsHead = 14;
 
 // The fixture is a narrow diffuser in a dark rail. The centre lamp already lights
 // surfaces and fog, so this short falloff only softens the edge of the diffuser.
@@ -48,6 +50,52 @@ void drawStrip(SDL_Renderer* renderer, SDL_FPoint p, float length, float ppm,
     prkos::platform::checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE), "End light strip");
 }
 } // namespace
+
+// The fog's grid is too coarse for a source this small and strong, so the beam in the air is drawn: a fan of
+// rays, each as far as the level lets it, fading along its way and towards both edges.
+void Lanterns::drawBeam(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& viewport,
+                        const std::vector<prkos::paint::Lamp>& lamps, const arena::LevelArena& level) {
+    const auto lamp = std::ranges::find_if(lamps, [](const auto& l) { return l.apertureRad > 0; });
+    if (lamp == lamps.end()) {
+        return;
+    }
+    constexpr int rays = 48;
+    constexpr std::array rings{.05, .4, .9, 1.7, 2.8, 4.2, 6., 8.5, 11.};
+    constexpr double stepM = .08, haze = .32, fadeM = 4.5;
+    const double flat = std::hypot(lamp->direction[0], lamp->direction[1]);
+    const double middle = std::atan2(lamp->direction[1], lamp->direction[0]);
+    std::vector<SDL_Vertex> vertices;
+    std::vector<int> triangles;
+    for (int i = 0; i <= rays; ++i) {
+        const double across = 2. * i / rays - 1; // -1 and 1: the edges
+        const double angle = middle + across * lamp->apertureRad / 2;
+        const prkos::WorldPoint way{std::cos(angle), std::sin(angle)};
+        const auto at = [&](double d) {
+            return prkos::WorldPoint{lamp->position.x + way.x * d, lamp->position.y + way.y * d};
+        };
+        double free = 0;
+        while (free < rings.back() && !level.solidAt(at(free + stepM))) {
+            free += stepM;
+        }
+        const double edge = (1 - across * across) * (1 - across * across);
+        for (std::size_t k = 0; k < rings.size(); ++k) {
+            const double d = std::min(rings[k], free);
+            const auto p = camera.project(at(d), viewport);
+            const double alpha = haze * flat * edge * std::exp(-d / fadeM) * (1 - d / rings.back());
+            const auto& c = lamp->colour;
+            vertices.push_back({{float(p.x), float(p.y)}, {c[0], c[1], c[2], float(alpha)}, {}});
+            if (i > 0 && k > 0) {
+                const int here = int(vertices.size()) - 1, before = here - int(rings.size());
+                triangles.insert(triangles.end(), {before - 1, here - 1, here, before - 1, here, before});
+            }
+        }
+    }
+    prkos::platform::checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_ADD), "Blend the beam");
+    prkos::platform::checkSdl(SDL_RenderGeometry(renderer, nullptr, vertices.data(), int(vertices.size()),
+                                                 triangles.data(), int(triangles.size())),
+                              "Draw the beam");
+    prkos::platform::checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE), "End the beam");
+}
 
 Lanterns::Lanterns(const arena::LevelArena& level, prkos::WorldPoint startM,
                    std::span<const prkos::LevelLamp> authored) {
@@ -95,18 +143,31 @@ void Lanterns::gather(const play::Session& session, int carrier, const stage::Ca
     }
     const int shown = cast.batterInstance(carrier);
     if (shown >= 0 && session.batter(carrier).frame) {
-        // the middle of her left hand, in the session's units, drawn rise x its depth higher
+        // the middle of her head, in the session's units, drawn rise x its depth higher; forward is square to
+        // the way up through it
         const auto& batter = session.batter(carrier);
-        const auto& hand = batter.drawnPose().bones[prkos::biped::HandL];
-        const prkos::math::Vec3 middle = (hand.start + hand.end) * .5;
+        const auto& head = batter.drawnPose().bones[prkos::biped::Head];
+        const prkos::math::Vec3 middle = (head.start + head.end) * .5;
+        const prkos::math::Vec3 up = prkos::math::normalized(head.end - head.start);
+        const double side = batter.body.facing;
+        const auto wanted = prkos::math::normalized(prkos::math::Vec3{-side * up.y, side * up.x, -intoDepth});
+        const double now = session.simulatedSeconds();
+        const double share = beam == prkos::math::Vec3{} ? 1 : 1 - std::exp(-followsHead * (now - beamAt));
+        // (turning round it passes the depth, not the ceiling)
+        beam = prkos::math::normalized(beam + (wanted - beam) * std::clamp(share, 0., 1.));
+        beamAt = now;
         const double depthM = middle.z / play::unitsPerMetre + batter.depth.drawn(batter.blend.alpha);
-        out.push_back({.position = {originM.x + middle.x / play::unitsPerMetre,
-                                    originM.y + middle.y / play::unitsPerMetre - rise * depthM + belowHandM},
-                       .reachM = carriedReachM,
-                       .strength = carriedStrength,
-                       .colour = carriedColour,
-                       .carrier = shown,
-                       .id = 1});
+        out.push_back(
+            {.position = {originM.x + middle.x / play::unitsPerMetre + beforeHeadM * beam.x,
+                          originM.y + middle.y / play::unitsPerMetre - rise * depthM + beforeHeadM * beam.y},
+             .reachM = headReachM,
+             .strength = headStrength,
+             .colour = headColour,
+             .carrier = shown,
+             .id = 1,
+             .apertureRad = headApertureRad,
+             .direction = {float(beam.x), float(beam.y), float(beam.z)},
+             .fogShare = 0});
     }
     for (std::size_t i = 0; i < hung.size(); i += stride) {
         out.push_back(hung[i]);
@@ -137,8 +198,8 @@ void Lanterns::drawGlows(SDL_Renderer* renderer, const prkos::Camera& camera, co
         if (!scattered)
             drawDisc(renderer, at, .45f * ppm, {c[0], c[1], c[2], .35f}, {c[0], c[1], c[2], 0},
                      SDL_BLENDMODE_ADD);
-        drawDisc(renderer, at, std::max(1.5f, .06f * ppm), {1, 1, .95f, 1}, {c[0], c[1], c[2], .8f},
-                 SDL_BLENDMODE_BLEND);
+        drawDisc(renderer, at, std::max(1.5f, (lamp.apertureRad > 0 ? .04f : .06f) * ppm), {1, 1, .95f, 1},
+                 {c[0], c[1], c[2], .8f}, SDL_BLENDMODE_BLEND);
     }
 }
 } // namespace seedAndSprocket

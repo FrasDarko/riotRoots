@@ -27,6 +27,13 @@ bool inReach(const Strikeable& t, Vec2 from, prkos::collision::SolidQuery solid)
     return true;
 }
 
+/// Where a strike sends a thing with a `reach`: the keys' aim, lifted as a seed's way is.
+Vec2 launchWay(const ShotTuning& shot, double aimDeg, int facing) {
+    constexpr double degrees = std::numbers::pi / 180;
+    const double way = (aimDeg + shot.liftDeg * std::cos(aimDeg * degrees)) * degrees;
+    return {facing * std::cos(way), -std::sin(way)};
+}
+
 /// The things that need no aim (`Strikeable::reach`).
 void strikeInReach(Batter& B, int me, const Strikeables& things, const StrikeWorld& W,
                    std::vector<PlayEvent>& events) {
@@ -47,10 +54,7 @@ void strikeInReach(Batter& B, int me, const Strikeables& things, const StrikeWor
     if (st.phase != biped::SwingPhase::Strike || st.t < st.strike.D + st.strike.Tc) {
         return;
     }
-    const double aim = B.strikeKeyAimDeg;
-    constexpr double degrees = std::numbers::pi / 180;
-    const double way = (aim + W.shot.liftDeg * std::cos(aim * degrees)) * degrees;
-    const Vec2 direction{B.body.facing * std::cos(way), -std::sin(way)};
+    const Vec2 direction = launchWay(W.shot, B.strikeKeyAimDeg, B.body.facing);
     const double speed = W.shot.batSpeed[1] * W.tempo;
     for (const Strikeable& t : things.all()) {
         if (known(B.thingsInReach, t.id) && !known(B.struckThings, t.id)) {
@@ -80,6 +84,30 @@ const Strikeable* thingInReach(const Strikeables& things, const Batter& batter, 
         }
     }
     return nearest;
+}
+
+bool turnsToStrike(const Strikeables& things, const Batter& batter, prkos::collision::SolidQuery solid) {
+    return batter.intent.move == 0 && batter.animator().swingState().phase == biped::SwingPhase::Off &&
+           !thingInReach(things, batter, batter.body.facing, solid) &&
+           thingInReach(things, batter, -batter.body.facing, solid);
+}
+
+std::vector<Launch> launchesNow(const Strikeables& things, const Batter& batter, const ShotTuning& shot,
+                                prkos::collision::SolidQuery solid) {
+    std::vector<Launch> launches;
+    const biped::SwingState& st = batter.animator().swingState();
+    const bool striking = st.phase == biped::SwingPhase::Strike;
+    const int facing = turnsToStrike(things, batter, solid) ? -batter.body.facing : batter.body.facing;
+    const Vec2 way = launchWay(shot, striking ? batter.strikeKeyAimDeg : batter.keyAimDeg, facing);
+    const Vec2 from = reachFrom(batter);
+    for (const Strikeable& t : things.all()) {
+        const bool struck =
+            striking && std::ranges::find(batter.struckThings, t.id) != batter.struckThings.end();
+        if (!struck && inReach(t, from, solid)) {
+            launches.push_back({t.id, t.position, way});
+        }
+    }
+    return launches;
 }
 
 std::uint32_t Strikeables::add(Strikeable thing) {

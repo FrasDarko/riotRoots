@@ -32,6 +32,7 @@ layout(set = 3, binding = 0, std140) uniform Light {
     // How much of the sky's direct light comes round to the front; how far the gameplay plane lies behind the
     // building's front, metres.
     vec4 fill;
+    vec4 lampCones[4]; // Where each shines and the cosine of half its opening (lamp.glsl).
 };
 layout(set = 3, binding = 2, std140) uniform Casters { // The models' capsules (capsules.glsl), level metres.
     vec4 capsuleFrame;

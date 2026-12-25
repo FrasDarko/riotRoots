@@ -139,7 +139,7 @@ if(BUILD_TESTING)
              COMMAND seed-and-sprocket --hidden --demo --meadow-lab --fog .19 --aether-shadows auto
                 --day-start .06 --size 640 360 --frames 5)
     set_tests_properties(seed-and-sprocket.aether-world PROPERTIES LABELS gui
-        PASS_REGULAR_EXPRESSION "Aether world method=local requested=auto transfer=1 lights=3 capsules=[1-9][0-9]* plants=[1-9]"
+        PASS_REGULAR_EXPRESSION "Aether world method=local requested=auto transfer=1 lights=2 capsules=[1-9][0-9]* plants=[1-9]"
         FAIL_REGULAR_EXPRESSION "Aether failed")
     add_test(NAME seed-and-sprocket.aether-rhrc
              COMMAND seed-and-sprocket --hidden --demo --fog .22 --aether-shadows rhrc --size 640 360 --frames 3)
