@@ -87,6 +87,18 @@ if(PRKOS_BUILD_GAME AND PRKOS_BUILD_PUPPETWORKS)
     endforeach()
 endif()
 
+# game.lantern-hall: the level --lantern-hall plays is the warren its seed gives, and she gets through it.
+if(PRKOS_BUILD_GAME AND PRKOS_BUILD_PUPPETWORKS)
+    add_executable(lantern_hall_tests lanternHallTests.cpp)
+    target_link_libraries(lantern_hall_tests PRIVATE seedAndSprocket::arena Threads::Threads)
+    prkos_warnings(lantern_hall_tests)
+    prkos_deterministic_math(lantern_hall_tests)
+    prkos_windows_runtime(lantern_hall_tests)
+    add_test(NAME game.lantern-hall COMMAND lantern_hall_tests "${CMAKE_BINARY_DIR}/movement-profile.json"
+             "${PROJECT_SOURCE_DIR}/assets")
+    set_tests_properties(game.lantern-hall PROPERTIES FIXTURES_REQUIRED movement-profile)
+endif()
+
 add_executable(grass_lab_levels grassLab.cpp)
 target_link_libraries(grass_lab_levels PRIVATE prkos::runtime)
 prkos_warnings(grass_lab_levels)

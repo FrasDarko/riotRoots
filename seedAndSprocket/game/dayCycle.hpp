@@ -28,7 +28,8 @@ public:
     /// @param periodSeconds Seconds per day, or zero to hold the chosen light.
     /// @param startPhase The hour play starts at, as a share of the day: 0 sunrise, .25 noon, .5 sunset,
     /// .75 midnight.
-    DayCycle(double periodSeconds, double startPhase);
+    /// @param rearMoon Let moonlight enter from behind the level through rear windows.
+    DayCycle(double periodSeconds, double startPhase, bool rearMoon = false);
 
     /// @brief Let `seconds` of the day pass.
     void advance(double seconds);
@@ -44,5 +45,6 @@ public:
 private:
     double period;
     double phase_;
+    bool moonBehind;
 };
 } // namespace seedAndSprocket

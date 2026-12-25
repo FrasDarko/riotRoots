@@ -67,6 +67,9 @@ bool LoadingScreen::update() {
         taken = stage;
         progress.begin(LoadStage(stage), now());
     }
+    if (const int count = rooms; count >= 0) {
+        progress.rooms(std::size_t(count));
+    }
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED ||

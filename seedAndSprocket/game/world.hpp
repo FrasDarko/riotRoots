@@ -33,13 +33,19 @@ class World {
 public:
     /// @brief Load a Foundry level and generate its content.
     /// @param began Told of each stage before it begins, on the calling thread.
+    /// @param counted Told how many rooms the level has, as soon as it is read.
     /// @throws std::runtime_error (or a subclass) when the file is missing, malformed or unsupported.
-    explicit World(const std::filesystem::path& levelFile, const std::function<void(LoadStage)>& began = {});
+    explicit World(const std::filesystem::path& levelFile, const std::function<void(LoadStage)>& began = {},
+                   const std::function<void(std::size_t)>& counted = {});
 
     /// @return The generated terrain of the level, or null when it has none. Draw it; for collision
     /// use ground(), which has the buildings set in.
     const std::shared_ptr<const prkos::LevelTerrain>& terrain() const {
         return generatedTerrain;
+    }
+    /// Distance from a building's front to the inner face of its rear wall, in metres.
+    double buildingDepthM() const {
+        return document.buildingStyle.depthM;
     }
     const prkos::LevelAtmosphere& atmosphere() const {
         return document.atmosphere;

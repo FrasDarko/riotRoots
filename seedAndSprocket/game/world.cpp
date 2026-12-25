@@ -6,7 +6,8 @@
 #include <chrono>
 
 namespace seedAndSprocket {
-World::World(const std::filesystem::path& levelFile, const std::function<void(LoadStage)>& began) {
+World::World(const std::filesystem::path& levelFile, const std::function<void(LoadStage)>& began,
+             const std::function<void(std::size_t)>& counted) {
     const auto stage = [&](LoadStage next) {
         if (began) {
             began(next);
@@ -15,6 +16,9 @@ World::World(const std::filesystem::path& levelFile, const std::function<void(Lo
     stage(LoadStage::Terrain);
     const auto start = std::chrono::steady_clock::now();
     document = prkos::LevelDocument::load(levelFile);
+    if (counted) {
+        counted(document.buildingRooms.size());
+    }
     if (document.terrain) {
         generatedTerrain = prkos::generateTerrain(*document.terrain, prkos::TerrainDetail::Full, nullptr,
                                                   document.perspective, document.contentBounds());

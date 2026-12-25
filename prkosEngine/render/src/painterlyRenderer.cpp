@@ -17,6 +17,7 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <utility>
 namespace prkos::paint {
 namespace {
 using Canvas = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
@@ -436,12 +437,14 @@ struct PainterlyRenderer::Impl {
     Buffer lampTiles;
     GpuOwner<SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer> lampStaging;
     double rise{}, gameplayDepthM{}; ///< The frame's perspective.
+    float rearWallM{};               ///< Appearance::rearWallM of the frame.
     /// This frame's light of the sky (chooseSky): towards it (unit), whether it is the level's own, and
     /// for the ambient light and the direct light (surfaceLight.glsl's skyLight and sunLight) each one's
     /// colour at a luma of one and its strength.
     std::array<float, 3> towardsSky{};
     bool ownSky = true;
     std::array<float, 8> skyTints{1, 1, 1, 1, 1, 1, 1, 1};
+    float skyFront = 0; ///< The share of the direct light that comes round to the front (SkyLight::front).
     /// The uploaded models and their pipelines, made with the first model (uploadModel).
     std::unique_ptr<ModelPass> modelPass;
     /// This frame's model instances (placeModels): those in the view, and those that cast shadows into it.
@@ -481,7 +484,7 @@ struct PainterlyRenderer::Impl {
             loadShader(dev, shaders / "building.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         buildingPaint = buildingPipeline(
             dev, buildingVertex.get(),
-            loadShader(dev, shaders / "building.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 2, 1).get(),
+            loadShader(dev, shaders / "building.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 3, 1).get(),
             depthFormat);
         buildingDepth = latticePipeline(
             dev, buildingVertex.get(),
@@ -643,6 +646,7 @@ struct PainterlyRenderer::Impl {
     void chooseSky(const Perspective& seen, const std::optional<SkyLight>& given) {
         towardsSky = sunlight(seen);
         skyTints = {1, 1, 1, 1, 1, 1, 1, 1};
+        skyFront = 0;
         ownSky = !given;
         if (ownSky) {
             return;
@@ -658,6 +662,7 @@ struct PainterlyRenderer::Impl {
         };
         tint(sky.ambientColour, sky.ambient, &skyTints[0]);
         tint(sky.directColour, sky.direct, &skyTints[4]);
+        skyFront = towardsSky[2] < 0 ? std::max(sky.front, 0.f) : 0.f;
     }
     /// The depth the lamps hang at, the plane characters move in, in the terrain's units.
     double lampDepth() const {
@@ -1061,7 +1066,7 @@ struct PainterlyRenderer::Impl {
         auto* lampBuffer = lampTiles.get();
         SDL_BindGPUFragmentStorageBuffers(pass, 0, &lampBuffer, 1);
         // the lattice, the level's light on a building, the lamps and the sky's light
-        std::array<float, 60> lit{};
+        std::array<float, 64> lit{};
         std::ranges::copy(latticeBlock({}), lit.begin());
         if (!setIn) {
             lit[3] = lit[6] = 0; // the lattice knows nothing of what the rock covers
@@ -1077,6 +1082,16 @@ struct PainterlyRenderer::Impl {
         std::ranges::copy(lampBlock({}), lit.begin() + 12);
         std::ranges::copy(skyTints, lit.begin() + 48);
         std::ranges::copy(towardsSky, lit.begin() + 56);
+        if (setIn && lattice.cast && towardsSky[2] < 0) {
+            lit[7] = look.rearWallM;
+            lit[59] = look.rearFog;
+            const auto casters = capsuleBlock({});
+            SDL_PushGPUFragmentUniformData(cmd, 2, casters.data(), sizeof(casters));
+        } else {
+            SDL_PushGPUFragmentUniformData(cmd, 2, noCapsules.data(), sizeof(noCapsules));
+        }
+        lit[60] = skyFront;
+        lit[61] = float(gameplayDepthM);
         SDL_PushGPUFragmentUniformData(cmd, 0, lit.data(), sizeof(lit));
         const auto material = ceramicBlock(level, look);
         SDL_PushGPUFragmentUniformData(cmd, 1, &material, sizeof(material));
@@ -1339,6 +1354,7 @@ struct PainterlyRenderer::Impl {
     /// `offset`, as the level lies (Capsule): their number and their shadows' soft edge, the sphere round
     /// each one's capsules and where those lie, the capsules.
     static constexpr size_t capsuleFloats = 4 * (1 + 2 * Lattice::casters + 2 * Lattice::capsules);
+    static constexpr std::array<float, capsuleFloats> noCapsules{};
     std::array<float, capsuleFloats> capsuleBlock(WorldPoint offset) const {
         std::array<float, capsuleFloats> block{};
         const auto& l = lattice;
@@ -1936,10 +1952,11 @@ struct PainterlyRenderer::Impl {
         auto* lampBuffer = lampTiles.get();
         SDL_BindGPUFragmentStorageBuffers(pass, 0, &lampBuffer, 1);
         // the lattice, the lamps and the sky's light, in level metres
-        std::array<float, 52> light{};
+        std::array<float, 56> light{};
         std::ranges::copy(latticeBlock({}), light.begin());
         std::ranges::copy(lampBlock({}), light.begin() + 8);
         std::ranges::copy(skyTints, light.begin() + 44);
+        light[52] = skyFront;
         SDL_PushGPUFragmentUniformData(cmd, 0, light.data(), sizeof(light));
         const auto cuts = cutBlock(); // what the buildings take is not drawn
         SDL_PushGPUFragmentUniformData(cmd, 2, cuts.data(), sizeof(cuts));
@@ -2051,10 +2068,17 @@ struct PainterlyRenderer::Impl {
         }
         std::ranges::copy(skyTints, sun.begin() + 56);
         const auto& l = lattice;
+        if (level) {
+            sun[7] = l.cast && towards[2] < 0 ? rearWallM : 0.f;
+            sun[54] = skyFront;
+            sun[55] = float(gameplayDepthM);
+        }
         const bool cast = l.cast && !capsules.empty();
-        const ModelLightMaps maps{{level && daylight ? daylight.get() : noTexture.get(), rockSampler.get()},
-                                  {cast ? l.ends.get() : noTexture.get(), nearestSampler.get()},
-                                  lampTiles.get()};
+        const ModelLightMaps maps{
+            {level && daylight ? daylight.get() : noTexture.get(), rockSampler.get()},
+            {cast ? l.ends.get() : noTexture.get(), nearestSampler.get()},
+            {l.cast ? l.sets[l.current].depth.get() : noTexture.get(), nearestSampler.get()},
+            lampTiles.get()};
         std::array<float, 4 + capsuleFloats> shadows{};
         if (l.cast) {
             std::ranges::copy(sunAsLaid(), shadows.begin());
@@ -2182,6 +2206,7 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
     const Bounds view = viewOf(camera, viewport);
     impl->chooseLamps(look.lamps, look.perspective, view);
     impl->chooseSky(look.perspective, look.sky);
+    impl->rearWallM = look.rearWallM;
     const auto reach = impl->planShadows(level, camera, viewport, look, view);
     impl->placeModels(models, view, reach
 #ifdef PRKOS_INSPECT_VIEW
@@ -2327,9 +2352,14 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
         SDL_EndGPURenderPass(pass);
         first = false;
     }
-    overlay(level.atmosphere.image, 1, level.atmosphere);
+    // Keep optical effects above plants too. With no intervening artwork both
+    // layers can still share one HDR composite and one display pass.
+    auto air = level.atmosphere;
+    auto* optics = (frontFlowers || level.grass) ? std::exchange(air.foreground, nullptr) : nullptr;
+    overlay(air.image, 1, air);
     overlay(frontFlowers, level.layerLight);
     grass(true);
+    overlay(optics, 1, {.image = optics});
     impl->submit(cmd, synchronize, start, stats);
     return stats;
 }

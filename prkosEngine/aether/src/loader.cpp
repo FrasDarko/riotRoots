@@ -458,8 +458,8 @@ RenderDef readRender(const Object& parent, const std::vector<TextureDef>& textur
     }
     Object o(parent.c, *v, parent.at("render"),
              {"kind", "texture", "anchor", "blend", "order", "group", "layer", "animation", "emission",
-              "density", "occlusion", "onlyThroughMedium", "bloomScale", "importance", "trailPoints",
-              "trailSeconds", "width"});
+              "density", "occlusion", "onlyThroughMedium", "bloomScale", "importance", "trailStrength",
+              "trailPoints", "trailSeconds", "width"});
     r.kind = o.choice("kind", RenderKind::Sprite,
                       {{"none", RenderKind::None},
                        {"sprite", RenderKind::Sprite},
@@ -502,6 +502,7 @@ RenderDef readRender(const Object& parent, const std::vector<TextureDef>& textur
     r.onlyThroughMedium = o.flag("onlyThroughMedium", false);
     r.bloomScale = float(o.num("bloomScale", 1, 0, 1));
     r.importance = float(o.num("importance", 1, 0, 1));
+    r.trailStrength = float(o.num("trailStrength", 0, 0, 1));
     r.trailPoints = o.integer("trailPoints", 16, 2, 64); // maxTrailPoints in system.hpp
     r.trailSeconds = o.num("trailSeconds", .25, 1e-3, 60);
     r.widthM = o.num("width", .05, 1e-4, 100);
@@ -778,9 +779,9 @@ ParseResult parseEffect(std::string_view json, std::string_view sourceName, cons
         return result;
     }
     auto effect = std::make_shared<EffectDefinition>();
-    Object o(
-        c, root, "",
-        {"schema", "id", "name", "origin", "parameters", "textures", "emitters", "lights", "medium", "cost"});
+    Object o(c, root, "",
+             {"schema", "id", "name", "origin", "obstacleRadius", "parameters", "textures", "emitters",
+              "lights", "medium", "cost"});
     if (!o.ok()) {
         result.problems = std::move(c.problems);
         return result;
@@ -798,6 +799,7 @@ ParseResult parseEffect(std::string_view json, std::string_view sourceName, cons
         c.effect = effect->id;
     }
     effect->name = o.text("name");
+    effect->obstacleRadius = o.num("obstacleRadius", 0, 0, 64);
     effect->origin = o.text("origin");
 
     const auto list = [&](const char* key) -> const Json* {

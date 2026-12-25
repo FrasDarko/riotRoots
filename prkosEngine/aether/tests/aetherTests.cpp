@@ -279,7 +279,8 @@ void collisions() {
         "schema":"prkos.aether.effect/1","id":"shot","emitters":[
         {"id":"spark","bursts":[{"at":0,"count":1}],
          "particle":{"speed":24,"lifetime":1,"directionDeg":0,"spreadDeg":0,
-                     "collision":"bounce","restitution":1}},
+                     "collision":"bounce","restitution":1},
+         "render":{"kind":"sprite","trailStrength":0.4,"trailPoints":14,"trailSeconds":0.16}},
         {"id":"ember","bursts":[{"at":0,"count":1}],
          "particle":{"speed":24,"lifetime":1,"directionDeg":0,"spreadDeg":0,"collision":"die"}}]})",
                                       "shot");
@@ -287,6 +288,7 @@ void collisions() {
     library.commit();
     constexpr double dt = 1. / 60;
     EffectSystem system(library, {.stepSeconds = dt});
+    require(!gpuEligible(*library.find("shot"), 0), "the GPU particle step has no trail history");
     system.start(system.create("shot", {}, 123));
     FrameInputs inputs{};
     // Both endpoints of the first step are clear. A coarse optical cell covers the
@@ -296,7 +298,8 @@ void collisions() {
     inputs.particleSolids = {[](WorldPoint p) { return p.x >= .13 && p.x < .15; }, .02};
     // A burst is born at the end of the first step.
     const auto& born = system.beginFrame(frameOf(1, dt), inputs);
-    require(born.sprites.size() == 2 && !system.telemetry().contacts, "invalid initial burst");
+    require(born.sprites.size() == 2 && born.ribbons.empty() && !system.telemetry().contacts,
+            "a trail cannot start before its spark moves");
     const auto& hit = system.beginFrame(frameOf(2, dt), inputs);
     require(hit.sprites.size() == 1 && system.telemetry().contacts == 2,
             "a fast particle missed the thin wall or an ember survived contact");
@@ -307,6 +310,79 @@ void collisions() {
     const auto& away = system.beginFrame(wide, inputs);
     require(away.sprites.size() == 1 && away.sprites.front().position.x < 0 && !system.telemetry().contacts,
             "the spark must reflect and leave the wall even while zooming out");
+    require(away.ribbons.size() == 1, "only the surviving spark should leave a trail");
+    const auto& trail = away.ribbons.front();
+    require(trail.points.size() == 3 && trail.points.front().x == 0 && trail.points[1].x == x &&
+                trail.points.back() == away.sprites.front().position,
+            "the trail lost the bounce or separated from its sprite");
+    require(trail.fade.size() == 3 && trail.fade.front() < trail.fade[1] &&
+                trail.fade[1] < trail.fade.back() && trail.fade.back() == .4f,
+            "the trail must fade towards its old end");
+    for (int step = 4; step <= 18; ++step) {
+        const auto& moved = system.beginFrame(frameOf(step, dt), inputs);
+        require(moved.ribbons.size() == 1 &&
+                    moved.ribbons.front().points.back() == moved.sprites.front().position,
+                "the trail detached when its ring wrapped");
+        if (step == 18) {
+            const auto& points = moved.ribbons.front().points;
+            require(points.front().x < -2, "the trail retained expired points");
+            require(points.size() < 10, "straight spans were not compacted");
+        }
+    }
+}
+
+void blastBoundaries() {
+    EffectLibrary library;
+    const auto effect = library.stage(R"({
+        "schema":"prkos.aether.effect/1","id":"blast","obstacleRadius":5,
+        "emitters":[
+          {"id":"cloud","bursts":[{"at":0,"count":1}],"particle":{"size":4},
+           "render":{"anchor":[0.5,0.95]}},
+          {"id":"flare","bursts":[{"at":0,"count":1}],"particle":{"size":4},
+           "render":{"layer":"front"}}],
+        "lights":[{"id":"base","intensity":1},{"id":"cap","offset":[0,-2],"intensity":1}],
+        "medium":[{"kind":"puff","radius":2,"amount":1}]})",
+                                      "blast");
+    require(effect.accepted, listOf(effect.problems));
+    library.commit();
+    constexpr double dt = 1. / 60;
+    EffectSystem system(library, {.stepSeconds = dt});
+    system.start(system.create("blast", {}, 123));
+    FrameInputs inputs{};
+    inputs.particleSolids = {[](WorldPoint p) { return p.y <= -1 || (p.x >= .13 && p.x < .15); }, .02, 1};
+    const auto& burst = system.beginFrame(frameOf(1, dt), inputs);
+    require(burst.sprites.size() == 2, "missing plume or glare");
+    const auto& cloud = burst.sprites.front();
+    const auto& glare = burst.sprites.back();
+    const auto survey = cloud.boundary;
+    require(survey && survey->contains({-.5, 0}) && !survey->contains({.5, 0}) && !survey->contains({0, -2}),
+            "the pressure front passed through a wall or was blocked in open air");
+    require(cloud.size.x > 4 && cloud.size.y < 2 && burst.sources.size() == 1,
+            "the plume or its light rose through the ceiling");
+    require(glare.layer == Layer::Front && !glare.boundary && glare.size.x == 4 && glare.size.y == 4,
+            "a wall clipped the optical flare");
+    const auto& air = system.medium();
+    const auto& map = air.densityGrid().map;
+    float left = 0, right = 0;
+    for (int j = 0; j < map.size.height; ++j) {
+        for (int i = 0; i < map.size.width; ++i) {
+            const auto p = map.cellCentre(i, j);
+            if (p.x < -.25)
+                left += air.density().at(i, j);
+            if (p.x > .25)
+                right += air.density().at(i, j);
+        }
+    }
+    require(left > 0 && right == 0, "smoke was deposited through the wall");
+    auto wide = frameOf(2, 0, true);
+    wide.current.camera.zoom = .25;
+    require(system.beginFrame(wide, inputs).sprites.front().boundary == survey,
+            "zooming rebuilt the survey of a static level");
+    inputs.particleSolids = {[](WorldPoint) { return false; }, .02, 2};
+    const auto& open = system.beginFrame(frameOf(3, 0, true), inputs);
+    require(open.sources.size() == 2 && open.sprites.front().size.y == 4 &&
+                open.sprites.front().boundary->contains({.5, 0}),
+            "the old ceiling still blocked a paused preview after an edit");
 }
 
 // ---- Sub-emitters and capacity
@@ -1163,7 +1239,11 @@ int main(int argc, char** argv) {
     const std::map<std::string, void (*)()> rules{{"loader", loader},
                                                   {"lifetime", lifetime},
                                                   {"time", timing},
-                                                  {"collisions", collisions},
+                                                  {"collisions",
+                                                   [] {
+                                                       collisions();
+                                                       blastBoundaries();
+                                                   }},
                                                   {"subemitters", subemitters},
                                                   {"atlas", atlas},
                                                   {"mapping", mapping},

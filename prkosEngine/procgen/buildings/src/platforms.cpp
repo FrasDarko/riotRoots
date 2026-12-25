@@ -305,8 +305,9 @@ Region castInto(const PlatformShape& shape, const Platform& platform, size_t own
         return shape.cast;
     }
     const double d = platform.thicknessM;
-    const auto inMass = [&](WorldPoint p) { return geometry::covers(mass, p); };
-    const auto isOpen = [&](WorldPoint p) { return geometry::covers(open, p); };
+    const geometry::RegionIndex massIndex(mass), openIndex(open);
+    const auto inMass = [&](WorldPoint p) { return massIndex.covers(p); };
+    const auto isOpen = [&](WorldPoint p) { return openIndex.covers(p); };
     auto top = shape.joined;
     bool moved = false;
     Region fill;

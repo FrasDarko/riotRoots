@@ -8,14 +8,17 @@
 layout(set = 3, binding = 1, std140) uniform Sun {
     // The sun's shadow lattice: its corner in the mesh's metres, texels per metre, 1 when cast.
     vec4 lattice;
-    vec4 latticeSize; // Its texels in use; 1 when the lamps' shadows are cast.
+    // Its texels in use; 1 when the lamps' shadows are cast; how far behind the buildings' front their rear
+    // wall stands when light from behind enters through its windows, metres (0: none does).
+    vec4 latticeSize;
     // The level's light, as the rock takes it: the ambient light, the sun's, how much of it a shadow takes,
     // and how much the rock's ramp lifts a shadow.
     vec4 light;
     vec4 lampFrame; // The lamps (lamp.glsl), in the mesh's metres.
     vec4 lamps[8];
     // The daylight's first node in the mesh's metres, its nodes per metre, 1 when there is one; its nodes
-    // across and down.
+    // across and down, how much of the sky's direct light comes round to the front, and how far the gameplay
+    // plane lies behind the buildings' front, metres.
     vec4 daylight;
     vec4 daylightFrame;
     // The sky's light (prkos::paint::SkyLight; all ones in the level's own): of the ambient light and of the
@@ -60,15 +63,19 @@ float receiveCast(vec2 positionM, float z, float daySun, float sunCast, vec4 lam
 // the sun's, and the lamps' light (receiveCast): the rock's shading value, lifted as the rock's ramp lifts it
 // (light.w), in linear light (the rock is shaded in the display's values, a model in linear light), so that a
 // face turned to the viewer in full sun shows its material's own colour, and a shadow on it is as deep as on
-// the rock.
+// the rock. The measure stays the same when the light stands behind the level: she is then as dark
+// as the room she stands in, not lit by the ambient light alone as if that were the sun.
 vec3 levelLight(vec3 n, float visibility, float sunLit, vec3 extra) {
     vec3 l = normalize(lightMode.xyz);
     vec3 v = light.y * extra + light.x * visibility * skyLight.w * skyLight.rgb +
              light.y * max(dot(n, l), 0.) * sunLit * sunLight.w * sunLight.rgb;
+    if (daylightFrame.z > 0.) {
+        v += light.y * daylightFrame.z * max(dot(n, vec3(l.xy, abs(l.z))), 0.) * sunLight.w * sunLight.rgb;
+    }
     for (int i = 0; i < int(lampFrame.z); i++) {
         v += lampReceived[i] * light.y * max(dot(n, lampTowards[i]), 0.) * lampLit[i];
     }
-    return pow((v + light.w) / max(light.x + light.y * max(l.z, 0.) + light.w, 1e-4), vec3(2.2));
+    return pow((v + light.w) / max(light.x + light.y * abs(l.z) + light.w, 1e-4), vec3(2.2));
 }
 // The sun's and the lamps' highlights on a surface of normal `n`, `reflectance` and roughness `rough`, seen
 // from the front, in linear light: as sharp as it is smooth, and taken by the shadows as the light is.

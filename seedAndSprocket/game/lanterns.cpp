@@ -17,6 +17,36 @@ constexpr std::array<std::array<float, 3>, 2> hungColours{{{1, .78f, .52f}, {1, 
 constexpr float carriedReachM = 4.5f, carriedStrength = .7f;
 constexpr std::array<float, 3> carriedColour{1, .82f, .6f};
 constexpr double belowHandM = .12;
+
+// The fixture is a narrow diffuser in a dark rail. The centre lamp already lights
+// surfaces and fog, so this short falloff only softens the edge of the diffuser.
+void drawStrip(SDL_Renderer* renderer, SDL_FPoint p, float length, float ppm,
+               const prkos::paint::Lamp& lamp) {
+    const auto& c = lamp.colour;
+    const float h = std::max(.45f, .022f * ppm);
+    const float half = .5f * length;
+    const float brightness = std::min(1.f, lamp.strength * 2.f) * std::min(1.f, length * .18f);
+    const auto band = [&](float width, float height, SDL_FColor colour) {
+        const SDL_FRect rect{p.x - width, p.y - height, 2 * width, 2 * height};
+        prkos::platform::checkSdl(
+            SDL_SetRenderDrawColorFloat(renderer, colour.r, colour.g, colour.b, colour.a),
+            "Tint light strip");
+        prkos::platform::checkSdl(SDL_RenderFillRect(renderer, &rect), "Draw light strip");
+    };
+    prkos::platform::checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND), "Blend light rail");
+    if (ppm > 12) {
+        band(half + 2 * h, 2.3f * h, {.09f, .1f, .12f, .95f});
+    }
+    prkos::platform::checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_ADD), "Blend light strip");
+    if (ppm > 6) {
+        for (int i = 5; i > 0; --i) {
+            const float edge = float(i) * .045f * ppm;
+            band(half + .5f * edge, h + edge, {c[0], c[1], c[2], brightness * .16f / float(i)});
+        }
+    }
+    band(half, h, {.5f + c[0] * .5f, .5f + c[1] * .5f, .5f + c[2] * .5f, brightness});
+    prkos::platform::checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE), "End light strip");
+}
 } // namespace
 
 Lanterns::Lanterns(const arena::LevelArena& level, prkos::WorldPoint startM,
@@ -33,7 +63,8 @@ Lanterns::Lanterns(const arena::LevelArena& level, prkos::WorldPoint startM,
                             .strength = float(lamp.strength),
                             .colour = lamp.colour,
                             .id = (id & 0x0fffffffffffffffull) | 0x1000000000000000ull,
-                            .radiusM = lamp.radiusM});
+                            .radiusM = lamp.radiusM,
+                            .stripLengthM = lamp.stripLengthM});
         }
         return;
     }
@@ -98,6 +129,10 @@ void Lanterns::drawGlows(SDL_Renderer* renderer, const prkos::Camera& camera, co
         }
         const prkos::PixelPoint p = camera.project(lamp.position, viewport);
         const SDL_FPoint at{float(p.x), float(p.y)};
+        if (lamp.stripLengthM > 0) {
+            drawStrip(renderer, at, float(lamp.stripLengthM) * ppm, ppm, lamp);
+            continue;
+        }
         const auto& c = lamp.colour;
         if (!scattered)
             drawDisc(renderer, at, .45f * ppm, {c[0], c[1], c[2], .35f}, {c[0], c[1], c[2], 0},

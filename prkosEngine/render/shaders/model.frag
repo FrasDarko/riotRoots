@@ -29,8 +29,11 @@ layout(set = 3, binding = 0, std140) uniform Material {
     vec4 coverage;   // 1 when the base colour's alpha counts (masked or blended), the mask's cutoff (0: none).
 };
 #include "surfaceLight.glsl"
-#define LAMP_BINDING 6
+#define LAMP_BINDING 7
 #include "lamp.glsl"
+// The shadow lattice's depth, far where it is empty: where the sky shows through a rear window.
+layout(set = 2, binding = 6) uniform sampler2D latticeDepth;
+#include "rearWindows.glsl"
 #ifdef OPAQUE_SURFACE
 // The draw has no alpha test. Reject covered fragments before sampling the surface maps.
 layout(early_fragment_tests) in;
@@ -81,6 +84,16 @@ void main() {
     }
     vec3 extraSpec;
     vec3 extra = tiledLight(n, z, mix(95., 5., rough * rough), extraSpec);
+    if (latticeSize.w > 0. && lattice.w > 0.) {
+        // The beam she stands in, as strong on her as on the floor beside her, and its glow round the edges
+        // she turns away from the viewer.
+        vec2 beam = rearWindowLight(latticeDepth, lattice, latticeSize.xy, positionM, z,
+                                    daylightFrame.w + depthMetres, latticeSize.w, normalize(lightMode.xyz),
+                                    lampFrame.y, lampFrame.x);
+        sunLit = max(sunLit, beam.x * 1.65 / max(light.y, 1e-3));
+        float edge = 1. - max(n.z, 0.);
+        extra += sunLight.rgb * sunLight.w * max(beam.x, .5 * beam.y) * (.3 + 1.7 * edge * edge);
+    }
     vec3 lighting = levelLight(n, visibility, sunLit, extra);
     float shade = dot(pow(lighting, vec3(1. / 2.2)), vec3(.2126, .7152, .0722));
     // Metal reflects its own colour, everything else a little white.

@@ -45,6 +45,7 @@
 #include <array>
 #include <future>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 namespace seedAndSprocket {
@@ -174,8 +175,8 @@ private:
     bool queuedFx{}, reportedFx{}, failedFx{};
     std::uint32_t manualBursts{};
     std::size_t particleContacts{};
-    void emitEffect(const char* effect, prkos::WorldPoint point, std::uint32_t seed);
-    void explodeAt(prkos::WorldPoint point);
+    void emitEffect(std::string_view id, prkos::WorldPoint point, std::uint32_t seed);
+    void explodeAt(prkos::WorldPoint point, bool nuclear);
     void playEffects();
     /// @brief Put the enemies into the level (Options::enemies).
     void placeEnemies();
@@ -242,7 +243,7 @@ private:
         int frames{};
         double workMs{}, worstMs{};
         std::array<char, 128> text{};
-        std::array<char, 112> lighting{};
+        std::array<char, 144> lighting{};
     } frameRate;
 #ifdef PRKOS_ATLAS
     std::optional<FreeCamera> beforeFlight;

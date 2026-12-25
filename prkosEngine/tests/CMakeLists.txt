@@ -38,6 +38,7 @@ prkos_engine_test_program(input_tests inputTests.cpp LIBS prkos::input)
 prkos_engine_test_program(strike_tests strikeTests.cpp LIBS prkos::strike nlohmann_json::nlohmann_json)
 prkos_engine_test_program(movement_profile_tests movementProfileTests.cpp LIBS prkos::profile)
 prkos_engine_test_program(playground_tests playgroundTests.cpp LIBS prkos::level)
+prkos_engine_test_program(warren_tests warrenTests.cpp LIBS prkos::level)
 prkos_engine_test_program(model_tests modelTests.cpp LIBS prkos::model nlohmann_json::nlohmann_json)
 prkos_engine_test_program(character_tests characterTests.cpp LIBS prkos::character)
 prkos_engine_test_program(figures_tests figuresTests.cpp LIBS prkos::figures)
@@ -75,6 +76,8 @@ foreach(case rules terrain canyons caves tunnels single-building two-buildings b
     add_test(NAME engine.playground.${case} COMMAND playground_tests ${case} "${fixtures}/profile/sample.json"
         "${CMAKE_CURRENT_BINARY_DIR}/playground-${case}.json")
 endforeach()
+add_test(NAME engine.warren.rules COMMAND warren_tests rules "${fixtures}/profile/leaper.json"
+         "${fixtures}/profile/sample.json")
 add_test(NAME engine.model.gltf COMMAND model_tests "${assets}/characters/batter/skins/design-b/model.glb")
 add_test(NAME engine.character.skins COMMAND character_tests "${assets}")
 add_test(NAME engine.character.crawler-j COMMAND figure_skin_tests "${assets}" crawler-j)

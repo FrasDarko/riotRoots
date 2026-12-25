@@ -152,6 +152,14 @@ GeForce GT 710 (`docs/PERFORMANCE.md`). `Appearance::shadowRay` lets the shadows
 earlier frame meanwhile (the game takes it from `prkos::sokrat::LightSteps`); give the same ray to
 `TerrainLayer::prepare`, so that the rock it goes over is painted. A sky without direct light casts no rays.
 
+For light from behind a building (negative z), set `Appearance::rearWallM` to the depth of
+its rear wall. The building shader projects openings visible in the shadow lattice onto the
+interior surfaces (`shaders/rearWindows.glsl`), and the characters take the same beams: lit where they
+stand in one, dark beside it, and shading what lies behind them. `SkyLight::front` is the share of that
+light which also falls from the front, so that faces turned to the viewer are not black.
+`Appearance::rearFog` controls the light scattered along those rays.
+This screen-space approximation assumes a single rear wall depth for the view.
+
 The lattice has the screen's resolution, which is another one in every frame while the view zooms, so that all
 of it is cast anew. `Appearance::stepShadowScale` lets it keep one of a ladder meanwhile
 (`prkos::sokrat::ScaleSteps`): at most 1.6 times coarser than the screen's, never finer, and the screen's own

@@ -15,8 +15,9 @@ The results are immutable and take over what an edit did not touch from the ones
 | `prkos/level/builtGround.hpp` | `prkos::BuiltGround`: what characters meet where buildings are set into the rock: the terrain's walk lines and solid less what the buildings take (`Building::cut`), the buildings' own floors, and their mass as it is cast and drawn (`Building::section`) |
 | `prkos/level/levelDaylight.hpp` | `prkos::LevelDaylight`: the daylight of a level (`prkos/geometry/daylight.hpp`): how much of the sky and the sun reaches its dark caves, worked out again only when the terrain changes |
 | `prkos/level/playgroundLevel.hpp` | `prkos::playgroundLevel`: a playground (`prkos/procgen/playground`) as an ordinary level, which keeps nothing of the movement profile it was laid out to |
+| `prkos/level/warrenLevel.hpp` | `prkos::warrenLevel`: a warren (`prkos/procgen/warren`) as an ordinary level, with its rock, fog and lamps |
 
-Depends on: `prkos::buildings`, `prkos::playground`, `prkos::terrain` (and through them `geometry`, `core`). No SDL. Target: `prkos::level`. All coordinates are metres, +X right, +Y down.
+Depends on: `prkos::buildings`, `prkos::playground`, `prkos::warren`, `prkos::terrain` (and through them `geometry`, `core`). No SDL. Target: `prkos::level`. All coordinates are metres, +X right, +Y down.
 
 ## Example
 

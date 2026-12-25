@@ -111,8 +111,9 @@ std::vector<Vec2> pollenHomes(const play::Arena& arena, std::span<const std::vec
             since -= length;
         }
     }
-    const auto& starts = arena.spawns.batters;
+    auto starts = arena.spawns.batters;
     const Vec2 start = starts.empty() ? Vec2{} : starts.front();
+    starts.insert(starts.end(), arena.spawns.crawlers.begin(), arena.spawns.crawlers.end());
     std::ranges::stable_sort(candidates, {}, [&](Vec2 home) { return lengthOf(home - start); });
     std::vector<Vec2> homes;
     for (const Vec2 home : candidates) {

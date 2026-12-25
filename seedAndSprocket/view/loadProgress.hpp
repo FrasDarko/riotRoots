@@ -3,8 +3,8 @@
 /// @details Stages take very different times from level to level, so the share is counted in time: each stage
 /// has an expected duration, from the last time this level was loaded when that is known and a typical one
 /// otherwise. A stage that can say how far it is (`report`) is believed; another one advances with the clock
-/// and waits just short of its end. The share never goes back. Seconds left are given only when the
-/// durations are remembered ones: a typical level says little about this one.
+/// and waits just short of its end. The share never goes back. Seconds left are given once the durations
+/// are remembered ones or estimated from the level's rooms, which take nearly all of a large level's time.
 ///
 /// Headless: the caller passes the time.
 ///
@@ -39,7 +39,7 @@ public:
     }
 
     static constexpr const char* name(LoadStage stage) {
-        constexpr std::array names{"Generating terrain", "Casting buildings",  "Preparing building meshes",
+        constexpr std::array names{"Generating terrain", "Casting buildings",  "Meshing buildings",
                                    "Preparing graphics", "Loading characters", "Planting vegetation",
                                    "Painting rock"};
         static_assert(names.size() == loadStages);
@@ -53,6 +53,14 @@ public:
         since_ = now;
         reported_.reset();
         running_ = true;
+    }
+    /// @brief The level has been read: estimate from its rooms what no earlier loading has measured.
+    void rooms(std::size_t count) {
+        if (!known_) {
+            expected_[std::size_t(LoadStage::Buildings)] = .01 + castingPerRoom * double(count);
+            expected_[std::size_t(LoadStage::Meshes)] = .01 + meshingPerRoom * double(count);
+            known_ = true;
+        }
     }
     /// @brief The current stage knows its own share, 0 to 1.
     void report(double share) {
@@ -81,7 +89,7 @@ public:
         shown_ = std::max(shown_, std::min(done / all, .99));
         return shown_;
     }
-    /// @return Seconds until play; empty for a level whose durations are not known.
+    /// @return Seconds until play; empty while nothing is known about the level.
     std::optional<double> secondsLeft(double now) const {
         if (!known_ || finished_) {
             return {};
@@ -100,6 +108,8 @@ public:
 private:
     /// A mid-sized level on a laptop, seconds.
     static constexpr Durations typical{1.2, .5, .8, .6, .8, .1, 1.2};
+    /// Seconds a room takes, measured in Lantern Hall with its 270 rooms.
+    static constexpr double castingPerRoom = .08, meshingPerRoom = .1;
     /// Where a stage that says nothing waits when it takes longer than expected.
     static constexpr double waitsAt = .95;
 

@@ -20,24 +20,51 @@ layout(set = 2, binding = 4) uniform sampler2D ceramicWear;    // Growth of chip
 layout(set = 2, binding = 5) uniform sampler2D ceramicSkin;    // The slopes of its skin, as drawn (buildingSkin.frag).
 layout(set = 3, binding = 0, std140) uniform Light {
     vec4 lattice;     // The shadow lattice: its corner in level metres, texels per metre, 1 when it is cast.
-    vec4 latticeSize; // Its texels in use; 1 when the lamps' shadows are cast.
+    vec4 latticeSize; // Texels in use, lamp shadows, rear wall depth in metres.
     // The ambient light; what a lamp as strong as the sun adds to a surface facing it; how much of a light its
     // shadow takes, as on the rock; the sun's light on a surface facing it. Of full light.
     vec4 light;
     vec4 lampFrame; // The lamps (lamp.glsl), in level metres.
     vec4 lamps[8];
     // The sky's light: of the ambient light and of the sun's, the colour at a luma of one and the strength;
-    // towards it.
+    // towards it and the density of the air lit through the rear wall.
     vec4 skyLight, sunLight, skyTowards;
+    // How much of the sky's direct light comes round to the front; how far the gameplay plane lies behind the
+    // building's front, metres.
+    vec4 fill;
+};
+layout(set = 3, binding = 2, std140) uniform Casters { // The models' capsules (capsules.glsl), level metres.
+    vec4 capsuleFrame;
+    vec4 casters[32];
+    vec4 capsules[192];
 };
 #include "buildingMaterial.glsl"
 #define LAMP_BINDING 6
 #include "lamp.glsl"
 #include "shadow.glsl"
+#include "capsules.glsl"
+#include "rearWindows.glsl"
 vec3 displayColor(vec3 linearColor) {
     return mix(12.92 * linearColor, 1.055 * pow(max(linearColor, vec3(0)), vec3(1. / 2.4)) - .055,
                greaterThan(linearColor, vec3(.0031308)));
 }
+// What the light from behind sends in through the rear windows: onto the surface, less the shadows of the
+// characters standing in it, and into the air in front of it. Only what the structure keeps out of the direct
+// light (`shadowed`) takes it: a bridge under the open sky is lit once.
+vec3 throughWindows(vec3 own, vec3 normal, float shadowed) {
+    vec2 lit = rearWindowLight(latticeDepth, lattice, latticeSize.xy, positionM, z, materialAt.z, latticeSize.w,
+                               skyTowards.xyz, lampFrame.y, lampFrame.x);
+    float shaft = lit.y * (1. - exp(-skyTowards.w * latticeSize.w));
+    float direct = lit.x * max(dot(normal, skyTowards.xyz), 0.);
+    if (direct > 0. && capsuleFrame.x > 0.) {
+        float dz = materialAt.z - fill.y;
+        vec3 at = vec3(positionM.x, positionM.y + lampFrame.x * dz, dz);
+        vec3 there = normalize(vec3(skyTowards.xy, -skyTowards.z));
+        direct *= 1. - capsulesShadow(at, there, 6., -1, -1);
+    }
+    return sunLight.rgb * sunLight.w * (shaft * .64 + own * direct * shadowed * 1.65);
+}
+
 void main() {
     vec3 n = normalize(facing.xyz);
     vec3 own = displayColor(ceramicAt(materialAt, n, facing.w, settledThere, positionM));
@@ -45,9 +72,13 @@ void main() {
     vec4 lampCast;
     latticeShadows(castShadow, lampShadow, latticeDepth, lattice, latticeSize.xy, positionM, z,
                    latticeSize.z != 0., sunCast, lampCast);
-    float direct = light.w * max(dot(n, skyTowards.xyz), 0.) * (1. - light.z * sunCast);
+    float direct = light.w * max(dot(n, skyTowards.xyz), 0.) * (1. - light.z * sunCast) +
+                   light.w * fill.x * max(dot(n, frontOf(skyTowards.xyz)), 0.);
     vec3 lit = light.x * skyLight.w * skyLight.rgb + direct * sunLight.w * sunLight.rgb;
     vec3 colour = own * facing.w * lit;
+    if (latticeSize.w > 0. && materialAt.z > .02) {
+        colour += throughWindows(own, n, sunCast);
+    }
     if (lampFrame.z > 0.) {
         vec3 ignored;
         vec3 lamped = tiledLight(n, z, 0., ignored);

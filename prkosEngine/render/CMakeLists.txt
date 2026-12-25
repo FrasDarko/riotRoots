@@ -10,6 +10,7 @@ prkos_engine_module(render
 #   The renderer loads them from <asset root>/shaders at start-up, so pass <staged assets>/shaders.
 #   Every source may include the shared lamp.glsl, shadow.glsl and surfaceLight.glsl (the light model of
 #   models), latticeMarch.glsl (the rays through the shadow lattice), capsules.glsl (the models' shadows)
+#   rearWindows.glsl (light from behind through the windows)
 #   and terrainCut.glsl (the rock buildings set into the terrain take). The sun's shadows take a few small
 #   passes: the depth of rock and buildings (rockDepth, buildingDepth), then fullscreen.vert with shadowMin,
 #   shadowMarch and shadowSoften, lampMarch for the lamps, modelShadow (and lampModelShadow) laying the
@@ -19,7 +20,7 @@ prkos_engine_module(render
 #   buildingMaterial.glsl, and buildingSkin the relief of its skin into the texels building.frag looks it up
 #   in (both with the noises of spaceNoise.glsl).
 #
-#   Aether's passes (prkosEngine/aether/shaders, with aetherRandom.glsl and rhrc.glsl) go to <output>/aether/
+#   Aether's passes (prkosEngine/aether/shaders, with shared GLSL includes) go to <output>/aether/
 #   for the game and effect workbench (see prkosEngine/aether/README.md).
 #
 #   Example:
@@ -72,7 +73,8 @@ function(prkos_compile_shaders target output_dir)
             DEPENDS "${source_dir}/${source}" "${source_dir}/lamp.glsl" "${source_dir}/shadow.glsl"
                 "${source_dir}/surfaceLight.glsl" "${source_dir}/latticeMarch.glsl"
                 "${source_dir}/capsules.glsl" "${source_dir}/terrainCut.glsl"
-                "${source_dir}/buildingMaterial.glsl" "${source_dir}/spaceNoise.glsl" VERBATIM)
+                "${source_dir}/buildingMaterial.glsl" "${source_dir}/spaceNoise.glsl"
+                "${source_dir}/rearWindows.glsl" VERBATIM)
         list(APPEND outputs "${output_dir}/${name}.spv")
     endforeach()
     if(PRKOS_AETHER_SHADER_DIR)
@@ -84,7 +86,7 @@ function(prkos_compile_shaders target output_dir)
                 COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}/aether"
                 COMMAND "${GLSLANG_VALIDATOR}" --quiet -V "${source}" -o "${output_dir}/aether/${name}.spv"
                 DEPENDS "${source}" "${PRKOS_AETHER_SHADER_DIR}/aetherRandom.glsl"
-                    "${PRKOS_AETHER_SHADER_DIR}/rhrc.glsl" VERBATIM)
+                    "${PRKOS_AETHER_SHADER_DIR}/rhrc.glsl" "${PRKOS_AETHER_SHADER_DIR}/boundary.glsl" VERBATIM)
             list(APPEND outputs "${output_dir}/aether/${name}.spv")
         endforeach()
         foreach(name IN ITEMS sprite composite)
@@ -93,7 +95,7 @@ function(prkos_compile_shaders target output_dir)
                 COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}/aether"
                 COMMAND "${GLSLANG_VALIDATOR}" --quiet -V -DOVERLAY=1
                     "${PRKOS_AETHER_SHADER_DIR}/${name}.frag" -o "${overlay}"
-                DEPENDS "${PRKOS_AETHER_SHADER_DIR}/${name}.frag" VERBATIM)
+                DEPENDS "${PRKOS_AETHER_SHADER_DIR}/${name}.frag" "${PRKOS_AETHER_SHADER_DIR}/boundary.glsl" VERBATIM)
             list(APPEND outputs "${overlay}")
         endforeach()
     endif()

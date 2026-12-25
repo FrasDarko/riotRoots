@@ -149,7 +149,8 @@ int Game::run(Options launch) {
         LoadingScreen loading(display, device, levelToLoad(launch), !launch.hidden);
         if (!prepared) {
             prepared = loading.wait(std::async(std::launch::async, [&] {
-                return std::make_unique<World>(levelToLoad(launch), loading.listener());
+                return std::make_unique<World>(levelToLoad(launch), loading.listener(),
+                                               loading.roomCounter());
             }));
             if (!prepared) {
                 return 0; // closed meanwhile
@@ -241,13 +242,14 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
                   1000. / options.targetFps.value_or(60), options.atlasMode, levelToLoad(requested), &air)
 #endif
 {
+    options.lanternHall = options.lanternHall || options.level.filename() == "lantern-hall.json";
     SDL_Log("Arena of %d x %d cells ready in %.1f ms, %.2f MiB", levelArena.columns(), levelArena.rows(),
             levelArena.buildMs(), static_cast<double>(levelArena.bytes()) / (1024 * 1024));
 
     std::future<void> pictures;
     if (options.aether) {
         air.inputs.particleSolids = {[this](prkos::WorldPoint p) { return levelArena.solidAt(p); },
-                                     1. / arena::LevelArena::cellsPerMetre};
+                                     1. / arena::LevelArena::cellsPerMetre, 1};
         for (const auto& report : effects.stageFolder(prkos::platform::assetRoot() / "effects")) {
             for (const auto& problem : report.problems) {
                 SDL_Log("Aether failed to load an effect: %s", problem.text().c_str());
@@ -257,10 +259,21 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
         air.warm(false);
         // Hits can be the first Aether draw even on a level without fog. Decode alongside the skins.
         pictures = std::async(std::launch::async, [this] {
-            for (const auto* id : {"furnace-burst", "spark-burst", "pollen-orb", "energy-burst"}) {
+            const auto preload = [&](std::string_view id) {
                 if (const auto effect = effects.find(id)) {
                     air.preloadPictures(*effect);
                 }
+            };
+            preload("furnace-burst");
+            preload("spark-burst");
+            if (options.enemies > 0) {
+                preload("pollen-orb");
+                preload("energy-burst");
+            }
+            // Keep the 64-frame cloud atlas out of regular play.
+            if (options.demo || options.lanternHall ||
+                std::ranges::any_of(options.explosions, &Options::Explosion::nuclear)) {
+                preload("nuclear-burst");
             }
         });
     }
@@ -470,9 +483,9 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
     look.segmentMetres = options.segment;
     look.shadowDetail = quality.shadows();
     if (!options.daySeconds || *options.daySeconds > 0) {
-        day.emplace(options.daySeconds.value_or(0), options.dayStart);
+        day.emplace(options.daySeconds.value_or(0), options.dayStart, options.lanternHall);
     }
-    if (options.lamps) {
+    if (options.lamps && (!options.lanternHall || !world.atmosphere().lamps.empty())) {
         lanterns.emplace(levelArena,
                          session.batterCount() > 0
                              ? levelArena.toMetres(session.batter(0).drawnPosition)
@@ -579,8 +592,8 @@ int Game::runWorld(LoadingScreen& loading) {
     }
     loading.finish();
     clicked.reset(); // nothing was shown yet to click on
-    for (const auto& point : options.explosions) {
-        explodeAt(point);
+    for (const auto& [point, nuclear] : options.explosions) {
+        explodeAt(point, nuclear);
     }
     struct Probe {
         size_t id, step;
@@ -974,7 +987,7 @@ bool Game::handleEvents() {
                     clicked = point;
                 } else if (event.button.button == SDL_BUTTON_RIGHT && frameId && options.aether &&
                            (options.demo || options.lanternHall)) {
-                    explodeAt(point);
+                    explodeAt(point, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0);
                 }
             }
             break;
@@ -1176,6 +1189,8 @@ void Game::takeLight(const prkos::Camera& view, const prkos::Viewport& viewport)
         return; // the level's own light, which stands still
     }
     look.sky = day->light();
+    look.rearWallM = look.sky->towards[2] < 0 ? float(world.buildingDepthM()) : 0.f;
+    look.rearFog = options.aether ? float(fogDensity()) : 0.f;
     const auto ray = prkos::paint::shadowRay(*look.sky, look.perspective);
     const double pixelsPerUnit = view.pixelsPerMeter(viewport) / prkos::terrainUnitsPerMetre;
     if (shadowSteps.follow({.step = ray.step, .reach = ray.reach}, pixelsPerUnit)) {
@@ -1358,6 +1373,9 @@ bool Game::draw(double alpha) {
 }
 
 int Game::lanternCarrier() const {
+    if (options.lanternHall) {
+        return -1;
+    }
     if (const auto who = session.controls().driven(0); who && who->kind == play::CharacterKind::Batter) {
         return who->index;
     }
@@ -1422,7 +1440,7 @@ void Game::countFrame(Uint64 now, double workMs) {
                       "Fog +/- %.2f  F4 actors %s  F5 solo %s  F6 shadows %s  F7 lamps %zu%s", fogDensity(),
                       options.fogActors && options.fogShadows ? "on" : "off", options.soloLamp ? "on" : "off",
                       options.fogShadows ? "on" : "off", options.soloLamp && count ? size_t(1) : count,
-                      options.demo || options.lanternHall ? "  RMB explode" : "");
+                      options.demo || options.lanternHall ? "  RMB plasma  Shift+RMB nuke" : "");
     }
     f.since = now;
     f.frames = 0;

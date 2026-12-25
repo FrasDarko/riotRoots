@@ -2066,18 +2066,20 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
     // anchored in. A support's surface is made again when the cut near it changes.
     std::vector<Region> cutRegions(built.size());
     std::vector<Bounds> cutBoxes(built.size());
+    std::vector<geometry::RegionIndex> cutIndex; ///< For the many points asked about below.
+    cutIndex.reserve(built.size());
     for (size_t o = 0; o < built.size(); ++o) {
         for (const auto& part : built[o].cut) {
             const auto rings = labelledAll(part.rings, 0);
             cutRegions[o].insert(cutRegions[o].end(), rings.begin(), rings.end());
         }
         cutBoxes[o] = cutRegions[o].empty() ? Bounds{} : detail::boundsOf(cutRegions[o]);
+        cutIndex.emplace_back(cutRegions[o]);
     }
     // Whether another building than `except` takes the rock at a point.
     const auto takenAt = [&](WorldPoint q, size_t except = std::numeric_limits<size_t>::max()) {
         for (size_t o = 0; o < built.size(); ++o) {
-            if (o != except && !cutRegions[o].empty() && contains(cutBoxes[o], q) &&
-                geometry::covers(cutRegions[o], q)) {
+            if (o != except && !cutRegions[o].empty() && contains(cutBoxes[o], q) && cutIndex[o].covers(q)) {
                 return true;
             }
         }
@@ -2123,8 +2125,11 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
     };
     // The supports, once every building stands: what carries a slab may be another building.
     std::vector<Bounds> baseBoxes;
+    std::vector<geometry::RegionIndex> baseIndex;
+    baseIndex.reserve(bases.size());
     for (const auto& b : bases) {
         baseBoxes.push_back(detail::boundsOf(b));
+        baseIndex.emplace_back(b);
     }
     // What lies where as the buildings are cast: their sections, how far back each reaches, the spaces
     // they keep free (their insides and open openings), the rock.
@@ -2271,8 +2276,8 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
             const auto from = ring[k], to = ring[(k + 1) % ring.size()];
             const WorldPoint middle{(from.x + to.x) / 2, from.y};
             if (std::abs(from.y - to.y) > 1e-9 || std::abs(from.x - to.x) < 1e-9 ||
-                !geometry::covers(bases[b], {middle.x, middle.y - .05}) ||
-                geometry::covers(bases[b], {middle.x, middle.y + .05})) {
+                !baseIndex[b].covers({middle.x, middle.y - .05}) ||
+                baseIndex[b].covers({middle.x, middle.y + .05})) {
                 continue; // not an edge that faces down
             }
             runs.push_back({std::min(from.x, to.x), std::max(from.x, to.x), from.y});
@@ -2377,7 +2382,7 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
             }
             const bool under = std::ranges::any_of(standing, [&](const Bounds& c) { return contains(c, q); });
             for (size_t o = 0; o < bases.size() && !under; ++o) {
-                if ((slab || o != b) && contains(baseBoxes[o], q) && geometry::covers(bases[o], q)) {
+                if ((slab || o != b) && contains(baseBoxes[o], q) && baseIndex[o].covers(q)) {
                     return true;
                 }
             }

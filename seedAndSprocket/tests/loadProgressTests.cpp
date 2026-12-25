@@ -1,5 +1,5 @@
 // game.loading.progress: the share of a level's loading never goes back and ends at 1, a stage believes its
-// own report, and only a level loaded before says how long is left.
+// own report, and the time left is known from the last loading or, before one, from the level's rooms.
 #include "view/loadProgress.hpp"
 
 #include <cmath>
@@ -33,7 +33,15 @@ int main() {
         before = share;
     }
 
+    LoadProgress large;
+    large.begin(LoadStage::Terrain, 0);
+    large.rooms(200);
+    require(large.secondsLeft(0) && *large.secondsLeft(0) > 30, "many rooms take long");
+    large.begin(LoadStage::Buildings, 1);
+    require(large.share(1) < .1, "the rooms are most of the work");
+
     LoadProgress known(LoadProgress::Durations{2, 1, 1, 1, 1, 2, 2});
+    known.rooms(500);
     known.begin(LoadStage::Terrain, 0);
     require(near(known.share(1), .1) && near(*known.secondsLeft(1), 9), "the clock moves a known stage");
     known.begin(LoadStage::Buildings, 1.5); // quicker than the last time

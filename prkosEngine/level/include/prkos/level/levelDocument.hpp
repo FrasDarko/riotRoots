@@ -33,6 +33,7 @@ struct LevelLamp {
     WorldPoint position{};
     std::array<float, 3> colour{1, .78f, .52f};
     double strength = 1, reachM = 4, radiusM = .05;
+    double stripLengthM{}; ///< Width of a horizontal light strip in metres. Zero draws a point lamp.
     bool operator==(const LevelLamp&) const = default;
 };
 struct LevelAtmosphere {

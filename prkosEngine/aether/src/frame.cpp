@@ -2,8 +2,17 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace prkos::aether {
+bool BlastBoundary::contains(WorldPoint p) const {
+    const double x = p.x - origin.x, y = p.y - origin.y;
+    const double angle = std::atan2(y, x) / (2 * std::numbers::pi);
+    const auto index = std::size_t((angle + 1.) * distances.size() + .5) % distances.size();
+    const double limit = distances[index];
+    return x * x + y * y <= limit * limit;
+}
+
 PlaneRect visibleRect(const ViewState& view) {
     const WorldPoint a = view.camera.unproject({0, 0}, view.viewport);
     const WorldPoint b = view.camera.unproject(

@@ -27,6 +27,7 @@ layout(set = 3, binding = 0, std140) uniform Light {
     vec4 lamps[8];
     // The sky's light: of the ambient light and of the sun's, the colour at a luma of one and the strength.
     vec4 skyLight, sunLight;
+    vec4 fill; // How much of the sky's direct light comes round to the front.
 };
 layout(set = 3, binding = 1, std140) uniform Shading { // prkos::paint::TerrainShading
     vec4 sun;     // Towards the light; w: the length of its x and y (1 when 0).
@@ -107,6 +108,9 @@ void main() {
     // The ambient light, the sky's rim and the sky through a hole come from the sky; the direct light and
     // its bounce from the sun.
     float ambient = light.x * oc * skyLight.w, direct = light.y * dl * (1. - light.z * shade) * (.6 + .4 * oc);
+    if (fill.x > 0.) {
+        direct += light.y * fill.x * max(dot(n, vec3(sun.xy, abs(sun.z))), 0.) * (.6 + .4 * oc);
+    }
     direct *= sunLight.w;
     bv *= sunLight.w;
     rv *= skyLight.w;

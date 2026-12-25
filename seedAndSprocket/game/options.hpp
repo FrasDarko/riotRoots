@@ -99,14 +99,18 @@ struct Options {
     double focusWidthM = 16;
     /// Where the characters start, level metres (dropped onto the ground); empty: the first walkable line.
     std::optional<prkos::WorldPoint> spawn;
-    std::vector<prkos::WorldPoint> explosions; ///< Manual explosions at startup, in level metres.
+    struct Explosion {
+        prkos::WorldPoint position;
+        bool nuclear;
+    };
+    std::vector<Explosion> explosions; ///< Manual explosions at startup, in level metres.
     std::optional<prkos::WorldPoint>
         crawlerSpawn; ///< Where the first Crawler starts instead, beside `spawn`.
     int batters = 1;  ///< Batters in the session (the first is driven by the keyboard).
     int crawlers = 1; ///< Crawlers in the session.
     /// Enemies in the level, at most. Unless given, only the lantern hall has them, and there an automated
     /// run (`frames`, `route`) has none, so that its pictures and counts stay comparable.
-    int enemies = 24;
+    int enemies = 160;
     std::string skin = "design-b"; ///< The batter's skin (a folder of assets/characters/batter/skins).
     std::string crawlerSkin = "crawler-j"; ///< Folder under assets/characters/crawler/skins.
     bool demo = false; ///< A script plays the first source instead of the keys, at 60 frames a second.

@@ -10,8 +10,8 @@ double Game::fogDensity() const {
     return fogOverride.value_or(options.fog.value_or(world.atmosphere().density));
 }
 
-void Game::emitEffect(const char* effect, prkos::WorldPoint point, std::uint32_t seed) {
-    const auto h = particles.create(effect, {.position = point}, seed);
+void Game::emitEffect(std::string_view id, prkos::WorldPoint point, std::uint32_t seed) {
+    const auto h = particles.create(id, {.position = point}, seed);
     if (h) {
         particles.start(h);
         particles.release(h);
@@ -19,7 +19,7 @@ void Game::emitEffect(const char* effect, prkos::WorldPoint point, std::uint32_t
     }
 }
 
-void Game::explodeAt(prkos::WorldPoint point) {
+void Game::explodeAt(prkos::WorldPoint point, bool nuclear) {
     // Clicks on a lip or wall face can land just inside its solid cells. Put the
     // emitter on the nearest open side so the first sparks can leave the surface.
     if (levelArena.solidAt(point)) {
@@ -42,7 +42,7 @@ void Game::explodeAt(prkos::WorldPoint point) {
             return;
         }
     }
-    emitEffect("furnace-burst", point, ++manualBursts);
+    emitEffect(nuclear ? "nuclear-burst" : "furnace-burst", point, ++manualBursts);
 }
 
 void Game::playEffects() {

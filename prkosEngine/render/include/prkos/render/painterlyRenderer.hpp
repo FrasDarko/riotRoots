@@ -60,8 +60,9 @@ struct Lamp {
     /// The model that carries it (an index into PainterlyRenderer::draw's models), or -1: its light passes
     /// the hand that holds it, so that model casts no shadow of it.
     int carrier = -1;
-    std::uint64_t id{};   ///< Stable across camera sorting, below the effect source range.
-    double radiusM = .05; ///< Radius in the optical plane.
+    std::uint64_t id{};    ///< Stable across camera sorting, below the effect source range.
+    double radiusM = .05;  ///< Radius in the optical plane.
+    double stripLengthM{}; ///< Horizontal fixture length. One optical source at its centre.
     bool operator==(const Lamp&) const = default;
 };
 /// Number of detailed surface shadow channels. Additional lamps use tiled lighting.
@@ -79,6 +80,10 @@ struct SkyLight {
     float ambient = 1; ///< How strong the ambient light is, as a share of the level's.
     /// The colours of the two, linear; only their hue counts (each is taken at a luma of one).
     std::array<float, 3> directColour{1, 1, 1}, ambientColour{1, 1, 1};
+    /// For a light that stands behind the level (towards[2] < 0): the share of its direct light that comes
+    /// round to the front, from the same side and height, soft and without cast shadows. It keeps faces
+    /// turned to the viewer readable: rock, buildings and models take it alike.
+    float front = 0;
     bool operator==(const SkyLight&) const = default;
 };
 /// Off allocates nothing. Observe reports the same decisions as On without changing the submission.
@@ -116,6 +121,9 @@ struct Appearance {
     Perspective perspective{};
     /// The light of the sky instead of the level's sun and ambient light; empty: the level's, as they are.
     std::optional<SkyLight> sky{};
+    /// For light from behind, project visible openings onto interiors at this rear wall depth (metres).
+    /// Zero disables the projection. Fog density controls scattering between the wall and the front.
+    float rearWallM = 0, rearFog = 0;
     /// How the sun's shadows are cast instead of the way its light comes (shadowRay() of an earlier frame's
     /// sky, so that they move in steps while the light goes on evenly); empty: the way it comes. Give the
     /// same to TerrainLayer::prepare(), which paints the rock that casts them.

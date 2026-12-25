@@ -78,6 +78,9 @@ FieldDefault defaultOf(NodeKind kind, std::string_view key) {
         if (key == "schema") {
             return is(d.schema);
         }
+        if (key == "obstacleRadius") {
+            return is(d.obstacleRadius);
+        }
         if (key == "id") {
             return noted("required");
         }
@@ -247,6 +250,7 @@ FieldDefault defaultOf(NodeKind kind, std::string_view key) {
             {"onlyThroughMedium", is(r.onlyThroughMedium)},
             {"bloomScale", is(double(r.bloomScale))},
             {"importance", is(double(r.importance))},
+            {"trailStrength", is(double(r.trailStrength))},
             {"trailPoints", is(r.trailPoints)},
             {"trailSeconds", is(r.trailSeconds)},
             {"width", is(r.widthM)},
@@ -444,7 +448,8 @@ ApplyPolicy policyOf(NodeKind kind, std::string_view key) {
     case NodeKind::Particle:
         return ApplyPolicy::NextBirths;
     case NodeKind::Render:
-        return key == "kind" || key == "trailPoints" ? ApplyPolicy::NewLayout : ApplyPolicy::NextFrame;
+        return key == "kind" || key == "trailStrength" || key == "trailPoints" ? ApplyPolicy::NewLayout
+                                                                               : ApplyPolicy::NextFrame;
     case NodeKind::Light:
         if (key == "id") {
             return ApplyPolicy::NewLayout;

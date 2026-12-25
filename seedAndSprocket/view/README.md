@@ -1,7 +1,7 @@
 # view
 
-Where the game looks, and how far loading is. Headless: the camera knows no window, no renderer and no character; the game tells it
-where to look and draws what it shows.
+Where the game looks, and how far loading is. Headless: the camera knows no window, no renderer and no
+character; the game tells it where to look and draws what it shows.
 
 | Header | Gives you |
 | --- | --- |

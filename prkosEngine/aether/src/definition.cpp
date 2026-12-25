@@ -70,8 +70,9 @@ bool sameLayout(const EffectDefinition& previous, const EffectDefinition& next) 
         const EmitterDef& a = previous.emitters[i];
         const EmitterDef& b = next.emitters[i];
         // Kinds and trail lengths decide what state a particle carries; event lists decide queues.
-        if (a.id != b.id || a.render.kind != b.render.kind || a.render.trailPoints != b.render.trailPoints ||
-            a.events.size() != b.events.size() || a.space != b.space) {
+        if (a.id != b.id || a.render.kind != b.render.kind || a.render.hasTrail() != b.render.hasTrail() ||
+            a.render.trailPoints != b.render.trailPoints || a.events.size() != b.events.size() ||
+            a.space != b.space) {
             return false;
         }
     }

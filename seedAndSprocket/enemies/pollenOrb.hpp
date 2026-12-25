@@ -48,7 +48,7 @@ struct PollenPlacement {
     double spacingM = 5;     ///< Between neighbours, at least.
     double heightM = 1.25;   ///< Above the ground: within reach of a bat.
     double clearM = .45;     ///< Free space around a home.
-    double fromSpawnM = 2.5; ///< None closer than this to where a batter starts.
+    double fromSpawnM = 2.5; ///< None closer than this to where a character starts.
 };
 /// @brief Homes along the walkable ground, those nearest the first batter's start first.
 /// @param walks The walkable lines, in the arena's units.

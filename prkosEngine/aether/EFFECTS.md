@@ -43,6 +43,7 @@ shock wave) and `lamp.json` (a light in a housing that shines through an opening
 | `schema` | Always `"prkos.aether.effect/1"`. Another version is refused. | required |
 | `id` | Stable id the game creates the effect by. | required |
 | `name`, `origin` | For people: what it is, who or what made it. | |
+| `obstacleRadius` | Radius in metres for checking obstacles around a burst (0 to 64). | 0, disabled |
 | `parameters` | Values the game or a tool may change while it plays. | none |
 | `textures` | Pictures and flipbook atlases its emitters draw. | none |
 | `emitters` | Where particles come from and how they behave and look. | none |
@@ -51,6 +52,17 @@ shock wave) and `lamp.json` (a light in a housing that shines through an opening
 | `cost` | Priority and limits. | see below |
 
 At least one emitter, light or medium event is needed.
+
+With `obstacleRadius` set, Aether samples the distance to the first solid along 384 rays
+from the origin. Choose a radius that covers the entire blast. This limits world sprites,
+direct deposits of smoke, pushes and the positions of secondary lights. A static level can
+reuse the distances while the camera moves. The survey approximates visibility from the
+burst centre. Use particle collisions and contact emitters for actual movement along walls.
+A nonrotating sprite anchored at the bottom (`anchor.y > 0.9`) widens under a low ceiling.
+Use `layer: "front"` for purely optical glare and flashes. These sprites bypass the survey
+and draw over the scenery. Screen-space sprites also skip the survey. Bouncing sprites
+with attached trails follow their collision path, so a rebound can carry a fragment around
+a corner. Aether keeps the position history on the CPU and draws the ribbon on the GPU.
 
 ### `parameters[]`
 
@@ -128,6 +140,7 @@ A static picture is a 1 x 1 grid. A flipbook is a regular grid of cells read by 
 | `onlyThroughMedium` | Draw nothing directly: seen only as the fog it fills. | false |
 | `bloomScale` | Share of its colour that may bloom; its light in the fog stays. | 1 |
 | `importance` | 0 to 1: what lower quality keeps longest. | 1 |
+| `trailStrength` | On a sprite, add a fading ribbon along its actual path, including bounces. Sets the fraction of the sprite colour at the tip, from 0 to 1. | 0, disabled |
 | `trailPoints`, `trailSeconds`, `width` | Trails and beams: points kept (at most 64), longest age, width in metres. | 16, 0.25, 0.05 |
 
 A flame whose picture already glows: `"bloomScale": 0.3` and `"emission": "luminance"` keep its light in

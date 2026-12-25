@@ -23,6 +23,7 @@
 #include "prkos/aether/types.hpp"
 #include "prkos/geometry/camera.hpp"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <span>
@@ -124,6 +125,16 @@ struct Obstacles {
 struct ParticleSolids {
     std::function<bool(WorldPoint)> contains;
     double cellM = .02;
+    std::uint64_t revision{}; ///< Nonzero for geometry that stays fixed until its revision changes.
+};
+
+/// First solid along each ray from a burst. Shared by the plume, pressure front and medium.
+struct BlastBoundary {
+    WorldPoint origin;
+    double radius{};
+    std::uint64_t revision{};
+    std::array<float, 384> distances{};
+    bool contains(WorldPoint p) const;
 };
 
 /// @brief The world-level inputs of one frame. All spans are borrowed for the call.

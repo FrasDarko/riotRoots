@@ -1,0 +1,46 @@
+# enemies
+
+What lives in a level besides the characters: what each enemy is, how it moves and what a bat does to it.
+Headless: the game draws them (`game/enemyEffects`).
+
+| Header | Gives you |
+| --- | --- |
+| `enemies/enemies.hpp` | `Enemies`: owns and steps them, registers them with the bat, reports `EnemyEvent`s; `Behaviour`: how one kind acts |
+| `enemies/pollenOrb.hpp` | `PollenOrb` and its tuning; `pollenHomes()`: places for orbs along the walkable ground |
+
+Depends on: `play`. Target: `seedAndSprocket::enemies`.
+
+## Example
+
+```cpp
+#include "enemies/pollenOrb.hpp"
+
+namespace enemies = seedAndSprocket::enemies;
+enemies::Enemies foes(levelArena.arena());
+for (prkos::math::Vec2 home : enemies::pollenHomes(levelArena.arena(), walks, {.count = 24})) {
+    foes.spawn(enemies::EnemyKind::PollenOrb, home);
+}
+// every frame, after the session:
+foes.step(secondsPlayed, session.strikeables(), session.events());
+for (const enemies::EnemyEvent& event : foes.events()) { /* Launched, Exploded, Returned */ }
+```
+
+## The pollen orb
+
+A glowing ball 25 cm across. It floats slowly within a metre of its home and turns away from walls. A bat
+sends it off in the direction it would send a still seed, at 12 to 22 m/s, and it explodes on the first wall,
+floor or ceiling. It returns to its home after 8 s. It does no harm yet.
+
+## Adding an enemy
+
+1. Add its kind to `EnemyKind`.
+2. Write its `Behaviour` in a file of its own. The object has no state: what changes is in `Enemy`.
+3. Put it into the table in `enemies.cpp`.
+4. Give it a look in `game/enemyEffects.cpp`: an effect while it lives and one for its end.
+5. Test its rules in `tests/enemiesTests.cpp`.
+
+## Rules
+
+- **The same steps and hits give the same enemies**: fixed steps of 1/120 s, no clock, no randomness.
+- **One swing hits an enemy once**, and may hit a seed as well. The batting help aims at seeds only.
+- **Play does not know enemies.** They are strikeable things to it, and `ThingStruck` is all it reports.
