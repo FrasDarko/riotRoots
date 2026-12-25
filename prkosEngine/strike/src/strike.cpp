@@ -135,16 +135,4 @@ std::optional<Contact> firstContact(const Striker& striker, const Target& target
     return std::nullopt;
 }
 
-std::size_t findContacts(const Striker& striker, std::span<const Target> targets, std::span<Contact> out,
-                         int instants) {
-    std::size_t count = 0;
-    for (std::size_t i = 0; i < targets.size() && count < out.size(); ++i) {
-        if (std::optional<Contact> c = firstContact(striker, targets[i], instants)) {
-            c->target = i;
-            out[count++] = *c;
-        }
-    }
-    return count;
-}
-
 } // namespace prkos::strike

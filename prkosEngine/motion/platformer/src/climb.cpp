@@ -2,30 +2,8 @@
 #include "ground.hpp"
 
 #include <cmath>
-#include <numbers>
 
 namespace prkos::platformer {
-
-bool climbAtFeet(const Body& body, const Params& params, collision::SolidQuery solid) {
-    if (!body.climb) {
-        return false;
-    }
-    const int s = body.climb->side;
-    const double x = body.position.x;
-    const auto ahead = detail::riseDeg(solid, x + 2 * s, x + 7 * s, body.position.y);
-    const auto under = detail::riseDeg(solid, x - 4 * s, x + 4 * s, body.position.y);
-    return (ahead && *ahead >= params.climbMinDeg) || (under && *under >= params.climbMinDeg);
-}
-
-bool climbTopAtHands(const Body& body, const Params& params, collision::SolidQuery solid) {
-    if (!body.climb) {
-        return false;
-    }
-    const int s = body.climb->side;
-    const double x = body.position.x;
-    const auto a = detail::riseDeg(solid, x + 8 * s, x + 14 * s, body.position.y);
-    return !a || *a < params.climbMinDeg;
-}
 
 double ClimbCycle::ahead(const ClimbRhythm& rhythm, double fromPhase, double phaseSpan) const {
     return phaseSpan + (rhythm.ahead(fromPhase, phaseSpan) - phaseSpan) * climbShare;
@@ -65,15 +43,6 @@ void reportClimbPose(Body& body, const ClimbPose& pose) {
         body.climbShare = *pose.climbShare;
         body.climbGroundAngleDeg = pose.groundAngleDeg;
     }
-}
-
-std::optional<ClimbChartPoint> climbChartPoint(const Body& body, double phase) {
-    if (!body.climb || !body.climbBaseSpeed) {
-        return std::nullopt;
-    }
-    return ClimbChartPoint{phase, std::abs(body.velocity.x) /
-                                      std::cos(body.climb->angleDeg * std::numbers::pi / 180) /
-                                      unitsPerMetre};
 }
 
 } // namespace prkos::platformer

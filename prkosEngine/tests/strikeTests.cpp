@@ -1,11 +1,10 @@
 // engine.strike.reference: a striker swept against round targets, against the swept hits recorded from the
 // animation prototype's sweepHit (the sweeps of the ballistics fixture), and the rest of the module by rules
 // of its own: capsules, the depth range, when and where a contact is, the striker's velocity there, the
-// normal and the closing speed, and the search over several targets.
+// normal and the closing speed.
 #include "motion/reference.hpp"
 #include "prkos/strike/strike.hpp"
 
-#include <array>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -132,24 +131,6 @@ void checkRules(reference::Check& check) {
     } else {
         check.require(false, "a target at the bar's depth is hit");
     }
-
-    // The search: every target in order, and no more than the room given.
-    std::array<Target, 4> targets{{
-        {.id = 1, .start = {2, 0}, .end = {2, 0}, .radius = 0.5},
-        {.id = 2, .start = {5, 30}, .end = {5, 30}, .radius = 0.5}, // out of reach
-        {.id = 3, .start = {8, 0}, .end = {8, 0}, .radius = 0.5},
-        {.id = 4, .start = {11, 0}, .end = {9, 0}, .radius = 0.5}, // comes in from beyond the tip
-    }};
-    std::array<Contact, 4> found;
-    const std::size_t n = findContacts(down, targets, found);
-    check.equal(static_cast<int>(n), 3, "three of four targets are hit");
-    if (n == 3) {
-        check.equal(static_cast<int>(found[0].id), 1, "first id");
-        check.equal(static_cast<int>(found[1].target), 2, "second's index");
-        check.equal(static_cast<int>(found[2].id), 4, "third id");
-    }
-    std::array<Contact, 2> room;
-    check.equal(static_cast<int>(findContacts(down, targets, room)), 2, "the search stops when full");
 }
 
 } // namespace

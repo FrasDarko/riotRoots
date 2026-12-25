@@ -236,8 +236,6 @@ void replay(reference::Check& check, const Json& run, const Model& model, const 
                 const Json& c = climbs[nextClimb++];
                 const auto cycle = climbCycle(body, model, walkCycle);
                 check.equal(cycle.has_value(), true, at + " climb cycle");
-                check.equal(climbTopAtHands(body, PL, solid), c[1].get<int>() == 1, at + " top at the hands");
-                check.equal(climbAtFeet(body, PL, solid), c[2].get<int>() == 1, at + " slope at the feet");
                 if (cycle) {
                     check.near(cycle->phase, c[3], at + " cycle phase");
                     check.near(cycle->lengthCm, c[4], at + " cycle length");

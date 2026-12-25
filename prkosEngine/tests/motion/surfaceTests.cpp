@@ -34,8 +34,6 @@ void checkMap(reference::Check& check) {
                   "walls at the sides, open above and below");
     const auto ground = map.groundAt(50, 35);
     check.require(ground && std::abs(*ground - 40) < 0.05, "the ground under a point");
-    const auto ramp = map.smoothGroundAt(30, 28, 16, 24);
-    check.require(ramp && std::abs(*ramp - 30) < 0.3, "a ramp's cells averaged to its line");
     check.require(!map.groundAt(70, 15, 2, 2), "no ground within reach inside a block");
 }
 } // namespace

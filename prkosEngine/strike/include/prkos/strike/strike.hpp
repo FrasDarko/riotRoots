@@ -25,18 +25,14 @@
 ///   if (std::optional<Contact> c = firstContact(bat, pod)) {
 ///       // c->targetPoint: where the pod was; c->strikerVelocity: how fast the bat went there
 ///   }
-///   std::array<Contact, 16> found;
-///   std::size_t n = findContacts(bat, targets, found);        // every target, at most found.size()
 /// @endcode
 #pragma once
 #include "prkos/math/oblique.hpp"
 #include "prkos/math/vector.hpp"
 
-#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
-#include <span>
 
 namespace prkos::strike {
 
@@ -85,8 +81,7 @@ struct Target {
 
 /// @brief Where and when a striker touched a target.
 struct Contact {
-    std::uint64_t id = 0;   ///< The target's id.
-    std::size_t target = 0; ///< The target's index in the span searched.
+    std::uint64_t id = 0; ///< The target's id.
     /// When in the step, 0 its start to 1 its end: the first sampled instant at which they touched.
     double fraction = 0;
     double along = 0;          ///< Where on the striker, 0 its base to 1 its tip.
@@ -113,11 +108,5 @@ inline constexpr int defaultInstants = 7;
 /// between two instants is missed: test more of them for fast things).
 std::optional<Contact> firstContact(const Striker& striker, const Target& target,
                                     int instants = defaultInstants);
-
-/// @brief Every target the striker touches in the step, in the targets' order.
-/// @param out Receives the contacts; once it is full the search stops.
-/// @return How many contacts were written. Allocates nothing.
-std::size_t findContacts(const Striker& striker, std::span<const Target> targets, std::span<Contact> out,
-                         int instants = defaultInstants);
 
 } // namespace prkos::strike

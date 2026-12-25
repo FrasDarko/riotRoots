@@ -156,17 +156,6 @@ bool boxHits(collision::SolidQuery solid, math::Vec2 bottomCentre, double width,
 // ---------------------------------------------------------------------------------------------------
 // The climb, as an animation asks about it and reports to it.
 
-/// @brief The slope is at the character's feet: the ground 2 to 7 units ahead of the box's centre, or
-/// under it, is steep, so the next step lands on it. False when the body is not climbing.
-/// @details The body climbs from the box's front corner on; an animation that runs up to the slope's
-/// foot and steps onto it starts its climb from here.
-bool climbAtFeet(const Body& body, const Params& params, collision::SolidQuery solid);
-
-/// @brief The slope's top is at the character's hands: the ground 8 to 14 units ahead (where the hands
-/// reach) is no longer steep, so the character goes on up on the feet alone. False when the body is not
-/// climbing.
-bool climbTopAtHands(const Body& body, const Params& params, collision::SolidQuery solid);
-
 /// @brief The limbs' cycle of a climb under way: the walk where the ground is nearly level, the climb's
 /// rhythm where it is steep, mixed by `Body::climbShare`.
 struct ClimbCycle {
@@ -203,13 +192,5 @@ struct ClimbPose {
 /// @brief Store a climbing pose's findings in the body, for its next steps: the leg's room always, the
 /// share and the ground's angle only while the body is climbing and the pose gave a share.
 void reportClimbPose(Body& body, const ClimbPose& pose);
-
-/// @brief The climb editor's live point: the phase given and the body's speed along the slope, m/s.
-struct ClimbChartPoint {
-    double phase;
-    double metresPerSecond;
-};
-/// @return The live point of a climb under way; nothing when the body is not climbing.
-std::optional<ClimbChartPoint> climbChartPoint(const Body& body, double phase);
 
 } // namespace prkos::platformer

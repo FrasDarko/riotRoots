@@ -89,26 +89,4 @@ std::optional<double> SolidMap::groundAt(double x, double yNear, double up, doub
     return q ? std::optional<double>(q->y) : std::nullopt;
 }
 
-std::optional<double> SolidMap::smoothGroundAt(double x, double yNear, double up, double down) const {
-    const double half = 0.75;
-    const int first = static_cast<int>(std::floor((x - half) * cellsPerUnit_));
-    const int last = static_cast<int>(std::floor((x + half) * cellsPerUnit_));
-    double sum = 0;
-    double weight = 0;
-    for (int c = first; c <= last; ++c) {
-        const double lo = std::max(x - half, static_cast<double>(c) / cellsPerUnit_);
-        const double hi = std::min(x + half, static_cast<double>(c + 1) / cellsPerUnit_);
-        if (hi <= lo) {
-            continue;
-        }
-        const auto g = groundAt((c + 0.5) / cellsPerUnit_, yNear, up, down);
-        if (!g) {
-            continue;
-        }
-        sum += *g * (hi - lo);
-        weight += hi - lo;
-    }
-    return weight > 0 ? std::optional<double>(sum / weight) : std::nullopt;
-}
-
 } // namespace prkos::collision

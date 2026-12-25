@@ -11,7 +11,7 @@ contact does (a ball's way off a bat, a lamp that breaks) is the caller's answer
 
 | Header | Gives you |
 | --- | --- |
-| `prkos/strike/strike.hpp` | `Striker`, `StrikerSegment`, `Target`, `TargetShape`, `Contact`; `firstContact`, `findContacts` |
+| `prkos/strike/strike.hpp` | `Striker`, `StrikerSegment`, `Target`, `TargetShape`, `Contact`; `firstContact` |
 
 Depends on: `prkos::math`. Target: `prkos::strike`.
 
@@ -29,9 +29,10 @@ std::array<Target, 2> targets{{
     {.id = lampId, .shape = TargetShape::Capsule, .start = lampTop, .end = lampTop, .axis = {0, 12},
      .radius = 2, .depthMin = -15, .depthMax = 15},                   // hit only from near its depth
 }};
-std::array<Contact, 8> found;
-for (const Contact& c : std::span(found).first(findContacts(bat, targets, found))) {
-    // c.id, c.fraction (when), c.along (where on the bat), c.strikerVelocity, c.normal, c.closingSpeed
+for (const Target& target : targets) {
+    if (const std::optional<Contact> c = firstContact(bat, target)) {
+        // c->id, c->fraction (when), c->along (where on the bat), c->strikerVelocity, c->normal, c->closingSpeed
+    }
 }
 ```
 

@@ -50,9 +50,6 @@ public:
     /// @brief The top of the ground on the vertical through x near the height `yNear`: up while inside
     /// (at most `up`, a step; more is a wall), else down while outside (at most `down`; more is a gap).
     std::optional<double> groundAt(double x, double yNear, double up = 16, double down = 24) const;
-    /// @brief `groundAt` averaged over a window of 1.5 units by each cell column's overlap: a slope's
-    /// staircase of cells becomes its line, and the answer changes continuously with x.
-    std::optional<double> smoothGroundAt(double x, double yNear, double up, double down) const;
 
     double width() const {
         return width_;
