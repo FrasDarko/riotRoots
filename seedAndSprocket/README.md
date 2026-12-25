@@ -50,7 +50,7 @@ corner with the frame rate what is lowered. `--without quality` fixes it.
 | --- | --- |
 | A D or left right | run |
 | W, up, Z, K or Space | jump (the Crawler needs a run-up). Space also releases a wall or ceiling grip. Up and down also aim the swing |
-| J or X | swing the bat (hold to charge) |
+| J or X | swing the bat, at full strength every time |
 | B | the Crawler throws a seed to the batter |
 | C | the batter's aerial; Shift walks |
 | left click | put the one you drive there: in the air it falls, in rock or too close to it it goes to the nearest place with room. It starts there from now on, and a free camera follows it again |
@@ -121,9 +121,10 @@ Use `--focus 21 -6 30` for the first hall, `--focus 36 -16 72` for its house, `-
 what lies under it or `--focus 0 0 545 --size 1920 410` for the whole level.
 With an ATLAS build, `--atlas stress` adds bursts.
 
-Glowing pollen orbs 25 cm across float along the floors, up to 160 of them. Hit one with the bat and it flies
-off and explodes in blue rays and shards on the first wall, floor or ceiling. It is back after 8 seconds and
-does no harm yet. `--enemies N` changes their number (0 to 400) and puts them into any other level too. Runs
+Glowing pollen orbs 25 cm across float along the floors, up to 160 of them. Every swing within 2 m of one hits
+it, with no aiming, and sends it off at 45 m/s where the arrow keys point. It explodes in its own colour, with
+shards in the colours of the rainbow, on the first wall, floor or ceiling; half of them bounce once before that.
+It is back after 8 seconds and does no harm yet. `--enemies N` changes their number (0 to 400) and puts them into any other level too. Runs
 with `--frames` or `--route` have none unless it is given. See [enemies](enemies/README.md).
 
 Right-click to scatter about 175 glowing fragments in two sizes. Each draws its own fading
@@ -162,7 +163,7 @@ particle collisions active. For scripted tests, `--frames` with `--explode` or `
 remaining particles and live effect instances when the run ends.
 
 The game loads the effect library and decodes the hit and burst sprite sheets while preparing
-each world. Strikes produce sparks and seed bursts use `furnace-burst`. Gameplay owns the events
+each world. Seeds that are hit produce sparks and seed bursts use `furnace-burst`. Gameplay owns the events
 and time. Pausing the session freezes its effects.
 The [optional ATLAS panels](../atlas/README.md) keep their own preview instances and budgets.
 

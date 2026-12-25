@@ -68,6 +68,9 @@ std::string swingInfo(const sp::SwingSettings& s, double twoHandsFrom) {
         return "Hold J or X: winds up, stronger the longer (two hands from ~" + whole(twoHandsFrom * 100) +
                " %); release: the strike. Held at full it waits.";
     }
+    if (s.mode == prkos::biped::SwingTuning::Mode::Press) {
+        return "Press J or X: a full swing every time, however short the press (two hands).";
+    }
     return "Press J or X: winds up at once, stronger the longer it is held; release: the strike - at full "
            "charge it strikes by itself.";
 }

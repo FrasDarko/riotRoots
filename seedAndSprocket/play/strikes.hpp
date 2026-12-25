@@ -13,6 +13,10 @@
 ///
 /// One strike hits a seed or a thing once.
 ///
+/// A thing with a `reach` needs no aim: every strike hits it that has it in reach of the batter's shoulders,
+/// with no wall between, at any moment from the wind-up on. The hit falls at the strike's contact, and the
+/// thing is sent where the keys aim, not where the bat happened to pass it.
+///
 /// @code
 ///   Strikeables& things = session.strikeables();
 ///   std::uint32_t lamp = things.add({.shape = prkos::strike::TargetShape::Round, .position = {700, 480},
@@ -44,6 +48,7 @@ struct Strikeable {
     prkos::math::Vec2 position{}; ///< Its centre (round) or first end (capsule) now.
     prkos::math::Vec2 axis{};     ///< Capsule: from the first end to the second.
     double radius = 0;
+    double reach = 0; ///< Hit by every strike of a batter this near, units; 0: only where the barrel goes.
     /// The bat's point must lie at a depth in this range (world z, 0 the walk line); unbounded: anything
     /// drawn over it.
     double depthMin = -std::numeric_limits<double>::infinity();
@@ -89,6 +94,13 @@ struct StrikeWorld {
 /// in `struck` (their look-ahead is stale).
 void strikeFrame(Batter& batter, int batterIndex, Seeds& seeds, Strikeables& things, const StrikeWorld& world,
                  std::vector<PlayEvent>& events, std::vector<std::uint32_t>& struck);
+
+/// @return Where a batter's reach for things is measured from: about her shoulders.
+prkos::math::Vec2 reachFrom(const Batter& batter);
+/// @return The nearest thing with a `reach` that a batter has in reach, or null.
+/// @param side Only those on this side of her (-1 or 1); 0: on either.
+const Strikeable* thingInReach(const Strikeables& things, const Batter& batter, int side,
+                               prkos::collision::SolidQuery solid);
 
 /// @return The radius a seed of a kind is tested at against the plan's barrel: its own, the barrel's and
 /// the reach (the prototype's `ballRad`).

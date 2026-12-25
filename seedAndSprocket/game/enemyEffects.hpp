@@ -2,7 +2,7 @@
 /// @brief What enemies look like: an Aether effect that follows each one in view, and one for its end.
 /// @details A kind's look is a row of the table in enemyEffects.cpp. An enemy has an effect only while it is
 /// near the view, so a level full of them costs what is seen. Colour, light and particles are data
-/// (`assets/effects/pollen-orb.json`, `energy-burst.json`).
+/// (`assets/effects/pollen-orb.json`, `pollen-burst.json`).
 ///
 /// @code
 ///   EnemyEffects looks;

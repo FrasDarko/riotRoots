@@ -9,7 +9,7 @@ struct Look {
 Look lookOf(enemies::EnemyKind kind) {
     switch (kind) {
     case enemies::EnemyKind::PollenOrb:
-        return {"pollen-orb", "energy-burst"};
+        return {"pollen-orb", "pollen-burst"};
     }
     return {};
 }

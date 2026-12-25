@@ -4,7 +4,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
 
 ## Works
 
-- Seed & Sprocket runs Aether in both builds. Hits make sparks and bursts use the furnace effect.
+- Seed & Sprocket runs Aether in both builds. Seeds that are hit make sparks and bursts use the furnace effect.
   Lantern Hall is generated (`prkosEngine/procgen/warren`): 270 rooms in six houses over a canyon and
   five buried under them, over 540 m, joined by doors, hatches, shared corners, ramps, bridges and
   tunnels. Moonlight shines through the rear windows on rooms and characters alike, a little of it from
@@ -14,8 +14,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   follow the characters’ collision bitmap. Plasma shards leave trails through bounces and shed sparks
   on impact. Optical flashes appear over the scenery.
   Particles, rays and fog are drawn at the window's resolution; only light, shadows and smoke are coarser.
-  Pollen orbs float in the hall (`seedAndSprocket/enemies`): a bat launches them and they explode in blue
-  on what they hit. They are the module's first enemy and do no harm yet.
+  Pollen orbs float in the hall (`seedAndSprocket/enemies`): every swing in reach launches them, and
+  they explode in their own colour and rainbow shards. A press is always a full swing. They are the module's first enemy and do no harm yet.
   A bar shows the stage, the share and the time left while a level loads.
   Levels can supply fog, wind and lamps through `atmosphereV1`. The renderer combines the game and
   ATLAS preview with one GPU lighting pass over terrain, buildings, posed actors and vegetation.

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <utility>
 
@@ -237,6 +238,12 @@ void Session::animateBatter(int index, double dt, double a) {
 
     const biped::SwingInput si = b.swingInput(b.buttons, T.timing);
     b.keyAimDeg = si.aim;
+    // (standing with her back to the only thing in reach, she turns to it)
+    if (si.held && b.animator().swingState().phase == biped::SwingPhase::Off && b.intent.move == 0 &&
+        !thingInReach(things_, b, b.body.facing, arena_->solid) &&
+        thingInReach(things_, b, -b.body.facing, arena_->solid)) {
+        b.body.facing = -b.body.facing;
+    }
     const MeetWorld world = meetWorld(b);
     // (the aim: the keys', or with a seed in reach the meet's - asked as the animator has decided the move,
     // from the swing as the last frame left it and the body's frame of the last frame moved with her)
@@ -249,8 +256,17 @@ void Session::animateBatter(int index, double dt, double a) {
             world, {before, b.keyAimDeg, in, h, before.bodyFrame ? &*before.bodyFrame : nullptr, R0, 0}, o);
         b.swingIn = in;
         b.swingIn.aim = b.meet.aimDeg;
+        // (no seed to meet: the bat goes to the thing it will hit)
+        if (b.meet.k <= 0) {
+            if (const Strikeable* t = thingInReach(things_, b, b.body.facing, arena_->solid)) {
+                const Vec2 way = t->position - reachFrom(b);
+                const auto& aims = T.batter.swing.aim;
+                b.swingIn.aim = std::clamp(std::atan2(-way.y, std::abs(way.x)) * 180 / std::numbers::pi,
+                                           aims.fwdDown, aims.up);
+            }
+        }
         b.swingIn.delaySeconds = b.meet.delaySeconds;
-        return prkos::animator::SwingAim{b.meet.aimDeg, b.meet.delaySeconds};
+        return prkos::animator::SwingAim{b.swingIn.aim, b.swingIn.delaySeconds};
     };
     prkos::animator::Overlay ov;
     // Keep the same shoulder leading a right-handed swing in either
@@ -293,6 +309,7 @@ void Session::animateBatter(int index, double dt, double a) {
     }
     // (a strike's shot level: the meet's at its release, for the seed it met)
     if (struckNow) {
+        b.strikeKeyAimDeg = b.keyAimDeg;
         if (b.meet.k > 0 && b.meet.level) {
             b.strikeLevel = std::pair{b.meet.seed, *b.meet.level};
         } else {

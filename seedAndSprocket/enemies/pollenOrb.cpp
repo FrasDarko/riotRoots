@@ -11,10 +11,22 @@ using prkos::math::Vec2;
 double lengthOf(Vec2 v) {
     return std::hypot(v.x, v.y);
 }
+
+/// @return A number from 0 to 1, the same for the same launch of the same orb.
+double chanceOf(const Enemy& enemy) {
+    std::uint32_t x = enemy.id * 0x9e3779b9u ^ std::uint32_t(enemy.launches) * 0x85ebca6bu;
+    x = (x ^ (x >> 16)) * 0x7feb352du;
+    x = (x ^ (x >> 15)) * 0x846ca68bu;
+    return double(x ^ (x >> 16)) / 4294967296.;
+}
 } // namespace
 
 double PollenOrb::radius() const {
     return tuning_.diameterM / 2 * unitsPerMetre;
+}
+
+double PollenOrb::reach() const {
+    return tuning_.reachM * unitsPerMetre;
 }
 
 void PollenOrb::step(Enemy& enemy, const play::Arena& arena, double seconds,
@@ -39,9 +51,10 @@ void PollenOrb::step(Enemy& enemy, const play::Arena& arena, double seconds,
 
 void PollenOrb::struck(Enemy& enemy, const Hit& hit, std::vector<EnemyEvent>& events) const {
     const double sent = lengthOf(hit.velocity);
-    const double speed = std::clamp(sent * tuning_.shotShare, tuning_.slowestM * unitsPerMetre,
-                                    tuning_.fastestM * unitsPerMetre);
+    const double speed = tuning_.launchSpeed * unitsPerMetre;
     enemy.velocity = sent > 0 ? hit.velocity * (speed / sent) : Vec2{0, -speed};
+    ++enemy.launches;
+    enemy.bouncesLeft = chanceOf(enemy) < tuning_.bounceChance ? 1 : 0;
     enemy.enter(Enemy::State::Launched);
     events.push_back({EnemyEvent::Kind::Launched, enemy.id, enemy.kind, enemy.position});
 }
@@ -77,6 +90,14 @@ void PollenOrb::fly(Enemy& enemy, const play::Arena& arena, double seconds,
     for (int i = 0; i < parts; ++i) {
         const Vec2 next = enemy.position + path * (1. / parts);
         if (discBlocked(arena, next, radius())) {
+            const Vec2 out = wayOut(arena, next, radius());
+            const double into = enemy.velocity.x * out.x + enemy.velocity.y * out.y;
+            if (enemy.bouncesLeft > 0 && into < 0) {
+                --enemy.bouncesLeft;
+                enemy.velocity = (enemy.velocity - out * (2 * into)) * tuning_.bounceKeeps;
+                events.push_back({EnemyEvent::Kind::Bounced, enemy.id, enemy.kind, enemy.position});
+                return; // on its new way from the next step
+            }
             events.push_back({EnemyEvent::Kind::Exploded, enemy.id, enemy.kind, enemy.position});
             enemy.enter(Enemy::State::Gone);
             return;

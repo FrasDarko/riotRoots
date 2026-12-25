@@ -16,8 +16,8 @@ The older orange fireball, smoke and spark files are placeholders, identified in
 | `fireball.png` | 4 × 2, read by rows | 128 px, 2 px padding | 8 (0–7) | sRGB, straight alpha | original orange flame |
 | `fireball-emission.png` | 4 × 2 (same grid, half the pixels) | 64 px | 8 | linear luminance mask | orange flame emission |
 | `smoke.png` | 4 × 2, read by rows | 128 px, 2 px padding | 8 | sRGB, straight alpha | `furnace-burst` smoke and `nuclear-burst` billows |
-| `spark.png` | 1 × 1 | 32 px | 1 | sRGB, straight alpha | `spark-burst`, `nuclear-burst`, `energy-burst` (additive) |
-| `energy-shards.png` | 4 × 1 | 64 px, 2 px padding | 4 | sRGB, straight alpha | `energy-burst`, emitter `shards` |
+| `spark.png` | 1 × 1 | 32 px | 1 | sRGB, straight alpha | `spark-burst`, `nuclear-burst`, `pollen-burst` (additive) |
+| `shards.png` | 4 × 1 | 64 px, 2 px padding | 4 | sRGB, straight alpha | `pollen-burst`, emitters `shards-*` (grey: the emitters colour it) |
 | `pollen-orb.png` | 1 × 1 | 256 px | 1 | sRGB, straight alpha | `pollen-orb`, emitter `body` |
 
 ## What the generated replacements must keep

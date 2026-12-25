@@ -69,8 +69,9 @@ both characters sidestep instead.
 
 `battingSwing()` sets the batter's forward reach and barrel angle. The strike planner, the
 hands and the seed collision test all use those keys, including during assisted swings.
-Holding the button at rest keeps the barrel moving above the shoulder. The lead knee comes up
-on release. A grounded running swing alternates between a low pivot and a leaping turn per
+A press is a full swing (`SwingSettings::mode`): it loads for 0.14 s and strikes, held or not.
+In the mode `Hold` she strikes on release, as hard as she was loaded, and holding the button at rest
+keeps the barrel moving above the shoulder. The lead knee comes up as she strikes. A grounded running swing alternates between a low pivot and a leaping turn per
 batter. Both take 0.30 s of preparation before the approach. Walking, airborne and stationary
 swings leave the sequence alone. The leap uses the platformer's collision and landing rules.
 The running gait sets the footprints from distance travelled, from the first lift of the bat

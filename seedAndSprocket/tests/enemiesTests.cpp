@@ -1,7 +1,7 @@
 // game.enemies.<rule>: the enemies of a level (seedAndSprocket/enemies).
 //   drift  an orb floats slowly near its home, never into the level, the same at every frame rate
-//   bat    a real swing sends an orb flying forwards, with no seed in play, and it is struck once
-//   wall   a flying orb explodes at a wall, once, outside of it, however fast; then it returns
+//   bat    every swing, however short the press, sends off an orb in reach on any side, once
+//   wall   half of the flying orbs come back from the first wall; each explodes once and returns
 //   homes  places along the ground: free, apart, within reach of a bat, away from the start
 // Usage: enemies_tests <rule>
 #include "enemies/pollenOrb.hpp"
@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <numbers>
 #include <string_view>
 #include <vector>
 
@@ -67,77 +68,110 @@ void drift() {
             "the way depends on the frame rate");
 }
 
+// Every swing hits the orb, however short the press, wherever it hangs within reach.
 void bat() {
+    const Vec2 shoulders{400, 559 - 1.3 * 25};
     for (const int hz : {30, 60, 120}) {
-        for (const double side : {1., -1.}) {
-            const play::CourseMap map(hall());
-            const play::Arena arena = map.arena();
-            const play::SeedBehaviours behaviours;
-            const play::SeedKinds kinds(behaviours);
-            const play::SessionTuning tuning;
-            play::Session session(arena, tuning, kinds, behaviours, {.crawlers = 0, .experiment = true});
-            enemies::Enemies foes(arena);
-            foes.spawn(enemies::EnemyKind::PollenOrb, {400 + side * 24, 559 - 28});
-            session.commandBy({play::CharacterKind::Batter, 0}, play::CommandSource::Test,
-                              [&](const play::CommandMoment& now) {
-                                  play::CharacterButtons buttons;
-                                  buttons.left = side < 0 && now.step < 6; // turns to that side
-                                  buttons.swing = now.step > 60 && now.step < 100;
-                                  return buttons;
-                              });
-            int launched = 0, exploded = 0;
-            Vec2 way{};
-            for (int i = 0; i < 4 * hz; ++i) {
-                session.step(1. / hz, {});
-                foes.step(1. / hz, session.strikeables(), session.events());
-                for (const auto& event : foes.events()) {
-                    if (event.kind == enemies::EnemyEvent::Kind::Launched) {
-                        ++launched;
-                        way = foes.all()[0].velocity;
+        for (const double degrees : {0., 40., 90., 140., 180., 205., 335.}) {
+            for (const double metres : {.35, 1.1, 1.8}) {
+                const play::CourseMap map(hall());
+                const play::Arena arena = map.arena();
+                const play::SeedBehaviours behaviours;
+                const play::SeedKinds kinds(behaviours);
+                const play::SessionTuning tuning;
+                play::Session session(arena, tuning, kinds, behaviours, {.crawlers = 0, .experiment = true});
+                enemies::Enemies foes(arena);
+                const double angle = degrees * std::numbers::pi / 180;
+                const Vec2 way{std::cos(angle), -std::sin(angle)};
+                foes.spawn(enemies::EnemyKind::PollenOrb, shoulders + way * (metres * 25));
+                int frame = 0, pressedAt = -1;
+                session.commandBy({play::CharacterKind::Batter, 0}, play::CommandSource::Test,
+                                  [&](const play::CommandMoment&) {
+                                      play::CharacterButtons buttons;
+                                      buttons.swing = frame == hz / 4; // one frame
+                                      if (buttons.swing) {
+                                          pressedAt = frame;
+                                      }
+                                      return buttons;
+                                  });
+                int launched = 0, exploded = 0, bounced = 0;
+                for (; frame < 5 * hz; ++frame) {
+                    session.step(1. / hz, {});
+                    foes.step(1. / hz, session.strikeables(), session.events());
+                    for (const auto& event : foes.events()) {
+                        if (event.kind == enemies::EnemyEvent::Kind::Launched) {
+                            ++launched;
+                            require(frame - pressedAt < .5 * hz, "the hit comes late");
+                            const Vec2 v = foes.all()[0].velocity;
+                            require(std::abs(v.x) > 35 * 25, "it flies off too slowly");
+                            require(std::abs(way.x) < .1 || v.x * way.x > 0, "it must fly away from her");
+                        }
+                        exploded += event.kind == enemies::EnemyEvent::Kind::Exploded;
+                        bounced += event.kind == enemies::EnemyEvent::Kind::Bounced;
                     }
-                    exploded += event.kind == enemies::EnemyEvent::Kind::Exploded;
                 }
+                if (launched != 1) {
+                    std::fprintf(stderr, "%d Hz, %.0f deg, %.2f m: launched %d\n", hz, degrees, metres,
+                                 launched);
+                }
+                require(launched == 1, "a swing must send the orb flying once");
+                require(exploded == 1 && bounced <= 1, "a struck orb must explode where it lands");
             }
-            require(launched == 1, "a swing must send the orb flying once");
-            require(way.x * side > 5 * 25, "the orb must fly the way she swings");
-            require(exploded == 1, "a struck orb must explode where it lands");
         }
     }
 }
 
+// Half of the launched orbs come back from the first wall, none from the second.
 void wall() {
     const play::CourseMap map(hall());
     const play::Arena arena = map.arena();
     for (const int hz : {24, 60, 144}) {
         enemies::Enemies foes(arena);
         play::Strikeables things;
+        constexpr int count = 200;
         const Vec2 home{600, 500};
-        foes.spawn(enemies::EnemyKind::PollenOrb, home);
+        for (int i = 0; i < count; ++i) {
+            foes.spawn(enemies::EnemyKind::PollenOrb, home);
+        }
         foes.step(1. / hz, things, {});
-        const std::uint32_t thing = foes.all()[0].thing;
-        const std::vector<play::PlayEvent> hit{{.kind = play::PlayEvent::Kind::ThingStruck,
-                                                .thing = thing,
-                                                .point = home - Vec2{4, 0},
-                                                .velocity = {60 * 25, 0}}};
-        foes.step(1. / hz, things, hit);
-        int exploded = 0, returned = 0;
-        for (int i = 0; i < 10 * hz; ++i) {
+        std::vector<play::PlayEvent> hits;
+        for (const auto& orb : foes.all()) {
+            hits.push_back({.kind = play::PlayEvent::Kind::ThingStruck,
+                            .thing = orb.thing,
+                            .point = home - Vec2{4, 0},
+                            .velocity = {20 * 25, 0}});
+        }
+        foes.step(1. / hz, things, hits);
+        std::vector<int> bounced(count + 1), exploded(count + 1), returned(count + 1);
+        for (int i = 0; i < 12 * hz; ++i) {
             for (const auto& event : foes.events()) {
-                if (event.kind == enemies::EnemyEvent::Kind::Exploded) {
-                    ++exploded;
+                if (event.kind == enemies::EnemyEvent::Kind::Bounced) {
+                    ++bounced[event.enemy];
                     require(event.position.x > 690 && event.position.x < 700 - radius + .01,
-                            "it must explode at the wall's face");
+                            "it must come back from the wall's face");
+                    require(foes.all()[event.enemy - 1].velocity.x < 0, "it must fly back");
+                } else if (event.kind == enemies::EnemyEvent::Kind::Exploded) {
+                    ++exploded[event.enemy];
                     require(!arena.solid(event.position.x, event.position.y), "it exploded inside the wall");
-                    require(things.all().empty(), "a gone orb can still be struck");
+                    require(bounced[event.enemy] == 1 || event.position.x > 690, "it exploded in the air");
                 }
-                returned += event.kind == enemies::EnemyEvent::Kind::Returned;
+                returned[event.enemy] += event.kind == enemies::EnemyEvent::Kind::Returned;
             }
             foes.step(1. / hz, things, {});
         }
-        require(exploded == 1 && returned == 1, "one explosion and one return");
-        require(foes.all()[0].state == enemies::Enemy::State::Idle && things.all().size() == 1 &&
-                    distance(foes.all()[0].position, home) < 2 * 25,
-                "a returned orb is at home and can be struck");
+        int back = 0;
+        for (int i = 1; i <= count; ++i) {
+            require(exploded[i] == 1 && returned[i] == 1 && bounced[i] <= 1, "one explosion and one return");
+            back += bounced[i];
+        }
+        require(back > .4 * count && back < .6 * count, "about half of them bounce");
+        require(std::ranges::all_of(foes.all(),
+                                    [&](const auto& orb) {
+                                        return orb.state == enemies::Enemy::State::Idle &&
+                                               distance(orb.position, home) < 2 * 25;
+                                    }) &&
+                    things.all().size() == count,
+                "returned orbs are at home and can be struck");
     }
 }
 

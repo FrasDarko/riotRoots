@@ -7,7 +7,7 @@ namespace {
 using prkos::math::Vec2;
 
 const std::array<Slider<SwingSettings>, 2> swingSliderTable = {{
-    slider(&SwingSettings::chargeSeconds, "chargeSeconds", "Full charge after", 0.2, 1.5, 0.05, 1, "s"),
+    slider(&SwingSettings::chargeSeconds, "chargeSeconds", "Full charge after", 0.06, 1.5, 0.02, 1, "s"),
     slider(&SwingSettings::speed, "speed", "Strike tempo", 0.5, 2, 0.05, 1, "×"),
 }};
 

@@ -52,8 +52,8 @@ void Game::playEffects() {
     // Consume this session step's events once, even if a paused view is drawn several times.
     for (const auto& event : session.events()) {
         const bool burst = event.kind == play::PlayEvent::Kind::Burst;
-        if (!burst && event.kind != play::PlayEvent::Kind::Struck &&
-            event.kind != play::PlayEvent::Kind::ThingStruck) {
+        // (what an enemy shows when it is struck is its own: no sparks)
+        if (!burst && event.kind != play::PlayEvent::Kind::Struck) {
             continue;
         }
         const auto seed = std::uint32_t(session.fixedSteps()) ^ event.seed ^ event.thing;

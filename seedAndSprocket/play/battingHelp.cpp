@@ -609,19 +609,22 @@ const Prediction* BattingHelp::predict(const MeetWorld& W, const biped::SwingSta
     }
     const bool winding = st.phase == biped::SwingPhase::Wind;
     // (winding up: held for the lead, then released; with the swing out a tap - pressed, released after)
-    const int count = winding ? nR + 1 : nR + 2;
     const auto key = [&](int j) { return winding ? j < nR : j == nR; };
     biped::SwingState s = st;
     memo_.aims.clear();
     const auto mode = inp.mode ? *inp.mode : W.swing.mode;
     const double charge = inp.chargeSeconds != 0 ? inp.chargeSeconds : W.swing.charge;
+    // (mode press: the strike comes by itself once the charge is full)
+    const bool press = mode == biped::SwingTuning::Mode::Press;
+    const int count =
+        (winding ? nR + 1 : nR + 2) + (press ? int(std::ceil(std::max(0.05, charge) / h)) + 1 : 0);
     Meet mtS;
     int n0 = 0;
     for (int j = 0; j < count; ++j) {
-        // (the whole meet where the update may strike: the release, or mode jump reaching a full charge)
-        const bool full = j == count - 1 ||
-                          (key(j) && s.phase == biped::SwingPhase::Wind &&
-                           mode == biped::SwingTuning::Mode::Jump && s.c + h / std::max(0.05, charge) >= 1);
+        // (the whole meet where the update may strike: the release, or a full charge in modes jump and press)
+        const bool full = j == count - 1 || (s.phase == biped::SwingPhase::Wind &&
+                                             (press || (key(j) && mode == biped::SwingTuning::Mode::Jump)) &&
+                                             s.c + h / std::max(0.05, charge) >= 1);
         MeetOptions o;
         o.memo = &memo_;
         if (!full) {

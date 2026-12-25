@@ -352,8 +352,11 @@ void playInfoText() {
     require(crawl.size() == 2 && crawl[0].text.rfind("Height ", 0) == 0 &&
                 crawl[1].text.find("on open ground 9.60 m/s, gallop") != std::string::npos,
             "the Crawler's size and gait");
-    require(swingInfo(sp::SwingSettings{}, 0.5).find("two hands from ~50 %") != std::string::npos,
-            "the swing's words");
+    require(
+        swingInfo(sp::SwingSettings{}, 0.5).find("full swing every time") != std::string::npos &&
+            swingInfo({.mode = prkos::biped::SwingTuning::Mode::Hold}, 0.5).find("two hands from ~50 %") !=
+                std::string::npos,
+        "the swing's words");
 }
 
 // ---- the players and the playfield -----------------------------------------------------------------

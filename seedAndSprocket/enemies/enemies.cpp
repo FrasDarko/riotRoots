@@ -20,11 +20,10 @@ const Behaviour& behaviourOf(EnemyKind kind) {
     return pollenOrb;
 }
 
-bool discBlocked(const play::Arena& arena, Vec2 centre, double radius) {
-    if (arena.solid(centre.x, centre.y)) {
-        return true;
-    }
-    static const auto rim = [] {
+namespace {
+/// The directions of a disc's rim that are tested.
+const std::array<Vec2, 12>& rim() {
+    static const auto directions = [] {
         std::array<Vec2, 12> points;
         for (std::size_t i = 0; i < points.size(); ++i) {
             const double angle = 2 * std::numbers::pi * double(i) / double(points.size());
@@ -32,9 +31,25 @@ bool discBlocked(const play::Arena& arena, Vec2 centre, double radius) {
         }
         return points;
     }();
-    return std::ranges::any_of(rim, [&](Vec2 direction) {
-        return arena.solid(centre.x + direction.x * radius, centre.y + direction.y * radius);
-    });
+    return directions;
+}
+} // namespace
+
+bool discBlocked(const play::Arena& arena, Vec2 centre, double radius) {
+    return arena.solid(centre.x, centre.y) || std::ranges::any_of(rim(), [&](Vec2 direction) {
+               return arena.solid(centre.x + direction.x * radius, centre.y + direction.y * radius);
+           });
+}
+
+Vec2 wayOut(const play::Arena& arena, Vec2 centre, double radius) {
+    Vec2 out{};
+    for (const Vec2 direction : rim()) {
+        if (arena.solid(centre.x + direction.x * radius, centre.y + direction.y * radius)) {
+            out = out - direction;
+        }
+    }
+    const double length = std::hypot(out.x, out.y);
+    return length > 1e-6 ? out * (1 / length) : Vec2{};
 }
 
 std::uint32_t Enemies::spawn(EnemyKind kind, Vec2 home) {
@@ -83,6 +98,7 @@ void Enemies::step(double seconds, play::Strikeables& things, std::span<const pl
             enemy.thing = things.add({.shape = prkos::strike::TargetShape::Round,
                                       .position = enemy.drawnPosition,
                                       .radius = behaviourOf(enemy.kind).radius(),
+                                      .reach = behaviourOf(enemy.kind).reach(),
                                       .velocity = enemy.velocity});
         } else {
             things.move(enemy.thing, enemy.drawnPosition, enemy.velocity);

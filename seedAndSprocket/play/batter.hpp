@@ -38,12 +38,12 @@
 
 namespace seedAndSprocket::play {
 
-/// @brief The swing's game settings (the prototype's swing card, `SWG`).
+/// @brief The swing's game settings. A press is enough: every swing is a full one.
 struct SwingSettings {
-    prkos::biped::SwingTuning::Mode mode = prkos::biped::SwingTuning::Mode::Hold;
-    double chargeSeconds = 0.6; ///< s to a full charge.
-    double speed = 1;           ///< The strike's tempo (x).
-    bool showTrail = true;      ///< Drawing only: the barrel's trail.
+    prkos::biped::SwingTuning::Mode mode = prkos::biped::SwingTuning::Mode::Press;
+    double chargeSeconds = 0.14; ///< s to a full charge.
+    double speed = 1.25;         ///< The strike's tempo (x).
+    bool showTrail = true;       ///< Drawing only: the barrel's trail.
 
     bool operator==(const SwingSettings&) const = default;
 };
@@ -138,6 +138,8 @@ public:
     std::optional<PlannedBarrel> lastBarrel; ///< The plan's barrel tested last frame.
     std::vector<std::uint32_t> struckThings; ///< The strikeable things this strike has hit.
     int struckThingsStrike = -1;
+    std::vector<std::uint32_t> thingsInReach; ///< Things with a `reach` met since this swing's wind-up.
+    double strikeKeyAimDeg = 0;               ///< The keys' aim as this strike began.
     BattingHelp help;
     bool pendingJump = false; // an edge asked for in a frame that had no step yet
     bool pendingAerial = false;

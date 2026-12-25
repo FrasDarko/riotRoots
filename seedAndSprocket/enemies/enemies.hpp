@@ -52,6 +52,8 @@ struct Enemy {
     prkos::math::Vec2 drawnPosition{};    ///< Between the last two steps, for drawing.
     double stateSeconds = 0;              ///< How long it has been in this state.
     double ageSeconds = 0;                ///< How long since it was placed.
+    int launches = 0;                     ///< How often a bat has sent it flying.
+    int bouncesLeft = 0;                  ///< In flight: walls it still comes back from.
     std::uint32_t thing = 0;              ///< Its id among the session's strikeable things; 0: none now.
     bool present() const {
         return state != State::Gone;
@@ -66,6 +68,7 @@ struct Enemy {
 struct EnemyEvent {
     enum class Kind : std::uint8_t {
         Launched, ///< A bat sent it flying.
+        Bounced,  ///< In flight it came back from the level.
         Exploded, ///< It hit the level and burst there.
         Returned, ///< It is back at its home.
     };
@@ -87,6 +90,10 @@ public:
     virtual ~Behaviour() = default;
     /// @return Its radius: what the bat has to touch and what meets the level.
     virtual double radius() const = 0;
+    /// @return Every strike hits it that has it this near, units (`play::Strikeable::reach`); 0: aim counts.
+    virtual double reach() const {
+        return 0;
+    }
     /// @brief One fixed step. @param events Append what happened.
     virtual void step(Enemy& enemy, const play::Arena& arena, double seconds,
                       std::vector<EnemyEvent>& events) const = 0;
@@ -124,4 +131,6 @@ private:
 
 /// @return Whether a disc touches the level: its centre or any of twelve points round its rim.
 bool discBlocked(const play::Arena& arena, prkos::math::Vec2 centre, double radius);
+/// @return The way out of the level for a disc that touches it, of length 1; zero when there is none.
+prkos::math::Vec2 wayOut(const play::Arena& arena, prkos::math::Vec2 centre, double radius);
 } // namespace seedAndSprocket::enemies

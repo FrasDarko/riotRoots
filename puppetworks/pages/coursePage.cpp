@@ -29,7 +29,7 @@ constexpr toolkit::SliderSpec styleSpec{
     .hint = "0 measured .. 1 cartoon. Stride, climb, bat swing and follow-through."};
 constexpr std::array<std::string_view, 3> rateLabels{"1×", "¼×", "1/10×"};
 constexpr std::array<double, 3> rates{1, 0.25, 0.1};
-constexpr std::array<std::string_view, 2> modeLabels{"Hold, release", "Like the jump"};
+constexpr std::array<std::string_view, 3> modeLabels{"Hold, release", "Like the jump", "Press"};
 constexpr std::array<std::string_view, 3> presetLabels{"Lenient", "Standard", "Demanding"};
 constexpr double demoLoopSeconds = 9;
 constexpr double stepSeconds = 1.0 / 120;
@@ -628,10 +628,9 @@ void CoursePage::swingPanel() {
         return;
     }
     sp::SessionTuning& T = shared_.session;
-    const bool hold = T.batter.swingSettings.mode == prkos::biped::SwingTuning::Mode::Hold;
-    if (const auto picked = segment("swing mode", modeLabels, hold ? 0 : 1)) {
-        T.batter.swingSettings.mode =
-            *picked == 0 ? prkos::biped::SwingTuning::Mode::Hold : prkos::biped::SwingTuning::Mode::Jump;
+    auto& mode = T.batter.swingSettings.mode;
+    if (const auto picked = segment("swing mode", modeLabels, int(mode))) {
+        mode = prkos::biped::SwingTuning::Mode(*picked);
     }
     toolkit::paramGroup("Swing", T.batter.swingSettings, shared_.sessionDefaults.batter.swingSettings,
                         sp::swingSettingsSliders());

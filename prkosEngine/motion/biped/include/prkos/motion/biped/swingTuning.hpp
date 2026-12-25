@@ -114,8 +114,9 @@ struct SwingKeys {
 /// @brief The bat swing's numbers. Prototype: `SWING`.
 struct SwingTuning {
     double charge = 0.6; ///< s to a full charge.
-    /// What happens at full charge: `Hold` stays loaded until released; `Jump` strikes by itself.
-    enum class Mode { Hold, Jump };
+    /// When it strikes: `Hold` on release, loaded as far as it was held; `Jump` on release or by itself at
+    /// a full charge; `Press` always at a full charge, however short the key was pressed.
+    enum class Mode { Hold, Jump, Press };
     Mode mode = Mode::Hold;
     double speed = 1; ///< The strike's tempo (x).
     /// The aims (deg, + up, from the shoulders): forward is a little down - the contact about 1.1 m above

@@ -268,7 +268,7 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
             preload("spark-burst");
             if (options.enemies > 0) {
                 preload("pollen-orb");
-                preload("energy-burst");
+                preload("pollen-burst");
             }
             // Keep the 64-frame cloud atlas out of regular play.
             if (options.demo || options.lanternHall ||
@@ -333,7 +333,7 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
         demoScript.hold(actions.right, 0, 100);
     } else {
         demoScript.tap(actions.throwSeed, 0.6);
-        demoScript.hold(actions.swing, 1.0, 0.45);
+        demoScript.tap(actions.swing, 1.3);
         demoScript.hold(actions.right, 3.2, 1.6);
         demoScript.tap(actions.jump, 3.7, 0.3);
     }

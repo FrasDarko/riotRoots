@@ -22,13 +22,14 @@ for (prkos::math::Vec2 home : enemies::pollenHomes(levelArena.arena(), walks, {.
 }
 // every frame, after the session:
 foes.step(secondsPlayed, session.strikeables(), session.events());
-for (const enemies::EnemyEvent& event : foes.events()) { /* Launched, Exploded, Returned */ }
+for (const enemies::EnemyEvent& event : foes.events()) { /* Launched, Bounced, Exploded, Returned */ }
 ```
 
 ## The pollen orb
 
-A glowing ball 25 cm across. It floats slowly within a metre of its home and turns away from walls. A bat
-sends it off in the direction it would send a still seed, at 12 to 22 m/s, and it explodes on the first wall,
+A glowing ball 25 cm across. It floats slowly within a metre of its home and turns away from walls. Every swing
+within 2 m hits it (`Strikeable::reach`): the bat goes to it, and a batter with her back to it turns round. It
+flies off at 45 m/s where the keys aim. Half of the launches bounce once; then it explodes on the next wall,
 floor or ceiling. It returns to its home after 8 s. It does no harm yet.
 
 ## Adding an enemy
@@ -42,5 +43,5 @@ floor or ceiling. It returns to its home after 8 s. It does no harm yet.
 ## Rules
 
 - **The same steps and hits give the same enemies**: fixed steps of 1/120 s, no clock, no randomness.
-- **One swing hits an enemy once**, and may hit a seed as well. The batting help aims at seeds only.
+- **One swing hits an enemy once**, and may hit a seed as well. With a seed to meet, the bat goes to the seed.
 - **Play does not know enemies.** They are strikeable things to it, and `ThingStruck` is all it reports.

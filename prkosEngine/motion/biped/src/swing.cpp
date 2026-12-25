@@ -238,7 +238,8 @@ SwingEvents swingUpdate(const SwingTuning& P, SwingState& st, const SwingInput& 
         e.cut = true;
         ev.add(e);
     }
-    if (st.phase == SwingPhase::Off && inp.allowed && st.buf > 0 && held) {
+    if (st.phase == SwingPhase::Off && inp.allowed && st.buf > 0 &&
+        (held || mode == SwingTuning::Mode::Press)) {
         // (from a swing still fading out: from where it is - its quantities in its own frame, the aim taken
         // over there)
         if (st.w > 1e-3 && st.Q) {
@@ -270,7 +271,8 @@ SwingEvents swingUpdate(const SwingTuning& P, SwingState& st, const SwingInput& 
         st.tw += clamp(twT - st.tw, -dt / P.twoT, dt / P.twoT);
         st.frame = st.aim;
         st.Q = windQuantities(P, st);
-        if (!held || (mode == SwingTuning::Mode::Jump && st.c >= 1)) {
+        const bool full = st.c >= 1;
+        if (mode == SwingTuning::Mode::Press ? full : !held || (mode == SwingTuning::Mode::Jump && full)) {
             // THE STRIKE: from where the wind-up is, toward this charge's contact and finish - after the
             // wait asked.
             // A quick tap can finish bringing the barrel back during the
@@ -370,6 +372,11 @@ std::optional<SwingReleasePlan> swingReleasePlan(const SwingTuning& swing, const
     SwingInput release = i;
     release.held = false;
     swingUpdate(swing, s, release, dtSeconds);
+    // (mode press: the rest of the charge comes first)
+    const bool press = (input.mode ? *input.mode : swing.mode) == SwingTuning::Mode::Press;
+    for (; press && dtSeconds > 0 && s.phase == SwingPhase::Wind; ++n) {
+        swingUpdate(swing, s, release, dtSeconds);
+    }
     if (s.phase != SwingPhase::Strike) {
         return std::nullopt;
     }

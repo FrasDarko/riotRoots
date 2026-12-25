@@ -356,6 +356,9 @@ void sessionRun(reference::Check& check, const Json& run, int& hits, int& predic
     SessionTuning tuning;
     // The recorded pitch windows and seed trajectories use the prototype's contact keys.
     tuning.batter.swing = prkos::biped::SwingTuning{};
+    // (and its swing: loaded as long as the key is held)
+    tuning.batter.swingSettings = {
+        .mode = prkos::biped::SwingTuning::Mode::Hold, .chargeSeconds = 0.6, .speed = 1};
     tuning.timing = timingOf(run["timing"]);
     const SeedBehaviours behaviours;
     SeedKinds kinds(behaviours);

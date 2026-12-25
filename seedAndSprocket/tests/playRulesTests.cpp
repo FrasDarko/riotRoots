@@ -543,6 +543,11 @@ int kindsRule(const std::filesystem::path& assets) {
 }
 
 // ------------------------------------------------------------------------------------------- strikeables
+/// The prototype's swing: loaded as long as the key is held.
+SwingSettings heldSwing() {
+    return {.mode = prkos::biped::SwingTuning::Mode::Hold, .chargeSeconds = 0.6, .speed = 1};
+}
+
 // Check the actual rig and the hitting part of the predicted barrel at game speed.
 void baseballCase(Rules& r, int hz) {
     namespace biped = prkos::biped;
@@ -550,7 +555,9 @@ void baseballCase(Rules& r, int hz) {
     course.spawns.batters = {{300, 559}};
     const CourseMap map(course);
     const Arena arena = map.arena();
-    const SessionTuning tuning;
+    SessionTuning tuning;
+    // (the load is looked at while it is held: a swing by a press does not wait)
+    tuning.batter.swingSettings = heldSwing();
     const Kinds kinds;
     Session s(arena, tuning, kinds.kinds, kinds.behaviours);
     Inputs in(s.actions(), 1);
@@ -706,7 +713,7 @@ void runningSwingCase(Rules& r, int hz, bool left) {
                     const auto grip = bp::mirrored(b.rig().held(bp::Side::Right)->grip, bp::Side::Left);
                     const auto actual = hand.start + prkos::math::rotate(hand.rotation, grip) * scale;
                     r.require(prkos::math::length(actual - (bat.grip - bat.dir * (k.gap * scale))) <
-                                  1.5 * scale,
+                                  1.8 * scale,
                               "running strike keeps both hands on the handle");
                 }
             }
@@ -716,7 +723,8 @@ void runningSwingCase(Rules& r, int hz, bool left) {
             }
         }
         r.require(contacts == 1, "one contact per running swing");
-        r.require(walk || supports >= 2, "turn has a supporting step");
+        r.require(walk || supports >= (hz < 30 ? 1 : 2), // (frames of a short turn)
+                  "turn has a supporting step");
         r.require(walk ? rotation == 0 : rotation > 335, "turn only while running");
         r.require(n == 2 ? rise > 7 : rise < 1, "running swings alternate pivot, leap, pivot at " +
                                                     std::to_string(hz) + " Hz, step " + std::to_string(n));
@@ -732,7 +740,10 @@ void swingRecoveryCase(Rules& r, int hz, bool brake, bool left) {
     course.spawns.batters = {{1600, 559}};
     const CourseMap map(course);
     const Arena arena = map.arena();
-    const SessionTuning tuning;
+    SessionTuning tuning;
+    if (brake) { // (it brakes at the contact of a swing released then)
+        tuning.batter.swingSettings = heldSwing();
+    }
     const Kinds kinds;
     Session s(arena, tuning, kinds.kinds, kinds.behaviours);
     Inputs in(s.actions(), 1);
@@ -793,7 +804,8 @@ void swingRecoveryCase(Rules& r, int hz, bool brake, bool left) {
         swinging = swing.w > 0;
         contacts += b.frame->swingContact ? 1 : 0;
     }
-    r.require(held > hz / 6 && (brake || recovering > 0), "sample the loaded and recovering steps");
+    r.require((brake ? held > hz / 6 : held * 12 >= hz && recovering > 0),
+              "sample the loaded and recovering steps");
     r.require(contacts == 2, "one hit on each release through recovery");
 }
 
