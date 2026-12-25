@@ -29,53 +29,40 @@ layout(set = 3, binding = 0, std140) uniform Light {
     // The sky's light: of the ambient light and of the sun's, the colour at a luma of one and the strength;
     // towards it and the density of the air lit through the rear wall.
     vec4 skyLight, sunLight, skyTowards;
+    // How much of the sky's direct light comes round to the front; how far the gameplay plane lies behind the
+    // building's front, metres.
+    vec4 fill;
+};
+layout(set = 3, binding = 2, std140) uniform Casters { // The models' capsules (capsules.glsl), level metres.
+    vec4 capsuleFrame;
+    vec4 casters[32];
+    vec4 capsules[192];
 };
 #include "buildingMaterial.glsl"
 #define LAMP_BINDING 6
 #include "lamp.glsl"
 #include "shadow.glsl"
+#include "capsules.glsl"
+#include "rearWindows.glsl"
 vec3 displayColor(vec3 linearColor) {
     return mix(12.92 * linearColor, 1.055 * pow(max(linearColor, vec3(0)), vec3(1. / 2.4)) - .055,
                greaterThan(linearColor, vec3(.0031308)));
 }
-// Looking through the rear wall, only empty samples of the shadow lattice show sky.
-// Each step towards the source crosses a different part of the window. An intervening
-// sill, partition or storey cuts the beam before it can enter the neighbouring room.
-vec3 throughWindows(vec3 own, vec3 normal) {
-    float back = latticeSize.w;
-    float surface = clamp(materialAt.z, 0., back);
-    vec2 dir = skyTowards.xy / max(.05, -skyTowards.z);
-    dir.y -= lampFrame.x; // the rear of the oblique projection is drawn higher
-    vec2 start = (positionM - lattice.xy) * lattice.z;
-    vec2 offset = dir * (back * lattice.z);
-    float scatter = 0.;
-    float depthAtFront = z - materialAt.z / lampFrame.y;
-    float toWall = 1. - surface / back;
-    // The projected sill should stay smooth even when a footprint spans many pixels.
-    // Sample the surface separately so its shadow is independent of the fog step size.
-    vec2 hit = start + offset * toWall;
-    float direct = 0.;
-    if (all(greaterThanEqual(hit, vec2(1))) && all(lessThan(hit, latticeSize.xy - 1.))) {
-        vec4 sky = step(vec4(1e29), textureGather(latticeDepth, hit / vec2(textureSize(latticeDepth, 0)), 0));
-        vec2 f = fract(hit - .5);
-        direct = mix(mix(sky.w, sky.z, f.x), mix(sky.x, sky.y, f.x), f.y);
+// What the light from behind sends in through the rear windows: onto the surface, less the shadows of the
+// characters standing in it, and into the air in front of it. Only what the structure keeps out of the direct
+// light (`shadowed`) takes it: a bridge under the open sky is lit once.
+vec3 throughWindows(vec3 own, vec3 normal, float shadowed) {
+    vec2 lit = rearWindowLight(latticeDepth, lattice, latticeSize.xy, positionM, z, materialAt.z, latticeSize.w,
+                               skyTowards.xyz, lampFrame.y, lampFrame.x);
+    float shaft = lit.y * (1. - exp(-skyTowards.w * latticeSize.w));
+    float direct = lit.x * max(dot(normal, skyTowards.xyz), 0.);
+    if (direct > 0. && capsuleFrame.x > 0.) {
+        float dz = materialAt.z - fill.y;
+        vec3 at = vec3(positionM.x, positionM.y + lampFrame.x * dz, dz);
+        vec3 there = normalize(vec3(skyTowards.xy, -skyTowards.z));
+        direct *= 1. - capsulesShadow(at, there, 6., -1, -1);
     }
-    int steps = int(clamp(ceil(length(offset) * .28), 5., 32.));
-    float ds = 1. / float(steps);
-    for (int i = 0; i < steps; ++i) {
-        float t = (float(i) + .5) * ds;
-        vec2 p = start + offset * t;
-        if (any(lessThan(p, vec2(0))) || any(greaterThanEqual(p, latticeSize.xy))) break;
-        float depth = texelFetch(latticeDepth, ivec2(p), 0).r;
-        if (depth < depthAtFront + .12 / lampFrame.y) {
-            if (t <= toWall) direct = 0.;
-            break;
-        }
-        scatter += step(1e29, depth) * clamp((t - toWall) * float(steps) + .5, 0., 1.);
-    }
-    float shaft = scatter * (1. - exp(-skyTowards.w * back)) * ds;
-    float incidence = max(dot(normal, skyTowards.xyz), 0.);
-    return sunLight.rgb * sunLight.w * (shaft * .64 + own * direct * incidence * 1.65);
+    return sunLight.rgb * sunLight.w * (shaft * .64 + own * direct * shadowed * 1.65);
 }
 
 void main() {
@@ -85,11 +72,12 @@ void main() {
     vec4 lampCast;
     latticeShadows(castShadow, lampShadow, latticeDepth, lattice, latticeSize.xy, positionM, z,
                    latticeSize.z != 0., sunCast, lampCast);
-    float direct = light.w * max(dot(n, skyTowards.xyz), 0.) * (1. - light.z * sunCast);
+    float direct = light.w * max(dot(n, skyTowards.xyz), 0.) * (1. - light.z * sunCast) +
+                   light.w * fill.x * max(dot(n, frontOf(skyTowards.xyz)), 0.);
     vec3 lit = light.x * skyLight.w * skyLight.rgb + direct * sunLight.w * sunLight.rgb;
     vec3 colour = own * facing.w * lit;
     if (latticeSize.w > 0. && materialAt.z > .02) {
-        colour += throughWindows(own, n);
+        colour += throughWindows(own, n, sunCast);
     }
     if (lampFrame.z > 0.) {
         vec3 ignored;

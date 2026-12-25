@@ -10,6 +10,7 @@ prkos_engine_module(render
 #   The renderer loads them from <asset root>/shaders at start-up, so pass <staged assets>/shaders.
 #   Every source may include the shared lamp.glsl, shadow.glsl and surfaceLight.glsl (the light model of
 #   models), latticeMarch.glsl (the rays through the shadow lattice), capsules.glsl (the models' shadows)
+#   rearWindows.glsl (light from behind through the windows)
 #   and terrainCut.glsl (the rock buildings set into the terrain take). The sun's shadows take a few small
 #   passes: the depth of rock and buildings (rockDepth, buildingDepth), then fullscreen.vert with shadowMin,
 #   shadowMarch and shadowSoften, lampMarch for the lamps, modelShadow (and lampModelShadow) laying the
@@ -72,7 +73,8 @@ function(prkos_compile_shaders target output_dir)
             DEPENDS "${source_dir}/${source}" "${source_dir}/lamp.glsl" "${source_dir}/shadow.glsl"
                 "${source_dir}/surfaceLight.glsl" "${source_dir}/latticeMarch.glsl"
                 "${source_dir}/capsules.glsl" "${source_dir}/terrainCut.glsl"
-                "${source_dir}/buildingMaterial.glsl" "${source_dir}/spaceNoise.glsl" VERBATIM)
+                "${source_dir}/buildingMaterial.glsl" "${source_dir}/spaceNoise.glsl"
+                "${source_dir}/rearWindows.glsl" VERBATIM)
         list(APPEND outputs "${output_dir}/${name}.spv")
     endforeach()
     if(PRKOS_AETHER_SHADER_DIR)

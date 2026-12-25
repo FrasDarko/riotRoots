@@ -154,7 +154,10 @@ earlier frame meanwhile (the game takes it from `prkos::sokrat::LightSteps`); gi
 
 For light from behind a building (negative z), set `Appearance::rearWallM` to the depth of
 its rear wall. The building shader projects openings visible in the shadow lattice onto the
-interior surfaces. `Appearance::rearFog` controls the light scattered along those rays.
+interior surfaces (`shaders/rearWindows.glsl`), and the characters take the same beams: lit where they
+stand in one, dark beside it, and shading what lies behind them. `SkyLight::front` is the share of that
+light which also falls from the front, so that faces turned to the viewer are not black.
+`Appearance::rearFog` controls the light scattered along those rays.
 This screen-space approximation assumes a single rear wall depth for the view.
 
 The lattice has the screen's resolution, which is another one in every frame while the view zooms, so that all

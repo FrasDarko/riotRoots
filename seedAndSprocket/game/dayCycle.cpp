@@ -16,6 +16,8 @@ constexpr double fadeDeg = 12;
 constexpr double twilightFromDeg = -10, twilightToDeg = 12;
 /// The moon's light, as a share of the sun's, and the ambient light at night, as a share of the day's.
 constexpr float moonLight = .3f, nightAmbient = .35f;
+/// The share of the moonlight that comes round to the front when the moon stands behind the level.
+constexpr float moonFront = .5f;
 /// The sun's light low over the horizon and high up, the moon's, the ambient light at night and at dawn
 /// and dusk (linear; only their hues count).
 constexpr Colour lowSun{1, .6f, .34f}, highSun{1, .96f, .9f}, moon{.62f, .76f, 1};
@@ -87,6 +89,7 @@ prkos::paint::SkyLight DayCycle::light() const {
         if (moonBehind) {
             sky.towards[2] = -1.2f;
             sky.direct *= 2.4f;
+            sky.front = moonFront;
         }
     }
     sky.ambient = float(nightAmbient + (1 - nightAmbient) * h.day);

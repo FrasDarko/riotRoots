@@ -109,7 +109,7 @@ Capsule fitCapsule(std::span<const Vec3> points) {
 ModelPass::ModelPass(SDL_GPUDevice* dev, const std::filesystem::path& shaders, SDL_GPUTextureFormat depth)
     : device(dev) {
     const auto vertex = loadShader(dev, shaders / "model.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 1, 4);
-    const auto fragment = loadShader(dev, shaders / "model.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 2, 1);
+    const auto fragment = loadShader(dev, shaders / "model.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 2, 1);
     const auto paint = paintTarget(false);
     for (size_t k = 0; k < colour.size(); ++k) {
         const bool twoSided = k & 1, blended = k & 2;
@@ -118,7 +118,7 @@ ModelPass::ModelPass(SDL_GPUDevice* dev, const std::filesystem::path& shaders, S
                                   SDL_GPU_COMPAREOP_LESS_OR_EQUAL, !blended);
     }
     const auto opaque =
-        loadShader(dev, shaders / "modelOpaque.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 2, 1);
+        loadShader(dev, shaders / "modelOpaque.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 2, 1);
     for (size_t k = 0; k < firstAtDepth.size(); ++k) {
         firstAtDepth[k] =
             modelPipeline(dev, vertex.get(), opaque.get(), paint, depth,
@@ -456,7 +456,8 @@ void ModelPass::drawColour(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
                                            : colour[(s.twoSided ? 1 : 0) + (s.blended ? 2 : 0)];
                 if (pipeline.get() != bound) {
                     SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
-                    SDL_BindGPUFragmentSamplers(pass, 5, &light.daylight, 1);
+                    const SDL_GPUTextureSamplerBinding levelMaps[] = {light.daylight, light.latticeDepth};
+                    SDL_BindGPUFragmentSamplers(pass, 5, levelMaps, 2);
                     auto* tiles = light.lampTiles;
                     SDL_BindGPUFragmentStorageBuffers(pass, 0, &tiles, 1);
                     SDL_BindGPUVertexSamplers(pass, 0, &light.capsuleEnds, 1);
