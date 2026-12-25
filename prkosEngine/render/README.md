@@ -120,7 +120,7 @@ shadows cost and checks that they fall where the painter's do, that buildings an
 other, and that those kept are the ones cast anew after a building came, changed or went.
 
 Lamps (`Appearance::lamps`) that reach the view are
-point lights hanging where they are drawn in the plane characters move in, as if one of them carried
+lights hanging where they are drawn in the plane characters move in, as if one of them carried
 it. They light the rock, the buildings and the models as the sun does (`shaders/lamp.glsl`):
 their light adds to the shading value with the level's diffuse share, by the inverse square of the
 distance and fading out at their reach, so the rock answers it along the material's ramp and turns the
@@ -135,6 +135,15 @@ channel, and `shadowSoften.frag` softens them. A shadow takes as much of a lamp'
 The march, both blur passes and the models' cast shadows share the projected bounds of the lamps'
 reach. These include the vertical stretch of the oblique view and room for blur and interpolation.
 Overlapping areas are drawn once. When several areas cover most of the view, one draw covers it all.
+
+A lamp with a `stripLengthM` is a strip along x and shines from all of it. On a surface its points' light has
+an exact sum (`incidentLight` in `shaders/lamp.glsl`), so it costs no more than a lamp. Towards it
+`lampMarch.frag` still sends one ray a texel, each of 7 x 7 texels to another point of the strip
+(`shaders/strip.glsl`), and the softening, a mean over just as many, makes that the shadow of the whole strip:
+sharp close to what casts it, wide and faint further away. The shadows the models cast are taken from four
+points of it, each softened over the quarter it stands for, and those cast on the models from sixteen. In the
+fog it is a segment (`aether::SourceShape::Segment`).
+
 A lamp a model carries (`Lamp::carrier`) casts no shadow of that model: the hand that holds it does not
 darken its light. Four lamps add about 0.25 ms to a 1920 x 1080 view on the development machine's
 integrated GPU, and about 20 ms to the game's 1280 x 720 on a GeForce GT 710 (`docs/PERFORMANCE.md`); the

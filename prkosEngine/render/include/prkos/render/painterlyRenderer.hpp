@@ -47,8 +47,9 @@ enum class View {
 };
 /// @return English inspection label suitable for an editor or a capture caption.
 const char* viewName(View view);
-/// @brief A point light: a lamp, a torch, something glowing. It lights the rock, the buildings and the
-/// models as the sun does, by the inverse square of its distance, and they cast its shadows on each other.
+/// @brief A light in the level: a lamp, a light strip, a torch, something glowing. It lights the rock, the
+/// buildings and the models as the sun does, by the inverse square of its distance, and they cast its shadows
+/// on each other.
 /// @details It hangs where it is drawn in the plane characters move in (Perspective::gameplayDepthM), as
 /// they carry it: a surface further behind or in front of that plane is further away. The shadows are cast
 /// with the sun's (Appearance::shadows).
@@ -60,9 +61,13 @@ struct Lamp {
     /// The model that carries it (an index into PainterlyRenderer::draw's models), or -1: its light passes
     /// the hand that holds it, so that model casts no shadow of it.
     int carrier = -1;
-    std::uint64_t id{};    ///< Stable across camera sorting, below the effect source range.
-    double radiusM = .05;  ///< Radius in the optical plane.
-    double stripLengthM{}; ///< Horizontal fixture length. One optical source at its centre.
+    std::uint64_t id{};   ///< Stable across camera sorting, below the effect source range.
+    double radiusM = .05; ///< Radius in the optical plane.
+    /// A strip along x, this long, with `position` at its middle; 0: a point. All of it shines: `strength` is
+    /// that of the whole, so a longer strip is less bright close by and lights more evenly, and `reachM`
+    /// counts from its nearest point. What it shines on is lit from all along it, and its shadows are softer
+    /// across the strip than along it.
+    double stripLengthM{};
     /// A lamp that shines one way: full opening angle, radians, with a soft edge; 0: it shines all round.
     float apertureRad = 0;
     std::array<float, 3> direction{1, 0,

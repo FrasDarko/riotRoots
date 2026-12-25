@@ -37,6 +37,9 @@ layout(set = 1, binding = 2, std140) uniform Sun {
     vec4 daylight;
     vec4 daylightFrame;
     vec4 skyLight, sunLight;
+    vec4 lampCones[4];
+    vec4 nightLight;
+    vec4 lampHalves; // Half the length of each lamp that is a strip, metres.
 };
 // The models' capsules (capsules.glsl) and the direction towards the sun as they lie (unit), how far its
 // rays go, metres.
@@ -56,6 +59,7 @@ layout(location = 4) out float z;           // In the terrain's units.
 layout(location = 5) out float depthMetres; // How far behind the gameplay plane, metres.
 layout(location = 6) out float sunShadow;   // The shadows on it, 0 to 1 (castOn): the sun's,
 layout(location = 7) out vec4 lampShadows; // and each lamp's.
+#include "strip.glsl"
 #include "capsules.glsl"
 
 // The shadows on the point `p` (as the capsules lie) of the model `self` (an index into `casters`, or -1),
@@ -88,15 +92,12 @@ void castOn(vec3 p, float z, int self, out float sun, out vec4 lamp) {
         sun /= max(total, 1e-12);
         lamp /= max(total, 1e-12);
     }
-    sun = max(sun, capsulesShadow(p, sunWorld.xyz, sunWorld.w, self, -1));
+    sun = max(sun, capsulesShadow(p, sunWorld.xyz, sunWorld.w, self, -1, 0.));
     for (int i = 0; i < int(lampFrame.z); i++) {
         vec4 hangs = lamps[2 * i]; // where it is drawn, its depth, its reach in metres
         float lampDz = p.z + (hangs.z - z) * lampFrame.y;
         vec3 to = vec3(hangs.xy + vec2(0., lampFrame.x * lampDz), lampDz) - p;
-        float d = length(to);
-        if (d < hangs.w && d > 1e-3) {
-            lamp[i] = max(lamp[i], capsulesShadow(p, to / d, d, self, i));
-        }
+        lamp[i] = max(lamp[i], lampCapsulesShadow(p, to, lampHalves[i], hangs.w, self, i));
     }
 }
 

@@ -12,6 +12,7 @@
 // building, or what buildings take of the rock, came, changed or went. Daylight
 // (prkos/geometry/daylight.hpp) darkens a model where it lets in less light, changes nothing where it lets in
 // all of it, and leaves the lamps' light. The lamp brightens the rock near it and leaves the rest as it was.
+// A light strip lights as so many lamps along it would, near them and among many, and casts their shadows.
 // Prints what the shadows cost in a 1920 x 1080 view, from afar and close up, also with four lamps and with
 // buildings.
 //
@@ -312,6 +313,74 @@ void checkLampShadow(int top, const std::vector<std::uint8_t>& shadowedLamp,
     }
     if (!(roof > .7 * openRoof && openRoof > 4)) {
         fail("the lamp does not light the roof alike with and without the shadows");
+    }
+}
+
+/// How far apart two pictures are.
+struct PictureGap {
+    double mean{};  ///< The mean difference of their colours, of 255.
+    double share{}; ///< Of the colours, those that differ by more than 4.
+    int most{};     ///< The greatest difference.
+};
+PictureGap apart(const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b) {
+    double sum = 0, many = 0;
+    int most = 0;
+    for (size_t i = 0; i < a.size(); ++i) {
+        const int d = std::abs(int(a[i]) - int(b[i]));
+        sum += d;
+        many += d > 4;
+        most = std::max(most, d);
+    }
+    return {sum / double(a.size()), many / double(a.size()), most};
+}
+/// `strip` as so many lamps along it, each with its share of the strength.
+std::vector<Lamp> asPoints(const Lamp& strip, int count) {
+    std::vector<Lamp> points(size_t(count), strip);
+    for (int i = 0; i < count; ++i) {
+        points[size_t(i)].position.x += ((i + .5) / count - .5) * strip.stripLengthM;
+        points[size_t(i)].strength /= float(count);
+        points[size_t(i)].stripLengthM = 0;
+    }
+    return points;
+}
+/// A light strip in a scene (`shown` draws it lit by some lamps, with their shadows or without) lights it as
+/// the lamps it can be taken apart into, whether it has a shadow channel or is one of many in the lists by
+/// tile, and nearer to their shadows than a lamp in its middle does; no longer than a hair, it is that lamp.
+template <class Shown> void checkStrip(const Lamp& strip, const Shown& shown) {
+    Lamp middle = strip, hair = strip;
+    middle.stripLengthM = 0;
+    hair.stripLengthM = 1e-3;
+    std::vector<Lamp> listed(maxLamps, strip); // takes every channel, and lights nothing
+    for (Lamp& lamp : listed) {
+        lamp.stripLengthM = 0;
+        lamp.reachM = 1e-3f;
+        lamp.strength = 1e6f;
+    }
+    listed.push_back(strip);
+    const auto open = shown({strip}, false), points = shown(asPoints(strip, 48), false);
+    const auto lit = apart(open, points), far = apart(shown({middle}, false), points),
+               tiled = apart(open, shown(listed, false)),
+               one = apart(shown({hair}, true), shown({middle}, true));
+    const auto four = shown(asPoints(strip, 4), true);
+    const auto cast = apart(shown({strip}, true), four), point = apart(shown({middle}, true), four);
+    std::cout << "light strip: " << lit.mean << " from 48 lamps (" << 100 * lit.share
+              << "% by over 4, at most " << lit.most << "), a lamp " << far.mean << "; in the lists at most "
+              << tiled.most << "; its shadows " << cast.mean << " from those of 4 lamps, a lamp's "
+              << point.mean << "; a hair of it " << one.mean << " from a lamp (" << 100 * one.share
+              << "% by over 4)\n";
+    // A face whose plane parts the strip takes a little less than its points in front of it send: a few
+    // pixels.
+    if (!(far.mean > .2 && lit.mean < .1 * far.mean && lit.share < 1e-3)) {
+        fail("a light strip does not light as the lamps along it");
+    }
+    if (tiled.most > 1) {
+        fail("a light strip lights differently among many lamps");
+    }
+    if (!(cast.mean < .5 * point.mean)) {
+        fail("a light strip does not cast the shadows of the lamps along it");
+    }
+    if (one.share > 1e-4) { // where the edge of a shadow lies between two texels
+        fail("a light strip of no length is not a lamp");
     }
 }
 
@@ -1248,6 +1317,16 @@ int main(int argc, char** argv) {
             if (!(inHall > 20)) {
                 fail("a lamp in a building does not light its rear wall");
             }
+            // -- a light strip over that building's roof, whose edge shadows the rear wall
+            Lamp strip = above;
+            strip.position = {5, -.4};
+            strip.reachM = 40;
+            strip.stripLengthM = 5;
+            checkStrip(strip, [&](std::vector<Lamp> lamps, bool shadows) {
+                Appearance look = shadows ? Appearance{} : unshadowed;
+                look.lamps = std::move(lamps);
+                return draw(painter, renderer, ahead, look, concrete);
+            });
             // -- a model in that building takes the light from its rear wall: that of a sun standing low in
             // front of it, which reaches the wall under the roof, and a lamp's
             Appearance lowSun;

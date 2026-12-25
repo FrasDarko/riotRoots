@@ -37,6 +37,7 @@ layout(set = 3, binding = 0, std140) uniform Light {
     vec4 lampCones[4]; // Where each shines and the cosine of half its opening (lamp.glsl).
     vec4 daylight, daylightNodes; // daylight.glsl, in level metres.
     vec4 nightLight;              // The ambient light where it is always night, as skyLight.
+    vec4 lampHalves;              // Half the length of each lamp that is a strip, metres.
 };
 layout(set = 3, binding = 2, std140) uniform Casters { // The models' capsules (capsules.glsl), level metres.
     vec4 capsuleFrame;
@@ -48,6 +49,7 @@ layout(set = 3, binding = 2, std140) uniform Casters { // The models' capsules (
 #include "lamp.glsl"
 #include "shadow.glsl"
 #include "daylight.glsl"
+#include "strip.glsl"
 #include "capsules.glsl"
 #include "rearWindows.glsl"
 vec3 displayColor(vec3 linearColor) {
@@ -66,7 +68,7 @@ vec3 throughWindows(vec3 own, vec3 normal, float shadowed) {
         float dz = materialAt.z - fill.y;
         vec3 at = vec3(positionM.x, positionM.y + lampFrame.x * dz, dz);
         vec3 there = normalize(vec3(skyTowards.xy, -skyTowards.z));
-        direct *= 1. - capsulesShadow(at, there, 6., -1, -1);
+        direct *= 1. - capsulesShadow(at, there, 6., -1, -1, 0.);
     }
     return sunLight.rgb * sunLight.w * (shaft * .64 + own * direct * shadowed * 1.65);
 }

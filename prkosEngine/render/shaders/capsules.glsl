@@ -1,7 +1,7 @@
 // The models' shadows (prkos::paint::PainterlyRenderer): each model stands for a few capsules, one along each
 // of its larger joints (prkos::paint::ModelPass::capsules), whose shadows are found where they fall, soft,
 // from wherever the light comes. Shared by the passes that lay them over the shadow lattice
-// (modelShadow.frag) and by the models, which take each other's (model.vert).
+// (modelShadow.frag) and by the models, which take each other's (model.vert). strip.glsl comes before it.
 //
 // The including shader declares among its uniforms `capsuleFrame`: the number of models, the half width of a
 // shadow's soft edge where it leaves a capsule and how much it widens per metre on from there; `casters`, two
@@ -12,10 +12,12 @@
 // How much of a light `reach` metres away from `p` in the direction `dir` (unit) the other models
 // take, excluding `self` and the carrier of `lamp` (-1 for the sun). The most any
 // capsule takes, all of it within its shadow's core, less over its soft edge, which widens with the distance
-// from the capsule; and nothing from a capsule on the far side of `p`.
+// from the capsule, by `widens` per metre more than capsuleFrame has it; and nothing from a capsule on the far
+// side of `p`.
 // range.z carries one bit for each lamp that can reach this caster, excluding its own carrier.
-float capsulesShadow(vec3 p, vec3 dir, float reach, int self, int lamp) {
+float capsulesShadow(vec3 p, vec3 dir, float reach, int self, int lamp, float widens) {
     float shadow = 0.;
+    widens += capsuleFrame.z;
     for (int m = 0; m < int(capsuleFrame.x); m++) {
         vec4 sphere = casters[2 * m], range = casters[2 * m + 1];
         if (m == self || (lamp >= 0 && (int(range.z) & (1 << lamp)) == 0)) {
@@ -23,7 +25,7 @@ float capsulesShadow(vec3 p, vec3 dir, float reach, int self, int lamp) {
         }
         vec3 c = sphere.xyz - p;
         float tc = clamp(dot(c, dir), 0., reach);
-        if (length(c - tc * dir) > sphere.w + capsuleFrame.y + capsuleFrame.z * (tc + sphere.w)) {
+        if (length(c - tc * dir) > sphere.w + capsuleFrame.y + widens * (tc + sphere.w)) {
             continue;
         }
         for (int i = int(range.x); i < int(range.x + range.y); i++) {
@@ -37,7 +39,7 @@ float capsulesShadow(vec3 p, vec3 dir, float reach, int self, int lamp) {
             float t = clamp(along, 0., reach);
             u = ee > 1e-8 ? clamp((ew + t * de) / ee, 0., 1.) : 0.;
             float d = length(w0 + t * dir - u * e);
-            float soft = capsuleFrame.y + capsuleFrame.z * t;
+            float soft = capsuleFrame.y + widens * t;
             float side = clamp(1. + along / max(a.w, 1e-4), 0., 1.);
             shadow = max(shadow, (1. - smoothstep(a.w - soft, a.w + soft, d)) * side);
             if (shadow >= 1.) {
@@ -46,4 +48,25 @@ float capsulesShadow(vec3 p, vec3 dir, float reach, int self, int lamp) {
         }
     }
     return shadow;
+}
+
+// The same for lamp `lamp`, whose middle is `toLamp` from `p`: a point, or a strip `halfM` to either side of it.
+// A strip's shadow is that of a few of its points, each soft over the share of the strip it stands for.
+float lampCapsulesShadow(vec3 p, vec3 toLamp, float halfM, float reach, int self, int lamp) {
+    float nearest = stripDistance(toLamp, halfM);
+    if (nearest >= reach || nearest <= 1e-3) {
+        return 0.;
+    }
+    if (halfM <= 0.) {
+        return capsulesShadow(p, toLamp / nearest, nearest, self, lamp, 0.);
+    }
+    const int points = 4;
+    vec2 angles = stripAngles(toLamp, halfM);
+    float widens = (angles.y - angles.x) / float(2 * points), shadow = 0.;
+    for (int k = 0; k < points; k++) {
+        vec3 to = toLamp + vec3(stripPoint(angles, toLamp, halfM, (float(k) + .5) / float(points)), 0., 0.);
+        float d = length(to);
+        shadow += capsulesShadow(p, to / d, d, self, lamp, widens);
+    }
+    return shadow / float(points);
 }

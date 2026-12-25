@@ -400,6 +400,7 @@ struct PainterlyRenderer::Impl {
         static constexpr double finest = 8;
         /// The softening (shadowSoften.frag) reaches so many texels on every side: an edge about as soft on
         /// the screen as the painter's at half the screen's resolution.
+        /// lampMarch.frag spreads the rays towards a strip over squares of 2 x soften + 1 texels.
         static constexpr int soften = 3;
         /// The lattice moves in steps of so many texels and keeps at least as many cast around the view.
         static constexpr int step = 128;
@@ -559,12 +560,13 @@ struct PainterlyRenderer::Impl {
             if (lamp.strength <= 0 || lamp.reachM <= 0)
                 continue;
             const auto p = lamp.position;
-            const double dx = std::max({view.left - p.x, p.x - view.right, 0.});
+            const double half = lamp.stripLengthM / 2;
+            const double dx = std::max({view.left - p.x - half, p.x - half - view.right, 0.});
             const double dy = std::max({view.top - p.y, p.y - view.bottom, 0.});
             const double outside = std::max(dx, dy / std::hypot(1., rise)) / lamp.reachM;
             if (outside >= 1.)
                 continue;
-            const double x = p.x - (view.left + view.right) * .5;
+            const double x = std::max(std::abs(p.x - (view.left + view.right) * .5) - half, 0.);
             const double y = p.y - (view.top + view.bottom) * .5;
             const double power = lamp.strength * std::ranges::max(lamp.colour);
             const double weight = power * (1. - outside) * (1. - outside) / (1. + x * x + y * y);
@@ -605,14 +607,15 @@ struct PainterlyRenderer::Impl {
         for (size_t i = maxLamps; i < ranked.size(); ++i) {
             const auto& lamp = *ranked[i].lamp;
             const auto at = camera.project(lamp.position, viewport);
-            const double rx = lamp.reachM * ppm, ry = rx * std::hypot(1., rise);
+            const double half = lamp.stripLengthM / 2;
+            const double rx = (lamp.reachM + half) * ppm, ry = lamp.reachM * ppm * std::hypot(1., rise);
             const int x0 = edge(at.x - rx, lampColumns), x1 = edge(at.x + rx, lampColumns - 1);
             const int y0 = edge(at.y - ry, rows), y1 = edge(at.y + ry, rows - 1);
             const auto& c = lamp.colour;
             for (int y = y0; y <= y1; ++y)
                 for (int x = x0; x <= x1; ++x) {
                     auto& bin = bins[size_t(y * lampColumns + x)];
-                    bin.push_back({float(at.x), float(at.y), 0, lamp.reachM});
+                    bin.push_back({float(at.x), float(at.y), float(half), lamp.reachM});
                     bin.push_back({c[0] * lamp.strength, c[1] * lamp.strength, c[2] * lamp.strength, 0});
                     bin.push_back(coneOf(lamp));
                 }
@@ -701,6 +704,14 @@ struct PainterlyRenderer::Impl {
         std::array<float, 16> block{};
         for (size_t i = 0; i < lamps.size(); ++i) {
             std::ranges::copy(coneOf(lamps[i]), block.begin() + std::ptrdiff_t(4 * i));
+        }
+        return block;
+    }
+    /// Half the length of each of them that is a strip, metres.
+    LampRow halfBlock() const {
+        LampRow block{};
+        for (size_t i = 0; i < lamps.size(); ++i) {
+            block[i] = float(lamps[i].stripLengthM / 2);
         }
         return block;
     }
@@ -1092,7 +1103,7 @@ struct PainterlyRenderer::Impl {
         auto* lampBuffer = lampTiles.get();
         SDL_BindGPUFragmentStorageBuffers(pass, 0, &lampBuffer, 1);
         // the lattice, the level's light on a building, the lamps and the sky's light
-        std::array<float, 92> lit{};
+        std::array<float, 96> lit{};
         std::ranges::copy(latticeBlock({}), lit.begin());
         if (!setIn) {
             lit[3] = lit[6] = 0; // the lattice knows nothing of what the rock covers
@@ -1121,6 +1132,7 @@ struct PainterlyRenderer::Impl {
         std::ranges::copy(coneBlock(), lit.begin() + 64);
         std::ranges::copy(daylightBlock({}), lit.begin() + 80);
         std::ranges::copy(nightTint, lit.begin() + 88);
+        std::ranges::copy(halfBlock(), lit.begin() + 92);
         SDL_PushGPUFragmentUniformData(cmd, 0, lit.data(), sizeof(lit));
         const auto material = ceramicBlock(level, look);
         SDL_PushGPUFragmentUniformData(cmd, 1, &material, sizeof(material));
@@ -1431,8 +1443,12 @@ struct PainterlyRenderer::Impl {
             unsigned mask = 0;
             for (size_t i = 0; i < lamps.size(); ++i) {
                 const auto& lamp = lamps[i];
-                const double r = lamp.reachM + s.radius + block[1] + Lattice::widening * lamp.reachM;
-                const double x = s.centre[0] - lamp.position.x, y = s.centre[1] - lamp.position.y;
+                // The shadow of a strip widens by up to an eighth of half a turn more (lampCapsulesShadow).
+                const double half = lamp.stripLengthM / 2;
+                const double widening = Lattice::widening + (half > 0 ? std::numbers::pi / 8 : 0);
+                const double r = lamp.reachM + s.radius + block[1] + widening * lamp.reachM;
+                const double x = std::max(std::abs(s.centre[0] - lamp.position.x) - half, 0.);
+                const double y = s.centre[1] - lamp.position.y;
                 if (carrier(lamp) != int(m) && x * x + y * y + s.centre[2] * s.centre[2] <= r * r) {
                     mask |= 1u << i;
                 }
@@ -1809,10 +1825,10 @@ struct PainterlyRenderer::Impl {
         auto* copy = SDL_BeginGPUCopyPass(cmd);
         copyAreas(copy, kept.soft.get(), l.shaded.get(), std::span(&seen, 1));
         SDL_EndGPUCopyPass(copy);
-        std::array<float, 24 + capsuleFloats> block{float(1 / l.perMetre), float(lampDepth()),
+        std::array<float, 28 + capsuleFloats> block{float(1 / l.perMetre), float(lampDepth()),
                                                     float(1 / l.unitsPerMetre), float(rise)};
         const WorldPoint corner{l.x0, l.y0};
-        std::ranges::copy(capsuleBlock(corner), block.begin() + 24);
+        std::ranges::copy(capsuleBlock(corner), block.begin() + 28);
         std::ranges::copy(sun, block.begin() + 4);
         texelPass(cmd, modelShadow, l.shaded.get(), l.w, l.h, {kept.depth.get(), kept.soft.get()}, block,
                   shade, stats);
@@ -1825,6 +1841,7 @@ struct PainterlyRenderer::Impl {
                 block[10 + 4 * i] = lamps[i].reachM;
                 block[11 + 4 * i] = float(carrier(lamps[i]));
             }
+            std::ranges::copy(halfBlock(), block.begin() + 24);
             texelPass(cmd, lampModelShadow, l.lampShaded.get(), l.w, l.h,
                       {kept.depth.get(), l.lampSoft.get()}, block, l.lampAreas, stats);
         }
@@ -1840,7 +1857,7 @@ struct PainterlyRenderer::Impl {
         auto& kept = l.sets[l.current];
         const double perUnit = l.perMetre / l.unitsPerMetre;
         const Area core = inLattice(l.core);
-        std::array<float, 36 + 8 * Lattice::capsules> block{l.ray[0],
+        std::array<float, 40 + 8 * Lattice::capsules> block{l.ray[0],
                                                             l.ray[1],
                                                             float(l.ray[2] / perUnit),
                                                             l.ray[3],
@@ -1866,11 +1883,12 @@ struct PainterlyRenderer::Impl {
             block[22 + 4 * i] = float(lampDepth());
             block[23 + 4 * i] = float(lamps[i].reachM);
         }
+        std::ranges::copy(halfBlock(), block.begin() + 36);
         // each end where it is drawn, rise x its depth higher, in the lattice's texels, and its depth
         for (size_t c = 0; c < capsules.size(); ++c) {
             for (size_t k = 0; k < 2; ++k) {
                 const auto& p = k == 0 ? capsules[c].a : capsules[c].b;
-                float* at = &block[36 + 8 * c + 4 * k];
+                float* at = &block[40 + 8 * c + 4 * k];
                 at[0] = float((p[0] - l.x0) * l.perMetre);
                 at[1] = float((p[1] - rise * p[2] - l.y0) * l.perMetre);
                 at[2] = float(lampDepth() + p[2] * l.unitsPerMetre);
@@ -1908,7 +1926,7 @@ struct PainterlyRenderer::Impl {
         // Rewrite the blur taps and the four neighbouring samples even for a moving lamp.
         const double stretch = std::hypot(1., rise);
         constexpr int margin = Lattice::soften + 1;
-        std::array<float, 28> towards{l.ray[3],    float(l.nearest),      float(l.w),
+        std::array<float, 32> towards{l.ray[3],    float(l.nearest),      float(l.w),
                                       float(l.h),  float(1 / l.perMetre), float(1 / l.unitsPerMetre),
                                       float(rise), float(lamps.size())};
         for (size_t i = 0; i < lamps.size(); ++i) {
@@ -1918,12 +1936,13 @@ struct PainterlyRenderer::Impl {
             towards[11 + 4 * i] = lamps[i].reachM;
             const double x = towards[8 + 4 * i], y = towards[9 + 4 * i];
             const double r = lamps[i].reachM * l.perMetre;
+            const double across = r + lamps[i].stripLengthM / 2 * l.perMetre;
             const auto bound = [](double value, int lo, int hi) {
                 return int(std::clamp(value, double(lo), double(hi)));
             };
-            const Area area{bound(std::floor(x - r) - margin, view.x0, view.x1),
+            const Area area{bound(std::floor(x - across) - margin, view.x0, view.x1),
                             bound(std::floor(y - r * stretch) - margin, view.y0, view.y1),
-                            bound(std::ceil(x + r) + margin, view.x0, view.x1),
+                            bound(std::ceil(x + across) + margin, view.x0, view.x1),
                             bound(std::ceil(y + r * stretch) + margin, view.y0, view.y1)};
             if (!area.empty()) {
                 l.lampAreas.push_back(area);
@@ -1932,6 +1951,7 @@ struct PainterlyRenderer::Impl {
         if (l.lampAreas.empty()) {
             return;
         }
+        std::ranges::copy(halfBlock(), towards.begin() + 28);
         if (l.lampAreas.size() > 1) {
             l.lampAreas = tidy(std::move(l.lampAreas), view);
             long long covered = 0;
@@ -2003,12 +2023,13 @@ struct PainterlyRenderer::Impl {
         auto* lampBuffer = lampTiles.get();
         SDL_BindGPUFragmentStorageBuffers(pass, 0, &lampBuffer, 1);
         // the lattice, the lamps and the sky's light, in level metres
-        std::array<float, 72> light{};
+        std::array<float, 76> light{};
         std::ranges::copy(latticeBlock({}), light.begin());
         std::ranges::copy(lampBlock({}), light.begin() + 8);
         std::ranges::copy(skyTints, light.begin() + 44);
         light[52] = skyFront;
         std::ranges::copy(coneBlock(), light.begin() + 56);
+        std::ranges::copy(halfBlock(), light.begin() + 72);
         SDL_PushGPUFragmentUniformData(cmd, 0, light.data(), sizeof(light));
         const auto cuts = cutBlock(); // what the buildings take is not drawn
         SDL_PushGPUFragmentUniformData(cmd, 2, cuts.data(), sizeof(cuts));
@@ -2121,6 +2142,7 @@ struct PainterlyRenderer::Impl {
         std::ranges::copy(skyTints, sun.begin() + 56);
         std::ranges::copy(coneBlock(), sun.begin() + 64);
         std::ranges::copy(nightTint, sun.begin() + 80);
+        std::ranges::copy(halfBlock(), sun.begin() + 84);
         const auto& l = lattice;
         if (level) {
             sun[7] = l.cast && towards[2] < 0 ? rearWallM : 0.f;

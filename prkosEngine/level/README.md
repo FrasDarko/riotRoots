@@ -100,4 +100,6 @@ Use level metres, wind in metres per second and RGB components from 0 to 1. Dens
 from 0 to 3. A positive gradient increases density below `referenceY`. Each lamp needs an ID
 unique across the level and a position. The other fields have defaults. `reachM` limits surface
 lighting. Aether uses `radiusM` for the emitting disc and attenuates light through the fog.
+`stripLengthM` makes a lamp a horizontal strip with its middle at the position. It lights the surfaces and the
+fog from all along it; `strength` belongs to the whole strip and `reachM` counts from its nearest point.
 Shadow methods, quality, generated silhouettes and simulation state belong to the runtime.

@@ -13,10 +13,12 @@ layout(set = 3, binding = 0, std140) uniform Casters {
     // The sun: the direction towards it (unit) and how far its rays go, metres. The lamps: their number.
     vec4 light;
     vec4 lampsAt[4]; // Lamp xy in the gameplay plane, reach, carrier or -1.
+    vec4 halves;     // Half the length of each lamp that is a strip, metres.
     vec4 capsuleFrame;
     vec4 casters[32];
     vec4 capsules[192];
 };
+#include "strip.glsl"
 #include "capsules.glsl"
 #include "latticeDepth.glsl"
 
@@ -33,13 +35,12 @@ void main() {
     vec3 p = vec3(drawn.x, drawn.y + place.w * dz, dz);
 #ifdef LAMPS
     for (int i = 0; i < int(light.x); i++) {
-        vec3 to = vec3(lampsAt[i].xy, 0.) - p;
-        float d = length(to);
-        if (d > 1e-3 && d < lampsAt[i].z && shadow[i] < 1.) {
-            shadow[i] = max(shadow[i], capsulesShadow(p, to / d, d, -1, i));
+        if (shadow[i] < 1.) {
+            vec3 toLamp = vec3(lampsAt[i].xy, 0.) - p;
+            shadow[i] = max(shadow[i], lampCapsulesShadow(p, toLamp, halves[i], lampsAt[i].z, -1, i));
         }
     }
 #else
-    shadow.r = max(shadow.r, capsulesShadow(p, light.xyz, light.w, -1, -1));
+    shadow.r = max(shadow.r, capsulesShadow(p, light.xyz, light.w, -1, -1, 0.));
 #endif
 }

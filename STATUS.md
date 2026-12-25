@@ -63,11 +63,12 @@ One page: what works, what is in progress, what is missing. Update it when that 
   sun of the rock and the buildings alike. Characters walk as deep behind the front of a floor as behind
   the front of the rock: buildings are drawn a third of a metre below their gameplay outline, as the
   rock's walkable plates are.
-- Lamps light buildings and the rock and cast their shadows as the sun does (up to four a
-  frame); one follows the pointer in Foundry (Display tab, K), to see their relief, normal maps and gloss answer
-  to light. One light, the level's sun and ambient light, lights it all, each surface answering by its
-  material, and the sun's shadows are cast on the GPU and kept while nothing changes: the rock and the
-  buildings set into it shadow each other, each at its real depth, and the rock a building takes casts none.
+- Lamps light buildings and the rock and cast their shadows as the sun does (up to four a frame); a
+  light strip shines, and casts its shadows, from all along it. One lamp follows the pointer in Foundry
+  (Display tab, K), to see their relief, normal maps and gloss answer to light. One light, the level's
+  sun and ambient light, lights it all, each surface answering by its material, and the sun's shadows
+  are cast on the GPU and kept while nothing changes: the rock and the buildings set into it shadow each
+  other, each at its real depth, and the rock a building takes casts none.
   Characters in a dark cave take the cave's light (`prkos/geometry/daylight.hpp`). The game passes this
   light to the renderer as Foundry does.
 - One level of detail for the rock's tiles and the shadows (`prkos/render/detail.hpp`, Foundry's

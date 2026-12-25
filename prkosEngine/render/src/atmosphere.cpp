@@ -311,7 +311,11 @@ void Atmosphere::begin(const fx::FrameContext& frame, const Environment& env,
     s.sources.clear();
     s.apertures.clear();
     for (const auto& lamp : look.lamps) {
-        const auto p = lamp.position;
+        // of a strip its point nearest to the middle of the view
+        const double half = lamp.stripLengthM / 2;
+        const WorldPoint p{
+            std::clamp((area.left + area.right) / 2, lamp.position.x - half, lamp.position.x + half),
+            lamp.position.y};
         if (lamp.strength <= 0 || lamp.fogShare <= 0 || !area.contains(p.x, p.y)) {
             continue;
         }
@@ -322,7 +326,9 @@ void Atmosphere::begin(const fx::FrameContext& frame, const Environment& env,
         const double limit = frame.marginM;
         const double t = limit > 0 ? std::clamp(2. * (1. - outside / limit), 0., 1.) : 1.;
         s.sources.push_back({.id = lamp.id,
-                             .position = p,
+                             .shape = half > 0 ? fx::SourceShape::Segment : fx::SourceShape::Disc,
+                             .position = {lamp.position.x - half, lamp.position.y},
+                             .to = {lamp.position.x + half, lamp.position.y},
                              .radius = lamp.radiusM,
                              .colour = rgb(lamp.colour),
                              .intensity = lamp.strength * lamp.fogShare * t * t * (3. - 2. * t),
@@ -330,7 +336,7 @@ void Atmosphere::begin(const fx::FrameContext& frame, const Environment& env,
                              .directionRad = std::atan2(lamp.direction[1], lamp.direction[0]),
                              .apertureRad = lamp.apertureRad});
         if (lamp.carrier >= 0) {
-            s.apertures.push_back(p);
+            s.apertures.push_back(lamp.position);
         }
     }
     s.shapes.clear();

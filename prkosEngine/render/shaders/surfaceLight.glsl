@@ -26,6 +26,7 @@ layout(set = 3, binding = 1, std140) uniform Sun {
     vec4 skyLight, sunLight;
     vec4 lampCones[4]; // Where each shines and the cosine of half its opening (lamp.glsl).
     vec4 nightLight;   // The ambient light where it is always night, as skyLight.
+    vec4 lampHalves;   // Half the length of each lamp that is a strip, metres.
 };
 vec3 lampLight(int i, vec2 positionM, float z, out vec3 towards);
 vec3 compressed(vec3 c);

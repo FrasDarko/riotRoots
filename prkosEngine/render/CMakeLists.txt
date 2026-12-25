@@ -75,7 +75,7 @@ function(prkos_compile_shaders target output_dir)
             DEPENDS "${source_dir}/${source}" "${source_dir}/lamp.glsl" "${source_dir}/shadow.glsl"
                 "${source_dir}/surfaceLight.glsl" "${source_dir}/latticeMarch.glsl"
                 "${source_dir}/latticeDepth.glsl"
-                "${source_dir}/capsules.glsl" "${source_dir}/terrainCut.glsl"
+                "${source_dir}/capsules.glsl" "${source_dir}/strip.glsl" "${source_dir}/terrainCut.glsl"
                 "${source_dir}/buildingMaterial.glsl" "${source_dir}/spaceNoise.glsl"
                 "${source_dir}/rearWindows.glsl" "${source_dir}/daylight.glsl" VERBATIM)
         list(APPEND outputs "${output_dir}/${name}.spv")

@@ -5,7 +5,8 @@
 // capsules in turn, in row 0 the sun's shadow, in row 1 each lamp's (a channel each). The lattice holds no
 // model: an end takes what the rock and the buildings cast where its ray, followed on away from the light, comes
 // to lie behind them (the same ray), softened as the lattice is; where that leaves the lattice first, the
-// ray towards the light looks for them itself (latticeMarch.glsl).
+// ray towards the light looks for them itself (latticeMarch.glsl). Towards a strip the rays look for them
+// themselves, to points all along it.
 layout(location = 0) out vec4 shadow;
 layout(set = 2, binding = 0) uniform sampler2D depth;
 layout(set = 2, binding = 1) uniform sampler2D min4;
@@ -19,10 +20,12 @@ layout(set = 3, binding = 0, std140) uniform Ends {
     vec4 lampCast; // And the lamps'.
     vec4 frame;    // Metres per texel, metres per unit of depth, the view's rise, the number of lamps.
     vec4 lamps[4]; // Each: where it is drawn in texels, its depth, its reach in metres.
+    vec4 halves;   // Half the length of each lamp that is a strip, metres.
     vec4 ends[192]; // Each: where it is drawn in texels, its depth.
 };
 #include "shadow.glsl"
 #include "latticeMarch.glsl"
+#include "strip.glsl"
 
 bool within(vec2 f, vec4 area) {
     return all(greaterThanEqual(f, area.xy)) && all(lessThan(f, area.zw));
@@ -56,8 +59,23 @@ void main() {
         vec4 hangs = lamps[i];
         vec2 away = f - hangs.xy;
         float behind = (hangs.z - z) * frame.y, length2d = length(away);
-        float d = length(vec3(-away * frame.x + vec2(0., frame.z * behind), -behind));
-        if (d >= hangs.w || length2d < 1.) {
+        vec3 toLamp = vec3(-away * frame.x + vec2(0., frame.z * behind), -behind);
+        float d = stripDistance(toLamp, halves[i]);
+        if (d >= hangs.w) {
+            continue;
+        }
+        if (halves[i] > 0.) {
+            const int points = 16;
+            vec2 angles = stripAngles(toLamp, halves[i]);
+            for (int k = 0; k < points; k++) {
+                float along = stripPoint(angles, toLamp, halves[i], (float(k) + .5) / float(points));
+                bool meets = latticeMeetsTowards(depth, min4, min16, f, z, hangs.xy + vec2(along / frame.x, 0.),
+                                                 hangs.z, ray.w, limits.zw, limits.x);
+                shadow[i] += meets ? 1. / float(points) : 0.;
+            }
+            continue;
+        }
+        if (length2d < 1.) {
             continue;
         }
         vec2 at = f;

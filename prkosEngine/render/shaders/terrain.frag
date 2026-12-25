@@ -29,6 +29,7 @@ layout(set = 3, binding = 0, std140) uniform Light {
     vec4 skyLight, sunLight;
     vec4 fill; // How much of the sky's direct light comes round to the front.
     vec4 lampCones[4]; // Where each shines and the cosine of half its opening (lamp.glsl).
+    vec4 lampHalves; // Half the length of each that is a strip, metres.
 };
 layout(set = 3, binding = 1, std140) uniform Shading { // prkos::paint::TerrainShading
     vec4 sun;     // Towards the light; w: the length of its x and y (1 when 0).
