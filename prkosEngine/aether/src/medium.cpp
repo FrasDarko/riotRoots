@@ -250,7 +250,8 @@ void Medium::step(double dt, double time, std::span<const MediumPush> pushes,
                 }
                 const double dx = c.x - m.centre.x, dy = c.y - m.centre.y;
                 const double reach = m.kind == MediumKind::Shockwave ? m.ringRadius + m.width : m.radius;
-                if (std::abs(dx) > reach || std::abs(dy) > reach) {
+                if (std::abs(dx) > reach || std::abs(dy) > reach ||
+                    (m.boundary && !m.boundary->contains(c))) {
                     continue;
                 }
                 const double rho = std::sqrt(dx * dx + dy * dy);
@@ -465,7 +466,7 @@ void Medium::step(double dt, double time, std::span<const MediumPush> pushes,
             for (int i = start; i < end; i++) {
                 row[std::size_t(i - start)] = dynamic.at(i, j);
             }
-            const auto disc = [&](WorldPoint centre, double radius, auto apply) {
+            const auto disc = [&](WorldPoint centre, double radius, const auto& boundary, auto apply) {
                 const double dy = y - centre.y;
                 if (std::abs(dy) >= radius) {
                     return;
@@ -476,22 +477,26 @@ void Medium::step(double dt, double time, std::span<const MediumPush> pushes,
                 const int lo = int(std::floor(edge(centre.x - radius)));
                 const int hi = int(std::ceil(edge(centre.x + radius)));
                 for (int i = lo; i < hi; i++) {
-                    const double dx = dmap.cellCentre(i, j).x - centre.x;
+                    const auto p = dmap.cellCentre(i, j);
+                    if (boundary && !boundary->contains(p))
+                        continue;
+                    const double dx = p.x - centre.x;
                     apply(row[std::size_t(i - start)], falloff(std::sqrt(dx * dx + dy * dy) / radius));
                 }
             };
             for (const MediumPush& m : pushes) {
                 if (m.kind == MediumKind::Puff) {
-                    disc(m.centre, m.radius, [&](double& d, double g) { d += m.amount * g; });
+                    disc(m.centre, m.radius, m.boundary, [&](double& d, double g) { d += m.amount * g; });
                 } else if (m.kind == MediumKind::Source) {
-                    disc(m.centre, m.radius, [&](double& d, double g) { d += m.amount * g * dt; });
+                    disc(m.centre, m.radius, m.boundary,
+                         [&](double& d, double g) { d += m.amount * g * dt; });
                 } else if (m.kind == MediumKind::Hollow) {
-                    disc(m.centre, m.radius,
+                    disc(m.centre, m.radius, m.boundary,
                          [&](double& d, double g) { d *= 1 - clampFinite(m.amount, 0., 1.) * g; });
                 }
             }
             for (const DensitySplat& s : sources) {
-                disc(s.centre, std::max(s.radius, .5 * cell),
+                disc(s.centre, std::max(s.radius, .5 * cell), s.boundary,
                      [&](double& d, double g) { d += s.perSecond * dt * g; });
             }
             for (int i = start; i < end; i++) {

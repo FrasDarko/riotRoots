@@ -54,7 +54,8 @@ corner with the frame rate what is lowered. `--without quality` fixes it.
 | B | the Crawler throws a seed to the batter |
 | C | the batter's aerial; Shift walks |
 | left click | put the one you drive there: in the air it falls, in rock or too close to it it goes to the nearest place with room. It starts there from now on, and a free camera follows it again |
-| right click | trigger an Aether explosion at the cursor in `--lantern-hall` or `--demo` |
+| right click | trigger a plasma explosion at the cursor in `--lantern-hall` or `--demo` |
+| Shift + right click | trigger a nuclear explosion in the same modes |
 | R | respawn the one you drive, at its start or where you last clicked |
 | Tab | drive the other of the batter and the Crawler |
 | V | free camera (arrows or WASD fly it, the characters stand); V again: it goes back and follows |
@@ -80,34 +81,59 @@ gamepad plays the second one.
 
 ## Lantern Hall
 
-Run from the repository root. Start in the middle with both characters and 64 hanging lamps.
+Run from the repository root.
 
 ```sh
 build/release/bin/seed-and-sprocket --lantern-hall
 ```
 
-Use **F** to frame the level, **V** to return to the character, the wheel to zoom and **Tab** to
-switch character. **F5** isolates the strongest lamp, between the two characters. **F4** switches
-only their shadows in fog. Compare the space to the left of the batter and to the right of the
-Crawler. Use `--focus 24.5 -1.15 9 --solo-lamp` for this view and add `--no-fog-actors` to see
-the same view without the two optical occluders. **F6** toggles occluders in the fog while retaining surface shadows. **F7**
-cycles through 64, 32, 16 and 8 hanging lamps across the hall. Only solo mode hides the carried lamp.
-**F3** toggles timings and the current lamp count. The grass lab retains its own function keys.
-Press **B** for a pitch, then swing with **J**. Add `--demo` for the scripted pitch and run.
-For a fixed overview add `--focus 24 -4 48`. With an ATLAS build, `--atlas stress` adds bursts.
+Both characters start in the central hall (26 × 22.4 m). Moonlight comes through the windows
+from behind the buildings. The level starts at day phase 0.64 and has no fixed lamps or hand
+lamp. Bursts still light the room and the fog.
 
-Right-click repeatedly to overlap blue plasma flashes, sparks, debris and smoke. The two
-bursts of rays stop at solid surfaces. The pressure front expands with the shockwave and
-the blue light on the level and in the fog fades over 0.6 seconds. Aim at the floor or
+The halls have wide panoramas or groups of tall openings. The central hall has a clear span
+between two vertical mosaics and a clerestory. Narrow windows light selected shafts and paired
+windows mark the entrances. Of the 308 rooms, 156 have no window, mostly on the inside of
+each maze.
+
+The 480 m route runs from x = -216 to x = 264 over a ridge with 50 m of relief. Nine bridges
+link ten mazes with 308 rooms in all. Each building has 21 to 71 rooms. Rooms share walls and
+floors, and larger halls span several rows and columns. The layout is fixed for repeatable runs.
+A randomised depth-first traversal of neighbouring rooms selected doors and shafts. The path
+between the two street entrances visits the main hall and passes through 14 to 43 rooms.
+
+To go up, stand under a shaft, hold jump and steer onto the lip. The 2.65 m shafts are wider
+than the 2.13 m Crawler. `game.arena.lantern-hall` checks the connections and tests jumps
+through all 191 shafts with the batter's controller.
+
+Use **F** to frame the level, **V** to return to the character, the wheel to zoom and **Tab** to
+switch character. **F3** toggles timings and the current lamp count. **F4** toggles character
+shadows in fog and **F6** toggles fog occluders. Both leave surface shadows in place.
+Press **B** for a pitch, then swing with **J**. Add `--demo` for the scripted pitch and run.
+Use `--focus 24 -10 40 --size 1440 900` for the central hall or
+`--focus 24 -36 164 --size 1920 410` for the whole level.
+With an ATLAS build, `--atlas stress` adds bursts.
+
+Right-click to scatter about 175 glowing fragments in two sizes. Each draws its own fading
+trail through the bounce. Larger pieces light the fog and can shed smaller sparks on impact.
+The two bursts of rays stop at solid surfaces. The pressure front expands with the shockwave and
+the blue light on the level and in the fog fades over 1.45 seconds. Aim at the floor or
 the underside of a platform to watch the bounce. If the click is just inside a surface,
 the game searches up to half a metre along the axes for open space. Deeper clicks are ignored.
 Manual explosions are visual effects only. They leave the character controls and game physics alone.
 
-Use `--explode X Y` once per starting explosion, in level metres. This works with other levels too.
+Shift + right-click makes a 6.4-second mushroom cloud. It spreads under ceilings and emits
+billows at impact. Barriers limit the pressure ring, fog impulses and rising light sources.
+Flash and glare appear over scenery, including foreground grass.
+
+Use `--explode X Y` for plasma or `--nuke X Y` for a mushroom cloud at startup. Coordinates are
+level metres. Both options can be repeated or combined on any level.
 To see only the explosions' light sources in the hall, run
 
 ```sh
 build/release/bin/seed-and-sprocket --lantern-hall --no-lamps --focus 24 -1.6 10 --explode 21.8 -.9 --explode 26.2 -.9
+build/release/bin/seed-and-sprocket --lantern-hall --no-lamps --focus 24 -3.1 16 --nuke 24 -.25
+build/release/bin/seed-and-sprocket --lantern-hall --no-lamps --focus 24 -17 18 --nuke 24 -13.6
 ```
 
 For repeatable comparisons use `--without quality`. Compare `--shadow-detail half` with
@@ -119,9 +145,9 @@ for faint distant smoke, preserving the central six metres and active plumes.
 ## Aether in play
 
 World particles use the same 2 cm collision grid as the characters, including walls, floors,
-ceilings and openings. Sparks and debris bounce. Embers and smoke particles expire on contact.
+ceilings and openings. Sparks and debris bounce. Plasma embers and smoke particles expire on contact.
 Smoke transport uses its own obstacle mask. Changing zoom, fog density or fog shadows leaves
-particle collisions active. For scripted tests, `--frames` with `--explode` reports total contacts,
+particle collisions active. For scripted tests, `--frames` with `--explode` or `--nuke` reports total contacts,
 remaining particles and live effect instances when the run ends.
 
 The game loads the effect library and decodes the hit and burst sprite sheets while preparing
@@ -148,9 +174,10 @@ preserve the authored vertical profile. The HUD shows the density at the level's
 `--no-aether` disables level fog and gameplay effects. `--no-lamps` removes scene lanterns.
 
 The optional [level record](../prkosEngine/level/README.md#atmosphere) sets colour, density, wind and
-lamps. Placed lamps replace automatic posts and the carried lantern remains. With no fog, smoke or
-effects the game skips optical rendering. SOKRAT can reduce resolution and transfer quality in
-interactive foggy levels down to step 5 (96 cells on the long axis), keeping the lights on.
+lamps. Placed lamps replace automatic posts. Outside Lantern Hall the batter keeps her lantern.
+With no fog, smoke or effects the game skips optical rendering. SOKRAT can reduce resolution and
+transfer quality in interactive foggy levels down to step 5 (96 cells on the long axis), keeping the
+lights on.
 In ATLAS, **Quality** shows the method that actually ran.
 
 At full quality the game draws the fog image at up to 768 pixels on its long side. It sizes smoke

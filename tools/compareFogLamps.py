@@ -31,7 +31,9 @@ if __name__ == "__main__":
     scene = json.loads(pathlib.Path(sys.argv[2]).read_text())
     # An open volume above the actors. Neighbours have different colours.
     del scene["buildingsV1"]
-    lamps = scene["atmosphereV1"]["lamps"]
+    # Keep the 16 by 4 lighting fixture independent of the playable scene.
+    lamps = scene["atmosphereV1"]["lamps"] = [
+        dict(id=f"probe-{i}", radiusM=.09) for i in range(64)]
     probes = []
     for k, lamp in enumerate(lamps):
         column, row = divmod(k, 4)

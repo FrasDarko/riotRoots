@@ -5,8 +5,12 @@ One page: what works, what is in progress, what is missing. Update it when that 
 ## Works
 
 - Seed & Sprocket runs Aether in both builds. Hits make sparks and bursts use the furnace effect.
-  Right-click in the lantern hall or scripted demo to trigger an explosion. Use `--explode X Y`
-  for repeatable placement. Particles collide with the same bitmap as the characters.
+  Lantern Hall spans 480 m with 308 rooms across ten mazes and 50 m of relief. Moonlight shines
+  through the rear windows. There are no fixed lamps and the batter carries no lantern.
+  Right-click in the hall or scripted demo for plasma, or Shift + right-click
+  for a mushroom cloud. Use `--explode X Y` or `--nuke X Y` for repeatable placement. The cloud and pressure front
+  follow the characters’ collision bitmap. Plasma shards leave trails through bounces and shed sparks
+  on impact. Optical flashes appear over the scenery.
   Levels can supply fog, wind and lamps through `atmosphereV1`. The renderer combines the game and
   ATLAS preview with one GPU lighting pass over terrain, buildings, posed actors and vegetation.
   Automatic selection uses local rays for compatible lights and R-HRC for more complex emission.

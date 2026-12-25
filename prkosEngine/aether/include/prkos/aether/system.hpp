@@ -99,6 +99,7 @@ struct SpriteInstance {
     float bloomScale = 1;
     float importance = 1;
     std::uint64_t sortKey = 0; ///< Ties in order are drawn by birth: stable from frame to frame.
+    std::shared_ptr<const BlastBoundary> boundary{};
 };
 
 /// @brief A ribbon through points, drawn as quads between them.
@@ -253,6 +254,7 @@ private:
     };
     struct Instance {
         std::shared_ptr<const EffectDefinition> effect;
+        std::shared_ptr<const BlastBoundary> boundary;
         std::uint32_t serial = 0;
         std::uint32_t seed = 0;
         Transform transform, previousTransform;
@@ -339,6 +341,7 @@ private:
                           const std::shared_ptr<const EffectDefinition>& e, WorldPoint at, int depth);
     void killInstance(Handle h, Instance& in);
     bool solid(WorldPoint p, const FrameInputs& inputs) const;
+    void updateBoundary(Instance& in, const FrameInputs& inputs) const;
     WorldPoint normalAt(WorldPoint p, WorldPoint fallback, const FrameInputs& inputs) const;
     WorldPoint toWorld(const Instance& in, WorldPoint local) const;
     void removeParticle(std::size_t index);

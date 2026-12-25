@@ -3,11 +3,12 @@
   "id": "furnace-burst",
   "name": "Furnace Burst",
   "origin": "michelson-morley",
+  "obstacleRadius": 6.5,
   "parameters": [
     {"name": "power", "unit": "relative", "default": 1, "min": 0, "max": 4, "interpolation": "linear", "easeSeconds": 0.1},
     {"name": "size", "unit": "m", "default": 1.6, "min": 0.4, "max": 4},
     {"name": "smoke", "unit": "relative", "default": 1, "min": 0, "max": 3},
-    {"name": "sparks", "unit": "count", "default": 24, "min": 0, "max": 120},
+    {"name": "sparks", "unit": "count", "default": 120, "min": 0, "max": 144},
     {"name": "turbulence", "unit": "m/s", "default": 1.5, "min": 0, "max": 6}
   ],
   "textures": [
@@ -15,14 +16,14 @@
      "emission": "effects/textures/plasma-emission.png"},
     {"id": "front", "path": "effects/textures/pressure-front.png"},
     {"id": "smoke", "path": "effects/textures/smoke.png", "columns": 4, "rows": 2, "frames": 8, "padding": 2},
-    {"id": "spark", "path": "effects/textures/spark.png"}
+    {"id": "shard", "path": "effects/textures/plasma-shards.png", "columns": 4, "rows": 2, "frames": 8, "padding": 2}
   ],
   "emitters": [
     {
       "id": "fireball",
-      "duration": 0.48,
+      "duration": 1.25,
       "bursts": [{"at": 0, "count": 1}],
-      "particle": {"lifetime": 0.48, "size": {"param": "size", "scale": 1.65},
+      "particle": {"lifetime": 1.25, "size": {"param": "size", "scale": 1.65},
                    "rotationDeg": [0, 360], "spinDeg": [-20, 20],
                    "sizeOverLife": [[0, 0.39], [0.09, 0.7], [0.28, 0.93], [0.58, 1.08], [1, 1.18]],
                    "colourOverLife": [[0, [2.9, 3.2, 3.6]], [0.15, [1.55, 1.8, 2.25]], [0.42, [0.32, 0.92, 1.85]],
@@ -34,37 +35,64 @@
     },
     {
       "id": "sparks",
-      "duration": 0.9,
-      "bursts": [{"at": 0, "count": {"param": "sparks", "scale": 1}}],
-      "particle": {"lifetime": [0.4, 0.9], "speed": [5, 11], "spreadDeg": 360, "acceleration": [0, 9.8],
-                   "collision": "bounce", "restitution": 0.48, "friction": 0.25,
-                   "drag": 1.6, "size": [0.035, 0.083], "rotationDeg": [0, 360], "spinDeg": [-280, 280],
-                   "colourOverLife": [[0, [2, 6, 9]], [0.45, [0.2, 1.7, 5]], [1, [0.17, 0.23, 1.3]]],
-                   "alphaOverLife": [[0, 1], [0.58, 0.82], [1, 0]], "emissionOverLife": [[0, 0.18], [0.6, 0.07], [1, 0]]},
-      "render": {"kind": "sprite", "texture": "spark", "blend": "additive", "emission": "alpha", "order": 3}
+      "duration": 0.18,
+      "bursts": [{"at": 0, "count": {"param": "sparks", "scale": 0.2}},
+                 {"at": 0.012, "count": {"param": "sparks", "scale": 0.3}},
+                 {"at": 0.045, "count": {"param": "sparks", "scale": 0.25}},
+                 {"at": 0.09, "count": {"param": "sparks", "scale": 0.25}}],
+      "particle": {"lifetime": [0.72, 1.65], "speed": [5, 16], "spreadDeg": 360, "acceleration": [0, 9.8],
+                   "collision": "bounce", "restitution": 0.56, "friction": 0.18, "drag": 2.45,
+                   "size": [0.078, 0.18], "sizeOverLife": [[0, 0.65], [0.12, 1], [0.55, 0.85], [1, 0.25]],
+                   "rotationDeg": [0, 360], "spinDeg": [-750, 750],
+                   "colourOverLife": [[0, [1.8, 4.2, 8]], [0.22, [0.45, 3.8, 7]], [0.62, [0.32, 1.6, 5.2]], [1, [0.48, 0.09, 2.2]]],
+                   "alphaOverLife": [[0, 0.84], [0.18, 1], [0.64, 0.87], [1, 0]]},
+      "render": {"kind": "sprite", "texture": "shard", "blend": "additive", "order": 3,
+                 "animation": {"fps": 0.01, "randomPhase": true},
+                 "trailStrength": 0.16, "width": 0.012, "trailPoints": 20, "trailSeconds": 0.15}
     },
     {
       "id": "debris",
-      "duration": 1.3,
-      "bursts": [{"at": 0, "count": [6, 10]}],
-      "particle": {"lifetime": [0.6, 1.3], "speed": [4, 9], "spreadDeg": 360, "acceleration": [0, 9.8],
-                   "collision": "bounce", "restitution": 0.4, "size": 0.07,
-                   "colourOverLife": [[0, [0.12, 0.1, 0.09]], [1, [0.12, 0.1, 0.09]]]},
-      "render": {"kind": "sprite", "occlusion": "alpha", "order": 4},
-      "events": [{"on": "death", "emitter": "embers", "count": [1, 3], "probability": 0.5}]
+      "duration": 0.18,
+      "bursts": [{"at": 0.02, "count": {"param": "sparks", "scale": 0.325}},
+                 {"at": 0.15, "count": {"param": "sparks", "scale": 0.125}}],
+      "particle": {"lifetime": [1.15, 2.16], "speed": [4.5, 12.5], "spreadDeg": 360, "acceleration": [0, 10.8],
+                   "collision": "bounce", "restitution": 0.62, "friction": 0.14, "drag": 1.65,
+                   "size": [0.19, 0.38], "sizeOverLife": [[0, 0.5], [0.12, 1], [0.58, 0.92], [1, 0.32]],
+                   "rotationDeg": [0, 360], "spinDeg": [-490, 490],
+                   "colourOverLife": [[0, [5, 6.5, 8]], [0.18, [5.4, 6.3, 6.4]], [0.37, [2.4, 4.8, 5.8]],
+                                      [0.62, [0.64, 2.6, 4.9]], [1, [0.4, 0.22, 1.8]]],
+                   "alphaOverLife": [[0, 0.78], [0.16, 1], [0.61, 0.95], [1, 0]],
+                   "emissionOverLife": [[0, 0.028], [0.28, 0.085], [0.65, 0.035], [1, 0]]},
+      "render": {"kind": "sprite", "texture": "shard", "blend": "additive", "emission": "alpha", "order": 4,
+                 "animation": {"fps": 0.01, "randomPhase": true},
+                 "trailStrength": 0.15, "width": 0.022, "trailPoints": 30, "trailSeconds": 0.23},
+      "events": [{"on": "contact", "emitter": "embers", "count": [2, 4], "probability": 0.72, "maxPerSecond": 38},
+                 {"on": "contact", "emitter": "glints", "count": 1, "probability": 0.56, "maxPerSecond": 24}]
+    },
+    {
+      "id": "glints",
+      "spawnedOnly": true,
+      "particle": {"lifetime": [0.085, 0.17], "size": [0.28, 0.56],
+                   "sizeOverLife": [[0, 0.35], [0.16, 0.86], [1, 1.24]],
+                   "colourOverLife": [[0, [1.2, 2.4, 3]], [0.3, [0.18, 0.75, 1.8]], [1, [0.02, 0.12, 0.65]]],
+                   "alphaOverLife": [[0, 0.92], [0.3, 0.45], [1, 0]]},
+      "render": {"kind": "sprite", "layer": "front", "blend": "additive", "order": 2}
     },
     {
       "id": "embers",
       "spawnedOnly": true,
-      "particle": {"lifetime": [0.3, 0.8], "speed": [0.5, 1.5], "spreadDeg": 360, "size": 0.025, "collision": "die",
-                   "colourOverLife": [[0, [1, 3.5, 6]], [1, [0.24, 0.1, 1]]], "alphaOverLife": [[0, 1], [1, 0]]},
-      "render": {"kind": "sprite", "blend": "additive", "emission": "alpha", "order": 3}
+      "particle": {"lifetime": [0.22, 0.5], "speed": [1.5, 5], "spreadDeg": 360, "size": [0.04, 0.095],
+                   "collision": "die", "acceleration": [0, 9.8], "drag": 2.7,
+                   "colourOverLife": [[0, [2, 5, 7]], [0.4, [0.16, 2.9, 5]], [1, [0.28, 0.19, 2]]],
+                   "alphaOverLife": [[0, 1], [0.43, 0.9], [1, 0]]},
+      "render": {"kind": "sprite", "blend": "additive", "order": 3,
+                 "trailStrength": 0.24, "width": 0.01, "trailPoints": 13, "trailSeconds": 0.1}
     },
     {
       "id": "smoke",
       "shape": {"kind": "disc", "radius": 0.4},
       "start": 0.07,
-      "duration": 0.6,
+      "duration": 1.05,
       "rate": {"param": "smoke", "scale": 14},
       "particle": {"lifetime": [1.6, 2.6], "speed": [0.3, 0.9], "spreadDeg": 70, "followMedium": 1.2, "collision": "die",
                    "size": [0.8, 1.4], "sizeOverLife": [[0, 0.6], [1, 1.8]], "rotationDeg": [0, 360], "spinDeg": [-27, 27],
@@ -75,19 +103,19 @@
     },
     {
       "id": "arc-core",
-      "duration": 0.18,
+      "duration": 0.36,
       "bursts": [{"at": 0, "count": 1}],
-      "particle": {"lifetime": 0.18, "size": {"param": "size", "scale": 0.92},
+      "particle": {"lifetime": 0.36, "size": {"param": "size", "scale": 0.92},
                    "sizeOverLife": [[0, 0.16], [0.17, 0.59], [0.56, 1], [1, 0.72]],
                    "colourOverLife": [[0, [8, 9, 10]], [0.38, [6.8, 7.3, 7.5]], [0.73, [1.5, 2.5, 3.6]], [1, [0.14, 0.68, 2]]],
                    "alphaOverLife": [[0, 1], [0.55, 0.82], [1, 0]]},
-      "render": {"kind": "sprite", "blend": "additive", "order": 3}
+      "render": {"kind": "sprite", "layer": "front", "blend": "additive", "order": 3}
     },
     {
       "id": "pressure-front",
-      "duration": 0.24,
+      "duration": 0.5,
       "bursts": [{"at": 0, "count": 1}],
-      "particle": {"lifetime": 0.24, "size": 10, "rotationDeg": [0, 360],
+      "particle": {"lifetime": 0.5, "size": 10, "rotationDeg": [0, 360],
                    "sizeOverLife": [[0, 0.04], [0.33, 0.42], [0.67, 0.84], [1, 1.18]],
                    "colourOverLife": [[0, [1.3, 2, 3]], [0.46, [0.32, 0.97, 2.3]], [1, [0.16, 0.45, 1.1]]],
                    "alphaOverLife": [[0, 0.3], [0.19, 0.56], [0.5, 0.18], [1, 0]]},
@@ -95,19 +123,19 @@
     },
     {
       "id": "corona",
-      "duration": 0.32,
+      "duration": 0.86,
       "bursts": [{"at": 0, "count": 1}],
-      "particle": {"lifetime": 0.32, "size": {"param": "size", "scale": 2.8},
+      "particle": {"lifetime": 0.86, "size": {"param": "size", "scale": 2.8},
                    "sizeOverLife": [[0, 0.34], [0.19, 0.77], [0.51, 0.95], [1, 1.05]],
                    "colourOverLife": [[0, [0.1, 0.42, 1.25]], [0.54, [0.012, 0.08, 0.39]], [1, [0.02, 0.05, 0.15]]],
                    "alphaOverLife": [[0, 0.92], [0.41, 0.54], [1, 0]]},
-      "render": {"kind": "sprite", "group": "soft", "blend": "additive", "order": 1}
+      "render": {"kind": "sprite", "group": "soft", "layer": "front", "blend": "additive", "order": 1}
     },
     {
       "id": "filaments",
-      "duration": 0.18,
-      "bursts": [{"at": 0.012, "count": [18, 26]}],
-      "particle": {"lifetime": [0.085, 0.175], "speed": [12, 27], "spreadDeg": 360, "drag": 7,
+      "duration": 0.36,
+      "bursts": [{"at": 0.03, "count": [18, 26]}],
+      "particle": {"lifetime": [0.16, 0.33], "speed": [10, 22], "spreadDeg": 360, "drag": 7,
                    "collision": "die", "colourOverLife": [[0, [0.1, 0.9, 2.1]], [1, [0.09, 0.25, 1.4]]],
                    "alphaOverLife": [[0, 0.7], [0.35, 0.51], [1, 0]]},
       "render": {"kind": "trail", "width": 0.01, "trailPoints": 8, "trailSeconds": 0.054,
@@ -115,24 +143,24 @@
     },
     {
       "id": "rays",
-      "duration": 0.22,
-      "bursts": [{"at": 0, "count": [15, 21]}, {"at": 0.038, "count": [5, 9]}],
-      "particle": {"lifetime": [0.105, 0.21], "speed": [14, 32], "spreadDeg": 360, "drag": 4.5,
+      "duration": 0.45,
+      "bursts": [{"at": 0, "count": [15, 21]}, {"at": 0.1, "count": [5, 9]}],
+      "particle": {"lifetime": [0.23, 0.42], "speed": [11, 23], "spreadDeg": 360, "drag": 4.5,
                    "collision": "die", "colourOverLife": [[0, [1.1, 2.3, 3.6]], [0.38, [0.35, 1.08, 2.05]], [1, [0.12, 0.36, 0.9]]],
                    "alphaOverLife": [[0, 0.85], [0.28, 0.9], [0.65, 0.45], [1, 0]]},
-      "render": {"kind": "trail", "width": 0.011, "trailPoints": 11, "trailSeconds": 0.082,
+      "render": {"kind": "trail", "width": 0.011, "trailPoints": 20, "trailSeconds": 0.145,
                  "blend": "additive", "order": 3}
     }
   ],
   "lights": [
     {"id": "flash", "alsoIn3D": true, "radius": 0.29, "colour": [0.085, 0.46, 1], "intensity": {"param": "power", "scale": 300},
-     "overTime": [[0, 0.65], [0.045, 1], [0.145, 0.69], [0.32, 0.28], [0.6, 0.09], [1, 0]], "duration": 0.6}
+     "overTime": [[0, 0.65], [0.045, 1], [0.145, 0.69], [0.32, 0.28], [0.6, 0.09], [1, 0]], "duration": 1.45}
   ],
   "medium": [
     {"kind": "hollow", "radius": 1.5, "amount": 0.6},
-    {"kind": "shockwave", "radius": 5, "amount": 6, "speed": 22, "width": 0.7},
+    {"kind": "shockwave", "radius": 5, "amount": 6, "speed": 10, "width": 0.7},
     {"kind": "puff", "at": 0.2, "radius": 1.4, "amount": {"param": "smoke", "scale": 0.8}},
     {"kind": "vortex", "at": 0.1, "duration": 1.5, "radius": 2, "amount": {"param": "turbulence", "scale": 1}}
   ],
-  "cost": {"priority": 1, "maxParticles": 320, "maxDepth": 1, "stopSeconds": 2, "reach": 6}
+  "cost": {"priority": 1, "maxParticles": 384, "maxDepth": 1, "stopSeconds": 2, "reach": 6.5}
 }

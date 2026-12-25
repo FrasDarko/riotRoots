@@ -460,7 +460,7 @@ paint::AtmosphereLayer Atmosphere::draw(paint::Appearance& look, const fx::Frame
     const bool precise = rear && (!wall || !wall->hidesMedium || wall->kind == fx::ObstacleKind::Box) &&
                          s.cache.resolve(s.device, plan.visible, q.edges);
     const bool split =
-        precise && (std::ranges::any_of(data.sprites, isFront) || std::ranges::any_of(data.ribbons, isFront));
+        std::ranges::any_of(data.sprites, isFront) || std::ranges::any_of(data.ribbons, isFront);
     const auto makeLayer = [&] {
         SDL_GPUTextureCreateInfo info{};
         info.type = SDL_GPU_TEXTURETYPE_2D;
@@ -485,13 +485,10 @@ paint::AtmosphereLayer Atmosphere::draw(paint::Appearance& look, const fx::Frame
     }
     auto obstacles = inputs.obstacles;
     obstacles.shapes = {}; // The optical masks already contain the preview wall.
-    paint::AtmosphereLayer layer{.image = s.output.get()};
+    paint::AtmosphereLayer layer{.image = s.output.get(), .foreground = split ? s.foreground.get() : nullptr};
     edges.preparing = s.cache.job.valid();
     if (precise && (!split || s.foreground)) {
         s.cache.bind(layer, plan.visible, wall);
-        if (split) {
-            layer.foreground = s.foreground.get();
-        }
         // Keep the entire optical solve intact, deferring only the camera-facing cut.
         obstacles.front = {};
         edges.mode = s.cache.active;

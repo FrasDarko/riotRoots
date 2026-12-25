@@ -274,7 +274,7 @@ bool gpuEligible(const EffectDefinition& effect, int emitter) {
         return false;
     }
     const EmitterDef& e = effect.emitters[std::size_t(emitter)];
-    if (e.space != Space::World || e.render.kind != RenderKind::Sprite ||
+    if (e.space != Space::World || e.render.kind != RenderKind::Sprite || e.render.hasTrail() ||
         e.particle.collision == Collision::Stick) {
         return false;
     }

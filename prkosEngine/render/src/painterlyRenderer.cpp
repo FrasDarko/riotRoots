@@ -17,6 +17,7 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <utility>
 namespace prkos::paint {
 namespace {
 using Canvas = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
@@ -1077,6 +1078,10 @@ struct PainterlyRenderer::Impl {
         std::ranges::copy(lampBlock({}), lit.begin() + 12);
         std::ranges::copy(skyTints, lit.begin() + 48);
         std::ranges::copy(towardsSky, lit.begin() + 56);
+        if (setIn && lattice.cast && towardsSky[2] < 0) {
+            lit[7] = look.rearWallM;
+            lit[59] = look.rearFog;
+        }
         SDL_PushGPUFragmentUniformData(cmd, 0, lit.data(), sizeof(lit));
         const auto material = ceramicBlock(level, look);
         SDL_PushGPUFragmentUniformData(cmd, 1, &material, sizeof(material));
@@ -2327,9 +2332,14 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
         SDL_EndGPURenderPass(pass);
         first = false;
     }
-    overlay(level.atmosphere.image, 1, level.atmosphere);
+    // Keep optical effects above plants too. With no intervening artwork both
+    // layers can still share one HDR composite and one display pass.
+    auto air = level.atmosphere;
+    auto* optics = (frontFlowers || level.grass) ? std::exchange(air.foreground, nullptr) : nullptr;
+    overlay(air.image, 1, air);
     overlay(frontFlowers, level.layerLight);
     grass(true);
+    overlay(optics, 1, {.image = optics});
     impl->submit(cmd, synchronize, start, stats);
     return stats;
 }

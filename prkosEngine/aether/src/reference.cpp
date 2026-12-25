@@ -324,6 +324,8 @@ void drawSprite(Grid<Paint>& image, const GridMap& map, const SpriteInstance& s,
     for (int j = j0; j <= j1; ++j) {
         for (int i = i0; i <= i1; ++i) {
             const WorldPoint p = map.cellCentre(i, j);
+            if (s.boundary && !s.boundary->contains(p))
+                continue;
             const double dx = p.x - position.x, dy = p.y - position.y;
             const WorldPoint uv{(dx * c + dy * sn) / size.x + s.anchor.x,
                                 (-dx * sn + dy * c) / size.y + s.anchor.y};

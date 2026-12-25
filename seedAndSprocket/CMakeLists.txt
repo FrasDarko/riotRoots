@@ -89,14 +89,26 @@ if(BUILD_TESTING)
         PASS_REGULAR_EXPRESSION "aether-shadows needs")
     add_test(NAME seed-and-sprocket.lantern-hall
              COMMAND seed-and-sprocket --lantern-hall --hidden
-                --focus 24 -4 48 --focus-shadows --adaptive-smoke --size 640 360 --frames 5)
+                --focus 24 -4 48 --focus-shadows --adaptive-smoke --size 640 400 --frames 5)
     set_tests_properties(seed-and-sprocket.lantern-hall PROPERTIES LABELS gui
-        PASS_REGULAR_EXPRESSION "Aether world method=rhrc .*lights=65 capsules=[1-9]"
+        PASS_REGULAR_EXPRESSION "Aether world method=rhrc .*lights=[1-9][0-9]* capsules=[1-9]"
+        FAIL_REGULAR_EXPRESSION "Aether failed")
+    add_test(NAME seed-and-sprocket.lantern-hall-overview
+             COMMAND seed-and-sprocket --lantern-hall --hidden
+                     --focus 24 -36 480 --size 640 400 --frames 5)
+    set_tests_properties(seed-and-sprocket.lantern-hall-overview PROPERTIES LABELS gui
+        PASS_REGULAR_EXPRESSION "Aether world method=rhrc .*lights=[1-9][0-9]* capsules="
         FAIL_REGULAR_EXPRESSION "Aether failed")
     add_test(NAME seed-and-sprocket.explosion
              COMMAND seed-and-sprocket --lantern-hall --demo --hidden --no-lamps --fog 0 --no-fog-shadows
                      --focus 24 -4 48 --explode 23 -.25 --size 320 180 --frames 240)
     set_tests_properties(seed-and-sprocket.explosion PROPERTIES LABELS gui
+        PASS_REGULAR_EXPRESSION "Aether particle contacts=[1-9][0-9]* particles=0 instances=0 manual=1"
+        FAIL_REGULAR_EXPRESSION "Aether failed")
+    add_test(NAME seed-and-sprocket.nuclear-explosion
+             COMMAND seed-and-sprocket --lantern-hall --demo --hidden --no-lamps --fog .22
+                     --focus 24 -4 17 --nuke 24 -.25 --size 320 180 --frames 420)
+    set_tests_properties(seed-and-sprocket.nuclear-explosion PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Aether particle contacts=[1-9][0-9]* particles=0 instances=0 manual=1"
         FAIL_REGULAR_EXPRESSION "Aether failed")
     add_test(NAME seed-and-sprocket.explosion-light

@@ -19,7 +19,7 @@ prkos_engine_module(render
 #   buildingMaterial.glsl, and buildingSkin the relief of its skin into the texels building.frag looks it up
 #   in (both with the noises of spaceNoise.glsl).
 #
-#   Aether's passes (prkosEngine/aether/shaders, with aetherRandom.glsl and rhrc.glsl) go to <output>/aether/
+#   Aether's passes (prkosEngine/aether/shaders, with shared GLSL includes) go to <output>/aether/
 #   for the game and effect workbench (see prkosEngine/aether/README.md).
 #
 #   Example:
@@ -84,7 +84,7 @@ function(prkos_compile_shaders target output_dir)
                 COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}/aether"
                 COMMAND "${GLSLANG_VALIDATOR}" --quiet -V "${source}" -o "${output_dir}/aether/${name}.spv"
                 DEPENDS "${source}" "${PRKOS_AETHER_SHADER_DIR}/aetherRandom.glsl"
-                    "${PRKOS_AETHER_SHADER_DIR}/rhrc.glsl" VERBATIM)
+                    "${PRKOS_AETHER_SHADER_DIR}/rhrc.glsl" "${PRKOS_AETHER_SHADER_DIR}/boundary.glsl" VERBATIM)
             list(APPEND outputs "${output_dir}/aether/${name}.spv")
         endforeach()
         foreach(name IN ITEMS sprite composite)
@@ -93,7 +93,7 @@ function(prkos_compile_shaders target output_dir)
                 COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}/aether"
                 COMMAND "${GLSLANG_VALIDATOR}" --quiet -V -DOVERLAY=1
                     "${PRKOS_AETHER_SHADER_DIR}/${name}.frag" -o "${overlay}"
-                DEPENDS "${PRKOS_AETHER_SHADER_DIR}/${name}.frag" VERBATIM)
+                DEPENDS "${PRKOS_AETHER_SHADER_DIR}/${name}.frag" "${PRKOS_AETHER_SHADER_DIR}/boundary.glsl" VERBATIM)
             list(APPEND outputs "${overlay}")
         endforeach()
     endif()

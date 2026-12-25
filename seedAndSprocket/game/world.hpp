@@ -37,6 +37,10 @@ public:
     const std::shared_ptr<const prkos::LevelTerrain>& terrain() const {
         return generatedTerrain;
     }
+    /// Distance from a building's front to the inner face of its rear wall, in metres.
+    double buildingDepthM() const {
+        return document.buildingStyle.depthM;
+    }
     const prkos::LevelAtmosphere& atmosphere() const {
         return document.atmosphere;
     }

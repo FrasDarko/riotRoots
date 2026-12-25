@@ -553,6 +553,23 @@ void splitOverlay(Bench& bench) {
     require(direct.ok && direct.residentBytes < both.residentBytes && read(rear.get()) == expectedRear &&
                 read(front.get()) == expectedFront,
             "the direct overlay must reproduce both layers without private output textures");
+    // Give only the rear sprite a wall at x = 8. The same dot in the optical
+    // layer must still cover the whole disc, including its half behind the wall.
+    auto boundary = std::make_shared<BlastBoundary>();
+    boundary->origin = dot.position;
+    for (std::size_t i = 0; i < boundary->distances.size(); ++i)
+        boundary->distances[i] =
+            i < boundary->distances.size() / 4 || i >= 3 * boundary->distances.size() / 4 ? 0.f : 2.f;
+    products.sprites.front().boundary = boundary;
+    const auto clipped = bench.gpu->render(plan, products, {}, &fog, settings, options);
+    const auto actualRear = read(rear.get());
+    // The reduced sharp target is linearly filtered into the composite. Sample
+    // either side beyond that one-pixel transition and check the edge between them.
+    const std::size_t left = centreAlpha - 8, right = centreAlpha + 4;
+    require(clipped.ok && read(front.get()) == expectedFront && actualRear[left] == expectedRear[left] &&
+                actualRear[right] < expectedRear[right] &&
+                actualRear[centreAlpha - 4] > actualRear[centreAlpha],
+            "a burst boundary must clip only the obstructed part of its rear sprite");
     products.sprites.back().position.x = 1000;
     const auto culled = bench.gpu->render(plan, products, {}, &fog, settings, options);
     require(culled.ok && read(front.get())[centreAlpha] == 0, "stale foreground after culling");
@@ -569,7 +586,10 @@ void medium(Bench& bench) {
         {.kind = MediumKind::Source, .centre = {5, 4.5}, .radius = 1.5, .amount = 4},
         {.kind = MediumKind::Vortex, .centre = {4, 4}, .radius = 2, .amount = 1.5},
         {.kind = MediumKind::Wind, .centre = {6, 5}, .radius = 3, .amount = 1, .directionRad = .3}};
-    const std::vector<DensitySplat> sources{{.centre = {6, 3}, .radius = .3, .perSecond = 6}};
+    auto boundary = std::make_shared<BlastBoundary>();
+    boundary->origin = {5, 4.5};
+    boundary->distances.fill(1.3f);
+    std::vector<DensitySplat> sources{{.centre = {6, 3}, .radius = .3, .perSecond = 6}};
     double time = 0;
     for (int k = 0; k < 40; ++k) {
         std::vector<MediumPush> now = pushes;
@@ -587,7 +607,9 @@ void medium(Bench& bench) {
                     .amount = 3,
                     .ringRadius = 1.2,
                     .width = .5,
-                    .speed = 20});
+                    .speed = 20,
+                    .boundary = boundary});
+    sources.push_back({.centre = {5, 5.7}, .radius = .65, .perSecond = 75, .boundary = boundary});
     last.push_back({.kind = MediumKind::Hollow, .centre = {5.5, 5}, .radius = .6, .amount = .4});
     last.push_back({.kind = MediumKind::Puff, .centre = {3, 6}, .radius = .8, .amount = 2});
     time += dt;

@@ -759,6 +759,9 @@ Json written(const LevelDocument& doc) {
                                   {"strength", lamp.strength},
                                   {"reachM", lamp.reachM},
                                   {"radiusM", lamp.radiusM}});
+        if (lamp.stripLengthM > 0) {
+            block["lamps"].back()["stripLengthM"] = lamp.stripLengthM;
+        }
     }
     saved["vegetationV1"] = plantingJson(doc.vegetation);
     saved["buildingsV1"] = buildingsJson(doc.buildingRooms, doc.buildingStyle, doc.buildingOpenings,
@@ -926,7 +929,7 @@ void LevelDocument::validate() const {
         ensure(!lamp.id.empty() && ids.insert(lamp.id).second && std::isfinite(lamp.position.x) &&
                    std::isfinite(lamp.position.y) && validColour(lamp.colour) && lamp.strength >= 0 &&
                    lamp.strength <= 10 && lamp.radiusM >= .01 && lamp.radiusM <= 1 && lamp.reachM >= .1 &&
-                   lamp.reachM <= 20,
+                   lamp.reachM <= 20 && lamp.stripLengthM >= 0 && lamp.stripLengthM <= 2 * lamp.reachM,
                "Invalid or duplicate level lamp");
     }
     const auto validateWindows = [](const std::vector<buildings::Window>& windows) {
@@ -1016,6 +1019,7 @@ LevelDocument LevelDocument::parse(std::string_view json) {
             l.reachM = lamp.value("reachM", l.reachM);
             l.strength = lamp.value("strength", l.strength);
             l.radiusM = lamp.value("radiusM", l.radiusM);
+            l.stripLengthM = lamp.value("stripLengthM", l.stripLengthM);
             a.lamps.push_back(l);
         }
         std::ranges::move(unknownFields(record,

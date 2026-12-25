@@ -42,10 +42,10 @@ void main() {
                 solid = max(solid, flags.x * smoothstep(-6., 6., min(d.x,d.y)));
             }
             pixel *= 1. - solid;
-            if (flags.y > .5) {
-                vec4 front = texture(foreground, gl_FragCoord.xy * illumination.yz);
-                pixel = front + pixel * (1. - front.a);
-            }
+        }
+        if (flags.y > .5) {
+            vec4 front = texture(foreground, gl_FragCoord.xy * illumination.yz);
+            pixel = front + pixel * (1. - front.a);
         }
         // Preserve the hue of bright HDR emitters on the painter's display-range target.
         float peak = max(pixel.r, max(pixel.g, pixel.b));

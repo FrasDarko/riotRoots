@@ -61,8 +61,8 @@ Hour hourAt(double phase) {
 }
 } // namespace
 
-DayCycle::DayCycle(double periodSeconds, double startPhase)
-    : period(periodSeconds), phase_(startPhase - std::floor(startPhase)) {}
+DayCycle::DayCycle(double periodSeconds, double startPhase, bool rearMoon)
+    : period(periodSeconds), phase_(startPhase - std::floor(startPhase)), moonBehind(rearMoon) {}
 
 void DayCycle::advance(double seconds) {
     if (period <= 0) {
@@ -84,6 +84,10 @@ prkos::paint::SkyLight DayCycle::light() const {
     } else {
         sky.direct = moonLight * float(smooth(0, fadeDeg, h.moonUp));
         sky.directColour = moon;
+        if (moonBehind) {
+            sky.towards[2] = -1.2f;
+            sky.direct *= 2.4f;
+        }
     }
     sky.ambient = float(nightAmbient + (1 - nightAmbient) * h.day);
     sky.ambientColour = mix(mix(nightSky, {1, 1, 1}, h.day), twilightSky, .6 * h.twilight);
@@ -92,22 +96,23 @@ prkos::paint::SkyLight DayCycle::light() const {
 
 void DayCycle::drawSky(SDL_Renderer* renderer, const prkos::Viewport& viewport) const {
     const Hour h = hourAt(phase_);
+    const double moonHaze = moonBehind ? smooth(0, fadeDeg, h.moonUp) : 0.;
     const Colour backdrop = mix(mix(nightBackdrop, dayBackdrop, h.day), twilightBackdrop, .7 * h.twilight);
     prkos::platform::checkSdl(SDL_SetRenderDrawColorFloat(renderer, backdrop[0], backdrop[1], backdrop[2], 1),
                               "Colour the sky");
     prkos::platform::checkSdl(SDL_RenderClear(renderer), "Clear the sky");
     // A cool sky above the warm haze. The band disappears smoothly outside twilight.
-    if (h.twilight > 0) {
+    if (h.twilight > 0 || moonHaze > 0) {
         const float width = float(viewport.pixelWidth), height = float(viewport.pixelHeight);
-        const auto band = [&](float y, Colour c) {
-            const auto v = mix(backdrop, c, h.twilight);
+        const auto band = [&](float y, Colour c, Colour cold) {
+            const auto v = mix(mix(backdrop, cold, moonHaze), c, h.twilight);
             return SDL_Vertex{{0, y * height}, {v[0], v[1], v[2], 1}, {}};
         };
         std::array<SDL_Vertex, 8> sky{};
-        sky[0] = band(0, {.24f, .32f, .54f});
-        sky[2] = band(.32f, {.58f, .55f, .71f});
-        sky[4] = band(.64f, {1, .72f, .54f});
-        sky[6] = band(1, {.54f, .39f, .51f});
+        sky[0] = band(0, {.24f, .32f, .54f}, {.035f, .07f, .145f});
+        sky[2] = band(.32f, {.58f, .55f, .71f}, {.125f, .23f, .405f});
+        sky[4] = band(.64f, {1, .72f, .54f}, {.30f, .455f, .6f});
+        sky[6] = band(1, {.54f, .39f, .51f}, {.015f, .028f, .055f});
         for (std::size_t i = 1; i < sky.size(); i += 2) {
             sky[i] = sky[i - 1];
             sky[i].position.x = width;
@@ -131,6 +136,10 @@ void DayCycle::drawSky(SDL_Renderer* renderer, const prkos::Viewport& viewport) 
     const float moonShown = float(smooth(-4, 2, h.moonUp)), sunShown = float(smooth(-4, 2, h.sunUp));
     if (moonShown > 0) {
         const SDL_FPoint p = at(h.moonDeg);
+        if (moonHaze > 0) {
+            drawDisc(renderer, p, size * 12, {.52f, .76f, 1, .32f * float(moonHaze)}, {.52f, .76f, 1, 0},
+                     SDL_BLENDMODE_ADD);
+        }
         drawDisc(renderer, p, size * 3, {.5f, .6f, .8f, .25f * moonShown}, {.5f, .6f, .8f, 0},
                  SDL_BLENDMODE_ADD);
         drawDisc(renderer, p, size * .8f, {.93f, .95f, 1, moonShown}, {.82f, .86f, .93f, moonShown},

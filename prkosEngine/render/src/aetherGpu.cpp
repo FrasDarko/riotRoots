@@ -126,6 +126,30 @@ Vec4 rectOf(const aether::PlaneRect& r) {
     return {float(r.left), float(r.top), float(r.width()), float(r.height())};
 }
 
+// One shared radial survey per burst. Indices are stored as floats in the GPU records.
+// Reserve zero for unrestricted draws and pushes.
+struct BoundaryRows {
+    std::map<const aether::BlastBoundary*, std::size_t> offsets;
+    std::vector<Vec4> rows;
+
+    float add(const std::shared_ptr<const aether::BlastBoundary>& boundary) {
+        if (!boundary)
+            return 0;
+        if (rows.empty())
+            rows.emplace_back();
+        auto [row, added] = offsets.emplace(boundary.get(), rows.size());
+        if (added) {
+            const auto& d = boundary->distances;
+            static_assert(std::tuple_size_v<decltype(boundary->distances)> % 4 == 0);
+            rows.push_back({float(boundary->origin.x), float(boundary->origin.y), float(d.size()), 0});
+            for (std::size_t j = 0; j < d.size(); j += 4) {
+                rows.push_back({d[j], d[j + 1], d[j + 2], d[j + 3]});
+            }
+        }
+        return float(row->second);
+    }
+};
+
 struct MediumPushBlock {
     Vec4 kind, place, speed;
 };
@@ -1182,6 +1206,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                                  sharpMap.area.bottom == outMap.area.bottom;
         std::vector<SpriteRecord> sprites;
         sprites.reserve(items.size());
+        BoundaryRows boundaries;
         struct Draw {
             std::uint32_t first = 0, count = 0;
             SDL_GPUTexture* atlas = nullptr;
@@ -1279,7 +1304,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                         if (atlas && sp.effect->textures[std::size_t(sp.texture)].sharp) {
                             sampler = s.nearest.get();
                         }
-                        rec.flags = {atlas ? 1.f : 0.f, sp.bloomScale, cut, 0};
+                        rec.flags = {atlas ? 1.f : 0.f, sp.bloomScale, cut, boundaries.add(sp.boundary)};
                         sprites.push_back(rec);
                     }
                     const std::uint32_t count = std::uint32_t(sprites.size()) - first;
@@ -1361,9 +1386,19 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
             return offset;
         };
         const std::uint32_t splatsAt = appendBytes(splats.data(), splats.size() * sizeof(SplatRecord));
+        // Append one radial distance table per burst to the same storage buffer.
+        // The shader addresses rows of four floats after the six-row sprite records.
+        if (!boundaries.rows.empty()) {
+            for (auto& sprite : sprites) {
+                if (sprite.flags.w > 0) {
+                    sprite.flags.w += float(sprites.size() * sizeof(SpriteRecord) / sizeof(Vec4));
+                }
+            }
+        }
         const std::uint32_t spritesAt = appendBytes(sprites.data(), sprites.size() * sizeof(SpriteRecord));
+        appendBytes(boundaries.rows.data(), boundaries.rows.size() * sizeof(Vec4));
         const std::uint32_t splatBytes = std::uint32_t(splats.size() * sizeof(SplatRecord));
-        const std::uint32_t spriteBytes = std::uint32_t(sprites.size() * sizeof(SpriteRecord));
+        const std::uint32_t spriteBytes = std::uint32_t(staging.size() - spritesAt);
         if (!s.splats || s.splatBytes < splatBytes) {
             s.splatBytes = std::max<std::uint32_t>(splatBytes * 2, 4096);
             s.splats = s.makeBuffer(s.splatBytes, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
@@ -2298,14 +2333,21 @@ AetherMediumStep AetherGpu::stepMedium(const aether::Medium& from, const AetherM
         }
         staging.resize((staging.size() + 15) & ~std::size_t(15));
         const std::uint32_t splatsAt = std::uint32_t(staging.size());
-        std::vector<Vec4> sources;
-        for (const aether::DensitySplat& d : in.sources) {
-            sources.push_back({float(d.centre.x), float(d.centre.y), float(d.radius), float(d.perSecond)});
+        BoundaryRows boundaries;
+        boundaries.rows.resize(2 * in.sources.size());
+        for (std::size_t k = 0; k < in.sources.size(); ++k) {
+            const auto& d = in.sources[k];
+            boundaries.rows[2 * k] = {float(d.centre.x), float(d.centre.y), float(d.radius),
+                                      float(d.perSecond)};
+            boundaries.rows[2 * k + 1].x = boundaries.add(d.boundary);
         }
-        const std::uint32_t splatBytes = std::uint32_t(sources.size() * sizeof(Vec4));
+        std::array<float, maxMediumPushes> pushBounds{};
+        for (std::size_t k = 0; k < std::min(in.pushes.size(), pushBounds.size()); ++k)
+            pushBounds[k] = boundaries.add(in.pushes[k].boundary);
+        const std::uint32_t splatBytes = std::uint32_t(boundaries.rows.size() * sizeof(Vec4));
         staging.resize(staging.size() + splatBytes);
         if (splatBytes) {
-            std::memcpy(staging.data() + splatsAt, sources.data(), splatBytes);
+            std::memcpy(staging.data() + splatsAt, boundaries.rows.data(), splatBytes);
         }
         if (!m.splats || m.splatBytes < splatBytes) {
             m.splatBytes = std::max<std::uint32_t>(splatBytes * 2, 4096);
@@ -2343,9 +2385,9 @@ AetherMediumStep AetherGpu::stepMedium(const aether::Medium& from, const AetherM
             const aether::MediumPush& p = in.pushes[std::size_t(k)];
             u.pushes[k].kind = {float(int(p.kind)), float(p.amount), float(p.radius), float(p.directionRad)};
             u.pushes[k].place = {float(p.centre.x), float(p.centre.y), float(p.ringRadius), float(p.width)};
-            u.pushes[k].speed = {float(p.speed), 0, 0, 0};
+            u.pushes[k].speed = {float(p.speed), pushBounds[std::size_t(k)], 0, 0};
         }
-        u.counts = {int(sources.size()), hasWalls ? 1 : 0, 0, 0};
+        u.counts = {int(in.sources.size()), hasWalls ? 1 : 0, 0, 0};
         u.velocityGrid = {float(vmap.area.left), float(vmap.area.top), float(velocityCell), 0};
         u.shift = {0, 0, 0, 0}; // the CPU medium has been placed for this frame already
         u.wallArea = hasWalls ? rectOf(paddedArea(*in.walls)) : Vec4{0, 0, 1, 1};

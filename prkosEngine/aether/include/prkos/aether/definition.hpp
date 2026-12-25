@@ -128,9 +128,14 @@ struct RenderDef {
     bool onlyThroughMedium = false; ///< Draw nothing directly: the particle is seen as the medium it fills.
     float bloomScale = 1;           ///< Share of the drawn colour that may bloom; light into the plane stays.
     float importance = 1;           ///< 0 to 1: what quality steps keep longest.
-    int trailPoints = 16;           ///< Trail: most points kept.
-    double trailSeconds = .25;      ///< Trail: longest age of a point.
-    double widthM = .05;            ///< Trail and beam: width, metres.
+    float trailStrength = 0;   ///< Sprite only: relative brightness of a trail following the same particle.
+    int trailPoints = 16;      ///< Trail: most points kept.
+    double trailSeconds = .25; ///< Trail: longest age of a point.
+    double widthM = .05;       ///< Trail and beam: width, metres.
+
+    bool hasTrail() const {
+        return kind == RenderKind::Trail || (kind == RenderKind::Sprite && trailStrength > 0);
+    }
 };
 
 /// @brief The region new particles are born in, in the emitter's local frame.
@@ -298,7 +303,8 @@ struct EffectDefinition {
     std::string schema{effectSchema};
     std::string id; ///< Stable: instances, tools and other effects name it by this.
     std::string name;
-    std::string origin; ///< Optional note of where it came from ("ai:vscode", "michelson-morley").
+    std::string origin;        ///< Optional note of where it came from ("ai:vscode", "michelson-morley").
+    double obstacleRadius = 0; ///< Limit expanding sprites and pushes to open rays out to this many metres.
     std::vector<std::string> references; ///< Ids of other effects its events start.
     std::vector<Parameter> parameters;
     std::vector<TextureDef> textures;

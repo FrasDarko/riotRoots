@@ -28,6 +28,8 @@ layout(location = 3) flat out vec4 colour;
 layout(location = 4) flat out vec4 flags; // kind, bloom scale, cut, weight of b
 layout(location = 5) out vec2 targetUv;
 layout(location = 6) flat out int index;
+layout(location = 7) flat out int boundary;
+layout(location = 8) out vec2 planePoint;
 
 void main() {
     index = base.x + gl_InstanceIndex;
@@ -52,6 +54,8 @@ void main() {
         uvB = mix(s.cellB.xy, s.cellB.zw, corner);
     }
     local = corner;
+    planePoint = p;
+    boundary = int(s.flags.w);
     colour = s.colour;
     flags = vec4(s.flags.xyz, s.turn.w);
     targetUv = (p - area.xy) / area.zw;

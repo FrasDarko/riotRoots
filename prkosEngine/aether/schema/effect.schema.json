@@ -10,6 +10,7 @@
     "schema": {"const": "prkos.aether.effect/1"},
     "id": {"$ref": "#/$defs/id"},
     "name": {"type": "string"},
+    "obstacleRadius": {"type": "number", "minimum": 0, "maximum": 64},
     "origin": {"type": "string", "description": "Where the effect came from: a person, a tool, a prompt."},
     "parameters": {"type": "array", "items": {"$ref": "#/$defs/parameter"}},
     "textures": {"type": "array", "items": {"$ref": "#/$defs/texture"}},
@@ -237,6 +238,7 @@
         "onlyThroughMedium": {"type": "boolean"},
         "bloomScale": {"type": "number", "minimum": 0, "maximum": 1},
         "importance": {"type": "number", "minimum": 0, "maximum": 1},
+        "trailStrength": {"type": "number", "minimum": 0, "maximum": 1},
         "trailPoints": {"type": "integer", "minimum": 2, "maximum": 64},
         "trailSeconds": {"type": "number", "minimum": 0.001, "maximum": 60},
         "width": {"type": "number", "minimum": 0.0001, "maximum": 100}

@@ -304,6 +304,8 @@ int main() {
     withAir.atmosphere.density = .18;
     withAir.atmosphere.wind = {-1, .1};
     withAir.atmosphere.lamps.push_back({.id = withAir.allocateId("lamp"), .position = {2, -1}});
+    withAir.atmosphere.lamps.push_back(
+        {.id = withAir.allocateId("strip"), .position = {2, -2}, .stripLengthM = 1.8});
     expect(prkos::LevelDocument::parse(withAir.serialize()).atmosphere == withAir.atmosphere,
            "placed lights and atmosphere survive a save");
     expect(later.serialize().find("atmosphereV1") == std::string::npos,

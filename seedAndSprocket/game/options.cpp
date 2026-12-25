@@ -50,8 +50,7 @@ std::string usage() {
            "  --occlusion off|observe|on|adaptive [--occ-grid 96|128|160] [--occ-4m]  F10 disables at once\n"
            "  --probe CSV [--probe-images DIR] [--sweep]  bounded frame diagnostics\n"
            "  --grass-lab    Nursery / Grass Lab. --grass-100m loads its flat control. F1 shows controls.\n"
-           "  --lantern-hall Test 64 lamps and R-HRC at night. F4 actors, F5 solo, F6 fog shadows, F7 "
-           "lamps.\n"
+           "  --lantern-hall 480 m of moonlit mazes. F4 actor shadows, F6 fog shadows.\n"
            "  --meadow-lab   Play the 30 m Nursery meadow with four connected planting zones.\n"
            "  --grass-mode   off, base, one, two, wind, close, wire, mask, seams, joined, cut or fragments\n"
            "  --grass-test   normal, dense, stress, seam, edit or walk\n"
@@ -98,7 +97,9 @@ std::string usage() {
            "  --fog-edges MODE   low, sdf, native or adaptive (default adaptive)\n"
            "  --aether-shadows METHOD   auto, rhrc or local (default auto)\n"
            "  --explode X Y  trigger an explosion at level metres X Y on startup (repeatable).\n"
-           "                 Right-click in --demo or --lantern-hall for more explosions.\n"
+           "  --nuke X Y     trigger a mushroom cloud at X Y (repeatable).\n"
+           "                 In --demo or --lantern-hall right-click for plasma, Shift+right-click for a "
+           "mushroom cloud.\n"
            "  --no-aether   disable game atmosphere and gameplay effects\n"
            "  --no-lamps    no lanterns along the ground and none in the batter's hand\n"
            "  --hidden      do not show the window\n"
@@ -338,9 +339,10 @@ Options parseOptions(int argc, char** argv) {
             }
             options.focus = prkos::WorldPoint{values[0], values[1]};
             options.focusWidthM = values[2];
-        } else if (argument == "--explode") {
-            const double x = numberAfter("--explode", argc, argv, i);
-            options.explosions.push_back({x, numberAfter("--explode", argc, argv, i)});
+        } else if (argument == "--explode" || argument == "--nuke") {
+            const char* option = argv[i];
+            const double x = numberAfter(option, argc, argv, i);
+            options.explosions.push_back({{x, numberAfter(option, argc, argv, i)}, argument == "--nuke"});
         } else if (argument == "--spawn") {
             const double x = numberAfter("--spawn", argc, argv, i);
             options.spawn = prkos::WorldPoint{x, numberAfter("--spawn", argc, argv, i)};
@@ -472,8 +474,8 @@ Options parseOptions(int argc, char** argv) {
         options.grassLab = true;
         options.fullGrass = options.level.filename() == "nursery_grass_lab_100m.json";
     }
-    if (options.lanternHall) {
-        if (options.grassLab || options.meadowLab || !options.level.empty()) {
+    if (options.lanternHall || options.level.filename() == "lantern-hall.json") {
+        if (options.grassLab || options.meadowLab || (options.lanternHall && !options.level.empty())) {
             throw std::invalid_argument("--lantern-hall already selects a level");
         }
         if (!explicitDay)
@@ -542,7 +544,7 @@ Options parseOptions(int argc, char** argv) {
         }
     }
     if (!options.aether && !options.explosions.empty()) {
-        throw std::invalid_argument("--explode needs Aether, remove --no-aether");
+        throw std::invalid_argument("--explode and --nuke need Aether, remove --no-aether");
     }
     return options;
 }

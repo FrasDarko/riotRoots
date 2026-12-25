@@ -20,14 +20,14 @@ layout(set = 2, binding = 4) uniform sampler2D ceramicWear;    // Growth of chip
 layout(set = 2, binding = 5) uniform sampler2D ceramicSkin;    // The slopes of its skin, as drawn (buildingSkin.frag).
 layout(set = 3, binding = 0, std140) uniform Light {
     vec4 lattice;     // The shadow lattice: its corner in level metres, texels per metre, 1 when it is cast.
-    vec4 latticeSize; // Its texels in use; 1 when the lamps' shadows are cast.
+    vec4 latticeSize; // Texels in use, lamp shadows, rear wall depth in metres.
     // The ambient light; what a lamp as strong as the sun adds to a surface facing it; how much of a light its
     // shadow takes, as on the rock; the sun's light on a surface facing it. Of full light.
     vec4 light;
     vec4 lampFrame; // The lamps (lamp.glsl), in level metres.
     vec4 lamps[8];
     // The sky's light: of the ambient light and of the sun's, the colour at a luma of one and the strength;
-    // towards it.
+    // towards it and the density of the air lit through the rear wall.
     vec4 skyLight, sunLight, skyTowards;
 };
 #include "buildingMaterial.glsl"
@@ -38,6 +38,46 @@ vec3 displayColor(vec3 linearColor) {
     return mix(12.92 * linearColor, 1.055 * pow(max(linearColor, vec3(0)), vec3(1. / 2.4)) - .055,
                greaterThan(linearColor, vec3(.0031308)));
 }
+// Looking through the rear wall, only empty samples of the shadow lattice show sky.
+// Each step towards the source crosses a different part of the window. An intervening
+// sill, partition or storey cuts the beam before it can enter the neighbouring room.
+vec3 throughWindows(vec3 own, vec3 normal) {
+    float back = latticeSize.w;
+    float surface = clamp(materialAt.z, 0., back);
+    vec2 dir = skyTowards.xy / max(.05, -skyTowards.z);
+    dir.y -= lampFrame.x; // the rear of the oblique projection is drawn higher
+    vec2 start = (positionM - lattice.xy) * lattice.z;
+    vec2 offset = dir * (back * lattice.z);
+    float scatter = 0.;
+    float depthAtFront = z - materialAt.z / lampFrame.y;
+    float toWall = 1. - surface / back;
+    // The projected sill should stay smooth even when a footprint spans many pixels.
+    // Sample the surface separately so its shadow is independent of the fog step size.
+    vec2 hit = start + offset * toWall;
+    float direct = 0.;
+    if (all(greaterThanEqual(hit, vec2(1))) && all(lessThan(hit, latticeSize.xy - 1.))) {
+        vec4 sky = step(vec4(1e29), textureGather(latticeDepth, hit / vec2(textureSize(latticeDepth, 0)), 0));
+        vec2 f = fract(hit - .5);
+        direct = mix(mix(sky.w, sky.z, f.x), mix(sky.x, sky.y, f.x), f.y);
+    }
+    int steps = int(clamp(ceil(length(offset) * .28), 5., 32.));
+    float ds = 1. / float(steps);
+    for (int i = 0; i < steps; ++i) {
+        float t = (float(i) + .5) * ds;
+        vec2 p = start + offset * t;
+        if (any(lessThan(p, vec2(0))) || any(greaterThanEqual(p, latticeSize.xy))) break;
+        float depth = texelFetch(latticeDepth, ivec2(p), 0).r;
+        if (depth < depthAtFront + .12 / lampFrame.y) {
+            if (t <= toWall) direct = 0.;
+            break;
+        }
+        scatter += step(1e29, depth) * clamp((t - toWall) * float(steps) + .5, 0., 1.);
+    }
+    float shaft = scatter * (1. - exp(-skyTowards.w * back)) * ds;
+    float incidence = max(dot(normal, skyTowards.xyz), 0.);
+    return sunLight.rgb * sunLight.w * (shaft * .64 + own * direct * incidence * 1.65);
+}
+
 void main() {
     vec3 n = normalize(facing.xyz);
     vec3 own = displayColor(ceramicAt(materialAt, n, facing.w, settledThere, positionM));
@@ -48,6 +88,9 @@ void main() {
     float direct = light.w * max(dot(n, skyTowards.xyz), 0.) * (1. - light.z * sunCast);
     vec3 lit = light.x * skyLight.w * skyLight.rgb + direct * sunLight.w * sunLight.rgb;
     vec3 colour = own * facing.w * lit;
+    if (latticeSize.w > 0. && materialAt.z > .02) {
+        colour += throughWindows(own, n);
+    }
     if (lampFrame.z > 0.) {
         vec3 ignored;
         vec3 lamped = tiledLight(n, z, 0., ignored);

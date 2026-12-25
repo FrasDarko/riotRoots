@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 // One fixed step of the medium (Medium::step in medium.cpp is the CPU form), in two dispatches:
 //   mode 0, per velocity cell: pushes fade and this step's are added; the flow is wind + swirl + push,
 //           zero inside walls and without the part that moves into a wall.
@@ -11,19 +12,17 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 0) uniform sampler2D previous; // mode 0: push (RG); mode 1: density (R).
 layout(set = 0, binding = 1) uniform sampler2D flowNow;  // mode 1: the flow of this step (RG).
 layout(set = 0, binding = 2) uniform sampler2D wallMask; // R: the caller's collision mask (borrowed).
-struct Splat {
-    vec4 place; // centre x, y; radius; density per second
-};
 layout(set = 0, binding = 3, std430) readonly buffer Splats {
-    Splat splats[];
+    vec4 rows[]; // two per source (xy, radius, density rate and boundary index), then boundaries
 };
+#include "boundary.glsl"
 layout(set = 1, binding = 0, rg16f) uniform writeonly image2D pushNext;    // mode 0
 layout(set = 1, binding = 1, rg16f) uniform writeonly image2D flow;        // mode 0
 layout(set = 1, binding = 2, r16f) uniform writeonly image2D densityNext; // mode 1
 struct Push {
     vec4 kind;  // kind (MediumKind), amount, radius, direction
     vec4 place; // centre x, y; ring radius; ring width
-    vec4 speed; // ring speed
+    vec4 speed; // ring speed, boundary index
 };
 layout(set = 2, binding = 0, std140) uniform Step {
     ivec4 mode;        // mode, grid width, grid height, pushes
@@ -84,6 +83,7 @@ void velocityStep(ivec2 texel) {
         const Push m = pushes[k];
         const vec2 off = c - m.place.xy;
         const float r = length(off);
+        if (r > m.kind.z + m.place.w || beyondBoundary(int(m.speed.y), c)) continue;
         const vec2 out_ = r > 1e-6 ? off / r : vec2(0);
         const int kind = int(m.kind.x);
         if (kind == kindImpulse) {
@@ -152,6 +152,7 @@ void densityStep(ivec2 texel) {
     for (int k = 0; k < mode.w; k++) {
         const Push m = pushes[k];
         const float g = falloff(length(p - m.place.xy) / m.kind.z);
+        if (g == 0.0 || beyondBoundary(int(m.speed.y), p)) continue;
         const int kind = int(m.kind.x);
         if (kind == kindPuff) {
             d += m.kind.y * g;
@@ -162,8 +163,9 @@ void densityStep(ivec2 texel) {
         }
     }
     for (int k = 0; k < counts.x; k++) {
-        const Splat s = splats[k];
-        d += s.place.w * dt * falloff(length(p - s.place.xy) / max(s.place.z, 0.5 * cell));
+        vec4 s = rows[2 * k];
+        float g = falloff(length(p - s.xy) / max(s.z, 0.5 * cell));
+        if (g > 0.0 && !beyondBoundary(int(rows[2 * k + 1].x), p)) d += s.w * dt * g;
     }
     imageStore(densityNext, texel, vec4(clamp(d, 0.0, limits.x)));
 }

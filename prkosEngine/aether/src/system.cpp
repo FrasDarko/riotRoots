@@ -274,6 +274,48 @@ WorldPoint EffectSystem::toWorld(const Instance& in, WorldPoint local) const {
     return {in.transform.position.x + r.x, in.transform.position.y + r.y};
 }
 
+void EffectSystem::updateBoundary(Instance& in, const FrameInputs& inputs) const {
+    const auto& solids = inputs.particleSolids;
+    const auto& obstacles = inputs.obstacles;
+    const auto origin = in.transform.position;
+    const double radius = in.transform.scale * in.effect->obstacleRadius;
+    if (!(radius > 0) || (!solids.contains && obstacles.collision.empty() && obstacles.shapes.empty())) {
+        in.boundary.reset();
+        return;
+    }
+    // The game can reuse this survey across camera movement. Standalone previews
+    // with an editable mask or extra shapes must respond to edits even when paused.
+    const auto revision = solids.contains && obstacles.shapes.empty() ? solids.revision : 0;
+    if (revision && in.boundary && in.boundary->origin == origin && in.boundary->radius == radius &&
+        in.boundary->revision == revision) {
+        return;
+    }
+    auto b = std::make_shared<BlastBoundary>();
+    b->origin = origin;
+    b->radius = radius;
+    b->revision = revision;
+    const double cell = solids.contains               ? solids.cellM
+                        : obstacles.collision.empty() ? .02
+                                                      : obstacles.collision.map.cellWidth();
+    const double step = std::clamp(.5 * cell, .002, .05);
+    const bool blocked = solid(origin, inputs);
+    for (std::size_t i = 0; i < b->distances.size(); ++i) {
+        const double a = twoPi * double(i) / double(b->distances.size());
+        const double x = std::cos(a), y = std::sin(a);
+        double d = 0;
+        if (!blocked) {
+            while (d < radius) {
+                const double next = std::min(d + step, radius);
+                if (solid({origin.x + x * next, origin.y + y * next}, inputs))
+                    break;
+                d = next;
+            }
+        }
+        b->distances[i] = float(d);
+    }
+    in.boundary = std::move(b);
+}
+
 bool EffectSystem::solid(WorldPoint p, const FrameInputs& inputs) const {
     const auto& solids = inputs.particleSolids;
     if (solids.contains ? solids.contains(p) : inputs.obstacles.collision.sample(p) >= .5f) {
@@ -487,7 +529,7 @@ void EffectSystem::emit(Handle h, Instance& in, int emitter, int count, const Wo
         p.age = 0;
         p.bornStep = steps;
         p.lead = count > 1 ? spreadSeconds * (1 - (k + .5) / count) : 0;
-        if (e.render.kind == RenderKind::Trail) {
+        if (e.render.hasTrail()) {
             if (freeTrails.empty()) {
                 freeTrails.push_back(int(trailPoints.size() / maxTrailPoints));
                 trailPoints.resize(trailPoints.size() + maxTrailPoints);
@@ -752,7 +794,8 @@ void EffectSystem::step(double dt, const FrameInputs& inputs) {
                             .amount = m.amount.value(params),
                             .width = m.width,
                             .speed = m.speed,
-                            .directionRad = m.directionRad + in.transform.rotationRad};
+                            .directionRad = m.directionRad + in.transform.rotationRad,
+                            .boundary = in.boundary};
             switch (m.kind) {
             case MediumKind::Puff:
             case MediumKind::Hollow:
@@ -920,7 +963,7 @@ void EffectSystem::step(double dt, const FrameInputs& inputs) {
         if (!d.densityOverLife.empty() && e.space != Space::Screen) {
             const float rate = d.densityOverLife.at(float(p.age / p.lifetime), 0);
             if (rate > 0) {
-                splatsForNextStep.push_back({world, p.size / 2, rate});
+                splatsForNextStep.push_back({world, p.size / 2, rate, in.boundary});
             }
         }
         i++;
@@ -959,6 +1002,11 @@ const FrameProducts& EffectSystem::beginFrame(const FrameContext& frame, const F
     }
     commands.clear();
 
+    for (const Handle h : instances.handles()) {
+        if (auto* in = instances.get(h)) {
+            updateBoundary(*in, inputs);
+        }
+    }
     products.visible = visibleRect(frame.current);
     simulatedArea = products.visible.expanded(frame.marginM);
     products.simulated = simulatedArea;
@@ -1025,6 +1073,8 @@ void EffectSystem::finishFrame(const FrameContext& frame, const FrameInputs& inp
             s.id = (std::uint64_t{1} << 63) | (std::uint64_t(in->serial) << 16) | li;
             s.shape = l.shape;
             s.position = toWorld(*in, local);
+            if (in->boundary && !in->boundary->contains(s.position))
+                continue;
             s.to = toWorld(*in, {local.x + l.to.x - l.offset.x, local.y + l.to.y - l.offset.y});
             s.radius = l.radius * in->transform.scale;
             s.halfSize = {l.halfSize.x * in->transform.scale, l.halfSize.y * in->transform.scale};
@@ -1083,28 +1133,71 @@ void EffectSystem::finishFrame(const FrameContext& frame, const FrameInputs& inp
                                         .bloomScale = r.bloomScale,
                                         .importance = r.importance,
                                         .sortKey = key});
+            auto& sprite = products.sprites.back();
+            // A bouncing fragment can reach around a corner. Its head and trail
+            // both follow the swept collision path, even beyond the initial blast.
+            const bool projectile = p.trail >= 0 && d.collision == Collision::Bounce;
+            if (in->boundary && !projectile && e.space != Space::Screen && r.layer != Layer::Front) {
+                sprite.boundary = in->boundary;
+                // A bottom-anchored rising plume flattens under a ceiling and expands
+                // sideways into the remaining open sectors.
+                if (r.anchor.y > .9 && p.rotation == 0) {
+                    const auto& rays = in->boundary->distances;
+                    const double roof = rays[3 * rays.size() / 4];
+                    const double height = std::min(sprite.size.y, roof / .8);
+                    sprite.size.x += .55 * (sprite.size.y - height);
+                    sprite.size.y = height;
+                }
+            }
         }
-        if (r.kind == RenderKind::Trail && p.trail >= 0 && p.trailCount > 1) {
+        if (p.trail >= 0 && p.trailCount > 1 && !r.onlyThroughMedium) {
             Ribbon ribbon;
 #ifdef PRKOS_EFFECT_INSPECTION
             ribbon.serial = in->serial;
 #endif
             const int capacity = std::min(r.trailPoints, maxTrailPoints);
             const std::size_t base = std::size_t(p.trail) * maxTrailPoints;
+            const bool attached = r.kind == RenderKind::Sprite;
+            ribbon.widthM = float(r.widthM * in->transform.scale);
+            const double tolerance = .18 * ribbon.widthM;
+            int lastKept = p.trailCount;
+            ribbon.points.reserve(std::size_t(p.trailCount));
+            ribbon.fade.reserve(std::size_t(p.trailCount));
             for (int k = p.trailCount - 1; k >= 0; k--) {
                 const int slot = ((p.trailHead - k) % capacity + capacity) % capacity;
                 const double age = systemTime - trailTimes[base + std::size_t(slot)];
                 if (age > r.trailSeconds) {
                     continue; // too old: the trail is only so long in time
                 }
-                ribbon.points.push_back(trailPoints[base + std::size_t(slot)]);
-                ribbon.fade.push_back(float(1 - age / r.trailSeconds));
+                const WorldPoint point = trailPoints[base + std::size_t(slot)];
+                // Keep both ends and every bend. On fast fixed steps combine up to
+                // three nearly straight spans, limiting interpolation error in metres.
+                if (attached && k > 0 && !ribbon.points.empty() && lastKept - k < 3 &&
+                    (lastKept - k + 1) * config.stepSeconds <= r.trailSeconds / 4) {
+                    const auto a = ribbon.points.back();
+                    const auto b = trailPoints[base + std::size_t((slot + 1) % capacity)];
+                    const double fraction = double(lastKept - k) / (lastKept - k + 1);
+                    const double dx = point.x - (a.x + fraction * (b.x - a.x));
+                    const double dy = point.y - (a.y + fraction * (b.y - a.y));
+                    if (dx * dx + dy * dy <= tolerance * tolerance)
+                        continue;
+                }
+                lastKept = k;
+                const float f = float(1 - age / r.trailSeconds);
+                const float fade = attached ? r.trailStrength * f * f : f;
+                // A fragment resting against a surface can repeat the contact point.
+                // Keep one end cap there so coincident segments cannot pile up light.
+                if (!ribbon.points.empty() && point == ribbon.points.back()) {
+                    ribbon.fade.back() = fade;
+                    continue;
+                }
+                ribbon.points.push_back(point);
+                ribbon.fade.push_back(fade);
             }
             if (ribbon.points.size() > 1) {
-                ribbon.widthM = float(r.widthM * in->transform.scale);
                 ribbon.colour = premultiplied;
                 ribbon.effect = &effect;
-                ribbon.texture = r.texture;
+                ribbon.texture = attached ? -1 : r.texture;
                 ribbon.blend = r.blend;
                 ribbon.group = r.group;
                 ribbon.layer = r.layer;

@@ -33,6 +33,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -63,6 +64,7 @@ struct MediumPush {
     double speed = 20;       ///< Shockwave: front speed (sets how long a place feels it).
     double directionRad = 0; ///< Wind.
     bool once = true;        ///< Puff, Hollow, Impulse happen once; the others act per second.
+    std::shared_ptr<const BlastBoundary> boundary{};
 };
 
 /// @brief Smoke a particle puts into the medium, applied in the step after it was drawn (a fixed rule: the
@@ -71,6 +73,7 @@ struct DensitySplat {
     WorldPoint centre{};
     double radius = .1;
     double perSecond = 0; ///< Density added per second over the disc.
+    std::shared_ptr<const BlastBoundary> boundary{};
 };
 
 /// @brief The velocity and dynamic density of the plane.
