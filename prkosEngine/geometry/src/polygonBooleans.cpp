@@ -1,5 +1,6 @@
 #include "prkos/geometry/polygonBooleans.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -332,7 +333,28 @@ std::vector<LabelledRing> combine(std::span<const LabelledRing> a, std::span<con
         }
     }
     const Winding winding(cut, points);
+    // Nothing of an input lies outside the box round it, and an intersection lies in both boxes, a
+    // difference in the first: a small box cut out of a large region asks about few points.
+    constexpr double infinity = std::numeric_limits<double>::infinity();
+    std::array<Bounds, 2> boxes;
+    boxes.fill({infinity, -infinity, infinity, -infinity});
+    for (const auto& edge : cut) {
+        auto& box = boxes[edge.second];
+        for (const auto i : {edge.from, edge.to}) {
+            const auto p = points.at[i];
+            box = {std::min(box.left, p.x), std::max(box.right, p.x), std::min(box.top, p.y),
+                   std::max(box.bottom, p.y)};
+        }
+    }
+    const auto outside = [](const Bounds& box, WorldPoint p) {
+        return p.x < box.left - touchM || p.x > box.right + touchM || p.y < box.top - touchM ||
+               p.y > box.bottom + touchM;
+    };
     const auto inside = [&](WorldPoint p) {
+        if ((op != BooleanOp::Union && outside(boxes[0], p)) ||
+            (op == BooleanOp::Intersection && outside(boxes[1], p))) {
+            return false;
+        }
         const auto [first, second] = winding.at(p);
         const bool inA = first != 0, inB = second != 0;
         return op == BooleanOp::Union ? inA || inB : op == BooleanOp::Difference ? inA && !inB : inA && inB;
