@@ -1,0 +1,11 @@
+{
+  "characterHeight": 1.8, "characterWidth": 0.7, "walkSpeed": 1.5, "runSpeed": 9.5,
+  "accelerationDistance": 0.85, "brakingDistance": 0.4, "jumpHeight": 3.6, "minimumJumpHeight": 1.1,
+  "jumpDistance": 6.4, "jumpDuration": 0.67, "standingJumpDistance": 5.6, "doubleJumpHeight": 5.2,
+  "doubleJumpDistance": 12.0, "wallJumpHeight": 3.6, "wallJumpDistance": 5.4, "grabReachX": 0.3,
+  "grabReachY": 0.4,
+  "jumpReachByHeight": [
+    {"dy": -1.8, "dx": 6.9}, {"dy": 0.0, "dx": 6.4}, {"dy": 0.9, "dx": 6.1},
+    {"dy": 1.8, "dx": 5.7}, {"dy": 2.7, "dx": 5.1}, {"dy": 3.24, "dx": 4.5}
+  ]
+}

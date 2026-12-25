@@ -5,8 +5,10 @@ One page: what works, what is in progress, what is missing. Update it when that 
 ## Works
 
 - Seed & Sprocket runs Aether in both builds. Hits make sparks and bursts use the furnace effect.
-  Lantern Hall spans 480 m with 308 rooms across ten mazes and 50 m of relief. Moonlight shines
-  through the rear windows. There are no fixed lamps and the batter carries no lantern.
+  Lantern Hall is generated (`prkosEngine/procgen/warren`): 270 rooms in six houses over a canyon and
+  five buried under them, over 540 m, joined by doors, hatches, shared corners, ramps, bridges and
+  tunnels. Moonlight shines through the rear windows on rooms and characters alike, a little of it from
+  the front; light strips do the rest and the batter carries no lantern.
   Right-click in the hall or scripted demo for plasma, or Shift + right-click
   for a mushroom cloud. Use `--explode X Y` or `--nuke X Y` for repeatable placement. The cloud and pressure front
   follow the characters’ collision bitmap. Plasma shards leave trails through bounces and shed sparks

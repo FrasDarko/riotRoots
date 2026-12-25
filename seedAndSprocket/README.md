@@ -87,31 +87,34 @@ Run from the repository root.
 build/release/bin/seed-and-sprocket --lantern-hall
 ```
 
-Both characters start in the central hall (26 × 22.4 m). Moonlight comes through the windows
-from behind the buildings. The level starts at day phase 0.64 and has no fixed lamps or hand
-lamp. Bursts still light the room and the fog.
+Both characters start in the hall of the fourth house. The moon stands behind the buildings at day phase
+0.72: it shines through the rear windows on floors, platforms and characters, and a smaller share of it
+falls from the front. Light strips hang under ceilings and platforms and on the walls of the halls.
 
-The halls have wide panoramas or groups of tall openings. The central hall has a clear span
-between two vertical mosaics and a clerestory. Narrow windows light selected shafts and paired
-windows mark the entrances. Of the 308 rooms, 156 have no window, mostly on the inside of
-each maze.
+The level is grown by [warren](../prkosEngine/procgen/warren/README.md) from one seed and the batter's
+measured movement: 270 rooms from 4 m cells to halls over 25 m wide. Six houses stand over the canyon,
+joined by four bridges and a tunnel through a hill. Under five of them lies another, at the end of a tunnel through
+a floor of the one above, and tunnels join the buried ones to each other. Rooms meet through doors at
+different heights, hatches, shared corners and slanting ramps.
 
-The 480 m route runs from x = -216 to x = 264 over a ridge with 50 m of relief. Nine bridges
-link ten mazes with 308 rooms in all. Each building has 21 to 71 rooms. Rooms share walls and
-floors, and larger halls span several rows and columns. The layout is fixed for repeatable runs.
-A randomised depth-first traversal of neighbouring rooms selected doors and shafts. The path
-between the two street entrances visits the main hall and passes through 14 to 43 rooms.
+To go up, stand under a hatch, hold jump and steer onto the lip. The 2.65 m hatches are wider than the
+2.13 m Crawler. `game.lantern-hall` checks that the level is the one its seed gives and has the batter's
+controller make all its 370 jumps and walk its 61 bridges, tunnels and ramps both ways.
 
-To go up, stand under a shaft, hold jump and steer onto the lip. The 2.65 m shafts are wider
-than the 2.13 m Crawler. `game.arena.lantern-hall` checks the connections and tests jumps
-through all 191 shafts with the batter's controller.
+To play another one, choose a seed and write it over the level (then set `levelSeed` in
+`tests/lanternHallTests.cpp`, or pass both to the test):
+
+```sh
+build/release/bin/warren_tests write build/release/movement-profile.json assets/levels/demos/lantern-hall.json 25
+build/release/bin/lantern_hall_tests build/release/movement-profile.json assets assets/levels/demos/lantern-hall.json 25
+```
 
 Use **F** to frame the level, **V** to return to the character, the wheel to zoom and **Tab** to
 switch character. **F3** toggles timings and the current lamp count. **F4** toggles character
 shadows in fog and **F6** toggles fog occluders. Both leave surface shadows in place.
 Press **B** for a pitch, then swing with **J**. Add `--demo` for the scripted pitch and run.
-Use `--focus 24 -10 40 --size 1440 900` for the central hall or
-`--focus 24 -36 164 --size 1920 410` for the whole level.
+Use `--focus 21 -6 30` for the first hall, `--focus 36 -16 72` for its house, `--focus 40 22 84` for
+what lies under it or `--focus 0 0 545 --size 1920 410` for the whole level.
 With an ATLAS build, `--atlas stress` adds bursts.
 
 Right-click to scatter about 175 glowing fragments in two sizes. Each draws its own fading
@@ -133,7 +136,6 @@ To see only the explosions' light sources in the hall, run
 ```sh
 build/release/bin/seed-and-sprocket --lantern-hall --no-lamps --focus 24 -1.6 10 --explode 21.8 -.9 --explode 26.2 -.9
 build/release/bin/seed-and-sprocket --lantern-hall --no-lamps --focus 24 -3.1 16 --nuke 24 -.25
-build/release/bin/seed-and-sprocket --lantern-hall --no-lamps --focus 24 -17 18 --nuke 24 -13.6
 ```
 
 For repeatable comparisons use `--without quality`. Compare `--shadow-detail half` with
