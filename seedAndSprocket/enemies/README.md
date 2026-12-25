@@ -32,7 +32,9 @@ A glowing ball 25 cm across. It floats slowly within a metre of its home and tur
 picture and in the same room (`Quarry`, `Room`) it comes at 0.8 m/s to the character in play, slides along what is in its way and stops about
 a metre beside her; out of the picture it stays where it has come to. Every swing within 2 m hits it when it is
 before the batter (`Strikeable::reach`): the bat goes to it. It
-flies off at 45 m/s where the keys aim, and `play::Session::launchesOf()` tells beforehand which way that is (the
+flies off at 45 m/s where the up and down keys aim. When neither is held it goes for the nearest other orb
+within 10 m that it can reach before her on a free way, so that the two collide (`Strikeable::flight`); without
+one it goes straight ahead. `play::Session::launchesOf()` tells beforehand which way that is (the
 game draws it as an arrow). From each wall, floor or ceiling it comes back four
 times in five, at most four times in one flight; then it explodes there. It returns to its home after 8 s. It does no harm yet.
 

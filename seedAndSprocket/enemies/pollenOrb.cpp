@@ -31,6 +31,12 @@ double PollenOrb::reach() const {
     return tuning_.reachM * unitsPerMetre;
 }
 
+std::optional<play::ThingFlight> PollenOrb::flight() const {
+    return play::ThingFlight{.speed = tuning_.launchSpeed * unitsPerMetre,
+                             .gravity = gravity(),
+                             .seeks = tuning_.seekM * unitsPerMetre};
+}
+
 double PollenOrb::gravity() const {
     return tuning_.gravity * unitsPerMetre;
 }

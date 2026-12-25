@@ -126,6 +126,10 @@ public:
     virtual double reach() const {
         return 0;
     }
+    /// @return How it flies off a bat, when it is to go for another enemy (`play::Strikeable::flight`).
+    virtual std::optional<play::ThingFlight> flight() const {
+        return {};
+    }
     /// @return Its pull downwards in flight, units/s².
     virtual double gravity() const {
         return 0;

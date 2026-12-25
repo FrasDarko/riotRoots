@@ -13,6 +13,10 @@
 //            angles are those of two equal masses; none is flown through, a row of them goes on, and two in
 //            flight turn each other aside; it is told once for both, and neither explodes or loses a bounce
 //            by it
+//   aim    without the up or down key a struck orb goes for the nearest other one it can reach before her,
+//   and
+//          hits it; not through a wall, not behind her, not one the same swing hits, not when she aims
+//          herself
 //   homes  places along the ground: free, apart, within reach of a bat, away from the start
 // Usage: enemies_tests <rule>
 #include "enemies/pollenOrb.hpp"
@@ -406,6 +410,94 @@ void collide() {
     }
 }
 
+void aim() {
+    using Kind = enemies::EnemyEvent::Kind;
+    const Vec2 shoulders{400, 559 - 1.3 * 25}, struck = shoulders + Vec2{1.1 * 25, 0};
+    struct Case {
+        const char* what;
+        std::vector<Vec2> others;
+        int aimedAt = 0; ///< Which orb it must go for: 2 the first of the others; 0: none.
+        bool up = false, wall = false;
+    };
+    const std::vector<Case> cases{
+        {"level with it", {struck + Vec2{180, 0}}, 2},
+        {"high before her", {struck + Vec2{60, -200}}, 2},
+        {"low before her", {struck + Vec2{150, 24}}, 2},
+        {"the nearest of three",
+         {struck + Vec2{220, -60}, struck + Vec2{120, -90}, struck + Vec2{60, 240}},
+         3},
+        {"too far away", {struck + Vec2{40, -255}}, 0},
+        {"behind her", {struck + Vec2{-200, -60}}, 0},
+        {"in reach of the same swing", {struck + Vec2{14, -8}}, 0},
+        {"while she aims up", {struck + Vec2{180, 0}}, 0, true},
+        {"behind a wall", {struck + Vec2{180, 0}}, 0, false, true},
+        {"behind a wall, and one that is free",
+         {struck + Vec2{150, 0}, struck + Vec2{70, -190}},
+         3,
+         false,
+         true},
+    };
+    for (const int hz : {30, 60, 120}) {
+        for (const Case& test : cases) {
+            play::Course course = hall(true);
+            if (test.wall) {
+                course.polygons.push_back({{520, 470}, {530, 470}, {530, 560}, {520, 560}});
+            }
+            const play::CourseMap map(course);
+            const play::Arena arena = map.arena();
+            const play::SeedBehaviours behaviours;
+            const play::SeedKinds kinds(behaviours);
+            const play::SessionTuning tuning;
+            play::Session session(arena, tuning, kinds, behaviours, {.crawlers = 0, .experiment = true});
+            enemies::Enemies foes(arena);
+            foes.spawn(enemies::EnemyKind::PollenOrb, struck);
+            for (const Vec2 other : test.others) {
+                foes.spawn(enemies::EnemyKind::PollenOrb, other);
+            }
+            int frame = 0;
+            session.commandBy({play::CharacterKind::Batter, 0}, play::CommandSource::Test,
+                              [&](const play::CommandMoment&) {
+                                  play::CharacterButtons buttons;
+                                  buttons.swing = frame == hz / 4;
+                                  buttons.up = test.up;
+                                  return buttons;
+                              });
+            Vec2 foretold{};
+            std::uint32_t second = 0; // whom the struck orb sends off
+            bool launched = false, over = false;
+            for (; frame < hz && !over; ++frame) {
+                for (const auto& launch : session.launchesOf(0)) {
+                    if (launch.thing == foes.all()[0].thing) {
+                        foretold = launch.direction;
+                    }
+                }
+                session.step(1. / hz, {});
+                foes.step(1. / hz, session.strikeables(), session.events());
+                for (const auto& event : foes.events()) {
+                    if (event.kind == Kind::Launched && event.enemy == 1 && !launched) {
+                        launched = true;
+                        const Vec2 v = foes.all()[0].velocity;
+                        require(foes.events().size() > 1 || distance(foretold * (45. * 25), v) < 30,
+                                "it flies where the arrow showed");
+                    } else if (event.kind == Kind::Launched && launched && !second) {
+                        second = event.enemy;
+                    } else if ((event.kind == Kind::Bounced || event.kind == Kind::Exploded) &&
+                               event.enemy == 1) {
+                        over = true; // what it meets after a wall is chance
+                    }
+                }
+            }
+            const bool together = test.what == std::string_view("in reach of the same swing");
+            if (!launched || (!together && second != std::uint32_t(test.aimedAt))) {
+                std::fprintf(stderr, "%d Hz, %s: launched %d, hit %u\n", hz, test.what, launched, second);
+            }
+            require(launched, "the swing must launch the orb");
+            require(together || second == std::uint32_t(test.aimedAt), "it must go for the right orb");
+            require(!together || foretold.x > .9, "one the same swing hits is nothing to go for");
+        }
+    }
+}
+
 void homes() {
     const play::CourseMap map(hall());
     const play::Arena arena = map.arena();
@@ -443,10 +535,12 @@ int main(int argc, char** argv) {
         wall();
     } else if (rule == "collide") {
         collide();
+    } else if (rule == "aim") {
+        aim();
     } else if (rule == "homes") {
         homes();
     } else {
-        std::fprintf(stderr, "usage: enemies_tests drift|follow|rooms|hold|bat|wall|collide|homes\n");
+        std::fprintf(stderr, "usage: enemies_tests drift|follow|rooms|hold|bat|wall|collide|aim|homes\n");
         return 2;
     }
     std::printf("game.enemies.%s: %d failed\n", argv[1], failed);

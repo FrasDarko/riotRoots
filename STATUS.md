@@ -15,8 +15,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   follow the characters’ collision bitmap. Plasma shards leave trails through bounces and shed sparks
   on impact. Optical flashes appear over the scenery.
   Particles, rays and fog are drawn at the window's resolution; only light, shadows and smoke are coarser.
-  Pollen orbs float in the hall (`seedAndSprocket/enemies`): every swing in reach launches them, and they
-  explode in their own colour and rainbow shards. A struck one leaves a glowing streak that lights its way. Those in the
+  Pollen orbs float in the hall (`seedAndSprocket/enemies`): every swing in reach launches them, at another
+  orb with a free way to it unless the up or down key aims. They explode in their own colour and rainbow shards. A struck one leaves a glowing streak that lights its way. Those in the
   picture and in her room come slowly to the batter, and only those before her are hit. An orb in flight that runs
   into another sends it off as fast as it came, at the angles of the law of momentum; the physics is the engine's
   new module `prkos::schrodinger`. They are the

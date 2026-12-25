@@ -1,6 +1,8 @@
 #include "play/strikes.hpp"
 
 #include "play/course.hpp"
+#include "prkos/schrodinger/aim.hpp"
+#include "prkos/schrodinger/disc.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -40,6 +42,38 @@ Vec2 launchWay(const ShotTuning& shot, double aimDeg, int facing) {
     return {facing * std::cos(way), -std::sin(way)};
 }
 
+bool holds(const std::vector<std::uint32_t>& ids, std::uint32_t id) {
+    return std::ranges::find(ids, id) != ids.end();
+}
+
+/// Where a strike sends a thing when the keys leave it free: to the nearest other one it can run into.
+std::optional<Vec2> wayToAnother(const Strikeable& t, const Strikeables& things, const Batter& batter,
+                                 prkos::collision::SolidQuery solid) {
+    if (!t.flight) {
+        return {};
+    }
+    /// Straight up from there on it would go back over her.
+    constexpr double leastForward = .17;
+    std::optional<Vec2> best;
+    double nearest = t.flight->seeks;
+    for (const Strikeable& other : things.all()) {
+        const double far = length(other.position - t.position);
+        if (other.id == t.id || !other.flight || far >= nearest ||
+            length(other.velocity) > .1 * other.flight->speed || holds(batter.thingsInReach, other.id) ||
+            inReach(other, batter, solid)) {
+            continue;
+        }
+        const auto aim = prkos::schrodinger::aimAt(t.position, t.flight->speed, t.flight->gravity,
+                                                   other.position, other.velocity);
+        if (aim && aim->direction.x * batter.body.facing >= leastForward &&
+            !prkos::schrodinger::sweepDisc(solid, t.position, aim->place - t.position, t.radius)) {
+            best = aim->direction;
+            nearest = far;
+        }
+    }
+    return best;
+}
+
 /// The things that need no aim (`Strikeable::reach`).
 void strikeInReach(Batter& B, int me, const Strikeables& things, const StrikeWorld& W,
                    std::vector<PlayEvent>& events) {
@@ -53,11 +87,8 @@ void strikeInReach(Batter& B, int me, const Strikeables& things, const StrikeWor
         B.thingsInReach.clear();
         B.thingsFacing = B.body.facing;
     }
-    const auto known = [](const std::vector<std::uint32_t>& ids, std::uint32_t id) {
-        return std::ranges::find(ids, id) != ids.end();
-    };
     for (const Strikeable& t : things.all()) {
-        if (!known(B.thingsInReach, t.id) && inReach(t, B, W.solid)) {
+        if (!holds(B.thingsInReach, t.id) && inReach(t, B, W.solid)) {
             B.thingsInReach.push_back(t.id);
         }
     }
@@ -67,10 +98,11 @@ void strikeInReach(Batter& B, int me, const Strikeables& things, const StrikeWor
     const Vec2 direction = launchWay(W.shot, B.strikeKeyAimDeg, B.body.facing);
     const double speed = W.shot.batSpeed[1] * W.tempo;
     for (const Strikeable& t : things.all()) {
-        if (known(B.thingsInReach, t.id) && !known(B.struckThings, t.id)) {
+        if (holds(B.thingsInReach, t.id) && !holds(B.struckThings, t.id)) {
             B.struckThings.push_back(t.id);
+            const auto another = B.strikeKeysAim ? std::nullopt : wayToAnother(t, things, B, W.solid);
             events.push_back({PlayEvent::Kind::ThingStruck, me, 0, t.id, t.position, speed, speed,
-                              direction * (speed * unitsPerMetre)});
+                              another.value_or(direction) * (speed * unitsPerMetre)});
         }
     }
 }
@@ -103,10 +135,10 @@ std::vector<Launch> launchesNow(const Strikeables& things, const Batter& batter,
     const Vec2 way =
         launchWay(shot, striking ? batter.strikeKeyAimDeg : batter.keyAimDeg, batter.body.facing);
     for (const Strikeable& t : things.all()) {
-        const bool struck =
-            striking && std::ranges::find(batter.struckThings, t.id) != batter.struckThings.end();
-        if (!struck && inReach(t, batter, solid)) {
-            launches.push_back({t.id, t.position, way});
+        if (!(striking && holds(batter.struckThings, t.id)) && inReach(t, batter, solid)) {
+            const bool aimed = striking ? batter.strikeKeysAim : batter.keysAim;
+            const auto another = aimed ? std::nullopt : wayToAnother(t, things, batter, solid);
+            launches.push_back({t.id, t.position, another.value_or(way)});
         }
     }
     return launches;

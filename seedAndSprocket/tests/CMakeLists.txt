@@ -29,7 +29,7 @@ target_link_libraries(enemies_tests PRIVATE seedAndSprocket::enemies)
 prkos_warnings(enemies_tests)
 prkos_deterministic_math(enemies_tests)
 prkos_windows_runtime(enemies_tests)
-foreach(rule drift follow rooms hold bat wall collide homes)
+foreach(rule drift follow rooms hold bat wall collide aim homes)
     add_test(NAME game.enemies.${rule} COMMAND enemies_tests ${rule})
 endforeach()
 

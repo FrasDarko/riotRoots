@@ -124,7 +124,8 @@ With an ATLAS build, `--atlas stress` adds bursts.
 
 Glowing pollen orbs 25 cm across float along the floors, up to 160 of them. Those in the picture and in the
 same room come slowly to the character in play. Every swing hits one before her within 2 m, with no aiming,
-and sends it off at 45 m/s where the arrow keys point. A short press is a full swing; hold the key to keep
+and sends it off at 45 m/s: where the up and down arrows aim or, when neither is held, at the nearest other orb
+it can reach, so that the two collide. A short press is a full swing; hold the key to keep
 the bat back and let go to strike. The orb explodes in its own colour, with shards in the colours of the
 rainbow, on the first wall, floor or ceiling; from each it bounces back four times in five, up to four times.
 On its way it sends off every orb it runs into, as fast as it came, and flies on at a right angle to it;

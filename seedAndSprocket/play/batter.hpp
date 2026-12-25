@@ -128,6 +128,7 @@ public:
     CharacterButtons buttons{};         ///< This frame's.
     prkos::platformer::Intent intent{}; ///< This frame's (with the edges still to be stepped).
     double keyAimDeg = 0;               ///< The arrows' aim this frame.
+    bool keysAim = false;               ///< The up or the down arrow is held: she aims herself.
     prkos::biped::SwingInput swingIn{}; ///< As the swing's update had it (the meet's aim and wait).
     Meet meet{};                        ///< This frame's.
     double frameSeconds = 0;            ///< This frame's simulated time.
@@ -144,6 +145,7 @@ public:
     std::vector<std::uint32_t> thingsInReach;
     int thingsFacing = 0;
     double strikeKeyAimDeg = 0; ///< The keys' aim as this strike began.
+    bool strikeKeysAim = false; ///< `keysAim` as this strike began.
     BattingHelp help;
     bool pendingJump = false; // an edge asked for in a frame that had no step yet
     bool pendingAerial = false;

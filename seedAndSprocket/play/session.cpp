@@ -238,6 +238,7 @@ void Session::animateBatter(int index, double dt, double a) {
 
     const biped::SwingInput si = b.swingInput(b.buttons, T.timing);
     b.keyAimDeg = si.aim;
+    b.keysAim = b.buttons.up || b.buttons.down;
     const MeetWorld world = meetWorld(b);
     // (the aim: the keys', or with a seed in reach the meet's - asked as the animator has decided the move,
     // from the swing as the last frame left it and the body's frame of the last frame moved with her)
@@ -304,6 +305,7 @@ void Session::animateBatter(int index, double dt, double a) {
     // (a strike's shot level: the meet's at its release, for the seed it met)
     if (struckNow) {
         b.strikeKeyAimDeg = b.keyAimDeg;
+        b.strikeKeysAim = b.keysAim;
         if (b.meet.k > 0 && b.meet.level) {
             b.strikeLevel = std::pair{b.meet.seed, *b.meet.level};
         } else {

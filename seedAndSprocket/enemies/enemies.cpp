@@ -150,6 +150,7 @@ void Enemies::step(double seconds, play::Strikeables& things, std::span<const pl
                                       .position = enemy.drawnPosition,
                                       .radius = behaviourOf(enemy.kind).radius(),
                                       .reach = behaviourOf(enemy.kind).reach(),
+                                      .flight = behaviourOf(enemy.kind).flight(),
                                       .velocity = enemy.velocity});
         } else {
             things.move(enemy.thing, enemy.drawnPosition, enemy.velocity);

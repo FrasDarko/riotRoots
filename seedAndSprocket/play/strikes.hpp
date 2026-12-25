@@ -17,6 +17,10 @@
 /// her shoulders, with no wall between, at any moment from the release of the key on. The hit falls at the
 /// strike's contact, and the thing is sent where the keys aim, not where the bat happened to pass it.
 ///
+/// When neither the up nor the down key aims, such a thing with a `flight` goes for the nearest other one
+/// that has one and that it can reach on a free way before the batter: the two run into one another. Things
+/// the same strike hits, and things in flight, are nothing to go for.
+///
 /// @code
 ///   Strikeables& things = session.strikeables();
 ///   std::uint32_t lamp = things.add({.shape = prkos::strike::TargetShape::Round, .position = {700, 480},
@@ -41,6 +45,13 @@
 
 namespace seedAndSprocket::play {
 
+/// @brief How a thing flies off a bat: to find its way to another one.
+struct ThingFlight {
+    double speed = 0;   ///< Units a second, whatever the strike.
+    double gravity = 0; ///< Units/s², downwards.
+    double seeks = 0;   ///< It goes for another thing with a flight that is this near, units.
+};
+
 /// @brief A thing a bat can hit, in the picture plane (game units).
 struct Strikeable {
     std::uint32_t id = 0; ///< 0: `Strikeables::add` gives it one.
@@ -50,6 +61,8 @@ struct Strikeable {
     double radius = 0;
     double reach =
         0; ///< Hit by every strike of a batter this near who faces it, units; 0: only where the barrel goes.
+    std::optional<ThingFlight>
+        flight{}; ///< With a `reach`: unless the keys aim, it goes for another such thing.
     /// The bat's point must lie at a depth in this range (world z, 0 the walk line); unbounded: anything
     /// drawn over it.
     double depthMin = -std::numeric_limits<double>::infinity();
