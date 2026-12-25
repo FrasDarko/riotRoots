@@ -3,7 +3,8 @@
 #   play/   the game's rules, headless: courses, batters, the Crawler, seeds, hits, controls, sessions
 #   puppetMaster/  what characters can do, measured on the play library or read off its tunings (headless)
 #   arena/  a level's ground as the arena they are played in, and where characters start (headless)
-#   view/   the camera: flown, following or on its way to another character (headless)
+#   enemies/  a level's enemies: how each kind moves and what a bat does to it (headless)
+#   view/   the camera: flown, following or on its way to another character; how far loading is (headless)
 #   stage/  a session shown with the renderer: skins on the GPU, characters and seeds as model instances
 #   app/    process entry point
 #   game/   the session: options, loaded world, simulation loop and drawing
@@ -22,6 +23,16 @@ target_link_libraries(seedAndSprocket_play
     PRIVATE nlohmann_json::nlohmann_json)
 prkos_warnings(seedAndSprocket_play)
 prkos_deterministic_math(seedAndSprocket_play)
+
+# The enemies: a kind's behaviour each, stepped with a session. Headless and deterministic like play.
+file(GLOB enemies_sources CONFIGURE_DEPENDS enemies/*.cpp)
+add_library(seedAndSprocket_enemies STATIC ${enemies_sources})
+add_library(seedAndSprocket::enemies ALIAS seedAndSprocket_enemies)
+target_include_directories(seedAndSprocket_enemies PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_features(seedAndSprocket_enemies PUBLIC cxx_std_20)
+target_link_libraries(seedAndSprocket_enemies PUBLIC seedAndSprocket::play)
+prkos_warnings(seedAndSprocket_enemies)
+prkos_deterministic_math(seedAndSprocket_enemies)
 
 # PuppetMaster: measures characters and reads what they can do. Used by Puppetworks and the tests; the game
 # itself runs no experiment and does not link it.
@@ -67,7 +78,7 @@ file(GLOB game_sources CONFIGURE_DEPENDS app/*.cpp game/*.cpp)
 add_executable(seed-and-sprocket ${game_sources})
 target_include_directories(seed-and-sprocket PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(seed-and-sprocket PRIVATE prkos::engine seedAndSprocket::play seedAndSprocket::arena
-    seedAndSprocket::view seedAndSprocket::stage)
+    seedAndSprocket::enemies seedAndSprocket::view seedAndSprocket::stage)
 add_dependencies(seed-and-sprocket prkos_assets)
 prkos_warnings(seed-and-sprocket)
 prkos_windows_runtime(seed-and-sprocket)
@@ -98,6 +109,13 @@ if(BUILD_TESTING)
                      --focus 24 -4 48 --explode 23 -.25 --size 320 180 --frames 240)
     set_tests_properties(seed-and-sprocket.explosion PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Aether particle contacts=[1-9][0-9]* particles=0 instances=0 manual=1"
+        FAIL_REGULAR_EXPRESSION "Aether failed")
+    # Orbs, their light and their effects among the lamps.
+    add_test(NAME seed-and-sprocket.enemies
+             COMMAND seed-and-sprocket --lantern-hall --hidden --demo --enemies 12
+                     --size 320 180 --frames 60)
+    set_tests_properties(seed-and-sprocket.enemies PROPERTIES LABELS gui
+        PASS_REGULAR_EXPRESSION "Enemies: [1-9][0-9]* pollen orbs.*frames=60"
         FAIL_REGULAR_EXPRESSION "Aether failed")
     add_test(NAME seed-and-sprocket.explosion-light
              COMMAND seed-and-sprocket --lantern-hall --demo --hidden --no-lamps --fog .2

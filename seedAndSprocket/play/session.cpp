@@ -266,7 +266,7 @@ void Session::animateBatter(int index, double dt, double a) {
     ov.styleLevel = T.batter.styleLevel;
     ov.swing = si;
     ov.swingAimHelp.emplace(help);
-    ov.strikeFrameWanted = !seeds_.all().empty();
+    ov.strikeFrameWanted = !seeds_.all().empty() || !things_.all().empty();
     // (her head on the seed in the air nearest her)
     double best = T.batter.lookRangeUnits;
     for (const Seed& s : seeds_.all()) {

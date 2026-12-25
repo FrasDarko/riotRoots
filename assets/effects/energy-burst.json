@@ -1,0 +1,61 @@
+{
+  "schema": "prkos.aether.effect/1",
+  "id": "energy-burst",
+  "name": "Energy Burst",
+  "origin": "seed-and-sprocket",
+  "parameters": [
+    {"name": "power", "unit": "relative", "default": 1, "min": 0, "max": 4},
+    {"name": "shards", "unit": "count", "default": 22, "min": 0, "max": 80}
+  ],
+  "textures": [
+    {"id": "shard", "path": "effects/textures/energy-shards.png", "columns": 4, "rows": 1, "frames": 4, "padding": 2},
+    {"id": "spark", "path": "effects/textures/spark.png"}
+  ],
+  "emitters": [
+    {
+      "id": "rays",
+      "duration": 0.3,
+      "bursts": [{"at": 0, "count": [20, 26]}, {"at": 0.05, "count": [10, 14]}],
+      "particle": {"lifetime": [0.16, 0.34], "speed": [13, 27], "spreadDeg": 360, "drag": 4.5, "collision": "die",
+                   "colourOverLife": [[0, [2.4, 4.2, 6]], [0.35, [0.5, 1.7, 4]], [1, [0.1, 0.35, 1.5]]],
+                   "alphaOverLife": [[0, 1], [0.45, 0.8], [1, 0]]},
+      "render": {"kind": "trail", "width": 0.026, "trailPoints": 16, "trailSeconds": 0.12, "blend": "additive", "order": 3}
+    },
+    {
+      "id": "filaments",
+      "duration": 0.2,
+      "bursts": [{"at": 0, "count": [26, 34]}],
+      "particle": {"lifetime": [0.1, 0.24], "speed": [8, 22], "spreadDeg": 360, "drag": 6, "collision": "die",
+                   "colourOverLife": [[0, [0.6, 1.8, 3.6]], [1, [0.08, 0.25, 1.4]]],
+                   "alphaOverLife": [[0, 0.9], [0.4, 0.6], [1, 0]]},
+      "render": {"kind": "trail", "width": 0.01, "trailPoints": 10, "trailSeconds": 0.07, "blend": "additive", "order": 2}
+    },
+    {
+      "id": "shards",
+      "duration": 0.1,
+      "bursts": [{"at": 0, "count": {"param": "shards"}}],
+      "particle": {"lifetime": [0.9, 1.9], "speed": [3, 10], "spreadDeg": 360, "acceleration": [0, 9.8], "drag": 0.6,
+                   "collision": "bounce", "restitution": 0.42, "friction": 0.3, "size": [0.05, 0.13],
+                   "rotationDeg": [0, 360], "spinDeg": [-540, 540],
+                   "colourOverLife": [[0, [1.8, 2.6, 3.4]], [0.25, [0.55, 1.1, 1.9]], [0.7, [0.2, 0.36, 0.62]], [1, [0.12, 0.18, 0.3]]],
+                   "alphaOverLife": [[0, 1], [0.8, 1], [1, 0]]},
+      "render": {"kind": "sprite", "texture": "shard", "order": 4,
+                 "animation": {"clock": "fps", "fps": 0.001, "end": "loop", "randomPhase": true}}
+    },
+    {
+      "id": "splinters",
+      "duration": 0.1,
+      "bursts": [{"at": 0, "count": [24, 34]}],
+      "particle": {"lifetime": [0.4, 1], "speed": [4, 12], "spreadDeg": 360, "acceleration": [0, 9.8], "drag": 1.4,
+                   "collision": "bounce", "restitution": 0.5, "size": [0.025, 0.055],
+                   "colourOverLife": [[0, [2, 5, 8]], [0.5, [0.25, 1.4, 4.5]], [1, [0.1, 0.2, 1.2]]],
+                   "alphaOverLife": [[0, 1], [0.6, 0.8], [1, 0]]},
+      "render": {"kind": "sprite", "texture": "spark", "blend": "additive", "order": 5}
+    }
+  ],
+  "lights": [
+    {"id": "flash", "alsoIn3D": true, "radius": 0.15, "colour": [0.1, 0.45, 1], "intensity": {"param": "power", "scale": 220},
+     "overTime": [[0, 1], [0.2, 0.6], [0.55, 0.16], [1, 0]], "duration": 0.45}
+  ],
+  "cost": {"priority": 1, "maxParticles": 260, "stopSeconds": 2, "reach": 5}
+}

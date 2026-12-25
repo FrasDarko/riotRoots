@@ -7,7 +7,7 @@
 /// (ground()), and buildings() holds what is drawn of them.
 ///
 /// @code
-///   seedAndSprocket::World world(assets / "levels/examples/rock-gallery.json");
+///   seedAndSprocket::World world(assets / "levels/examples/rock-gallery.json", [](LoadStage stage) { ... });
 ///   for (const prkos::Path& walk : world.ground().walks) { /* where to stand */ }
 ///   bool blocked = world.ground().solid({12, 4});           // collision, exact (metres)
 ///   prkos::paint::Backdrop level{.rock = terrainLayer.quads(), .daylight = world.daylight()};
@@ -16,11 +16,14 @@
 ///   prkos::Bounds extent = world.bounds();                  // to frame the camera
 /// @endcode
 #pragma once
+#include "view/loadProgress.hpp"
+
 #include "prkos/level/builtGround.hpp"
 #include "prkos/level/levelDaylight.hpp"
 #include "prkos/runtime/buildingScene.hpp"
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -29,8 +32,9 @@ namespace seedAndSprocket {
 class World {
 public:
     /// @brief Load a Foundry level and generate its content.
+    /// @param began Told of each stage before it begins, on the calling thread.
     /// @throws std::runtime_error (or a subclass) when the file is missing, malformed or unsupported.
-    explicit World(const std::filesystem::path& levelFile);
+    explicit World(const std::filesystem::path& levelFile, const std::function<void(LoadStage)>& began = {});
 
     /// @return The generated terrain of the level, or null when it has none. Draw it; for collision
     /// use ground(), which has the buildings set in.

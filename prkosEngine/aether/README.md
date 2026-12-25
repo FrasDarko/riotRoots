@@ -87,6 +87,9 @@ A zero duration keeps an emitter alive indefinitely even after all its particles
 - `Budget::mediumOutput` sizes density and velocity independently of the film, sprites and light grid.
   An empty size follows the output. `WorldQuality::simulationWidth` selects its long side in pixels
   before profile scaling. The CPU medium uses half the field dimensions.
+- `Budget::fullImages`, or a zero `WorldQuality::outputWidth`, draws the film and all sprites at the
+  window's resolution at every quality step. The light grid, its shadows and the smoke keep their caps, and
+  the memory bound then covers only those.
 - GPU R-HRC keeps the power-of-two hierarchy but skips blocks wholly outside the grid. An odd last
   block has one black, opaque sibling in the up pass. The down pass only computes active blocks.
   Both directions store two half-precision RGB triples and a full-precision scalar per 16-byte record.

@@ -766,6 +766,22 @@ void quality() {
     const auto coarse = worldTargets(frame, q);
     require(coarse.transferOn && coarse.light.map.size.width <= q.lightLimit,
             "the coarsest lit step must keep fog lighting on");
+    // Sprites at the window's resolution, whatever the step, without touching the light or the smoke.
+    q.outputWidth = 0;
+    frame.output = {3840, 2160};
+    for (const int step : {0, 2, lastTransferStep}) {
+        q.step = step;
+        const auto window = worldTargets(frame, q);
+        require(window.composite.map.size == frame.output && window.sharp.map.size == frame.output &&
+                    window.soft.map.size == frame.output,
+                "a zero output width must keep every pixel of the window");
+        q.outputWidth = 384;
+        const auto limited = worldTargets(frame, q);
+        q.outputWidth = 0;
+        require(window.transferOn && window.light.map.size == limited.light.map.size &&
+                    window.density.map.size == limited.density.map.size,
+                "full-resolution sprites changed the light grid or the smoke");
+    }
     const TargetPlan planned = planTargets({.profile = Profile::Medium}, {1920, 1080}, {0, 0, 32, 18}, 0);
     require(planned.sharp.map.size == GridSize{1920, 1080} && planned.soft.map.size == GridSize{960, 540},
             "Medium does not give 100 % sharp and 50 % soft");

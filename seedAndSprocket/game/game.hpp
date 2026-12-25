@@ -20,8 +20,11 @@
 #include "atlas/runtime.hpp"
 #endif
 #include "arena/levelArena.hpp"
+#include "enemies/enemies.hpp"
 #include "game/dayCycle.hpp"
+#include "game/enemyEffects.hpp"
 #include "game/lanterns.hpp"
+#include "game/loadingScreen.hpp"
 #include "game/options.hpp"
 #include "game/quality.hpp"
 #include "game/route.hpp"
@@ -55,8 +58,8 @@ public:
 
 private:
     Game(const Options& requested, prkos::platform::Window& display, prkos::platform::GraphicsDevice& device,
-         std::unique_ptr<World> prepared);
-    int runWorld();
+         std::unique_ptr<World> prepared, LoadingScreen& loading);
+    int runWorld(LoadingScreen& loading);
     /// Fixed simulation step in seconds.
     static constexpr double stepSeconds = 1.0 / 120.0;
     /// A long stall (debugger, window drag) must not be simulated in one burst afterwards.
@@ -82,7 +85,7 @@ private:
     /// (TerrainLayer::covered), so that play never shows a hole. It does not wait for the detail, nor for
     /// ever.
     /// @return False when the window was closed meanwhile.
-    bool coverGround();
+    bool coverGround(LoadingScreen& loading);
     /// One drawn frame of play: the actions of the keyboard (or the demo's script) and the gamepad run the
     /// session for `frameSeconds`, and the camera aims at the character the keyboard drives. Another
     /// character takes commands once the camera shows it (Session::handOver).
@@ -171,9 +174,11 @@ private:
     bool queuedFx{}, reportedFx{}, failedFx{};
     std::uint32_t manualBursts{};
     std::size_t particleContacts{};
-    void emitEffect(bool burst, prkos::WorldPoint point, std::uint32_t seed);
+    void emitEffect(const char* effect, prkos::WorldPoint point, std::uint32_t seed);
     void explodeAt(prkos::WorldPoint point);
     void playEffects();
+    /// @brief Put the enemies into the level (Options::enemies).
+    void placeEnemies();
     prkos::paint::AtmosphereLayer drawEffects(const prkos::Camera& view, const prkos::Viewport& viewport,
                                               const prkos::paint::GrassPass* grass);
     std::optional<prkos::paint::VegetationScene> vegetation;
@@ -186,6 +191,8 @@ private:
     play::SeedKinds seedKinds;
     play::SessionTuning tuning;
     play::Session session;
+    enemies::Enemies foes; ///< Stepped after the session, by its time.
+    EnemyEffects enemyEffects;
     stage::Wardrobe wardrobe; ///< The batter's skins on the GPU.
     stage::Machines machines; ///< The Crawler's.
     stage::SeedModels pods;

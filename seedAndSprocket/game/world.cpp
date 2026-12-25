@@ -6,15 +6,23 @@
 #include <chrono>
 
 namespace seedAndSprocket {
-World::World(const std::filesystem::path& levelFile) {
+World::World(const std::filesystem::path& levelFile, const std::function<void(LoadStage)>& began) {
+    const auto stage = [&](LoadStage next) {
+        if (began) {
+            began(next);
+        }
+    };
+    stage(LoadStage::Terrain);
     const auto start = std::chrono::steady_clock::now();
     document = prkos::LevelDocument::load(levelFile);
     if (document.terrain) {
         generatedTerrain = prkos::generateTerrain(*document.terrain, prkos::TerrainDetail::Full, nullptr,
                                                   document.perspective, document.contentBounds());
     }
+    stage(LoadStage::Buildings);
     const auto built = prkos::castBuildings(document, generatedTerrain);
     builtGround.emplace(generatedTerrain ? generatedTerrain->ground : prkos::GroundSurvey{}, built);
+    stage(LoadStage::Meshes);
     buildingScene =
         prkos::paint::prepareBuildingScene(document, built, generatedTerrain.get(), builtGround->walks);
     daylightMap = prkos::LevelDaylight().update(generatedTerrain);

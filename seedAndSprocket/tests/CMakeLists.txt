@@ -23,6 +23,16 @@ foreach(rule players replay pace crawler kinds strikeables courses presets contr
     add_test(NAME game.play.${rule} COMMAND play_rules_tests ${rule} "${PROJECT_SOURCE_DIR}/assets")
 endforeach()
 
+# game.enemies.*: the enemies on a flat course with a real batter and her bat.
+add_executable(enemies_tests enemiesTests.cpp)
+target_link_libraries(enemies_tests PRIVATE seedAndSprocket::enemies)
+prkos_warnings(enemies_tests)
+prkos_deterministic_math(enemies_tests)
+prkos_windows_runtime(enemies_tests)
+foreach(rule drift bat wall homes)
+    add_test(NAME game.enemies.${rule} COMMAND enemies_tests ${rule})
+endforeach()
+
 # game.puppet-master.*: what a character can do, measured on the real controller in a session of its own, and
 # read off the tunings.
 add_executable(puppet_master_tests puppetMasterTests.cpp)
@@ -41,6 +51,11 @@ if(PRKOS_BUILD_GAME)
     prkos_warnings(camera_tests)
     prkos_windows_runtime(camera_tests)
     add_test(NAME game.camera.travel COMMAND camera_tests)
+    add_executable(load_progress_tests loadProgressTests.cpp)
+    target_link_libraries(load_progress_tests PRIVATE seedAndSprocket::view)
+    prkos_warnings(load_progress_tests)
+    prkos_windows_runtime(load_progress_tests)
+    add_test(NAME game.loading.progress COMMAND load_progress_tests)
 endif()
 
 # game.arena.*: a level's ground as the arena of a session (seedAndSprocket/arena). Needs the game's build.

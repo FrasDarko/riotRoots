@@ -27,8 +27,10 @@ TargetPlan worldTargets(const FrameContext& frame, const WorldQuality& q) {
     auto plan = planTargets({.profile = Profile(q.profile),
                              .memoryBytes = std::uint64_t(q.memoryMiB) << 20,
                              .transferLimit = {q.lightLimit, q.lightLimit},
-                             .mediumOutput = q.simulationWidth > 0 ? fit(q.simulationWidth) : GridSize{}},
-                            fit(q.outputWidth), visibleRect(frame.current), frame.marginM, q.step);
+                             .mediumOutput = q.simulationWidth > 0 ? fit(q.simulationWidth) : GridSize{},
+                             .fullImages = q.outputWidth <= 0},
+                            q.outputWidth > 0 ? fit(q.outputWidth) : frame.output, visibleRect(frame.current),
+                            frame.marginM, q.step);
     plan.simulation.adaptiveSmoke = q.adaptiveSmoke || plan.step >= 1;
     return plan;
 }

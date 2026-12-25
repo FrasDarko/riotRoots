@@ -39,7 +39,7 @@ std::string usage() {
            "[--lantern-hall | --meadow-lab | --grass-lab | --grass-100m] [--grass-mode MODE] [--frames N] "
            "[--capture file.png] [--hidden] [--size W H] [--shadow-detail quarter|half|full] "
            "[--target-fps F] [--least-detail D] [--least-shadow-detail D] [--spawn x y] "
-           "[--crawler-spawn x y] [--batters N] [--crawlers N] "
+           "[--crawler-spawn x y] [--batters N] [--crawlers N] [--enemies N] "
            "[--skin id] [--crawler-skin id] "
            "[--demo] [--day S] [--day-start F] [--no-lamps] [--sync] [--route name] [--report file.csv] "
            "[--require-cover] [--rock-memory M] "
@@ -88,6 +88,8 @@ std::string usage() {
            "  --crawler-spawn X Y  the first Crawler starts there instead\n"
            "  --batters N   batters in the session (default 1); the second is driven by the first gamepad\n"
            "  --crawlers N  Crawlers in the session (default 1)\n"
+           "  --enemies N   at most N enemies in the level, 0 to 64 (default 24 with --lantern-hall,\n"
+           "                none elsewhere or with --frames or --route)\n"
            "  --skin ID     the batter's skin (default design-b)\n"
            "  --crawler-skin ID  the Crawlers' skin (default crawler-j)\n"
            "  --demo        a script plays the keyboard's part (a pitch, a swing, a run, a jump)\n"
@@ -200,7 +202,7 @@ prkos::paint::Detail detailAfter(const char* option, int argc, char** argv, int&
 
 Options parseOptions(int argc, char** argv) {
     Options options;
-    bool explicitDay = false, explicitMethod = false;
+    bool explicitDay = false, explicitMethod = false, explicitEnemies = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument = argv[i];
         if (argument == "--version") {
@@ -351,6 +353,13 @@ Options parseOptions(int argc, char** argv) {
             options.batters = countAfter("--batters", argc, argv, i);
         } else if (argument == "--crawlers") {
             options.crawlers = countAfter("--crawlers", argc, argv, i);
+        } else if (argument == "--enemies") {
+            const double count = numberAfter("--enemies", argc, argv, i);
+            if (count < 0 || count > 64 || count != std::floor(count)) {
+                throw std::invalid_argument("--enemies needs a whole number from 0 to 64");
+            }
+            options.enemies = static_cast<int>(count);
+            explicitEnemies = true;
         } else if (argument == "--skin" || argument == "--crawler-skin") {
             if (i + 1 >= argc) {
                 throw std::invalid_argument(std::string(argument) + " needs a skin's name");
@@ -531,6 +540,9 @@ Options parseOptions(int argc, char** argv) {
                                        "cycle", "depth", "overdraw", "reload", "reveal"};
     if (!options.grassMode.empty() && std::ranges::find(modes, options.grassMode) == std::end(modes)) {
         throw std::invalid_argument("Unknown grass mode");
+    }
+    if (!explicitEnemies && (!options.lanternHall || options.frames > 0 || !options.route.empty())) {
+        options.enemies = 0;
     }
     if (options.grassLab && !explicitDay) {
         options.dayStart = .19;

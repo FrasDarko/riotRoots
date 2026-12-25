@@ -134,6 +134,9 @@ TargetPlan planTargets(const Budget& budget, GridSize output, const PlaneRect& v
         spec.density /= 2;
         spec.velocity /= 2;
     }
+    if (budget.fullImages) {
+        spec.sharp = spec.soft = 1;
+    }
     int transferRungs = 0; // Half octaves coarser than the profile.
     if (plan.step >= 4) {
         transferRungs = plan.step >= 5 ? 2 : 1;
@@ -199,10 +202,12 @@ TargetPlan planTargets(const Budget& budget, GridSize output, const PlaneRect& v
     const std::uint64_t perTransferCell = 8 + 2 + 8; // emission, transmittance, received light
     std::optional<std::uint64_t> room;
     if (budget.memoryBytes) {
-        room = *budget.memoryBytes > plan.imageBytes ? *budget.memoryBytes - plan.imageBytes : 0;
-        if (*budget.memoryBytes < plan.imageBytes) {
+        const std::uint64_t taken =
+            budget.fullImages ? plan.density.bytes() + plan.velocity.bytes() : plan.imageBytes;
+        room = *budget.memoryBytes > taken ? *budget.memoryBytes - taken : 0;
+        if (*budget.memoryBytes < taken) {
             note(plan.limitedBy,
-                 "memory: the images alone need " + mib(plan.imageBytes) + " of " + mib(*budget.memoryBytes));
+                 "memory: the images alone need " + mib(taken) + " of " + mib(*budget.memoryBytes));
         }
     }
     for (int rung = transferRungs;; ++rung) {

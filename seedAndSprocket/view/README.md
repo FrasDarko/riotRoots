@@ -1,10 +1,11 @@
 # view
 
-Where the game looks. Headless: the camera knows no window, no renderer and no character; the game tells it
+Where the game looks, and how far loading is. Headless: the camera knows no window, no renderer and no character; the game tells it
 where to look and draws what it shows.
 
 | Header | Gives you |
 | --- | --- |
+| `view/loadProgress.hpp` | `LoadProgress`: the stage, the share done and the seconds left while a level loads; `game/loadingScreen` draws it |
 | `view/freeCamera.hpp` | `FreeCamera`: flown with the keyboard, following a place with the same smoothing, or on its way to another one in a single movement (`prkos::sokrat::ViewPath`) |
 
 Depends on: `prkos::geometry`, `prkos::sokrat`. Target: `seedAndSprocket::view` (headers only).

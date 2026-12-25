@@ -10,8 +10,8 @@ double Game::fogDensity() const {
     return fogOverride.value_or(options.fog.value_or(world.atmosphere().density));
 }
 
-void Game::emitEffect(bool burst, prkos::WorldPoint point, std::uint32_t seed) {
-    const auto h = particles.create(burst ? "furnace-burst" : "spark-burst", {.position = point}, seed);
+void Game::emitEffect(const char* effect, prkos::WorldPoint point, std::uint32_t seed) {
+    const auto h = particles.create(effect, {.position = point}, seed);
     if (h) {
         particles.start(h);
         particles.release(h);
@@ -42,7 +42,7 @@ void Game::explodeAt(prkos::WorldPoint point) {
             return;
         }
     }
-    emitEffect(true, point, ++manualBursts);
+    emitEffect("furnace-burst", point, ++manualBursts);
 }
 
 void Game::playEffects() {
@@ -57,7 +57,13 @@ void Game::playEffects() {
             continue;
         }
         const auto seed = std::uint32_t(session.fixedSteps()) ^ event.seed ^ event.thing;
-        emitEffect(burst, levelArena.toMetres(event.point), seed);
+        emitEffect(burst ? "furnace-burst" : "spark-burst", levelArena.toMetres(event.point), seed);
+    }
+    for (const auto& event : foes.events()) {
+        if (event.kind == enemies::EnemyEvent::Kind::Exploded) {
+            emitEffect(EnemyEffects::endOf(event.what), levelArena.toMetres(event.position),
+                       std::uint32_t(session.fixedSteps()) ^ event.enemy);
+        }
     }
 }
 
@@ -83,23 +89,28 @@ prkos::paint::AtmosphereLayer Game::drawEffects(const prkos::Camera& view, const
     env.quality.actors = options.fogActors;
     env.quality.shadows = options.fogShadows;
     env.quality.edges = options.fogEdges;
-    constexpr std::array widths{768, 768, 640, 512, 448, 384};
+    // Particles, rays and fog are drawn with every pixel of the window. Only the light with its shadows
+    // and the simulated smoke get coarser under load.
+    constexpr std::array smokeWidths{512, 512, 512, 512, 448, 384};
     constexpr std::array limits{192, 192, 192, 160, 128, 96};
-    static_assert(widths.size() == fx::lastTransferStep + 1 && limits.size() == widths.size());
+    static_assert(smokeWidths.size() == fx::lastTransferStep + 1 && limits.size() == smokeWidths.size());
     env.quality.step = quality.aetherStep();
-    env.quality.outputWidth = widths.at(std::size_t(env.quality.step));
+    env.quality.outputWidth = 0;
     env.quality.lightLimit = limits.at(std::size_t(env.quality.step));
-    // At overview scale keep the light cascade within 128 cells. The display mask still uses
-    // the full viewport. Separate thresholds avoid reallocating targets when the zoom settles.
+    // At overview scale keep the light cascade within 128 cells. Separate thresholds avoid reallocating
+    // targets when the zoom settles.
     const auto visible = fx::visibleRect({view, viewport});
     wideAtmosphere = visible.width() >= (wideAtmosphere ? 40. : 48.);
     if (wideAtmosphere) {
-        env.quality.outputWidth = std::min(env.quality.outputWidth, 512);
         env.quality.lightLimit = std::min(env.quality.lightLimit, 128);
     }
-    // Keep fine fog edges and sprites while limiting the persistent fields stepped during bursts.
-    env.quality.simulationWidth = std::min(env.quality.outputWidth, wideAtmosphere ? 384 : 512);
+    env.quality.simulationWidth =
+        std::min(smokeWidths.at(std::size_t(env.quality.step)), wideAtmosphere ? 384 : 512);
     env.quality.adaptiveSmoke = options.adaptiveSmoke || wideAtmosphere;
+    if (options.aether) {
+        // Their light reaches into the view from a little outside it.
+        queuedFx |= enemyEffects.follow(foes, levelArena, particles, visible.expanded(2.5));
+    }
     bool preview = false;
 #ifdef PRKOS_ATLAS
     preview = diagnostics.editEnvironment(env, look.lamps);

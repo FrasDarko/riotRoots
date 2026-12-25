@@ -67,6 +67,10 @@ struct Budget {
     GridSize transferLimit{};
     /// Resolution from which the profile sizes its density and velocity fields. Empty follows output.
     GridSize mediumOutput{};
+    /// Draw sharp and soft elements with every pixel of the output, whatever the profile and the step say.
+    /// Their size then follows the window, so `memoryBytes` bounds only the fields and the transfer: a
+    /// larger window never coarsens the light.
+    bool fullImages = false;
 };
 
 /// @brief One logical image of a frame.

@@ -1,0 +1,46 @@
+{
+  "schema": "prkos.aether.effect/1",
+  "id": "pollen-orb",
+  "name": "Pollen Orb",
+  "origin": "seed-and-sprocket",
+  "parameters": [
+    {"name": "glow", "unit": "relative", "default": 1, "min": 0, "max": 4, "interpolation": "smooth", "easeSeconds": 0.3}
+  ],
+  "textures": [{"id": "orb", "path": "effects/textures/pollen-orb.png"}],
+  "emitters": [
+    {
+      "id": "halo",
+      "space": "local",
+      "duration": 2,
+      "loop": true,
+      "bursts": [{"at": 0, "count": 1}],
+      "particle": {"lifetime": 4, "size": [1.05, 1.35], "colourOverLife": [[0, [0.42, 0.24, 0.06]], [1, [0.42, 0.24, 0.06]]],
+                   "alphaOverLife": {"keys": [[0, 0], [0.5, 0.62], [1, 0]], "interpolation": "smooth"}},
+      "render": {"kind": "sprite", "blend": "additive", "order": 1}
+    },
+    {
+      "id": "body",
+      "space": "local",
+      "duration": 600,
+      "loop": true,
+      "bursts": [{"at": 0, "count": 1}],
+      "particle": {"lifetime": 600, "size": 0.35, "rotationDeg": [0, 360], "spinDeg": [-16, 16],
+                   "colourOverLife": [[0, [1.25, 1.45, 1.6]], [1, [1.25, 1.45, 1.6]]]},
+      "render": {"kind": "sprite", "texture": "orb", "layer": "front", "order": 2}
+    },
+    {
+      "id": "motes",
+      "shape": {"kind": "disc", "radius": 0.16},
+      "rate": 3,
+      "particle": {"lifetime": [1.4, 2.8], "speed": [0.03, 0.14], "spreadDeg": 360, "acceleration": [0, 0.05],
+                   "followMedium": 0.6, "size": [0.012, 0.028], "collision": "die",
+                   "colourOverLife": [[0, [1.6, 1.0, 0.3]], [1, [0.7, 0.32, 0.06]]],
+                   "alphaOverLife": [[0, 0], [0.2, 1], [1, 0]]},
+      "render": {"kind": "sprite", "blend": "additive", "order": 3, "importance": 0.4}
+    }
+  ],
+  "lights": [
+    {"id": "glow", "alsoIn3D": true, "radius": 0.125, "colour": [1, 0.66, 0.26], "intensity": {"param": "glow", "scale": 16}}
+  ],
+  "cost": {"priority": 1, "maxParticles": 24, "stopSeconds": 0.5, "reach": 4}
+}

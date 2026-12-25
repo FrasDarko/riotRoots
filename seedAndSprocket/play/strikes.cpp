@@ -127,9 +127,16 @@ void strikeFrame(Batter& B, int me, Seeds& seeds, Strikeables& things, const Str
         target.velocity = t.velocity;
         if (const auto c = prkos::strike::firstContact(bat, target)) {
             B.struckThings.push_back(t.id);
+            // (its way is the strike's aim and charge, as a still seed's: the barrel itself may touch it
+            // while it still comes round)
+            const ShotRules rules{B.rig(),     W.swing, W.shot, W.timing, W.tempo, SeedKind{}.batEfficiency,
+                                  W.projection};
+            const Shot sent = shot(rules, st.strike, fr, c->targetPoint, fr.C0,
+                                   B.drawnVelocity.x / unitsPerMetre, 0, std::nullopt);
             events.push_back({PlayEvent::Kind::ThingStruck, me, 0, t.id, c->strikerPoint,
                               std::hypot(c->strikerVelocity.x, c->strikerVelocity.y) / unitsPerMetre,
-                              c->closingSpeed / unitsPerMetre});
+                              c->closingSpeed / unitsPerMetre,
+                              sent.direction * (sent.speed * unitsPerMetre)});
         }
     }
 }

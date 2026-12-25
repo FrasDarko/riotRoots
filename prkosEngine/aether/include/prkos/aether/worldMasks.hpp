@@ -44,7 +44,11 @@ constexpr const FogEdgeChoice* fogEdgeChoice(FogEdges mode) {
 }
 /// Controls for Aether's target planner and light transfer on the play plane.
 struct WorldQuality {
-    int profile = 1, step = 0, lightLimit = 128, outputWidth = 384, memoryMiB = 64;
+    int profile = 1, step = 0, lightLimit = 128;
+    /// Long side in pixels of the film and the sprites. Zero draws both with every pixel of the window at
+    /// every step (Budget::fullImages); the light, its shadows and the smoke keep their own sizes.
+    int outputWidth = 384;
+    int memoryMiB = 64;
     /// Long side in pixels before the profile scales smoke and flow. Zero follows outputWidth.
     int simulationWidth = 0;
     bool shadows = true, level = true, actors = true, vegetation = true, sun = true, reuse = true;
@@ -54,7 +58,7 @@ struct WorldQuality {
     bool adaptiveSmoke = false;
     bool operator==(const WorldQuality&) const = default;
 };
-/// World and tools use the same sizing rules, independent of the window resolution.
+/// World and tools use the same sizing rules. Only a zero outputWidth follows the window's resolution.
 TargetPlan worldTargets(const FrameContext& frame, const WorldQuality& quality);
 
 /// Borrowed for the lifetime of a world. Each solid uses even-odd fill. Subtract the cuts once,

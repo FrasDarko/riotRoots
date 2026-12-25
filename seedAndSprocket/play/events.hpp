@@ -44,6 +44,8 @@ struct PlayEvent {
     prkos::math::Vec2 point{};
     double speed = 0;
     double value = 0;
+    /// `ThingStruck`: how the bat sends a thing it meets there, as a seed's shot (shot.hpp), units/s.
+    prkos::math::Vec2 velocity{};
 };
 
 } // namespace seedAndSprocket::play

@@ -1,5 +1,6 @@
 #include "game/game.hpp"
 
+#include "enemies/pollenOrb.hpp"
 #include "play/playState.hpp"
 
 #include <algorithm>
@@ -145,8 +146,18 @@ int Game::run(Options launch) {
     prkos::platform::GraphicsDevice device(display.handle());
     std::unique_ptr<World> prepared;
     for (;;) {
-        Game game(launch, display, device, std::move(prepared));
-        const int result = game.runWorld();
+        LoadingScreen loading(display, device, levelToLoad(launch), !launch.hidden);
+        if (!prepared) {
+            prepared = loading.wait(std::async(std::launch::async, [&] {
+                return std::make_unique<World>(levelToLoad(launch), loading.listener());
+            }));
+            if (!prepared) {
+                return 0; // closed meanwhile
+            }
+        }
+        loading.begin(LoadStage::Graphics);
+        Game game(launch, display, device, std::move(prepared), loading);
+        const int result = game.runWorld(loading);
 #ifdef PRKOS_ATLAS
         if (game.nextWorld) {
             prepared = std::move(game.nextWorld);
@@ -202,11 +213,10 @@ void Game::pollLevel() {
 #endif
 
 Game::Game(const Options& requested, prkos::platform::Window& display,
-           prkos::platform::GraphicsDevice& device, std::unique_ptr<World> prepared)
+           prkos::platform::GraphicsDevice& device, std::unique_ptr<World> prepared, LoadingScreen& loading)
     : options(requested), window(display), graphics(device),
       painter(requireGpu(graphics), graphics.renderer(), prkos::platform::assetRoot()),
-      terrainLayer(requireGpu(graphics), prkos::platform::assetRoot()),
-      world(prepared ? std::move(*prepared) : World(levelToLoad(requested))),
+      terrainLayer(requireGpu(graphics), prkos::platform::assetRoot()), world(std::move(*prepared)),
       air(requireGpu(graphics), prkos::platform::assetRoot(),
           {world.ground().rock, world.ground().taken, world.ground().structures, world.daylight().get(),
            std::span(world.ground().walks).first(world.ground().rockWalkCount)}),
@@ -218,8 +228,9 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
       levelArena(world.ground(), world.bounds(), startOf(requested)),
       seedKinds(play::loadSeedKinds(prkos::platform::assetRoot() / "seeds" / "kinds.json", behaviours)),
       session(levelArena.arena(), tuning, seedKinds, behaviours, setupOf(requested)),
-      wardrobe(prkos::platform::assetRoot(), &painter), machines(prkos::platform::assetRoot(), &painter),
-      pods(&painter), cast(wardrobe, machines, pods), scripted(session.actions().set),
+      foes(levelArena.arena()), wardrobe(prkos::platform::assetRoot(), &painter),
+      machines(prkos::platform::assetRoot(), &painter), pods(&painter), cast(wardrobe, machines, pods),
+      scripted(session.actions().set),
       shadowSteps({.pixels = requested.features.shadowSteps ? requested.shadowStepPixels : 0,
                    .depth = prkos::terrainUnitsPerMetre}),
       quality(options, options.fog ? *options.fog > 0
@@ -237,12 +248,16 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
     if (options.aether) {
         air.inputs.particleSolids = {[this](prkos::WorldPoint p) { return levelArena.solidAt(p); },
                                      1. / arena::LevelArena::cellsPerMetre};
-        effects.stageFolder(prkos::platform::assetRoot() / "effects");
+        for (const auto& report : effects.stageFolder(prkos::platform::assetRoot() / "effects")) {
+            for (const auto& problem : report.problems) {
+                SDL_Log("Aether failed to load an effect: %s", problem.text().c_str());
+            }
+        }
         effects.commit();
         air.warm(false);
         // Hits can be the first Aether draw even on a level without fog. Decode alongside the skins.
         pictures = std::async(std::launch::async, [this] {
-            for (const auto* id : {"furnace-burst", "spark-burst"}) {
+            for (const auto* id : {"furnace-burst", "spark-burst", "pollen-orb", "energy-burst"}) {
                 if (const auto effect = effects.find(id)) {
                     air.preloadPictures(*effect);
                 }
@@ -254,6 +269,7 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
     const auto startPlants = SDL_GetTicksNS();
     auto plants = preparePlants(requested);
 
+    loading.begin(LoadStage::Characters);
     // Both skins are selected by folder id, independent of the order on disk.
     const int skin = wardrobe.indexOf(options.skin);
     if (skin < 0) {
@@ -326,6 +342,8 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
         }
     }
 
+    placeEnemies();
+
     // One short step, so that the first picture already has the characters in their poses.
     session.step(1.0 / 120, std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
 
@@ -345,7 +363,11 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
     if (pictures.valid()) {
         pictures.get();
     }
+    loading.begin(LoadStage::Plants);
     if (plants.valid()) {
+        while (plants.wait_for(std::chrono::milliseconds(16)) != std::future_status::ready) {
+            loading.refresh();
+        }
         auto assets = prkos::platform::assetRoot();
         vegetation.emplace(plants.get());
         vegetationRenderer =
@@ -499,7 +521,24 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
     SDL_Log("Level ready in %.1f ms", world.loadMs());
 }
 
-bool Game::coverGround() {
+void Game::placeEnemies() {
+    if (options.enemies == 0) {
+        return;
+    }
+    std::vector<std::vector<prkos::math::Vec2>> walks;
+    for (const auto& walk : world.ground().walks) {
+        auto& line = walks.emplace_back();
+        for (const auto& point : walk.points) {
+            line.push_back(levelArena.toUnits(point));
+        }
+    }
+    for (const auto home : enemies::pollenHomes(levelArena.arena(), walks, {.count = options.enemies})) {
+        foes.spawn(enemies::EnemyKind::PollenOrb, home);
+    }
+    SDL_Log("Enemies: %zu pollen orbs", foes.all().size());
+}
+
+bool Game::coverGround(LoadingScreen& loading) {
     if (!world.terrain() || !options.features.resident) {
         return true;
     }
@@ -528,17 +567,17 @@ bool Game::coverGround() {
                     kept.tiles, elapsedMs());
             return true;
         }
-        checkSdl(SDL_SetRenderDrawColor(graphics.renderer(), 18, 27, 33, 255), "Set background colour");
-        checkSdl(SDL_RenderClear(graphics.renderer()), "Clear frame");
-        checkSdl(SDL_RenderPresent(graphics.renderer()), "Present frame");
+        loading.report(kept.tiles ? double(kept.ready) / double(kept.tiles) : 0.);
         SDL_Delay(1);
     }
 }
 
-int Game::runWorld() {
-    if (!coverGround()) {
+int Game::runWorld(LoadingScreen& loading) {
+    loading.begin(LoadStage::Rock);
+    if (!coverGround(loading)) {
         return 0;
     }
+    loading.finish();
     clicked.reset(); // nothing was shown yet to click on
     for (const auto& point : options.explosions) {
         explodeAt(point);
@@ -985,8 +1024,10 @@ void Game::runSession(double frameSeconds) {
         camera.shows(lookPoint(*before), options.handOverWidths)) {
         session.handOver();
     }
+    const double playedBefore = session.simulatedSeconds();
     session.step(frameSeconds,
                  std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
+    foes.step(session.simulatedSeconds() - playedBefore, session.strikeables(), session.events());
     playEffects();
     if (vegetation && !vegetation->patches.empty()) {
         std::array<prkos::paint::GrassContact, prkos::paint::GrassMotion::actors> feet{};
