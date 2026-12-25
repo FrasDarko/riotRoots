@@ -33,8 +33,8 @@ picture and in the same room (`Quarry`, `Room`) it comes at 0.8 m/s to the chara
 a metre beside her; out of the picture it stays where it has come to. Every swing within 2 m hits it when it is
 before the batter (`Strikeable::reach`): the bat goes to it. It
 flies off at 45 m/s where the keys aim, and `play::Session::launchesOf()` tells beforehand which way that is (the
-game draws it as an arrow). From each wall, floor or ceiling it comes back half
-of the time, at most four times in one flight; then it explodes there. It returns to its home after 8 s. It does no harm yet.
+game draws it as an arrow). From each wall, floor or ceiling it comes back four
+times in five, at most four times in one flight; then it explodes there. It returns to its home after 8 s. It does no harm yet.
 
 ## Adding an enemy
 

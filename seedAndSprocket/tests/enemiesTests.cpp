@@ -7,8 +7,8 @@
 //   hold   a key held on keeps the bat back; let go, it strikes what is before her then
 //   bat    every swing, however short the press, sends off an orb in reach before her, once, none behind her
 //          and it flies where launchesOf() showed
-//   wall   half of the flying orbs come back from each wall, at most four times; each explodes once and
-//   returns homes  places along the ground: free, apart, within reach of a bat, away from the start
+//   wall   four in five of the flying orbs come back from each wall, at most four times; each explodes once
+//   and returns homes  places along the ground: free, apart, within reach of a bat, away from the start
 // Usage: enemies_tests <rule>
 #include "enemies/pollenOrb.hpp"
 #include "play/session.hpp"
@@ -234,7 +234,8 @@ void bat() {
     }
 }
 
-// Half of the launched orbs come back from the first wall, half of those from the second, none from a fifth.
+// Four in five of the launched orbs come back from the first wall, as many of those from the second, none
+// from a fifth.
 void wall() {
     const play::CourseMap map(hall(true));
     const play::Arena arena = map.arena();
@@ -281,9 +282,9 @@ void wall() {
             again += bounced[i] > 1;
             most = std::max(most, bounced[i]);
         }
-        require(back > .4 * count && back < .6 * count, "about half of them bounce");
-        require(again > .15 * count && again < .35 * count, "and half of those again");
-        require(most == 4, "a few come back four times");
+        require(back > .72 * count && back < .88 * count, "about four in five of them bounce");
+        require(again > .54 * count && again < .74 * count, "and as many of those again");
+        require(most == 4, "some come back four times");
         require(std::ranges::all_of(foes.all(),
                                     [&](const auto& orb) {
                                         return orb.state == enemies::Enemy::State::Idle &&

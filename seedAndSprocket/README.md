@@ -126,7 +126,7 @@ Glowing pollen orbs 25 cm across float along the floors, up to 160 of them. Thos
 same room come slowly to the character in play. Every swing hits one before her within 2 m, with no aiming,
 and sends it off at 45 m/s where the arrow keys point. A short press is a full swing; hold the key to keep
 the bat back and let go to strike. The orb explodes in its own colour, with shards in the colours of the
-rainbow, on the first wall, floor or ceiling; from each it bounces back half of the time, up to four times.
+rainbow, on the first wall, floor or ceiling; from each it bounces back four times in five, up to four times.
 It leaves a glowing streak on its way. While one is in reach, a large arrow shows where it would fly if she
 struck now. It is back after 8 seconds and does no harm yet. `--enemies N` changes their number (0 to 400)
 and puts them into any other level too. Runs with `--frames` or `--route` have none unless it is given. See
