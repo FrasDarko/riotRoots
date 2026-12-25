@@ -104,13 +104,13 @@ void alone(prkos::LevelDocument document) {
 void glazed(prkos::LevelDocument document) {
     require(!Level(document).scene.glass, "without roof windows there is no glass");
     for (auto& room : document.buildingRooms) {
-        room.windows.push_back(prkos::buildings::windowOf(prkos::buildings::WindowKind::Roof, room.bounds));
+        room.windows.push_back(
+            prkos::buildings::windowOf(prkos::buildings::WindowKind::Mosaic, room.bounds, true));
     }
     const Level level(document);
     require(count(level.scene.glass) > 0, "roof windows have glass");
-    require(std::ranges::any_of(*level.scene.front,
-                                [](const auto& v) { return v.settled[2] == 255 && v.settled[3] == 255; }),
-            "their bars are told from what casts a shadow, also where the triangles are cut finer");
+    require(std::ranges::any_of(*level.scene.front, [](const auto& v) { return v.normal[3] < 0; }),
+            "their roofs are marked as thin, also where the triangles are cut finer");
     prkos::paint::Backdrop backdrop;
     level.scene.show(backdrop);
     require(backdrop.glass == level.scene.glass && backdrop.glassBehind == level.scene.glassBehind,

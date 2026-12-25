@@ -218,8 +218,10 @@ the minerals. The groove round a frame is not in the mesh: `MeshVertex::groove` 
 lies, and `grooveSlope` bends the normal there by the mean slope over the pixel, so it fades from afar.
 The glass of roof windows (`Backdrop::glass`, `shaders/glass.frag`) is blended over its buildings once they are
 drawn, lit by the sky alone; it is left out of the shadow lattice, so sun and moon shine through it, and out of
-every view but `View::Lit`. So are the bars across it (`MeshVertex::thin`): the lattice takes everything to be
-solid behind its nearest depth, and a bar along the whole roof would shut it.
+every view but `View::Lit`. The lattice takes everything to be solid behind its nearest depth, and so the front of
+a roof would shut its windows. What is on such a roof (`MeshVertex::thin`) is marked in the depth it writes
+(`shaders/latticeDepth.glsl`) and stops only light that passes through it or within a quarter of a metre behind it: frames and
+ribs cast shadows, and light that came in through the panes goes on behind them.
 A change of the material uploads nothing. In Foundry `--focus x y width --channel albedo` captures the colour
 without light, `uv` slanting bands cut through space, which break where a surface's place does, and `normal`
 the normal the light takes.

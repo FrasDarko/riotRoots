@@ -40,9 +40,10 @@ constexpr KindText kinds[] = {
      "One large opening, thin forks of ribs near its ends only."},
     {WindowKind::Clerestory, "Clerestory", "A shallow band of openings along the top of the free wall."},
     {WindowKind::Vent, "Vent", "A few small blind recesses, for tunnels and rooms inside the rock."},
-    {WindowKind::Plain, "Plain", "One opening with one frame."},
-    {WindowKind::Roof, "Roof",
-     "Glass between ribs in the roof of a room, over the width of the rectangle; characters walk on it."}};
+    {WindowKind::Plain, "Plain", "One opening with one frame."}};
+constexpr const char* roofHint = "In the roof of the room over the rectangle's width, glazed, instead of in "
+                                 "its rear wall. Characters walk "
+                                 "on it.";
 const KindText& textOf(WindowKind kind) {
     return *std::ranges::find(kinds, kind, &KindText::kind);
 }
@@ -64,27 +65,22 @@ Bounds proposedBounds(const Bounds& wall, WindowKind kind) {
             wall.top + height * .15 + std::min(2.5, height * .5)};
 }
 // What came of a window, for the designer: how many openings, or why there is none.
-std::string outcome(const CastWindow* cast, WindowKind kind) {
-    if (kind == WindowKind::Roof) {
-        if (!cast || cast->bays.empty()) {
-            return "Nothing cast: no part of the roof there is free, with nothing on it and the sky over it.";
-        }
-        const auto bays = cast->bays.size();
-        return std::to_string(bays) + (bays == 1 ? " bay of glass" : " bays of glass") +
-               (cast->limited ? ", fitted to what is free of the roof." : ".");
-    }
+std::string outcome(const CastWindow* cast, bool roof) {
+    const std::string where = roof ? "roof" : "wall";
     if (!cast || cast->area.empty()) {
-        return "Nothing cast: no part of the wall is free there.";
+        return roof ? "Nothing cast: no part of the roof there is free, with nothing on it and the sky over "
+                      "it."
+                    : "Nothing cast: no part of the wall is free there.";
     }
     if (cast->frames.empty()) {
-        return "Nothing cast: what is free of the wall is too small.";
+        return "Nothing cast: what is free of the " + where + " is too small.";
     }
     size_t panes = 0;
     for (const auto& frame : cast->frames) {
         panes += frame.panes.size();
     }
     auto text = std::to_string(panes) + (panes == 1 ? " opening" : " openings");
-    return text + (cast->limited ? ", fitted to what is free of the wall." : ".");
+    return text + (cast->limited ? ", fitted to what is free of the " + where + "." : ".");
 }
 } // namespace
 
@@ -253,8 +249,10 @@ void LevelEditor::followWindowGesture(WorldPoint point, double reach, bool bypas
         const WorldPoint corner{from.x + start.x, from.y + start.y};
         const auto by = snap({to.x, to.x, to.y, to.y}, 0);
         to = {to.x + by.x, to.y + by.y};
-        next = prkos::buildings::windowOf(windowKind, {std::min(corner.x, to.x), std::max(corner.x, to.x),
-                                                       std::min(corner.y, to.y), std::max(corner.y, to.y)});
+        next = prkos::buildings::windowOf(windowKind,
+                                          {std::min(corner.x, to.x), std::max(corner.x, to.x),
+                                           std::min(corner.y, to.y), std::max(corner.y, to.y)},
+                                          newInRoof(chosenWindow->owner));
         next.seed = freshWindowSeed();
     }
     if (windowDraft == next) {
@@ -320,7 +318,7 @@ void LevelEditor::finishWindowGesture() {
     message = std::string(drawn         ? "Window drawn: "
                           : windowEdges ? "Window resized: "
                                         : "Window moved: ") +
-              outcome(castOf(*chosenWindow), next->kind);
+              outcome(castOf(*chosenWindow), next->roof);
 }
 
 void LevelEditor::deleteBuildingWindow() {
@@ -354,6 +352,12 @@ std::uint32_t LevelEditor::freshWindowSeed() const {
     return last + 1;
 }
 
+bool LevelEditor::newInRoof(const prkos::Id& owner) const {
+    const auto& rooms = session.document().buildingRooms;
+    return windowInRoof && windowKind != WindowKind::Vent &&
+           std::ranges::find(rooms, owner, &prkos::buildings::Room::id) != rooms.end();
+}
+
 void LevelEditor::chooseWindowKind() {
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 11.f);
     if (ImGui::BeginCombo("##new window", textOf(windowKind).label)) {
@@ -367,6 +371,10 @@ void LevelEditor::chooseWindowKind() {
         traceItem("New window");
         tip("The kind of the next window: drag a rectangle across the rear wall of a room or a tunnel.");
     }
+    ImGui::SameLine();
+    ImGui::Checkbox("Roof##new window", &windowInRoof);
+    traceItem("New window in the roof");
+    tip(roofHint);
 }
 
 void LevelEditor::drawWindowGuides(SDL_Renderer* renderer, const prkos::Camera& camera,
@@ -444,8 +452,10 @@ void LevelEditor::inspectWindows(const prkos::Id& ownerId, const Bounds& wall) {
     for (size_t k = 0; k < windows.size(); ++k) {
         const auto& b = windows[k].bounds;
         char label[128];
-        std::snprintf(label, sizeof label, "Window %zu   %s   %.1f x %.1f m###window%zu", k + 1,
-                      textOf(windows[k].kind).label, b.right - b.left, b.bottom - b.top, k);
+        std::snprintf(
+            label, sizeof label, "Window %zu   %s   %.1f x %.1f m###window%zu", k + 1,
+            (std::string(textOf(windows[k].kind).label) + (windows[k].roof ? ", roof" : "")).c_str(),
+            b.right - b.left, b.bottom - b.top, k);
         if (option(label, "Choose this window.", chosenWindow == WindowPlace{owner, k})) {
             cancelGesture();
             chosenWindow = WindowPlace{owner, k};
@@ -460,13 +470,14 @@ void LevelEditor::inspectWindows(const prkos::Id& ownerId, const Bounds& wall) {
     bool removed = false;
     if (chosenWindow && chosenWindow->owner == owner && chosenWindow->index < windows.size()) {
         auto& w = windows[chosenWindow->index];
-        ImGui::TextWrapped("%s", outcome(castOf(*chosenWindow), w.kind).c_str());
+        ImGui::TextWrapped("%s", outcome(castOf(*chosenWindow), w.roof).c_str());
         if (ImGui::BeginCombo("Type##window", textOf(w.kind).label)) {
             for (const auto& choice : kinds) {
                 if (option(choice.label, choice.hint, choice.kind == w.kind) && choice.kind != w.kind) {
                     // With the sizes that suit it, where it is and with its arrangement.
                     const auto seed = w.seed;
-                    w = prkos::buildings::windowOf(choice.kind, w.bounds);
+                    w = prkos::buildings::windowOf(choice.kind, w.bounds,
+                                                   w.roof && choice.kind != WindowKind::Vent);
                     w.seed = seed;
                 }
             }
@@ -474,6 +485,18 @@ void LevelEditor::inspectWindows(const prkos::Id& ownerId, const Bounds& wall) {
         } else {
             traceItem("Type##window");
             tip("What the rectangle is filled with. Another type starts with the sizes that suit it.");
+        }
+        const auto& rooms = session.document().buildingRooms;
+        if (w.kind != WindowKind::Vent &&
+            std::ranges::find(rooms, owner, &prkos::buildings::Room::id) != rooms.end()) {
+            bool roof = w.roof;
+            if (ImGui::Checkbox("In the roof##window", &roof)) {
+                const auto seed = w.seed;
+                w = prkos::buildings::windowOf(w.kind, w.bounds, roof);
+                w.seed = seed;
+            }
+            traceItem("In the roof##window");
+            tip(roofHint);
         }
         const auto slider = [&](const char* label, double& field, float low, float high, const char* hint) {
             float shown = float(field);
@@ -484,7 +507,6 @@ void LevelEditor::inspectWindows(const prkos::Id& ownerId, const Bounds& wall) {
             tip(hint);
         };
         const bool panorama = prkos::buildings::isPanorama(w.kind), plain = w.kind == WindowKind::Plain;
-        const bool roof = w.kind == WindowKind::Roof;
         const bool cells = !plain && w.kind != WindowKind::BranchNetwork && w.kind != WindowKind::LongSpan;
         if (cells) {
             const int most = w.kind == WindowKind::Vent ? 5 : w.kind == WindowKind::Honeycomb ? 12 : 60;
@@ -497,21 +519,18 @@ void LevelEditor::inspectWindows(const prkos::Id& ownerId, const Bounds& wall) {
         }
         if (!plain) {
             slider("Organic##window", w.organic, 0.f, 2.f,
-                   roof ? "How far the bars across the bays bend."
-                        : "How far the borders between the cells, the outline and the ribs bend.");
+                   "How far the borders between the cells, the outline and the ribs bend.");
         }
-        if (cells && !panorama && !roof) {
+        if (cells && !panorama) {
             slider("Frame gap (m)##window", w.gapM, .05f, .6f, "The plain wall left between two frames.");
         }
         slider("Frame width (m)##window", w.frameM, .05f, .3f, "How wide the clean ceramic of a frame is.");
-        if (panorama || roof) {
+        if (panorama) {
             slider("Rib width (m)##window", w.ribM, .08f, .5f,
                    "How wide the main ribs are; branches are thinner.");
         }
-        if (!roof) {
-            slider("Rounding (m)##window", w.radiusM, 0.f, 5.f,
-                   "How round the corners of its openings are at most; a small opening takes what it can.");
-        }
+        slider("Rounding (m)##window", w.radiusM, 0.f, 5.f,
+               "How round the corners of its openings are at most; a small opening takes what it can.");
         toolkit::inputNumber("Seed##window", w.seed);
         traceItem("Seed##window");
         tip("Enter applies it. Every seed is another arrangement, always the same one.");
@@ -541,17 +560,18 @@ void LevelEditor::inspectWindows(const prkos::Id& ownerId, const Bounds& wall) {
     ImGui::SameLine();
     chooseWindowKind();
     if (added) {
-        windows.push_back(prkos::buildings::windowOf(windowKind, proposedBounds(wall, windowKind)));
+        windows.push_back(
+            prkos::buildings::windowOf(windowKind, proposedBounds(wall, windowKind), newInRoof(owner)));
         windows.back().seed = freshWindowSeed();
         chosenWindow = WindowPlace{owner, windows.size() - 1};
     }
     if (windows != before) {
+        const bool inRoof = !windows.empty() && windows.back().roof;
         try {
             editStart = SDL_GetTicksNS();
             session.setBuildingWindows(owner, std::move(windows), amending);
             editName = "building window";
-            message =
-                added ? "Window added: " + outcome(castOf(*chosenWindow), windowKind) : "Window updated.";
+            message = added ? "Window added: " + outcome(castOf(*chosenWindow), inRoof) : "Window updated.";
             dirtyCanvas = true;
         } catch (const std::exception& error) {
             message = error.what();

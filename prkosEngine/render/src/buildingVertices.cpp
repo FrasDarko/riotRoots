@@ -11,16 +11,21 @@ std::int8_t signedByte(float c) {
 std::uint8_t byte(float c) {
     return std::uint8_t(std::lround(std::clamp(c, 0.f, 1.f) * 255));
 }
-BuildingVertex vertex(float x, float y, float depth, const std::array<float, 3>& normal, float open) {
-    return {
-        x, y, depth, {signedByte(normal[0]), signedByte(normal[1]), signedByte(normal[2]), signedByte(open)}};
+BuildingVertex vertex(float x, float y, float depth, const std::array<float, 3>& normal, float open,
+                      bool thin) {
+    const auto light = std::max(signedByte(open), std::int8_t(1));
+    return {x,
+            y,
+            depth,
+            {signedByte(normal[0]), signedByte(normal[1]), signedByte(normal[2]),
+             thin ? std::int8_t(-light) : light}};
 }
 std::vector<BuildingVertex> plain(std::span<const buildings::MeshVertex> vertices) {
     std::vector<BuildingVertex> out;
     out.reserve(vertices.size());
     for (const auto& v : vertices) {
-        out.push_back(vertex(v.x, v.y, v.depth, v.normal, buildings::openness(v)));
-        out.back().settled = {0, 0, byte(v.clean), byte(v.thin ? 1.f : v.groove)};
+        out.push_back(vertex(v.x, v.y, v.depth, v.normal, buildings::openness(v), v.thin));
+        out.back().settled = {0, 0, byte(v.clean), byte(v.groove)};
     }
     return out;
 }
@@ -51,9 +56,8 @@ std::vector<BuildingVertex> buildingVertices(const buildings::Mesh& mesh,
             clean += v.weights[k] * corner.clean;
             groove += v.weights[k] * corner.groove;
         }
-        out.push_back(vertex(v.x, v.y, v.depth, normal, open));
-        const bool thin = mesh.vertices[v.triangle].thin;
-        out.back().settled = {byte(v.minerals), byte(v.sediment), byte(clean), byte(thin ? 1.f : groove)};
+        out.push_back(vertex(v.x, v.y, v.depth, normal, open, mesh.vertices[v.triangle].thin));
+        out.back().settled = {byte(v.minerals), byte(v.sediment), byte(clean), byte(groove)};
     }
     return out;
 }

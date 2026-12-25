@@ -228,11 +228,11 @@ struct BuildingVertex {
     float x{}, y{}; ///< Where it is drawn, level metres (prkos::buildings::MeshVertex).
     float depthM{}; ///< How far behind the buildings' front it lies, metres.
     /// The surface's normal (x right, y down, z towards the viewer) times 127, and how much of the level's
-    /// light gets there (prkos::buildings::openness), 0..127.
+    /// light gets there (prkos::buildings::openness), 1..127, below zero on what is `thin`.
     std::array<std::int8_t, 4> normal{};
     /// The minerals and the sediment on it where it meets the rock (prkos/procgen/terrainContact/shell.hpp),
     /// then the clean ceramic of a window and how far across the groove round it the place lies
-    /// (prkos::buildings::MeshVertex::clean, groove), 0..255 each; both 255 on what is `thin`.
+    /// (prkos::buildings::MeshVertex::clean, groove), 0..255 each.
     std::array<std::uint8_t, 4> settled{};
     bool operator==(const BuildingVertex&) const = default;
 };

@@ -1,7 +1,7 @@
 // Windows through the roofs of finished buildings: where a roof can be glass, its bays, ribs and bars, and
 // the cross-section that is left to draw.
 #include "casting.hpp"
-#include "windowLayout.hpp"
+#include "prkos/geometry/perspective.hpp"
 #include "windows.hpp"
 #include <algorithm>
 #include <cmath>
@@ -16,13 +16,11 @@ constexpr double stationM = .1;
 constexpr double strayM = .6, thinShare = .5, thickShare = 1.7, steepest = .8;
 /// So much stays roof at the end of a stretch, so much of the sky over it is free, and so far from a support
 /// on it it stays closed.
-constexpr double endM = .3, skyM = .3, supportM = .25;
-/// How wide a bay is when nothing else is asked for, and at least.
-constexpr double bayM = 1.3, leastBayM = .5;
-/// How unlike the bays may be, how thick the bars are, and how far their middles go back at most.
-constexpr double unevenShare = .3, barThickM = .13, bowM = .3;
-/// A roof deeper than this has two bars between its first and its last.
-constexpr double deepM = 5;
+constexpr double endM = .2, skyM = .3, supportM = .25;
+/// A shorter stretch stays closed, and so far from the edges of the roof as it shows a frame stays.
+constexpr double leastM = 1, marginM = .07;
+/// The rounded corner either side of a roof is about this long: a window that ends there is not cut short.
+constexpr double steepM = 1.6;
 
 /// Where the vertical line at an x crosses a ring of the section.
 struct Crossing {
@@ -78,11 +76,6 @@ std::optional<std::vector<WorldPoint>> stretch(const Ring& ring, size_t first, d
         std::ranges::reverse(line);
     }
     return line;
-}
-Ring around(const std::vector<WorldPoint>& top, const std::vector<WorldPoint>& ceiling) {
-    Ring ring = top;
-    ring.insert(ring.end(), ceiling.rbegin(), ceiling.rend());
-    return ring;
 }
 double distanceTo(const Ring& ring, WorldPoint p) {
     double best = 1e300;
@@ -156,7 +149,7 @@ public:
         }
         return best;
     }
-    std::optional<RoofBay> bay(double left, double right) const {
+    std::optional<RoofStretch> stretchOver(double left, double right) const {
         const auto a = at(left), b = at(right);
         if (!a || !b || a->top.ring != b->top.ring || a->ceiling.ring != b->ceiling.ring) {
             return std::nullopt;
@@ -167,7 +160,7 @@ public:
         if (!top || !ceiling) {
             return std::nullopt;
         }
-        return RoofBay{std::move(*top), std::move(*ceiling)};
+        return RoofStretch{std::move(*top), std::move(*ceiling), style.depthM};
     }
 
 private:
@@ -178,175 +171,91 @@ private:
     const Surroundings& around_;
 };
 
-/// How far the bays of a stretch reach, left to right.
-std::vector<std::pair<double, double>> divided(double left, double right, const Window& window, double wanted,
-                                               LayoutRandom& random) {
-    const double wide = right - left;
-    const int most = std::max(1, int((wide + window.ribM) / (leastBayM + window.ribM)));
-    const int count = std::clamp(int(std::lround((wide + window.ribM) / (wanted + window.ribM))), 1, most);
-    std::vector<double> shares;
-    double sum = 0;
-    for (int k = 0; k < count; ++k) {
-        shares.push_back(1 + unevenShare * window.variety * random.around());
-        sum += shares.back();
-    }
-    // What is glass, less what the narrowest bay needs, goes by the shares.
-    const double glass = wide - (count - 1) * window.ribM, least = std::min(leastBayM, glass / count);
-    std::vector<std::pair<double, double>> bays;
-    double x = left;
-    for (const double share : shares) {
-        const double w = least + (glass - count * least) * share / sum;
-        bays.push_back({x, x + w});
-        x += w + window.ribM;
-    }
-    return bays;
-}
-
-/// Part of a ring while it is put together again: a point and what holds of the edge after it.
-void append(SectionRing& to, WorldPoint p, bool inner, double depth) {
-    to.ring.push_back(p);
-    to.inner.push_back(inner);
-    to.depth.push_back(depth);
-}
-/// Append a ring from `from` on edge `first` to `to` on edge `last`, the way it runs, round it where `to`
-/// lies before `from` on one edge; then a straight cut follows.
-void run(SectionRing& out, const SectionRing& ring, size_t first, WorldPoint from, size_t last,
-         WorldPoint to) {
-    const size_t n = ring.ring.size();
-    append(out, from, ring.inner[first], ring.depth[first]);
-    const auto start = ring.ring[first];
-    const bool round = first == last && length(minus(to, start)) < length(minus(from, start));
-    for (size_t left = round ? n : (last + n - first) % n, k = first; left > 0; --left) {
-        k = (k + 1) % n;
-        if (length(minus(ring.ring[k], out.ring.back())) > 1e-6 && length(minus(ring.ring[k], to)) > 1e-6) {
-            append(out, ring.ring[k], ring.inner[k], ring.depth[k]);
-        } else {
-            out.inner.back() = ring.inner[k];
-            out.depth.back() = ring.depth[k];
-        }
-    }
-    append(out, to, false, ring.depth[last]);
-}
 } // namespace
 
 void addRoofWindows(Building& building, const Room& room, const Bounds& hollow, const Style& style,
-                    std::span<const Building> built, const Surroundings& around_) {
+                    std::span<const Building> built, const Surroundings& around_,
+                    std::span<const CastWindow* const> previous) {
+    if (std::ranges::none_of(room.windows, &Window::roof)) {
+        return;
+    }
     const Roof roof(building, hollow, style, built, around_);
-    std::vector<std::pair<double, double>> taken; // by the windows before
+    // The stretches of the roof that can have windows, whatever is wanted there.
+    std::vector<RoofStretch> stretches;
+    const int stations = std::max(1, int(std::ceil((hollow.right - hollow.left) / stationM)));
+    std::optional<double> since;
+    double last = hollow.left;
+    for (int k = 0; k <= stations; ++k) {
+        const double x = hollow.left + (hollow.right - hollow.left) * k / stations;
+        const bool open = roof.at(x).has_value();
+        if (open && !since) {
+            since = x;
+        }
+        if (since && (!open || k == stations)) {
+            const double left = *since + endM, right = (open ? x : last) - endM;
+            if (right - left > leastM) {
+                if (auto found = roof.stretchOver(left, right)) {
+                    stretches.push_back(std::move(*found));
+                }
+            }
+            since.reset();
+        }
+        last = x;
+    }
+    // Laid out flat: the front, over it the top as the view shows it, and over that the back, as high as the
+    // front. So a window's middle lies halfway back, and it reaches as far over the one edge as over the
+    // other. The layout must not change with the view: it is taken as the default view shows it.
+    const double lift = Perspective{}.rise * style.depthM;
+    WindowSite site{room.id, 0, style.wallM, true, {}, marginM, {}, {}, {}};
+    double high = 1e300, low = -1e300;
+    for (const auto& stretch : stretches) {
+        Ring shown;
+        for (const auto p : stretch.top) {
+            const double back = p.y - lift - (heightOn(stretch.ceiling, p.x) - p.y);
+            shown.push_back({p.x, back});
+            high = std::min(high, back);
+        }
+        for (size_t k = stretch.ceiling.size(); k-- > 0;) {
+            shown.push_back(stretch.ceiling[k]);
+            low = std::max(low, stretch.ceiling[k].y);
+        }
+        site.wall.push_back(std::move(shown));
+    }
+    std::vector<CastWindow> done; // of this roof
     for (size_t w = 0; w < room.windows.size(); ++w) {
-        const auto& window = room.windows[w];
-        if (window.kind != WindowKind::Roof) {
+        auto window = room.windows[w];
+        if (!window.roof) {
             continue;
         }
+        const double left = std::max(window.bounds.left, hollow.left),
+                     right = std::min(window.bounds.right, hollow.right);
+        double free = 0;
+        for (const auto& stretch : stretches) {
+            free +=
+                std::max(0., std::min(right, stretch.top.back().x) - std::max(left, stretch.top.front().x));
+        }
+        window.bounds = {left, right, high - 1, low + 1};
         CastWindow cast;
         cast.owner = room.id;
         cast.index = w;
-        cast.faceM = style.depthM;
         cast.thicknessM = style.wallM;
-        const double from = std::max(window.bounds.left, hollow.left),
-                     to = std::min(window.bounds.right, hollow.right);
-        // The stretches of roof that can be glass.
-        std::vector<std::pair<double, double>> free;
-        const int stations = std::max(1, int(std::ceil((to - from) / stationM)));
-        std::optional<double> since;
-        double last = from;
-        for (int k = 0; k <= stations && to > from; ++k) {
-            const double x = from + (to - from) * k / stations;
-            const bool open = roof.at(x) && std::ranges::none_of(taken, [&](const auto& t) {
-                                  return x > t.first - endM && x < t.second + endM;
-                              });
-            if (open && !since) {
-                since = x;
-            }
-            if (since && (!open || k == stations)) {
-                free.push_back({*since, open ? x : last});
-                since.reset();
-            }
-            last = x;
+        cast.roof = true;
+        if (free > 0 && window.kind != WindowKind::Vent) {
+            cast = castWindow(window, w, site, done, previous);
         }
-        cast.limited = free.size() != 1 || free[0].second - free[0].first < to - from - 1e-6;
-        double glass = 0;
-        for (auto& [left, right] : free) {
-            left += endM;
-            right -= endM;
-            glass += std::max(0., right - left);
-        }
-        std::erase_if(free, [](const auto& f) { return f.second - f.first < leastBayM; });
-        const double wanted = window.cells > 0 ? glass / window.cells : bayM;
-        LayoutRandom random(window.seed + 0x700fu);
-        for (const auto& [left, right] : free) {
-            if (const auto whole = roof.bay(left, right)) {
-                cast.area.push_back(around(whole->top, whole->ceiling));
-            }
-            WindowFrame frame;
-            for (const auto& [a, b] : divided(left, right, window, wanted, random)) {
-                if (auto bay = roof.bay(a, b)) {
-                    const auto ring = around(bay->top, bay->ceiling);
-                    frame.panes.push_back({ring, std::vector<float>(ring.size(), 0.f)});
-                    cast.bays.push_back(std::move(*bay));
-                }
-            }
-            if (!frame.panes.empty() && !cast.area.empty()) {
-                frame.outer = frame.mouth = cast.area.back();
-                cast.frames.push_back(std::move(frame));
-                taken.push_back({left, right});
-            }
-        }
-        if (!cast.bays.empty()) {
-            // One along the front, one on the rear wall, and between them one or two.
-            const double bar = window.frameM, deep = style.depthM;
-            const double bow = bowM * window.organic;
-            cast.bars.push_back({0, bar, barThickM, 0});
-            const int between = deep > deepM ? 2 : deep > 4 * bar ? 1 : 0;
-            for (int k = 1; k <= between; ++k) {
-                const double at = deep * (k + .15 * window.organic * random.around()) / (between + 1);
-                cast.bars.push_back({at, at + bar, barThickM, bow * random.around()});
-            }
-            cast.bars.push_back({deep - bar, deep, barThickM, 0});
-        }
+        cast.limited = cast.limited || free < right - left - 2 * (endM + steepM);
+        done.push_back(cast);
         building.windows.push_back(std::move(cast));
     }
-}
-
-std::vector<SectionRing> openedSection(std::span<const SectionRing> section,
-                                       std::span<const CastWindow> windows) {
-    std::vector<SectionRing> open(section.begin(), section.end());
-    for (const auto& window : windows) {
-        for (const auto& bay : window.bays) {
-            const auto find = [&](WorldPoint p, bool enters) {
-                std::optional<Crossing> best;
-                for (const auto& crossing : crossingsAt(open, p.x)) {
-                    if (crossing.enters == enters && std::abs(crossing.y - p.y) < 1e-3) {
-                        best = crossing;
-                    }
-                }
-                return best;
-            };
-            const auto topLeft = bay.top.front(), topRight = bay.top.back(), underLeft = bay.ceiling.front(),
-                       underRight = bay.ceiling.back();
-            const auto a = find(topLeft, true), b = find(topRight, true), c = find(underRight, false),
-                       d = find(underLeft, false);
-            if (!a || !b || !c || !d || a->ring != b->ring || c->ring != d->ring) {
-                continue; // windows of two rooms over each other: the first has it
-            }
-            const auto outer = open[a->ring], inner = open[c->ring];
-            // The outer face goes left to right and the ceiling right to left: cut across at both ends, what
-            // was one ring falls in two (a rib and the rest), and what were two become one.
-            if (a->ring == c->ring) {
-                SectionRing right, left;
-                run(right, outer, b->edge, topRight, c->edge, underRight);
-                run(left, outer, d->edge, underLeft, a->edge, topLeft);
-                open[a->ring] = std::move(left);
-                open.push_back(std::move(right));
-            } else {
-                SectionRing joined;
-                run(joined, outer, b->edge, topRight, a->edge, topLeft);
-                run(joined, inner, d->edge, underLeft, c->edge, underRight);
-                open[a->ring] = std::move(joined);
-                open.erase(open.begin() + std::ptrdiff_t(c->ring));
-            }
+    for (auto& stretch : stretches) {
+        const auto inIt = [&](const WindowFrame& frame) {
+            const double x = frame.outer.front().x;
+            return x > stretch.top.front().x && x < stretch.top.back().x;
+        };
+        if (std::ranges::any_of(done,
+                                [&](const auto& cast) { return std::ranges::any_of(cast.frames, inIt); })) {
+            building.roofs.push_back(std::move(stretch));
         }
     }
-    return open;
 }
 } // namespace prkos::buildings::detail

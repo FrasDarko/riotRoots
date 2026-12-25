@@ -33,7 +33,7 @@ void main() {
     if (focus.w < 0.) {
         here *= 2;
     }
-    float z = texelFetch(depth, here, 0).r;
+    float z = depthOf(texelFetch(depth, here, 0).r);
     shadow = vec4(0);
     if (z >= EMPTY) {
         return;
@@ -42,7 +42,7 @@ void main() {
     vec4 farShadow = vec4(0);
     if (focus.w > 0.) {
         ivec2 cell = here / 2;
-        float neighbour = texelFetch(depth, cell * 2, 0).r;
+        float neighbour = depthOf(texelFetch(depth, cell * 2, 0).r);
         // Never borrow a sample across a depth discontinuity.
         if (abs(neighbour - z) * frame.y < frame.x) {
             blend = smoothstep(focus.z, focus.z + focus.w, distance(vec2(here) + .5, focus.xy));

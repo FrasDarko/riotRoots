@@ -64,8 +64,9 @@
             "right": 9,
             "top": -5,
             "bottom": -4,
-            "kind": "roof",
-            "seed": 3
+            "kind": "honeycomb",
+            "seed": 3,
+            "roof": true
           },
           {
             "left": 1,
@@ -89,8 +90,9 @@
             "right": 33,
             "top": -11,
             "bottom": -10,
-            "kind": "roof",
-            "seed": 5
+            "kind": "honeycomb",
+            "seed": 5,
+            "roof": true
           },
           {
             "left": 10.5,
@@ -131,9 +133,9 @@
             "right": 39,
             "top": -9,
             "bottom": -8,
-            "kind": "roof",
+            "kind": "branches",
             "seed": 7,
-            "cells": 3
+            "roof": true
           }
         ]
       },
@@ -149,8 +151,9 @@
             "right": 58,
             "top": -15,
             "bottom": -14,
-            "kind": "roof",
-            "seed": 9
+            "kind": "mosaic",
+            "seed": 9,
+            "roof": true
           },
           {
             "left": 51,
@@ -174,8 +177,9 @@
             "right": 114,
             "top": -6,
             "bottom": -5,
-            "kind": "roof",
-            "seed": 1
+            "kind": "honeycomb",
+            "seed": 1,
+            "roof": true
           }
         ]
       }

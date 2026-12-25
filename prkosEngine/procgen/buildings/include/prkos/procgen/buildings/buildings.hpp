@@ -486,6 +486,8 @@ struct Building {
     /// order, then those in its roofs, by room: fitted to the wall, the supports and the rock as they finally
     /// stand. For the eye only.
     std::vector<CastWindow> windows;
+    /// The stretches of its roofs that have windows, by room, left to right.
+    std::vector<RoofStretch> roofs;
     /// The rock it takes where it is set into the terrain (Room::terrainMasking, Tunnel::terrainMasking,
     /// Platform::terrainMasking), as cast: the whole envelope of its rooms and of its tunnels (walls, floors,
     /// roofs and the space inside them, to the rear wall), the open openings through it and the slabs of its

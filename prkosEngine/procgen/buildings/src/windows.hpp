@@ -4,6 +4,7 @@
 #pragma once
 #include "prkos/procgen/buildings/buildings.hpp"
 #include "prkos/procgen/buildings/windows.hpp"
+#include <algorithm>
 #include <functional>
 #include <optional>
 #include <span>
@@ -19,6 +20,7 @@ struct WindowObstacle {
 struct WindowSite {
     Id owner;
     double faceM{}, wallM{}; ///< The depth of its inner face, and how thick it is.
+    bool roof{};             ///< It is a roof laid out flat (CastWindow::roof): a low band.
     /// The wall as it shows inside the building, filled even-odd, and how far from its edge it is free: the
     /// cove there, the groove and a little more.
     std::vector<Ring> wall;
@@ -36,15 +38,21 @@ struct WindowSite {
 /// @return The window, without frames where none fits.
 CastWindow castWindow(const Window& window, size_t index, const WindowSite& site,
                       std::span<const CastWindow> before, std::span<const CastWindow* const> previous);
+/// @return How high a line from left to right lies at `x`, level beyond its ends.
+inline double heightOn(std::span<const WorldPoint> line, double x) {
+    size_t k = 1;
+    while (k + 1 < line.size() && line[k].x < x) {
+        ++k;
+    }
+    const auto a = line[k - 1], b = line[k];
+    return a.y + (b.y - a.y) * std::clamp((x - a.x) / (b.x - a.x), 0., 1.);
+}
 /// @brief Cast the roof windows of a room into its finished building (src/roofWindows.cpp).
-/// @param room Which of `rooms`' windows: those of WindowKind::Roof. @param hollow The room's exact hollow.
-/// @param built Every building: none may stand on the roof.
+/// @param room Which of `rooms`' windows: those with Window::roof. @param hollow The room's exact hollow.
+/// @param built Every building: none may stand on the roof. @param previous As castWindow takes them.
 void addRoofWindows(Building& building, const Room& room, const Bounds& hollow, const Style& style,
-                    std::span<const Building> built, const Surroundings& around);
-/// @return The section with the bays of the roof windows taken out of it, the ribs between them rings of
-/// their own: what is drawn of it. What is gameplay stays Building::section.
-std::vector<SectionRing> openedSection(std::span<const SectionRing> section,
-                                       std::span<const CastWindow> windows);
+                    std::span<const Building> built, const Surroundings& around,
+                    std::span<const CastWindow* const> previous);
 /// @brief Cast the windows of every building (Building::windows), once the rest of it is complete.
 /// @param hollows By room: its exact hollow.
 void addWindows(std::vector<Building>& built, std::span<const Room> rooms, std::span<const Bounds> hollows,

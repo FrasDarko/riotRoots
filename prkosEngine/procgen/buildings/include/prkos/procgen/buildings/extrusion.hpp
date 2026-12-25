@@ -17,9 +17,11 @@
 ///   supports under platforms, each part lower down further away; behind a doorway through a side wall,
 ///   the wall drawn on at the back (a jamb, Style::jambM);
 /// - the front cross-section of the mass (there is no front wall: the hollows stay open), partitions,
-///   decks and the edges of openings with it in one piece; a roof is open in the bays of a roof window
-///   (RoofBay), with the ribs between them, the bars across them and the rear wall drawn on up behind them;
-/// - apart from the rest, for a pass that blends, the glass of those bays (Mesh::glass).
+///   decks and the edges of openings with it in one piece; where a roof has windows
+///   (Building::roofs) its front and its top are drawn as they are, with the frames and the ribs of these on
+///   them; in their openings shows the top of the rear wall, which runs on up through the roof there and
+///   is open where they reach over the far edge;
+/// - apart from the rest, for a pass that blends, the glass in those openings (Mesh::glass).
 ///
 /// There is no depth buffer: the order is the depth. The faces running back and the supports are drawn
 /// lower first, a sloping face in pieces that each rise 3 cm at most and take their place by their lower
@@ -90,9 +92,8 @@ struct MeshVertex {
     /// On the strip of wall round a window's frame that holds its groove: how far across it, from just over 0
     /// at the frame to 1; 0 everywhere else. The groove is grooveDepthM deep in the middle.
     float groove{};
-    /// On the bars of a roof window: too thin to cast a shadow. What draws the shadows takes everything to be
-    /// solid behind its nearest face, and a bar runs along the whole window. A triangle has one value; its
-    /// ceramic is clean and without a groove.
+    /// On a roof that has windows: solid only about a quarter of a metre behind this face, while what draws
+    /// the shadows takes everything else to be solid all the way back. A triangle has one value.
     bool thin{};
     bool operator==(const MeshVertex&) const = default;
 };

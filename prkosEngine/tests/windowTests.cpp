@@ -481,7 +481,7 @@ void repeatable() {
     expect(after.at(u"low").frames != windowsOf(first).at(u"low").frames, "another seed, another mosaic");
     for (const auto kind :
          {WindowKind::Plain, WindowKind::Mosaic, WindowKind::Honeycomb, WindowKind::BranchNetwork,
-          WindowKind::LongSpan, WindowKind::Clerestory, WindowKind::Vent, WindowKind::Roof}) {
+          WindowKind::LongSpan, WindowKind::Clerestory, WindowKind::Vent}) {
         expect(windowOf(kind, {0, 4, -3, 0}).valid() && windowOf(kind, {0, 4, -3, 0}).kind == kind,
                "every kind starts with values of its own inside the ranges");
     }
@@ -519,8 +519,9 @@ std::optional<Seen> seenAt(const Mesh& mesh, double x, double y) {
             return (double(q.x) - p.x) * (y - p.y) - (double(q.y) - p.y) * (x - p.x);
         };
         const double d0 = side(a, b), d1 = side(b, c), d2 = side(c, a);
-        if ((d0 >= 0 && d1 >= 0 && d2 >= 0) || (d0 <= 0 && d1 <= 0 && d2 <= 0)) {
-            seen = Seen{a.face, a.clean, (a.depth + b.depth + c.depth) / 3};
+        const double area = d0 + d1 + d2;
+        if (area != 0 && ((d0 >= 0 && d1 >= 0 && d2 >= 0) || (d0 <= 0 && d1 <= 0 && d2 <= 0))) {
+            seen = Seen{a.face, a.clean, float((d1 * a.depth + d2 * b.depth + d0 * c.depth) / area)};
         }
     }
     return seen;
@@ -586,141 +587,198 @@ void drawn() {
     }
 }
 
-/// The roof window of a building; none where nothing was cast for it.
-const CastWindow* roofOf(const Building& building) {
-    for (const auto& window : building.windows) {
-        if (!window.bays.empty()) {
-            return &window;
-        }
-    }
-    return nullptr;
-}
-bool glassAt(const std::vector<Building>& built, double x) {
+bool openAt(const std::vector<Building>& built, double x) {
     for (const auto& building : built) {
         for (const auto& window : building.windows) {
-            for (const auto& bay : window.bays) {
-                if (x > bay.top.front().x && x < bay.top.back().x) {
-                    return true;
+            for (const auto& frame : window.frames) {
+                for (const auto& pane : frame.panes) {
+                    const auto b = boxOf(pane.ring);
+                    if (window.roof && x > b.left && x < b.right) {
+                        return true;
+                    }
                 }
             }
         }
     }
     return false;
 }
-/// How many metres of glass lie between two places.
-double glassBetween(const std::vector<Building>& built, double from, double to) {
+/// How many metres of roof have an opening between two places.
+double openBetween(const std::vector<Building>& built, double from, double to) {
     double sum = 0;
     for (double x = from + .005; x < to; x += .01) {
-        sum += glassAt(built, x) ? .01 : 0;
+        sum += openAt(built, x) ? .01 : 0;
     }
     return sum;
 }
 void roofs() {
     const Style style;
-    Room house = roomWith({0, 12, -6, 0}, WindowKind::Roof, 3);
+    Room house = roomWith({0, 12, -6, 0}, WindowKind::Plain, 3);
     Room closed = house;
     closed.windows.clear();
-    const auto built = cast(house);
-    const auto* window = roofOf(built[0]);
-    expect(window && window->bays.size() > 3 && window->bars.size() >= 3,
-           "a free roof is glass between ribs");
-    if (!window) {
-        return;
-    }
-    expect(built == cast(house), "the same roof window from the same input");
-    expect(built[0].section == cast(closed)[0].section, "a roof window leaves what is solid as it was");
-    const auto& bays = window->bays;
-    const double rib = house.windows[0].ribM;
-    bool apart = true, whole = true;
-    for (size_t k = 0; k < bays.size(); ++k) {
-        const auto& bay = bays[k];
-        whole = whole && bay.top.size() >= 2 && bay.ceiling.size() >= 2 &&
-                bay.top.front().x == bay.ceiling.front().x && bay.top.back().x == bay.ceiling.back().x &&
-                bay.top.back().x - bay.top.front().x > .45;
-        for (size_t i = 0; i + 1 < bay.top.size(); ++i) {
-            whole = whole && bay.top[i].x < bay.top[i + 1].x;
+    // The kinds of the wall, cast in the roof.
+    for (const auto kind : {WindowKind::Plain, WindowKind::Mosaic, WindowKind::Honeycomb,
+                            WindowKind::BranchNetwork, WindowKind::LongSpan, WindowKind::Clerestory}) {
+        house.windows[0] = windowOf(kind, house.bounds, true);
+        const std::string name = "roof window of kind " + std::to_string(int(kind));
+        expect(house.windows[0].valid(), name + ": its own sizes are inside the ranges");
+        const auto built = cast(house);
+        const auto& window = built[0].windows[0];
+        size_t panes = 0;
+        for (const auto& frame : window.frames) {
+            panes += frame.panes.size();
         }
-        for (const auto p : bay.top) {
-            whole = whole && p.y < bay.ceiling.front().y;
+        expect(window.roof && built[0].roofs.size() == 1 && openBetween(built, 0, 12) > 6,
+               name + ": opens a free roof");
+        expect(panes >= (kind == WindowKind::Plain ? 1u : 2u), name + ": is divided");
+        expect(prkos::buildings::isPanorama(kind) == !window.ribs.empty(), name + ": has ribs if a panorama");
+        expect(built == cast(house), name + ": the same from the same input");
+        expect(built[0].section == cast(closed)[0].section, name + ": leaves what is solid as it was");
+        Surroundings again;
+        again.previous = built;
+        expect(cast(house, again) == built, name + ": is taken over from the last cast");
+        // Inside the roof as the view shows it: between its ceiling and its top's far edge.
+        const auto& roof = built[0].roofs[0];
+        const double far = roof.top[roof.top.size() / 2].y - prkos::Perspective{}.rise * roof.depthM;
+        bool within = true;
+        for (const auto& frame : window.frames) {
+            for (const auto p : frame.outer) {
+                within = within && p.x > roof.top.front().x && p.x < roof.top.back().x && p.y > far - .8 &&
+                         p.y < -5;
+            }
         }
-        apart = apart && (k == 0 || std::abs(bay.top.front().x - bays[k - 1].top.back().x - rib) < 1e-6);
+        expect(within, name + ": its frames stay on the roof");
+        // From the lower edge of its front to that of its back it leaves as much roof on either side.
+        const auto at = [](const std::vector<WorldPoint>& line, double x) {
+            size_t k = 1;
+            while (k + 1 < line.size() && line[k].x < x) {
+                ++k;
+            }
+            const auto a = line[k - 1], b = line[k];
+            return a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x);
+        };
+        double before = 1e300, behind = 1e300, overFront = -1e300, overBack = -1e300;
+        for (const auto& frame : window.frames) {
+            for (const auto p : frame.outer) {
+                const double top = at(roof.top, p.x), ceiling = at(roof.ceiling, p.x),
+                             back = top - prkos::Perspective{}.rise * roof.depthM;
+                before = std::min(before, ceiling - p.y);
+                behind = std::min(behind, p.y - (back - (ceiling - top)));
+                overFront = std::max(overFront, p.y - top);
+                overBack = std::max(overBack, back - p.y);
+            }
+        }
+        expect(std::abs(before - behind) < .06 || kind == WindowKind::Clerestory,
+               name + ": lies halfway back");
+        expect(overBack > .1 && (overFront > .1 || kind == WindowKind::Clerestory),
+               name + ": reaches over both edges");
     }
-    expect(whole, "a bay runs left to right through the whole roof");
-    expect(apart, "a rib of the width asked for lies between two bays");
-    auto three = house;
-    three.windows[0].cells = 3;
-    expect(roofOf(cast(three)[0])->bays.size() == 3, "as many bays as were asked for");
+    house.windows[0] = windowOf(WindowKind::Vent, house.bounds, true);
+    expect(cast(house)[0].windows[0].frames.empty(), "a roof has no vents");
+
+    // Only roof that nothing stands on or lies over is opened.
+    house.windows[0] = windowOf(WindowKind::Mosaic, house.bounds, true);
     auto left = house;
     left.windows[0].bounds = {2, 6, -6, -5};
     const auto part = cast(left);
-    expect(glassBetween(part, 2, 6) > 2.5 && glassBetween(part, -1, 2) == 0 && glassBetween(part, 6, 13) == 0,
+    expect(openBetween(part, 2, 6) > 2 && openBetween(part, -1, 2) == 0 && openBetween(part, 6, 13) == 0,
            "a roof window reaches as far as its rectangle does");
-
-    // Only roof that nothing stands on or lies over is glass.
     Room above{u"above", {0, 5, -10, -6}};
     const std::vector stacked{house, above};
     const auto stack = generate(stacked, style);
-    expect(glassBetween(stack, 0, 5) == 0 && glassBetween(stack, 5, 12) > 3,
-           "no glass in the floor of the room above");
+    expect(openBetween(stack, 0, 5) == 0 && openBetween(stack, 5, 12) > 2,
+           "none in the floor of the room above, which runs out onto the roof through a doorway");
     Surroundings hill;
     hill.rock = [](WorldPoint p) { return p.x < 6 && p.y < -5; };
     const auto under = cast(house, hill);
-    expect(glassBetween(under, 0, 6) == 0 && glassBetween(under, 6, 12) > 3, "no glass under the rock");
+    expect(openBetween(under, 0, 6) == 0 && openBetween(under, 6, 12) > 2, "none under the rock");
     Surroundings buried;
     buried.rock = [](WorldPoint) { return true; };
     const auto deep = cast(house, buried);
-    expect(!roofOf(deep[0]) && deep[0].windows.size() == 1 && deep[0].windows[0].limited,
+    expect(deep[0].roofs.empty() && deep[0].windows.size() == 1 && deep[0].windows[0].limited,
            "a room in the rock has no roof window, and the editor is told");
     Platform deck{u"deck", {{4, -6.6}, {8, -6.6}}};
     const auto covered = generate(std::span{&house, 1}, style, {}, {}, {}, {&deck, 1});
-    expect(glassBetween(covered, 4, 8) == 0 && glassBetween(covered, 0, 4) > 1.5 &&
-               glassBetween(covered, 8, 12) > 1.5,
-           "no glass under a slab that lies on the roof");
+    expect(openBetween(covered, 4, 8) == 0 && openBetween(covered, 0, 12) > 1,
+           "none under a slab that lies on the roof");
     Room twice = house;
-    twice.windows.push_back(twice.windows[0]);
-    twice.windows[1].bounds.right = 20;
-    size_t cast2 = 0;
-    for (const auto& w : cast(twice)[0].windows) {
-        cast2 += !w.bays.empty();
-    }
-    expect(cast2 == 1, "a roof has one window at a place, the first");
-
-    // What is drawn: the bays are open but for their bars, seen through and closed with glass.
-    const prkos::Perspective view;
-    const auto mesh = extrude(built, style, view);
-    expect(extrude(cast(closed), style, view).glass.empty() && !mesh.glass.empty(),
-           "glass is drawn where there is a roof window and nowhere else");
-    const auto thin = std::ranges::count_if(mesh.vertices, &MeshVertex::thin);
-    expect(thin > 0 &&
-               std::ranges::none_of(mesh.vertices,
-                                    [](const auto& v) { return v.thin && (v.clean != 1 || v.groove != 0); }),
-           "the bars, and only clean ceramic, cast no shadow");
-    bool open = true, ribs = true, glazed = true;
-    Mesh glass;
-    glass.vertices = mesh.glass;
-    for (size_t k = 0; k < bays.size(); ++k) {
-        const double x = (bays[k].top.front().x + bays[k].top.back().x) / 2;
-        // Halfway through the roof at its front, under the first bar.
-        const double y = std::ranges::min(bays[k].ceiling, {}, &WorldPoint::y).y - .12 + prkos::walkFrontM;
-        const auto seen = seenAt(mesh, x, y);
-        open = open && (!seen || seen->depth > .05);
-        const auto pane = seenAt(glass, x, y);
-        glazed = glazed && pane;
-        if (k > 0) {
-            const auto r = seenAt(mesh, bays[k].top.front().x - rib / 2, y);
-            ribs = ribs && r && r->depth < .05;
+    twice.windows[0].bounds.right = 6;
+    twice.windows.push_back(windowOf(WindowKind::Honeycomb, twice.bounds, true));
+    const auto two = cast(twice);
+    bool apart = !two[0].windows[0].frames.empty() && !two[0].windows[1].frames.empty();
+    for (const auto& frame : two[0].windows[1].frames) {
+        for (const auto& other : two[0].windows[0].frames) {
+            for (const auto p : frame.outer) {
+                apart = apart && !inside(other.outer, p);
+            }
         }
     }
-    expect(open, "nothing of the roof's front is left in a bay");
-    expect(ribs, "the ribs between the bays stand in front");
-    expect(glazed, "every bay has its glass");
+    expect(apart, "two windows of one roof keep clear of each other");
+
+    // What is drawn: openings one sees through, closed with glass, in a roof that is where it was.
+    house.windows[0] = windowOf(WindowKind::Honeycomb, house.bounds, true);
+    const auto built = cast(house);
+    const prkos::Perspective view;
+    const auto mesh = extrude(built, style, view), solid = extrude(cast(closed), style, view);
+    expect(solid.glass.empty() && !mesh.glass.empty(), "glass is drawn in roof windows and nowhere else");
+    Mesh glass;
+    glass.vertices = mesh.glass;
+    bool open = true, glazed = true, same = true;
+    for (const auto& frame : built[0].windows[0].frames) {
+        for (const auto& pane : frame.panes) {
+            const auto b = boxOf(pane.ring);
+            const WorldPoint middle{(b.left + b.right) / 2, (b.top + b.bottom) / 2 - .1};
+            if (!inside(pane.ring, middle) || edgeDistance(pane.ring, middle) < .15) {
+                continue;
+            }
+            const auto& top = built[0].roofs[0].top;
+            const double back =
+                std::ranges::min(top, {}, [&](auto p) { return std::abs(p.x - middle.x); }).y -
+                view.rise * style.depthM;
+            if (middle.y < back + .1) {
+                continue; // on the back, or right at its edge
+            }
+            const auto behind = seenAt(mesh, middle.x, middle.y + prkos::walkFrontM);
+            open = open &&
+                   (!behind || (behind->face == Face::Rear && std::abs(behind->depth - style.depthM) < 1e-3));
+            glazed = glazed && seenAt(glass, middle.x, middle.y + prkos::walkFrontM);
+        }
+    }
+    expect(open, "through a roof window the rear wall shows, or the sky");
+    expect(glazed, "every opening has its glass");
+    const auto& roof = built[0].roofs[0];
+    for (const double y : {roof.ceiling[1].y - .03, roof.top[1].y - .3, roof.top[1].y - .64}) {
+        const double x = roof.top.front().x + .03;
+        const auto now = seenAt(mesh, x, y + prkos::walkFrontM),
+                   was = seenAt(solid, x, y + prkos::walkFrontM);
+        same = same && now && was && std::abs(now->depth - was->depth) < .15;
+    }
+    expect(same, "what is left of the roof lies as deep as without windows");
+    expect(std::ranges::any_of(mesh.vertices, &MeshVertex::thin) &&
+               std::ranges::none_of(solid.vertices, &MeshVertex::thin),
+           "only a roof with windows is thin to the light");
+    // One hair of the front left solid all the way back would shut the window to the light.
+    bool lets = true;
+    for (size_t t = 0; t + 2 < mesh.vertices.size(); t += 3) {
+        const auto &a = mesh.vertices[t], &b = mesh.vertices[t + 1], &c = mesh.vertices[t + 2];
+        const double x = (a.x + b.x + c.x) / 3, y = (a.y + b.y + c.y) / 3 - prkos::walkFrontM;
+        const auto nearest = [&](const std::vector<WorldPoint>& line) {
+            return std::ranges::min(line, {}, [&](auto p) { return std::abs(p.x - x); }).y;
+        };
+        if ((a.face == Face::Front || a.face == Face::Bevel) && x > roof.top.front().x + .1 &&
+            x < roof.top.back().x - .1 && y > nearest(roof.top) && y < nearest(roof.ceiling) + .05) {
+            lets = lets && a.thin && b.thin && c.thin;
+        }
+    }
+    expect(lets, "nothing of the front of a roof with windows is solid all the way back");
     bool finite = true;
     for (const auto* list : {&mesh.vertices, &mesh.glass}) {
         for (const auto& v : *list) {
-            finite = finite && std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.depth);
+            finite = finite && std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.depth) &&
+                     std::abs(std::hypot(v.normal[0], v.normal[1], v.normal[2]) - 1) < 1e-3;
         }
     }
-    expect(finite && mesh.vertices.size() % 3 == 0 && mesh.glass.size() % 3 == 0, "whole triangles");
+    expect(finite && mesh.vertices.size() % 3 == 0 && mesh.glass.size() % 3 == 0,
+           "whole triangles with unit normals");
 }
 } // namespace
 

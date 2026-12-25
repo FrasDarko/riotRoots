@@ -23,16 +23,12 @@ bool Window::valid() const {
            std::size_t(kind) < windowKindCount && cells >= 0 && cells <= 80 && in(variety, 0, 1.5) &&
            in(organic, 0, 2) && in(gapM, .05, .6) && in(frameM, .05, .3) && in(ribM, .08, .5);
 }
-Window windowOf(WindowKind kind, const Bounds& bounds) {
+Window windowOf(WindowKind kind, const Bounds& bounds, bool roof) {
     Window window;
     window.bounds = bounds;
     window.kind = kind;
     if (isPanorama(kind) || kind == WindowKind::Plain) {
         window.frameM = .15;
-    } else if (kind == WindowKind::Roof) {
-        window.variety = window.organic = .5;
-        window.ribM = .18;
-        window.frameM = .1;
     } else if (kind == WindowKind::Vent) {
         window.radiusM = .14;
         window.variety = .7;
@@ -41,6 +37,13 @@ Window windowOf(WindowKind kind, const Bounds& bounds) {
     } else {
         window.radiusM = .35;
         window.variety = kind == WindowKind::Clerestory ? .6 : 1.;
+    }
+    if (roof) { // a shallow band: everything finer
+        window.roof = true;
+        window.radiusM = std::min(window.radiusM, .35);
+        window.frameM = .08;
+        window.ribM = .14;
+        window.gapM = .12;
     }
     return window;
 }
@@ -90,6 +93,11 @@ constexpr double ventCellWideM = .84, ventCellHighM = .5, ventStretch = 1.8, ven
 constexpr int fewestVents = 2, mostVents = 5;
 /// A panorama is at least this wide and high inside its frame. A branch is this share of a main rib.
 constexpr double panoramaLeastM = .9, branchShare = .6;
+/// The same in a roof, laid out as a band about 1.7 m high; how long a cell of a honeycomb is there,
+/// how much longer than high by that, and how far at least from its middle to its edge, by the band's.
+constexpr double roofLeastM = .35, roofCellM = 2, roofCellStretch = 1.3, roofCellRoom = .7;
+/// What an opening between branches holds at least: a disc of this radius, and this area; then in a roof.
+constexpr double branchRoomM = .2, branchAreaM2 = .2, roofBranchRoomM = .12, roofBranchAreaM2 = .1;
 /// The ribs' surface is solved on a grid this fine, at least a rib's width over this many cells.
 constexpr double ribCellM = .032, cellsPerRib = 5.5;
 /// How a rib lies in the wall: its half depth by its half width, and at most this share of the wall's
@@ -302,6 +310,7 @@ public:
             key.add(v);
         }
         key.add(std::uint32_t(window.kind));
+        key.add(std::uint32_t(site.roof));
         key.add(window.cells);
         key.add(window.seed);
         // What is kept clear of by a margin changes nothing from further away than that.
@@ -358,8 +367,6 @@ public:
             break;
         case WindowKind::Vent:
             vents();
-            break;
-        case WindowKind::Roof: // in the roof, not on the wall: `addRoofWindows`
             break;
         }
     }
@@ -430,7 +437,7 @@ private:
         const auto box = boundsOf(contoursOf(shape, grid, 0));
         const double narrow = std::min(box.right - box.left, box.bottom - box.top);
         const Wave wave(random, std::clamp(.8 * narrow, 1.5, 5.));
-        const double depth = window.organic * std::min(.4, .09 * narrow);
+        const double depth = site.roof ? 0. : window.organic * std::min(.4, .09 * narrow); // a roof's is low
         std::vector<float> drawn(shape.begin(), shape.end());
         double all = 0;
         for (size_t k = 0; k < drawn.size(); ++k) {
@@ -518,7 +525,7 @@ private:
     }
     void mosaic() {
         const auto outline = envelope(free, 1.6);
-        divided(outline, 1, mosaicCellM2, window.frameM, narrowestM, smallRoundM);
+        divided(outline, 1, mosaicCellM2, window.frameM, site.roof ? roofLeastM : narrowestM, smallRoundM);
     }
     /// Divide an outline among cells and frame each. `stretch`: how much longer than high the cells are.
     void divided(std::span<const Ring> outline, double stretch, double cellM2, double wide, double narrowest,
@@ -667,7 +674,10 @@ private:
                 }
                 const auto local = gridOver(boundsOf({&ring, 1}), std::max(openingCellM, narrow / 250), .12);
                 auto frame = frameIn(distanceField({&ring, 1}, local, .5), local, window.frameM,
-                                     plain ? narrowestM : panoramaLeastM, largeRoundM);
+                                     site.roof ? roofLeastM
+                                     : plain   ? narrowestM
+                                               : panoramaLeastM,
+                                     site.roof ? smallRoundM : largeRoundM);
                 if (!frame) {
                     continue;
                 }
@@ -873,6 +883,14 @@ private:
         settings.variety = .8 * window.variety;
         settings.bend = .8 * window.organic;
         settings.leastRadiusM = window.ribM / 2 + .42;
+        if (site.roof) {
+            const auto box = boundsOf({&throat, 1});
+            if (window.cells == 0) {
+                settings.count = std::max(1, int(std::lround((box.right - box.left) / roofCellM)));
+            }
+            settings.stretch = roofCellStretch;
+            settings.leastRadiusM = roofCellRoom * -*std::ranges::min_element(inside);
+        }
         std::vector<Ring> panes;
         for (const auto& cell : divide(field, settings, random)) {
             auto pane = distanceField({&cell, 1}, local, window.ribM / 2 + .1);
@@ -890,9 +908,11 @@ private:
         // Another arrangement, then fewer branches, where one leaves an opening too small to be one.
         for (int leaveOut = 0; leaveOut < 4; ++leaveOut) {
             for (int tries = 0; tries < 4; ++tries) {
-                const auto lines = window.kind == WindowKind::LongSpan
-                                       ? spanLines(throat, local, inside, window.organic, leaveOut, random)
-                                       : branchLines(throat, local, inside, window.organic, leaveOut, random);
+                const bool span = window.kind == WindowKind::LongSpan;
+                const auto lines =
+                    site.roof ? bandLines(throat, local, inside, window.organic, span || leaveOut > 0, random)
+                    : span    ? spanLines(throat, local, inside, window.organic, leaveOut, random)
+                              : branchLines(throat, local, inside, window.organic, leaveOut, random);
                 if (lines.empty()) {
                     continue;
                 }
@@ -906,8 +926,9 @@ private:
                     }
                 }
                 const auto parts = simpleParts(field, local, 1e-3);
-                if (std::ranges::all_of(parts, [](const Ring& part) {
-                        return innerRadius(part, .4) > .2 && ringArea(part) > .2;
+                if (std::ranges::all_of(parts, [&](const Ring& part) {
+                        return innerRadius(part, .4) > (site.roof ? roofBranchRoomM : branchRoomM) &&
+                               ringArea(part) > (site.roof ? roofBranchAreaM2 : branchAreaM2);
                     })) {
                     return openings(field, local, .24, .6);
                 }
@@ -936,6 +957,7 @@ CastWindow castWindow(const Window& window, size_t index, const WindowSite& site
     cast.index = index;
     cast.faceM = site.faceM;
     cast.thicknessM = site.wallM;
+    cast.roof = site.roof;
     cast.blind = window.kind == WindowKind::Vent;
     if (cast.blind) {
         cast.thicknessM = std::min(ventDeepM, .6 * site.wallM);

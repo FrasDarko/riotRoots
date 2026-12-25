@@ -349,10 +349,13 @@ buildings::Opening openingFrom(const Json& record) {
 }
 // Windows are saved as their rectangle, their kind and the numbers that differ from that kind's own.
 constexpr std::pair<buildings::WindowKind, const char*> windowKinds[] = {
-    {buildings::WindowKind::Plain, "plain"},         {buildings::WindowKind::Mosaic, "mosaic"},
-    {buildings::WindowKind::Honeycomb, "honeycomb"}, {buildings::WindowKind::BranchNetwork, "branches"},
-    {buildings::WindowKind::LongSpan, "longSpan"},   {buildings::WindowKind::Clerestory, "clerestory"},
-    {buildings::WindowKind::Vent, "vent"},           {buildings::WindowKind::Roof, "roof"}};
+    {buildings::WindowKind::Plain, "plain"},
+    {buildings::WindowKind::Mosaic, "mosaic"},
+    {buildings::WindowKind::Honeycomb, "honeycomb"},
+    {buildings::WindowKind::BranchNetwork, "branches"},
+    {buildings::WindowKind::LongSpan, "longSpan"},
+    {buildings::WindowKind::Clerestory, "clerestory"},
+    {buildings::WindowKind::Vent, "vent"}};
 constexpr std::pair<const char*, double buildings::Window::*> windowFields[] = {
     {"radiusM", &buildings::Window::radiusM}, {"variety", &buildings::Window::variety},
     {"organic", &buildings::Window::organic}, {"gapM", &buildings::Window::gapM},
@@ -367,7 +370,10 @@ Json buildingWindowsJson(const std::vector<buildings::Window>& windows) {
                 record["kind"] = name;
             }
         }
-        const auto usual = buildings::windowOf(window.kind, b);
+        if (window.roof) {
+            record["roof"] = true;
+        }
+        const auto usual = buildings::windowOf(window.kind, b, window.roof);
         for (const auto& [name, field] : windowFields) {
             if (window.*field != usual.*field) {
                 record[name] = window.*field;
@@ -399,7 +405,12 @@ std::vector<buildings::Window> buildingWindowsFrom(const Json& owner) {
             ensure(known != std::end(windowKinds), "Unknown kind of window");
             kind = known->first;
         }
-        auto window = buildings::windowOf(kind, bounds(record));
+        bool roof = false;
+        if (record.contains("roof")) {
+            ensure(record.at("roof").is_boolean(), "Whether a window is in the roof must be true or false");
+            roof = record.at("roof").get<bool>();
+        }
+        auto window = buildings::windowOf(kind, bounds(record), roof);
         for (const auto& [name, field] : windowFields) {
             if (record.contains(name)) {
                 ensure(record.at(name).is_number(), std::string("A window's ") + name + " must be a number");
