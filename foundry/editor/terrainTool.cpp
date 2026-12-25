@@ -484,8 +484,10 @@ prkos::paint::Backdrop LevelEditor::backdrop() const {
     rock.daylight = light;
     rock.cut = buildingCut;
     rock.buildings = buildingVertices;
+    rock.glass = buildingGlass;
     if (hiddenPainted) {
         rock.buildingsBehind = hiddenVertices;
+        rock.glassBehind = hiddenGlass;
     }
     rock.buildingMaterial = session.document().buildingMaterial;
     if (traces && traces->contact) {

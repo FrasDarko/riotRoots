@@ -40,7 +40,9 @@ constexpr KindText kinds[] = {
      "One large opening, thin forks of ribs near its ends only."},
     {WindowKind::Clerestory, "Clerestory", "A shallow band of openings along the top of the free wall."},
     {WindowKind::Vent, "Vent", "A few small blind recesses, for tunnels and rooms inside the rock."},
-    {WindowKind::Plain, "Plain", "One opening with one frame."}};
+    {WindowKind::Plain, "Plain", "One opening with one frame."},
+    {WindowKind::Roof, "Roof",
+     "Glass between ribs in the roof of a room, over the width of the rectangle; characters walk on it."}};
 const KindText& textOf(WindowKind kind) {
     return *std::ranges::find(kinds, kind, &KindText::kind);
 }
@@ -62,7 +64,15 @@ Bounds proposedBounds(const Bounds& wall, WindowKind kind) {
             wall.top + height * .15 + std::min(2.5, height * .5)};
 }
 // What came of a window, for the designer: how many openings, or why there is none.
-std::string outcome(const CastWindow* cast) {
+std::string outcome(const CastWindow* cast, WindowKind kind) {
+    if (kind == WindowKind::Roof) {
+        if (!cast || cast->bays.empty()) {
+            return "Nothing cast: no part of the roof there is free, with nothing on it and the sky over it.";
+        }
+        const auto bays = cast->bays.size();
+        return std::to_string(bays) + (bays == 1 ? " bay of glass" : " bays of glass") +
+               (cast->limited ? ", fitted to what is free of the roof." : ".");
+    }
     if (!cast || cast->area.empty()) {
         return "Nothing cast: no part of the wall is free there.";
     }
@@ -310,7 +320,7 @@ void LevelEditor::finishWindowGesture() {
     message = std::string(drawn         ? "Window drawn: "
                           : windowEdges ? "Window resized: "
                                         : "Window moved: ") +
-              outcome(castOf(*chosenWindow));
+              outcome(castOf(*chosenWindow), next->kind);
 }
 
 void LevelEditor::deleteBuildingWindow() {
@@ -450,7 +460,7 @@ void LevelEditor::inspectWindows(const prkos::Id& ownerId, const Bounds& wall) {
     bool removed = false;
     if (chosenWindow && chosenWindow->owner == owner && chosenWindow->index < windows.size()) {
         auto& w = windows[chosenWindow->index];
-        ImGui::TextWrapped("%s", outcome(castOf(*chosenWindow)).c_str());
+        ImGui::TextWrapped("%s", outcome(castOf(*chosenWindow), w.kind).c_str());
         if (ImGui::BeginCombo("Type##window", textOf(w.kind).label)) {
             for (const auto& choice : kinds) {
                 if (option(choice.label, choice.hint, choice.kind == w.kind) && choice.kind != w.kind) {
@@ -474,6 +484,7 @@ void LevelEditor::inspectWindows(const prkos::Id& ownerId, const Bounds& wall) {
             tip(hint);
         };
         const bool panorama = prkos::buildings::isPanorama(w.kind), plain = w.kind == WindowKind::Plain;
+        const bool roof = w.kind == WindowKind::Roof;
         const bool cells = !plain && w.kind != WindowKind::BranchNetwork && w.kind != WindowKind::LongSpan;
         if (cells) {
             const int most = w.kind == WindowKind::Vent ? 5 : w.kind == WindowKind::Honeycomb ? 12 : 60;
@@ -486,18 +497,21 @@ void LevelEditor::inspectWindows(const prkos::Id& ownerId, const Bounds& wall) {
         }
         if (!plain) {
             slider("Organic##window", w.organic, 0.f, 2.f,
-                   "How far the borders between the cells, the outline and the ribs bend.");
+                   roof ? "How far the bars across the bays bend."
+                        : "How far the borders between the cells, the outline and the ribs bend.");
         }
-        if (cells && !panorama) {
+        if (cells && !panorama && !roof) {
             slider("Frame gap (m)##window", w.gapM, .05f, .6f, "The plain wall left between two frames.");
         }
         slider("Frame width (m)##window", w.frameM, .05f, .3f, "How wide the clean ceramic of a frame is.");
-        if (panorama) {
+        if (panorama || roof) {
             slider("Rib width (m)##window", w.ribM, .08f, .5f,
                    "How wide the main ribs are; branches are thinner.");
         }
-        slider("Rounding (m)##window", w.radiusM, 0.f, 5.f,
-               "How round the corners of its openings are at most; a small opening takes what it can.");
+        if (!roof) {
+            slider("Rounding (m)##window", w.radiusM, 0.f, 5.f,
+                   "How round the corners of its openings are at most; a small opening takes what it can.");
+        }
         toolkit::inputNumber("Seed##window", w.seed);
         traceItem("Seed##window");
         tip("Enter applies it. Every seed is another arrangement, always the same one.");
@@ -515,7 +529,7 @@ void LevelEditor::inspectWindows(const prkos::Id& ownerId, const Bounds& wall) {
             tip("Enter applies the value. The rectangle stays as it is; what is cast keeps to the free wall "
                 "inside it.");
         }
-        removed = button("Remove window", "Close this window in the rear wall. Delete");
+        removed = button("Remove window", "Close this window: its wall or roof is whole again. Delete");
     }
     if (removed) {
         editStart = SDL_GetTicksNS();
@@ -536,7 +550,8 @@ void LevelEditor::inspectWindows(const prkos::Id& ownerId, const Bounds& wall) {
             editStart = SDL_GetTicksNS();
             session.setBuildingWindows(owner, std::move(windows), amending);
             editName = "building window";
-            message = added ? "Window added: " + outcome(castOf(*chosenWindow)) : "Window updated.";
+            message =
+                added ? "Window added: " + outcome(castOf(*chosenWindow), windowKind) : "Window updated.";
             dirtyCanvas = true;
         } catch (const std::exception& error) {
             message = error.what();

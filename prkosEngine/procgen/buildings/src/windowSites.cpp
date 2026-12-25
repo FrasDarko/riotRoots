@@ -141,6 +141,9 @@ void addWindows(std::vector<Building>& built, std::span<const Room> rooms, std::
                 }
             }
             for (size_t w = 0; w < windows.size(); ++w) {
+                if (windows[w].kind == WindowKind::Roof) {
+                    continue; // addRoofWindows
+                }
                 done.push_back(castWindow(windows[w], w, site, done, previous));
                 building.windows.push_back(done.back());
             }
@@ -153,6 +156,11 @@ void addWindows(std::vector<Building>& built, std::span<const Room> rooms, std::
         for (const auto& tunnel : tunnels) {
             if (std::ranges::find(building.tunnels, tunnel.id) != building.tunnels.end()) {
                 cast(tunnel.id, tunnel.windows, tunnel.depth(style), tunnel.wall(style), std::nullopt);
+            }
+        }
+        for (size_t i = 0; i < rooms.size(); ++i) {
+            if (std::ranges::find(building.rooms, rooms[i].id) != building.rooms.end()) {
+                addRoofWindows(building, rooms[i], hollows[i], style, built, surroundings);
             }
         }
     }

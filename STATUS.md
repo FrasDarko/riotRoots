@@ -97,7 +97,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   with ribs, a clerestory, vents), and the openings, clean ceramic frames and ribs are cast from it by
   seed. They follow the finished building: floors, decks, supports and rock keep their place, whichever was
   drawn first, and only the windows a change reaches are worked out again. A platform can ask for columns
-  inside a room. Windows are open; there is no glass, and no light of its own comes in through them.
+  inside a room. Windows in walls are open, without glass. Roofs of rooms have windows of their own kind:
+  bays of glass between ribs, cast where nothing lies on the roof. Sun and moon shine in through them and the
+  ribs cast shadows into the room; the roof stays solid to walk on.
 - Buildings also have tunnels: the designer clicks their points in the Building tool's Tunnel mode,
   with snapping (tunnel ends, openings, tunnel lines, room floors, the grid), 15 degree steps and a
   live cast. One tunnel is a corridor, a slope and a shaft in turn; its line is its floor (exactly

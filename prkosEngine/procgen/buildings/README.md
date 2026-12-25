@@ -10,15 +10,16 @@ platforms that need them, and draws it all in depth in the level's oblique view.
 | --- | --- |
 | `prkos/procgen/buildings/buildings.hpp` | `Room` (with its `Window`s), `Tunnel`, `Platform` and `Opening` (authored), `Style` (how buildings are cast), `Surroundings` (the rock, and the previous cast to reuse), `generate` and its `Building`: the exact footprint, the cast outline, the hollows, the partitions and decks rooms share, the tunnels' space, the openings (`Cut`), the floors, the gameplay solid, its cast section, the supports and the places left `Unsupported`, and what it takes of the rock (`cut`, `taken`) |
 | `prkos/procgen/buildings/supports.hpp` | The geometry of supports: `bridgeGraph`, `cantileverGraph` and `treeGraph` (layouts as graphs of ribs), `supportOutline` (the rings a graph casts) and `supportSurface` (its rounded face in depth) |
-| `prkos/procgen/buildings/windows.hpp` | `Window` (authored: a rectangle on a rear wall, a `WindowKind` and its sizes), `windowOf` (a window with the sizes that suit its kind) and `CastWindow`: the clean frames, the openings and the ribs cast from it |
+| `prkos/procgen/buildings/windows.hpp` | `Window` (authored: a rectangle on a rear wall, or over a roof, a `WindowKind` and its sizes), `windowOf` (a window with the sizes that suit its kind) and `CastWindow`: the clean frames, the openings and the ribs cast from it, or the glass bays and bars of a roof |
 | `prkos/procgen/buildings/terrainCut.hpp` | `cutField`: the rock the buildings take as a field a renderer samples (the signed distance to the edge of the cut, the contact with the shell left in, and how far back it reaches) |
-| `prkos/procgen/buildings/extrusion.hpp` | `extrude`: a building as triangles in draw order (the rear wall with its windows, the supports, faces running back, the front cross-section with its rounded or bevelled edge), where each vertex lies in the material and how much of the light gets there |
+| `prkos/procgen/buildings/extrusion.hpp` | `extrude`: a building as triangles in draw order (the rear wall with its windows, the supports, faces running back, the front cross-section with its rounded or bevelled edge) and the glass of its roof windows (`Mesh::glass`), where each vertex lies in the material and how much of the light gets there |
 | `prkos/procgen/buildings/material.hpp` | `Material`: what a level's buildings are cast from, a ceramic with pigment of four colours in its mass and a skin of shallow, cracked cells; its `palettes`, `pigmentShares`, which pigment lies at a place, and `reliefAt`, the height and slope of its skin there |
 
 Internal: `src/casting.hpp` (the control polygon of a cast ring, shared by rooms, tunnels and
 platforms), `src/tunnels.hpp` (a tunnel's exact space and structure, and their casting),
 `src/platforms.hpp` (a platform's slab and cast shape, and where its supports go), `src/windows.hpp`
-(casting one window; `src/windowSites.cpp` finds what stands round it), `src/windowLayout.hpp` (how a
+(casting one window; `src/windowSites.cpp` finds what stands round it, `src/roofWindows.cpp` casts those in
+roofs), `src/windowLayout.hpp` (how a
 window is divided: cells, branches, spans) and `src/planeField.hpp` (distance fields on a grid and the
 outlines at a distance, for supports and windows).
 
@@ -281,6 +282,17 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     Windows are for the eye: no floor, no collision. A cast window carries a `key` of what it was derived
     from, its own values and whatever of the building and the rock is near enough to matter, so a change
     elsewhere takes it over from the previous cast (`Surroundings::previous`).
+
+    *Roof windows* (`WindowKind::Roof`, rooms only) open the roof instead of the wall. Of the rectangle only
+    the left and the right count. The roof is glass where its two faces are those of a plain roof slab (not
+    in its corners), with nothing on it (a support, a deck, another room, rock) and the sky free just over
+    it; 0.3 m at the ends of such a stretch stay roof. A stretch is divided into bays of about 1.3 m, or as
+    many as `Window::cells` asks for, as unlike as `Window::variety`; the ribs between them are the roof's own
+    cross-section, left standing (`detail::openedSection`). Bars of clean ceramic run across the bays at the
+    front, between and at the rear wall, which is drawn on up behind the glass. Each bay has two panes, in the
+    outer face and in the ceiling, and a bright lower edge. `Building::section` keeps the roof whole: it is as
+    solid as any other, and characters walk on the glass. Light and shadows take the drawn, open roof. The
+    bars cast no shadow (`MeshVertex::thin`); the ribs do.
 
 What a player collides with is what is drawn: the cast `Building::section`, with its rounded roofs, coves,
 haunches and joints, in the rock less `Building::cut` (`prkos::BuiltGround`). The shapes before casting

@@ -5,7 +5,7 @@
 layout(location = 0) in vec3 position; // Where it is drawn, level metres; how far behind the front, metres.
 layout(location = 1) in vec4 normal;   // x right, y down, z towards the viewer; w: how open it lies to the light.
 layout(location = 2) in vec4 settled;  // Minerals and sediment; the clean ceramic of a window; how far across the
-                                       // groove round it (prkos::buildings::MeshVertex).
+                                       // groove round it (prkos::buildings::MeshVertex); both 1 on what is `thin`.
 layout(set = 1, binding = 0, std140) uniform Frame {
     vec4 camera; // Centre of the view in metres, then 2 * pixels per metre / width and -2 * ... / height.
     vec4 depths; // The depth of the buildings' front and the units per metre (the terrain's); the nearest

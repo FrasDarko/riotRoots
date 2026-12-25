@@ -180,6 +180,7 @@ tunnel. The kinds:
 | **Clerestory** | a shallow band along the top of what is free of the wall, for rooms half in the rock |
 | **Vent** | a few small blind recesses, for tunnels and rooms inside the rock |
 | **Plain** | one opening with one frame |
+| **Roof** | glass in the roof of a room, in bays between ribs; sun and moon shine in through it, and characters walk on it |
 
 Openings keep clear of floors, ceilings, decks, platforms, the rock behind the wall, other windows and
 supports, and prefer not to lie behind a column. When any of those changes they are arranged anew by
@@ -187,19 +188,24 @@ themselves, whichever was drawn first; your rectangle stays as you drew it. The 
 (**9 openings, fitted to what is free of the wall**), and a rectangle in which nothing could be cast is
 outlined in red. A window never digs: behind a wall in the rock only a vent can be cast.
 
+A **Roof** window takes only the left and right side of its rectangle, wherever in the room you draw it. It
+is cast where the roof is free: not under a room, a deck or a column that stands on it, not under rock, and
+not in the rounded corners. A tunnel has none.
+
 Click a window in Opening mode to choose it, drag it to move it, an edge or a corner to resize it;
 **Delete** removes it. It moves with its room, and with a tunnel that is moved as a whole. In the
 inspector, under **Windows**, the chosen one has:
 
 - **Type**: another kind starts with the sizes that suit it;
-- **Cell count** (mosaic and honeycomb; **Auto** goes by the area), **Size variety** and **Organic** (how
+- **Cell count** (mosaic, honeycomb and roof, where it counts the bays; **Auto** goes by the size), **Size variety** and **Organic** (how
   far borders, outline and ribs bend);
-- **Frame gap**, **Frame width**, **Rib width** (panoramas) and **Rounding**, in metres;
+- **Frame gap**, **Frame width**, **Rib width** (panoramas and roofs) and **Rounding**, in metres;
 - **Seed** and **Next**: another arrangement; the same seed always gives the same one;
 - its sides in metres, and **Remove window**.
 
 Every change is one undo step. **File → Examples → Windows** shows every kind but the plain one in a hall, a tower, a
-room with a platform and a column, a room half in the rock and rooms inside it.
+room with a platform and a column, a room half in the rock and rooms inside it. **Greenhouses** shows roof
+windows on houses of several heights, and a room under a hill whose roof stays closed.
 
 #### Buildings in the rock
 

@@ -228,6 +228,15 @@ public:
         add(w.ribs);
         add(w.area);
         add(w.limited);
+        for (const auto& bay : w.bays) {
+            add(bay.top);
+            add(bay.ceiling);
+        }
+        for (const auto& bar : w.bars) {
+            for (const double v : {bar.nearM, bar.farM, bar.thickM, bar.bowM}) {
+                add(v);
+            }
+        }
     }
     /// What is cast of a building but its supports and windows, which have lines of their own.
     void add(const buildings::Building& b) {

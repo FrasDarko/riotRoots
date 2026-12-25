@@ -17,7 +17,9 @@
 ///   supports under platforms, each part lower down further away; behind a doorway through a side wall,
 ///   the wall drawn on at the back (a jamb, Style::jambM);
 /// - the front cross-section of the mass (there is no front wall: the hollows stay open), partitions,
-///   decks and the edges of openings with it in one piece.
+///   decks and the edges of openings with it in one piece; a roof is open in the bays of a roof window
+///   (RoofBay), with the ribs between them, the bars across them and the rear wall drawn on up behind them;
+/// - apart from the rest, for a pass that blends, the glass of those bays (Mesh::glass).
 ///
 /// There is no depth buffer: the order is the depth. The faces running back and the supports are drawn
 /// lower first, a sloping face in pieces that each rise 3 cm at most and take their place by their lower
@@ -88,6 +90,10 @@ struct MeshVertex {
     /// On the strip of wall round a window's frame that holds its groove: how far across it, from just over 0
     /// at the frame to 1; 0 everywhere else. The groove is grooveDepthM deep in the middle.
     float groove{};
+    /// On the bars of a roof window: too thin to cast a shadow. What draws the shadows takes everything to be
+    /// solid behind its nearest face, and a bar runs along the whole window. A triangle has one value; its
+    /// ceramic is clean and without a groove.
+    bool thin{};
     bool operator==(const MeshVertex&) const = default;
 };
 /// How deep the groove round a window's frame is, metres: -grooveDepthM sin^2(pi MeshVertex::groove).
@@ -96,6 +102,9 @@ inline constexpr double grooveDepthM = .004;
 /// drawn later lies in front.
 struct Mesh {
     std::vector<MeshVertex> vertices;
+    /// The glass of the roof windows, back to front, drawn over all of `vertices`: what lies behind it shows
+    /// through, and it casts no shadow. MeshVertex::clean is 1 on the edge of a pane, else 0.
+    std::vector<MeshVertex> glass;
     Bounds bounds{}; ///< Of the drawn positions; all zero for an empty mesh.
     double rise{};   ///< The view's rise it was drawn with.
     bool operator==(const Mesh&) const = default;

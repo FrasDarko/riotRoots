@@ -1,6 +1,7 @@
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include "casting.hpp"
 #include "prkos/geometry/polygonSlabs.hpp"
+#include "windows.hpp"
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -43,6 +44,9 @@ constexpr int jambSteps = 8;
 constexpr float recessShade = 1.3f;
 /// Surfaces of a window that meet in a curve overlap by this much, so that no seam shows between them.
 constexpr double underlapM = .01;
+/// How round the front of a roof window's bar is, in this many steps, and how high the edge of its glass.
+constexpr double barRoundM = .035, glassEdgeM = .035;
+constexpr int barRoundSteps = 3;
 /// Where the groove round a frame begins (MeshVertex::groove): 0 would be the plain wall.
 constexpr float grooveStart = 1 / 255.f;
 
@@ -196,7 +200,7 @@ private:
 struct Builder {
     double rise;
     const Style& style;
-    std::vector<MeshVertex> rear, front, edge;
+    std::vector<MeshVertex> rear, front, edge, glass;
     /// Triangles drawn between the rear walls and the front, back to front by the height of their front.
     struct Band {
         double height; ///< The lower a band, the further away: drawn first.
@@ -549,6 +553,86 @@ struct Builder {
         }
     }
 
+    // A line along a bay's `top` or ceiling, moved down and back, `back` by the share of the way across.
+    template <class Back>
+    Line across(const std::vector<WorldPoint>& points, double down, const Back& back, double up,
+                double towards) const {
+        Line line;
+        const double left = points.front().x, wide = points.back().x - left;
+        for (size_t k = 0; k < points.size(); ++k) {
+            const auto a = points[k ? k - 1 : 0], b = points[std::min(k + 1, points.size() - 1)];
+            const auto normal = unit({b.y - a.y, a.x - b.x});
+            line.at.push_back({points[k].x, points[k].y + down});
+            line.back.push_back(back((points[k].x - left) / wide));
+            line.normal.push_back(normalOf(times(normal, up), towards));
+        }
+        return line;
+    }
+    void strip(const Line& a, const Line& b, Face face, std::vector<MeshVertex>& out) const {
+        for (size_t k = 0; k + 1 < a.at.size(); ++k) {
+            quad(a, b, k, k + 1, face, out);
+        }
+    }
+    // The bays of a roof window: the rear wall behind them, up to the roof's outer face, the bars across them
+    // and their glass. The ribs between them are the section's.
+    void roof(const CastWindow& window) {
+        for (const auto& bay : window.bays) {
+            Ring wall = bay.top;
+            for (size_t k = bay.ceiling.size(); k-- > 0;) {
+                wall.push_back({bay.ceiling[k].x, bay.ceiling[k].y + underlapM});
+            }
+            const Ring* rings = &wall;
+            fillMerged({&rings, 1}, {0, 0, float(window.faceM), towardsViewer, Face::Rear}, rear);
+            const double low = std::ranges::max_element(bay.top, {}, &WorldPoint::y)->y;
+            for (const auto& bar : window.bars) {
+                const double round = std::min({barRoundM, bar.thickM / 2, (bar.farM - bar.nearM) / 2});
+                const auto at = [&](double back) {
+                    return [&, back](double t) {
+                        return back + bar.bowM * std::sin(std::numbers::pi * std::clamp(t, 0., 1.));
+                    };
+                };
+                // its front, from below, over the rounding to its upper face
+                std::vector<MeshVertex> drawn;
+                auto from = across(bay.top, bar.thickM, at(bar.nearM), 0, 1);
+                for (int s = 0; s <= barRoundSteps; ++s) {
+                    const double theta = std::numbers::pi / 2 * s / barRoundSteps;
+                    const double sine = std::sin(theta), cosine = std::cos(theta);
+                    auto to = across(bay.top, round * (1 - sine), at(bar.nearM + round * (1 - cosine)), sine,
+                                     cosine);
+                    strip(from, to, Face::Side, drawn);
+                    from = std::move(to);
+                }
+                strip(from, across(bay.top, 0, at(bar.farM), 1, 0), Face::Side, drawn);
+                for (auto& v : drawn) {
+                    v.clean = 1;
+                    v.thin = true;
+                }
+                // The further back a bar lies the sooner it is drawn, all of them with the roof.
+                bands.push_back({low + 1e-3 * bar.nearM, banded.size(), drawn.size()});
+                banded.insert(banded.end(), drawn.begin(), drawn.end());
+            }
+            const auto atFront = [](double) { return 0.; };
+            const auto atWall = [&](double) { return window.faceM; };
+            strip(across(bay.ceiling, 0, atFront, 1, 0), across(bay.ceiling, 0, atWall, 1, 0), Face::Side,
+                  glass);
+            strip(across(bay.top, 0, atFront, 1, 0), across(bay.top, 0, atWall, 1, 0), Face::Side, glass);
+            const Ring pane = ringOf(bay);
+            const Ring* shown = &pane;
+            fillMerged({&shown, 1}, {0, 0, 0, towardsViewer, Face::Front}, glass);
+            const size_t before = glass.size();
+            strip(across(bay.ceiling, -glassEdgeM, atFront, 0, 1), across(bay.ceiling, 0, atFront, 0, 1),
+                  Face::Front, glass);
+            for (size_t k = before; k < glass.size(); ++k) {
+                glass[k].clean = 1;
+            }
+        }
+    }
+    static Ring ringOf(const RoofBay& bay) {
+        Ring ring = bay.top;
+        ring.insert(ring.end(), bay.ceiling.rbegin(), bay.ceiling.rend());
+        return ring;
+    }
+
     // A jamb: the wall drawn on behind a doorway through it, from the rear wall forward to `jambM` before
     // it, its front end round. It runs on up behind the wall over the doorway, to where the doorway's top
     // lies on the rear wall in the view: no face of that wall runs back below its end, and where it leans,
@@ -707,13 +791,13 @@ struct Extruder::Part {
         size_t from, count;
     };
     std::vector<Band> bands; ///< Of `banded`.
-    std::vector<MeshVertex> banded, front, edge;
+    std::vector<MeshVertex> banded, front, edge, glass;
 };
 
 namespace {
 Extruder::Part partOf(const Building& building, const Style& style, double rise) {
     Extruder::Part part;
-    Builder builder{rise, style, {}, {}, {}, {}, {}};
+    Builder builder{rise, style, {}, {}, {}, {}, {}, {}};
     // The rear walls close the insides at their depths, behind the passages and hatches too. The rooms'
     // windows go through theirs.
     for (const auto& inside : building.interior) {
@@ -761,11 +845,24 @@ Extruder::Part partOf(const Building& building, const Style& style, double rise)
     for (const auto& support : building.supports) {
         builder.support(support);
     }
-    const auto refined = withEndPoints(building.section);
+    // What is glass of the roofs is not drawn of the section.
+    std::vector<SectionRing> opened;
+    std::span<const SectionRing> shown = building.section;
+    if (std::ranges::any_of(building.windows, [](const auto& window) { return !window.bays.empty(); })) {
+        opened = detail::openedSection(building.section, building.windows);
+        shown = opened;
+        for (const auto& window : building.windows) {
+            builder.roof(window);
+            if (!window.bays.empty()) {
+                part.rears.push_back({window.faceM, std::exchange(builder.rear, {})});
+            }
+        }
+    }
+    const auto refined = withEndPoints(shown);
     const Thickness thickness(refined);
     std::vector<const Ring*> section;
-    for (size_t r = 0; r < building.section.size(); ++r) {
-        section.push_back(&building.section[r].ring);
+    for (size_t r = 0; r < shown.size(); ++r) {
+        section.push_back(&shown[r].ring);
         builder.edges(refined, r, thickness, building.interior);
     }
     builder.fill(section, 0, Face::Front, builder.front);
@@ -775,6 +872,7 @@ Extruder::Part partOf(const Building& building, const Style& style, double rise)
     part.banded = std::move(builder.banded);
     part.front = std::move(builder.front);
     part.edge = std::move(builder.edge);
+    part.glass = std::move(builder.glass);
     return part;
 }
 
@@ -818,6 +916,7 @@ Mesh assemble(std::span<const Extruder::Part* const> parts, double rise) {
     }
     for (const auto* part : parts) {
         mesh.vertices.insert(mesh.vertices.end(), part->edge.begin(), part->edge.end());
+        mesh.glass.insert(mesh.glass.end(), part->glass.begin(), part->glass.end());
     }
     if (!mesh.vertices.empty()) {
         const auto [left, right] = std::ranges::minmax_element(mesh.vertices, {}, &MeshVertex::x);

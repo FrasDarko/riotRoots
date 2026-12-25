@@ -62,8 +62,9 @@ void windowsSaved(const std::string& head) {
     using namespace prkos::buildings;
     prkos::LevelDocument doc = prkos::LevelDocument::parse(head + R"("buildingsV1": {"rooms": []}})");
     Room hall{u"hall", {0, 30, -8, 0}};
-    for (const auto kind : {WindowKind::Plain, WindowKind::Mosaic, WindowKind::Honeycomb,
-                            WindowKind::BranchNetwork, WindowKind::LongSpan, WindowKind::Clerestory}) {
+    for (const auto kind :
+         {WindowKind::Plain, WindowKind::Mosaic, WindowKind::Honeycomb, WindowKind::BranchNetwork,
+          WindowKind::LongSpan, WindowKind::Clerestory, WindowKind::Roof}) {
         hall.windows.push_back(windowOf(kind, {1, 29, -7, -1}));
     }
     auto& mosaic = hall.windows[1];

@@ -29,6 +29,10 @@ Window windowOf(WindowKind kind, const Bounds& bounds) {
     window.kind = kind;
     if (isPanorama(kind) || kind == WindowKind::Plain) {
         window.frameM = .15;
+    } else if (kind == WindowKind::Roof) {
+        window.variety = window.organic = .5;
+        window.ribM = .18;
+        window.frameM = .1;
     } else if (kind == WindowKind::Vent) {
         window.radiusM = .14;
         window.variety = .7;
@@ -354,6 +358,8 @@ public:
             break;
         case WindowKind::Vent:
             vents();
+            break;
+        case WindowKind::Roof: // in the roof, not on the wall: `addRoofWindows`
             break;
         }
     }

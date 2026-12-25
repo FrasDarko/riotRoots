@@ -349,13 +349,10 @@ buildings::Opening openingFrom(const Json& record) {
 }
 // Windows are saved as their rectangle, their kind and the numbers that differ from that kind's own.
 constexpr std::pair<buildings::WindowKind, const char*> windowKinds[] = {
-    {buildings::WindowKind::Plain, "plain"},
-    {buildings::WindowKind::Mosaic, "mosaic"},
-    {buildings::WindowKind::Honeycomb, "honeycomb"},
-    {buildings::WindowKind::BranchNetwork, "branches"},
-    {buildings::WindowKind::LongSpan, "longSpan"},
-    {buildings::WindowKind::Clerestory, "clerestory"},
-    {buildings::WindowKind::Vent, "vent"}};
+    {buildings::WindowKind::Plain, "plain"},         {buildings::WindowKind::Mosaic, "mosaic"},
+    {buildings::WindowKind::Honeycomb, "honeycomb"}, {buildings::WindowKind::BranchNetwork, "branches"},
+    {buildings::WindowKind::LongSpan, "longSpan"},   {buildings::WindowKind::Clerestory, "clerestory"},
+    {buildings::WindowKind::Vent, "vent"},           {buildings::WindowKind::Roof, "roof"}};
 constexpr std::pair<const char*, double buildings::Window::*> windowFields[] = {
     {"radiusM", &buildings::Window::radiusM}, {"variety", &buildings::Window::variety},
     {"organic", &buildings::Window::organic}, {"gapM", &buildings::Window::gapM},

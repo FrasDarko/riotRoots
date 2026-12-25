@@ -15,16 +15,24 @@ BuildingVertex vertex(float x, float y, float depth, const std::array<float, 3>&
     return {
         x, y, depth, {signedByte(normal[0]), signedByte(normal[1]), signedByte(normal[2]), signedByte(open)}};
 }
+std::vector<BuildingVertex> plain(std::span<const buildings::MeshVertex> vertices) {
+    std::vector<BuildingVertex> out;
+    out.reserve(vertices.size());
+    for (const auto& v : vertices) {
+        out.push_back(vertex(v.x, v.y, v.depth, v.normal, buildings::openness(v)));
+        out.back().settled = {0, 0, byte(v.clean), byte(v.thin ? 1.f : v.groove)};
+    }
+    return out;
+}
 } // namespace
 
 std::vector<BuildingVertex> buildingVertices(const buildings::Mesh& mesh) {
-    std::vector<BuildingVertex> out;
-    out.reserve(mesh.vertices.size());
-    for (const auto& v : mesh.vertices) {
-        out.push_back(vertex(v.x, v.y, v.depth, v.normal, buildings::openness(v)));
-        out.back().settled = {0, 0, byte(v.clean), byte(v.groove)};
-    }
-    return out;
+    return plain(mesh.vertices);
+}
+
+std::shared_ptr<const std::vector<BuildingVertex>> glassVertices(const buildings::Mesh& mesh) {
+    return mesh.glass.empty() ? nullptr
+                              : std::make_shared<const std::vector<BuildingVertex>>(plain(mesh.glass));
 }
 
 std::vector<BuildingVertex> buildingVertices(const buildings::Mesh& mesh,
@@ -44,7 +52,8 @@ std::vector<BuildingVertex> buildingVertices(const buildings::Mesh& mesh,
             groove += v.weights[k] * corner.groove;
         }
         out.push_back(vertex(v.x, v.y, v.depth, normal, open));
-        out.back().settled = {byte(v.minerals), byte(v.sediment), byte(clean), byte(groove)};
+        const bool thin = mesh.vertices[v.triangle].thin;
+        out.back().settled = {byte(v.minerals), byte(v.sediment), byte(clean), byte(thin ? 1.f : groove)};
     }
     return out;
 }

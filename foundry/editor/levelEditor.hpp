@@ -364,6 +364,7 @@ private:
     /// (Backdrop::cut), made with the meshes. With the material renderer they are drawn in its pass, in their
     /// material and covered by the rock left in front of them; without it plain, and uncut over the rock.
     std::shared_ptr<const std::vector<prkos::paint::BuildingVertex>> buildingVertices, hiddenVertices;
+    std::shared_ptr<const std::vector<prkos::paint::BuildingVertex>> buildingGlass, hiddenGlass;
     /// What the cached picture shows of them.
     struct PaintedBuildings {
         std::shared_ptr<const std::vector<prkos::paint::BuildingVertex>> front, behind;

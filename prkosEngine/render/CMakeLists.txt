@@ -18,7 +18,7 @@ prkos_engine_module(render
 #   places it in the level's oblique view for model.frag. building.vert and building.frag draw the buildings
 #   set into the terrain against the depth rockCut leaves of the rock, in the material of
 #   buildingMaterial.glsl, and buildingSkin the relief of its skin into the texels building.frag looks it up
-#   in (both with the noises of spaceNoise.glsl).
+#   in (both with the noises of spaceNoise.glsl); glass.frag blends their roof windows over them.
 #
 #   Aether's passes (prkosEngine/aether/shaders, with shared GLSL includes) go to <output>/aether/
 #   for the game and effect workbench (see prkosEngine/aether/README.md).
@@ -40,6 +40,7 @@ function(prkos_compile_shaders target output_dir)
         "rockCut.frag|rockDepth.frag|-DBUILDINGS=1"
         "building.vert|building.vert|"
         "building.frag|building.frag|"
+        "glass.frag|glass.frag|"
         "buildingSkin.frag|buildingSkin.frag|"
         "buildingSkinNone.frag|buildingSkin.frag|-DNONE=1"
         "buildingDepth.frag|buildingDepth.frag|"

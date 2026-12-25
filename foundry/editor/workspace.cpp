@@ -545,6 +545,9 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
                    "Explore twelve rooms, three tunnels and three platforms spread over a long terrain."},
                   {"windows", "Windows",
                    "Explore mosaics, panoramas, clerestories and vents fitted to walls, a column and rock."},
+                  {"greenhouse", "Greenhouses",
+                   "Explore glass roofs on rooms of several heights, and one under a hill that stays "
+                   "closed."},
                   {"rock-gallery", "Rock gallery",
                    "Shape a generated rock terrain: drag the points of its walk lines (Terrain tool)."}}) {
                 if (option(item.label, item.hint)) {
