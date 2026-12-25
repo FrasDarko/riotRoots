@@ -56,6 +56,13 @@ if(PRKOS_BUILD_GAME)
     prkos_warnings(load_progress_tests)
     prkos_windows_runtime(load_progress_tests)
     add_test(NAME game.loading.progress COMMAND load_progress_tests)
+    # The sketch of a launch, against the explosion whose shards it is made of.
+    add_executable(launch_sketch_tests launchSketchTests.cpp)
+    target_link_libraries(launch_sketch_tests PRIVATE seedAndSprocket::view)
+    prkos_warnings(launch_sketch_tests)
+    prkos_windows_runtime(launch_sketch_tests)
+    add_test(NAME game.launch-sketch
+             COMMAND launch_sketch_tests "${PROJECT_SOURCE_DIR}/assets/effects/pollen-burst.json")
 endif()
 
 # game.arena.*: a level's ground as the arena of a session (seedAndSprocket/arena). Needs the game's build.

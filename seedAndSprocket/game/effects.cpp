@@ -70,6 +70,23 @@ void Game::playEffects() {
     }
 }
 
+void Game::sketchLaunches() {
+    std::vector<SketchedLaunch> launches;
+    for (int i = 0; i < session.batterCount(); ++i) {
+        for (const auto& launch : session.launchesOf(i)) {
+            const auto enemy = std::ranges::find(foes.all(), launch.thing, &enemies::Enemy::thing);
+            if (enemy != foes.all().end()) {
+                launches.push_back({.enemy = launch.thing,
+                                    .from = levelArena.toMetres(launch.from),
+                                    .target = launch.target,
+                                    .targetAt = levelArena.toMetres(launch.targetAt),
+                                    .explosion = effects.find(EnemyEffects::endOf(enemy->kind))});
+            }
+        }
+    }
+    launchSketch.show(launches, session.simulatedSeconds());
+}
+
 prkos::paint::AtmosphereLayer Game::drawEffects(const prkos::Camera& view, const prkos::Viewport& viewport,
                                                 const prkos::paint::GrassPass* grass) {
     const auto start = SDL_GetTicksNS();
@@ -114,6 +131,7 @@ prkos::paint::AtmosphereLayer Game::drawEffects(const prkos::Camera& view, const
         // Their light reaches into the view from a little outside it.
         queuedFx |= enemyEffects.follow(foes, levelArena, particles, visible.expanded(2.5));
         const double playedSeconds = session.simulatedSeconds();
+        sketchLaunches();
         queuedFx |= launchTrails.show(particles, levelArena, playedSeconds);
         for (BatTrail& trail : batTrails) {
             queuedFx |= trail.shine(particles, levelArena.originM(), look.perspective.rise, playedSeconds);
@@ -126,8 +144,8 @@ prkos::paint::AtmosphereLayer Game::drawEffects(const prkos::Camera& view, const
     const double now = session.simulatedSeconds();
     const double seconds = std::max(0., now - effectsTime);
     effectsTime = now;
-    if (!preview && !env.fog.density && !env.fog.gradient && !queuedFx && !particles.telemetry().instances &&
-        !particles.medium().hasSmoke()) {
+    if (!preview && !env.fog.density && !env.fog.gradient && !queuedFx && launchSketch.empty() &&
+        !particles.telemetry().instances && !particles.medium().hasSmoke()) {
         return {};
     }
     fx::FrameContext frame{};
@@ -159,6 +177,9 @@ prkos::paint::AtmosphereLayer Game::drawEffects(const prkos::Camera& view, const
     queuedFx = false;
     particleContacts += std::size_t(particles.telemetry().contacts);
     prkos::render::AdditionalEffects extra{};
+    if (!launchSketch.empty()) {
+        extra.products = &launchSketch.products();
+    }
 #ifdef PRKOS_ATLAS
     if (preview) {
         extra = diagnostics.preview(frame, session.fixedSteps());

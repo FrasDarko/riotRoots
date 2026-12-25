@@ -1,7 +1,5 @@
 #include "game/game.hpp"
 
-#include "game/launchArrow.hpp"
-
 #include "enemies/pollenOrb.hpp"
 #include "play/playState.hpp"
 
@@ -1345,12 +1343,6 @@ bool Game::draw(double alpha) {
     for (const BatTrail& trail : batTrails) {
         trail.draw(renderer, view, viewport, levelArena.originM(), look.perspective.rise,
                    session.simulatedSeconds());
-    }
-    for (int i = 0; i < session.batterCount(); ++i) {
-        for (const auto& launch : session.launchesOf(i)) {
-            drawLaunchArrow(renderer, view, viewport, levelArena.toMetres(launch.from), launch.direction,
-                            session.simulatedSeconds());
-        }
     }
     if (options.grassMode == "reveal")
         labShutter(viewport.pixelWidth, viewport.pixelHeight);

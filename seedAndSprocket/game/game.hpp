@@ -43,6 +43,7 @@
 #include "prkos/sokrat/lightSteps.hpp"
 #include "stage/cast.hpp"
 #include "view/freeCamera.hpp"
+#include "view/launchSketch.hpp"
 
 #include <array>
 #include <future>
@@ -180,6 +181,8 @@ private:
     void emitEffect(std::string_view id, prkos::WorldPoint point, std::uint32_t seed);
     void explodeAt(prkos::WorldPoint point);
     void playEffects();
+    /// Mark the enemies in reach of the bat and those they would run into.
+    void sketchLaunches();
     /// @brief Put the enemies into the level (Options::enemies).
     void placeEnemies();
     /// @return Whom the enemies in the picture go for, and that picture; none before one was shown.
@@ -211,6 +214,7 @@ private:
     prkos::sokrat::LightSteps shadowSteps; ///< When the day's shadows are cast anew.
     double shadowsMovedPx = 0;             ///< How far they moved in this frame when they were.
     LaunchTrails launchTrails;
+    LaunchSketch launchSketch;
     std::vector<BatTrail> batTrails;  ///< By batter.
     std::optional<Lanterns> lanterns; ///< The lamps, when there are any.
     Quality quality;                  ///< How finely it is drawn.

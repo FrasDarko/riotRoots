@@ -130,9 +130,12 @@ rainbow, on the first wall, floor or ceiling; from each it bounces back four tim
 On its way it sends off every orb it runs into, as fast as it came, and flies on at a right angle to it;
 shards in all colours fly from there, but neither explodes by it.
 It leaves a glowing streak on its way, which lights what it passes (`assets/effects/pollen-streak.json`); the
-bat's swing lights its surroundings too (`swing-light.json`). While one is in reach, a large arrow shows where it would fly if she
-struck now. It is back after 8 seconds and does no harm yet. `--enemies N` changes their number (0 to 400)
-and puts them into any other level too. Runs with `--frames` or `--route` have none unless it is given. See
+bat's swing lights its surroundings too (`swing-light.json`). While one is in reach,
+a ring of shards turns about it. If it would run into another when struck now, the way there draws itself in shards
+and streams on, and a ring turns about that one too. They are the shards of
+`pollen-burst.json`: change the explosion and the marks change with it.
+It is back after 8 seconds and does no harm yet. `--enemies N` changes their number (0 to 400) and puts
+them into any other level too. Runs with `--frames` or `--route` have none unless it is given. See
 [enemies](enemies/README.md).
 
 Rooms and tunnels under the ground without windows are lit as at night, whatever the hour outside; some
@@ -220,7 +223,6 @@ seedAndSprocket/
   game/lanterns.*     the lamps: lanterns hung along the ground, the one on the batter's head, their glow
   game/batTrail.*     the glowing ribbon a swing leaves in the air, and its light
   game/launchTrail.*  the way a struck enemy has flown, given to its streak effect
-  game/launchArrow.*  the arrow at an enemy in reach: where it flies if it is struck now
   game/enemyEffects.* the effects that draw the enemies and their end
   game/loadingScreen.* the bar while a level loads
   game/quality.*      how finely the rock and the shadows are drawn, by how long the frames take
@@ -234,11 +236,12 @@ seedAndSprocket/
   arena/              a level's ground as the arena a session plays in, and where characters start (headless,
                       see arena/README.md)
   view/               the camera: flown, following, or on its way to another character; the progress of
-                      loading (headless, see view/README.md)
+                      loading; the marks at an enemy in reach and the one it would run into
+                      (headless, see view/README.md)
   stage/              a session shown with the renderer: skins on the GPU, the session as lit model
                       instances (see stage/README.md)
   tests/              game.play.* - the play rules against the prototype's recorded runs and their own rules;
-                      game.camera.* - the camera on its way; game.arena.* - the level's ground as the arena
+                      game.camera.* - the camera on its way; game.launch-sketch; game.arena.* - the level's ground as the arena
 ```
 
 `play/`, `arena/` and `view/` are libraries of their own (`seedAndSprocket::play`, `::arena`, `::view`) so that

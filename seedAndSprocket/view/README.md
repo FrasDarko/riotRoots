@@ -1,14 +1,16 @@
 # view
 
-Where the game looks, and how far loading is. Headless: the camera knows no window, no renderer and no
+Where the game looks, how far loading is, and where a strike would send an enemy. Headless:
+the camera knows no window, no renderer and no
 character; the game tells it where to look and draws what it shows.
 
 | Header | Gives you |
 | --- | --- |
 | `view/loadProgress.hpp` | `LoadProgress`: the stage, the share done and the seconds left while a level loads; `game/loadingScreen` draws it |
+| `view/launchSketch.hpp` | `LaunchSketch`: the ring about an enemy in reach, the way to the one it would run into and the ring about that one, as sprites made of the explosion's own shards (`pollen-burst.json`); the game gives them to the renderer |
 | `view/freeCamera.hpp` | `FreeCamera`: flown with the keyboard, following a place with the same smoothing, or on its way to another one in a single movement (`prkos::sokrat::ViewPath`) |
 
-Depends on: `prkos::geometry`, `prkos::sokrat`. Target: `seedAndSprocket::view` (headers only).
+Depends on: `prkos::geometry`, `prkos::sokrat`, `prkos::aether`. Target: `seedAndSprocket::view`.
 
 ## Example
 

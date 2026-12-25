@@ -68,11 +68,14 @@ target_compile_features(seedAndSprocket_arena PUBLIC cxx_std_20)
 target_link_libraries(seedAndSprocket_arena PUBLIC seedAndSprocket::play prkos::level)
 prkos_warnings(seedAndSprocket_arena)
 
-# The camera: headers only, headless.
-add_library(seedAndSprocket_view INTERFACE)
+# The camera and what is worked out about a picture before it is drawn: headless.
+file(GLOB view_sources CONFIGURE_DEPENDS view/*.cpp)
+add_library(seedAndSprocket_view STATIC ${view_sources})
 add_library(seedAndSprocket::view ALIAS seedAndSprocket_view)
-target_include_directories(seedAndSprocket_view INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(seedAndSprocket_view INTERFACE prkos::geometry prkos::sokrat)
+target_include_directories(seedAndSprocket_view PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_features(seedAndSprocket_view PUBLIC cxx_std_20)
+target_link_libraries(seedAndSprocket_view PUBLIC prkos::geometry prkos::sokrat prkos::aether)
+prkos_warnings(seedAndSprocket_view)
 
 file(GLOB game_sources CONFIGURE_DEPENDS app/*.cpp game/*.cpp)
 add_executable(seed-and-sprocket ${game_sources})

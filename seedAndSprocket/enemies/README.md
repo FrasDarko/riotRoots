@@ -35,7 +35,8 @@ before the batter (`Strikeable::reach`): the bat goes to it. It
 flies off at 45 m/s where the up and down keys aim. When neither is held it goes for the nearest other orb
 within 10 m that it can reach before her on a free way, so that the two collide (`Strikeable::flight`); without
 one it goes straight ahead. `play::Session::launchesOf()` tells beforehand which way that is (the
-game draws it as an arrow). From each wall, floor or ceiling it comes back four
+game marks the orb, and the way to the one it would run into, in shards of the explosion, `view/launchSketch.hpp`).
+From each wall, floor or ceiling it comes back four
 times in five, at most four times in one flight; then it explodes there. It returns to its home after 8 s. It does no harm yet.
 
 One in flight that runs into another sends it flying too, and that one the next. The angles are those of two

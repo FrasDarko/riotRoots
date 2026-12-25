@@ -115,6 +115,8 @@ prkos::math::Vec2 reachFrom(const Batter& batter);
 struct Launch {
     std::uint32_t thing = 0;
     prkos::math::Vec2 from{}, direction{}; ///< Its centre; of length 1.
+    std::uint32_t target = 0;              ///< The thing it is sent at (`Strikeable::flight`); 0: none.
+    prkos::math::Vec2 targetAt{};          ///< That one's centre.
 };
 /// @brief What a press of the swing now would hit without aiming, and the way each would go.
 std::vector<Launch> launchesNow(const Strikeables& things, const Batter& batter, const ShotTuning& shot,
