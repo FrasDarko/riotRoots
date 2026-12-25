@@ -16,7 +16,7 @@
 #     crawler        a walking machine carried by its legs          -> math, collision
 #     platformer     a platformer character's body and its curves   -> math, collision
 #     animator       the animation driver of a biped on a platformer body -> math, collision, rig, biped, platformer
-#     ballistics     thrown and struck things against a level       -> math, collision
+#     ballistics     thrown and struck things against a level       -> math, collision, schrodinger
 #     schrodinger    physics: moving bodies, contacts, impacts      -> math, collision
 #     profile        what a character can do, measured, as a file   -> (nothing)
 #     strike         a striker swept against round and capsule targets -> math

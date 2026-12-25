@@ -29,7 +29,7 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "motion/crawler": {"math", "collision"},
     "motion/platformer": {"math", "collision"},
     "motion/animator": {"math", "collision", "motion/rig", "motion/biped", "motion/platformer"},
-    "motion/ballistics": {"math", "collision"},
+    "motion/ballistics": {"math", "collision", "schrodinger"},
     "schrodinger": {"math", "collision"},
     "motion/profile": set(),
     "strike": {"math"},
@@ -42,7 +42,7 @@ ENGINE_MODULES: dict[str, set[str]] = {
                   "procgen/figures"},
     "geometry": {"core"},
     "sokrat": {"core", "geometry"},
-    "aether": {"core", "math", "geometry"},
+    "aether": {"core", "math", "geometry", "schrodinger"},
     "procgen/terrain": set(),                     # standard library only: a faithful port
     "procgen/terrainPaint": {"procgen/terrain"},
     "procgen/buildings": {"core", "geometry"},

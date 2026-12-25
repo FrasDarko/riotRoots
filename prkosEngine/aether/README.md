@@ -26,7 +26,7 @@ and of the composition, and the plan of the GPU passes are C++ here; the GPU pas
 | `prkos/aether/plane.hpp` | the plane in 3D, grids on it, lattices that hold still as the view moves |
 | `prkos/aether/handles.hpp`, `random.hpp`, `curves.hpp`, `types.hpp`, `retire.hpp`, `telemetry.hpp` | the parts these share |
 
-Depends on: `core`, `math`, `geometry`; nlohmann_json privately. Target: `prkos::aether`. Tool:
+Depends on: `core`, `math`, `geometry`; privately on `schrodinger` (how particles bounce) and nlohmann_json. Target: `prkos::aether`. Tool:
 `aether-validate`. Tests: `aether.*` in [tests/](tests).
 
 ## Example

@@ -8,7 +8,7 @@ projectile; the game's first one is a seed pod. Whether a striker hit it is `prk
 | --- | --- |
 | `prkos/motion/ballistics/ball.hpp` | `BallParams`, `Ball`, `step`, `predictPath`, `pitchVelocity`, `exitSpeed` |
 
-Depends on: `prkos::math`, `prkos::collision`. Target: `prkos::ballistics`.
+Depends on: `prkos::math`, `prkos::collision`; privately on `prkos::schrodinger` (the bounce). Target: `prkos::ballistics`.
 
 ## Example
 

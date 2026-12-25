@@ -4,7 +4,7 @@
 # the light transport and the plan of the GPU passes. The GLSL in shaders/ is compiled with the renderer's
 # shaders (prkos_compile_shaders in render/); nothing here includes SDL.
 prkos_engine_module(aether DETERMINISTIC DEPENDS prkos::math prkos::geometry
-    PRIVATE_DEPENDS nlohmann_json::nlohmann_json)
+    PRIVATE_DEPENDS prkos::schrodinger nlohmann_json::nlohmann_json)
 # The GLSL of the GPU passes; prkos_compile_shaders (render/) compiles it next to the renderer's own.
 set(PRKOS_AETHER_SHADER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders" CACHE INTERNAL "Aether GLSL sources")
 

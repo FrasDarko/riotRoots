@@ -46,4 +46,4 @@ for (const Contact& c : stepper.step(bodies, 1.0 / 120, level)) { // level: any 
 ## Beside it
 
 `prkos::ballistics` is one ball against a level with rolling, rest and a predicted path, checked against
-values recorded from the prototype. `prkos::strike` is a swept striker (a bat) against its targets.
+values recorded from the prototype; it and the particles of `prkos::aether` bounce by `bounced`. `prkos::strike` is a swept striker (a bat) against its targets.

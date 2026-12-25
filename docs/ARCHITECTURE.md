@@ -83,7 +83,7 @@ the table below on every test run.
 | platformer | `motion/platformer/` | a character's body physics from editable curves: running, jumping, walls, slopes | math, collision | no |
 | animator | `motion/animator/` | picks and joins a biped's generators from its platformer body, in fixed steps | math, collision, rig, biped, platformer | no |
 | profile | `motion/profile/` | what a character can do, measured, as a file from the workbench to the level editor | nothing | no |
-| ballistics | `motion/ballistics/` | thrown and struck things: flight, bounces, rolling, predicted paths | math, collision | no |
+| ballistics | `motion/ballistics/` | thrown and struck things: flight, bounces, rolling, predicted paths | math, collision, schrodinger | no |
 | schrodinger | `schrodinger/` | physics: round bodies in steps, contacts with the level and one another, the laws of impact | math, collision | no |
 | strike | `strike/` | a swept striker against round and capsule targets | math | no |
 | input | `input/` | actions, bindings and device states: nothing reads keys directly | — | no |
@@ -101,7 +101,7 @@ the table below on every test run.
 | warren | `procgen/warren/` | levels of buildings grown room by room, over and under the ground, for one character's jumps | core, geometry, profile, buildings | no |
 | level | `level/` | the level document (load, save, validate) and what is generated from it | core, geometry, terrain, buildings, profile, playground, warren | no |
 | sokrat | `sokrat/` | decides what of a large scene is prepared when, and what stands in while it is late | core, geometry | no |
-| aether | `aether/` | particles, fog, world masks and light transfer (R-HRC and local rays), GPU plans and CPU reference | core, math, geometry | no |
+| aether | `aether/` | particles, fog, world masks and light transfer (R-HRC and local rays), GPU plans and CPU reference | core, math, geometry, schrodinger | no |
 | render | `render/` | GPU renderer: terrain tiles, buildings, 3D models, shared atmosphere and Aether passes | vegetation, sokrat, aether, terrain, terrainPaint, buildings, terrainContact, model (and math), geometry, core | yes |
 | runtime | `runtime/` | glue: from a generated level to a drawable scene | level, render and what they use | no |
 | platform | `platform/` | window, GPU device, input devices, asset folder (thin SDL wrappers) | core, geometry, input | yes |

@@ -1,6 +1,7 @@
 #include "prkos/aether/system.hpp"
 
 #include "prkos/aether/random.hpp"
+#include "prkos/schrodinger/impact.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -921,13 +922,9 @@ void EffectSystem::step(double dt, const FrameInputs& inputs) {
                         break;
                     case Collision::Bounce: {
                         const WorldPoint n = normalAt(free, {-p.velocity.x, -p.velocity.y}, inputs);
-                        const double vn = p.velocity.x * n.x + p.velocity.y * n.y;
-                        if (vn < 0) {
-                            const WorldPoint tangent{p.velocity.x - n.x * vn, p.velocity.y - n.y * vn};
-                            const double keepAlong = 1 - d.friction;
-                            p.velocity = {tangent.x * keepAlong - n.x * vn * d.restitution,
-                                          tangent.y * keepAlong - n.y * vn * d.restitution};
-                        }
+                        const math::Vec2 back = schrodinger::bounced({p.velocity.x, p.velocity.y}, {n.x, n.y},
+                                                                     d.restitution, 1 - d.friction);
+                        p.velocity = {back.x, back.y};
                         next = free;
                         break;
                     }

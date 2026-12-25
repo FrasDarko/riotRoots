@@ -1,6 +1,7 @@
 #include "prkos/motion/ballistics/ball.hpp"
 
 #include "prkos/collision/surface.hpp"
+#include "prkos/schrodinger/impact.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -90,7 +91,7 @@ void step(Ball& b, double dt, collision::SolidQuery solid, const BallParams& P,
             b.rolling = true;
             b.spinRadPerSecond = wRoll;
         } else {
-            b.velocity = {tx * (1 - P.surfaceLoss) + nrm.x * out, ty * (1 - P.surfaceLoss) + nrm.y * out};
+            b.velocity = schrodinger::bounced(b.velocity, nrm, P.restitution, 1 - P.surfaceLoss);
             b.rolling = false;
             ++b.bounces;
             b.spinRadPerSecond = (b.spinRadPerSecond + wRoll) / 2;
