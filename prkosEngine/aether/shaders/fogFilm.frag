@@ -1,5 +1,6 @@
 #version 450
-// The lit fog of one output pixel (fogFilm and upsampleLight in composite.cpp are the CPU form):
+// The lit fog of one output pixel (the CPU form: fogFilm and upsampleLight in composite.cpp,
+// lightAtMouths in beamMouth.cpp):
 //     Tview = exp(-sigmaView max(rho, 0) D)
 //     Afilm = (1 - Tview)(1 - Mfront)
 //     Cfilm = Afilm (ambient + scatterColour scatterGain L)
@@ -21,6 +22,12 @@ struct Disc {
     vec4 place; // world centre and radius
     vec4 power; // RGB intensity divided by 2 pi
 };
+struct Mouth { // prkos::aether::BeamMouth
+    vec4 place; // where the lamp stands; the distances over which the grid's light takes over
+    vec4 aim;   // where it shines; half its opening and how soft its edge is at the lamp, radians
+    vec4 power; // what it sends a metre away; closer than w it grows no stronger
+    vec4 behind; // the nearest place its own light does not reach; extinction per metre; how soft its edge is at place.w
+};
 struct Box {
     vec4 bounds; // world centre, local half extents
     vec4 axis;   // local positive x in world space
@@ -41,6 +48,8 @@ layout(set = 3, binding = 0, std140) uniform Look {
     ivec4 grids;       // transfer width, height, per-pixel disc and box counts
     Disc discs[4];
     Box boxes[8];
+    ivec4 counts; // mouths
+    Mouth mouths[16];
 };
 
 // A ray segment and an oriented box separate on either box axis or the ray normal.
@@ -122,6 +131,29 @@ vec3 upsampledLight(vec2 p, float here) {
     return total > 1e-4 ? sum / total : best;
 }
 
+vec3 received(vec2 p) {
+    return upsampledLight(p, clamp(sampleOr0(lightMask, lightMaskArea, p), 0.0, 1.0));
+}
+
+// The light at p, close to lamps that shine one way from the lamps themselves (lightAtMouths in beamMouth.cpp):
+// the grid is too coarse for the inside of their housings.
+vec3 lightAtMouths(vec2 p, vec3 light) {
+    for (int k = 0; k < counts.x; ++k) {
+        const Mouth m = mouths[k];
+        const vec2 off = p - m.place.xy;
+        const float d = length(off);
+        if (d >= m.place.w) {
+            continue;
+        }
+        const float angle = atan(abs(m.aim.x * off.y - m.aim.y * off.x), dot(m.aim.xy, off));
+        const float soft = mix(m.aim.w, m.behind.w, d / m.place.w);
+        const float beam = 1.0 - smoothstep(m.aim.z - soft, m.aim.z + soft, angle);
+        const vec3 own = m.power.rgb * (beam * exp(-m.behind.z * d) / max(d, m.power.w));
+        light = mix(own + received(m.behind.xy), light, smoothstep(m.place.z, m.place.w, d));
+    }
+    return light;
+}
+
 void main() {
     const vec2 p = visible.xy + uv * visible.zw;
     float rho = max(atmosphere.x + atmosphere.y * (p.y - atmosphere.z), 0.0);
@@ -131,7 +163,7 @@ void main() {
     if (grids.z > 0) {
         l = directLight(p);
     } else if (atmosphere.w > 0.5) {
-        l = upsampledLight(p, clamp(sampleOr0(lightMask, lightMaskArea, p), 0.0, 1.0));
+        l = lightAtMouths(p, received(p));
     }
     const float tView = exp(-view.x * rho * view.y);
     const float a = (1.0 - tView) * (1.0 - front);

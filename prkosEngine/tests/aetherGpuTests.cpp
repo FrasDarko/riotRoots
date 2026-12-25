@@ -395,7 +395,10 @@ void housing(Bench& bench) {
             "light left the housing backwards on the GPU: " + std::to_string(behind / ahead));
     const double light = relativeL1(gpu.reference.light, cpu.light, rgbDiff);
     require(light < .03, "the light differs by " + percent(light));
-    std::cout << "housing: light " << percent(light) << ", behind/ahead " << behind / ahead << '\n';
+    const double film = relativeL1(gpu.reference.output, cpu.output, paintDiff);
+    require(film < .03, "the fog close to the lamp differs by " + percent(film));
+    std::cout << "housing: light " << percent(light) << ", film " << percent(film) << ", behind/ahead "
+              << behind / ahead << '\n';
 }
 
 /// Real effects: an explosion's flash with its smoke in the medium and a lamp with its beam, sprites in

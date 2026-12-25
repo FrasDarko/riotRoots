@@ -2,6 +2,7 @@
 // plan's order, fence-timed submissions and the read-back into the CPU reference's types.
 #include "prkos/render/aetherGpu.hpp"
 
+#include "prkos/aether/beamMouth.hpp"
 #include "prkos/aether/flipbook.hpp"
 #include "prkos/aether/transfer.hpp"
 
@@ -198,14 +199,19 @@ struct FilmDisc {
 struct FilmBox {
     Vec4 bounds, axis;
 };
+struct FilmMouth {
+    Vec4 place, aim, power, behind;
+};
 struct LookBlock {
     Vec4 visible, densityArea, transferArea, lightMaskArea, frontMaskArea, skyArea, sunArea, sunlight, view,
         ambient, scatter, atmosphere;
     IVec4 grids;
     std::array<FilmDisc, 4> discs{};
     std::array<FilmBox, maxShadowBoxes> boxes{};
+    IVec4 counts{};
+    std::array<FilmMouth, maxHousings> mouths{};
 };
-static_assert(sizeof(LookBlock) == 16 * (13 + 2 * 4 + 2 * 8));
+static_assert(sizeof(LookBlock) == 16 * (13 + 2 * 4 + 2 * 8 + 1 + 4 * maxHousings));
 struct LayerBlock {
     IVec4 mode;
     Vec4 look, groupMap;
@@ -270,6 +276,13 @@ bool canShadeFilm(const AetherGpuOptions& options, const aether::FrameProducts& 
         return false;
     }
     return std::ranges::none_of(products.sources, [](const auto& s) { return s.opaque || s.directional; });
+}
+
+FilmMouth filmMouth(const aether::BeamMouth& m) {
+    return {{float(m.position.x), float(m.position.y), float(m.fromM), float(m.toM)},
+            {float(m.direction.x), float(m.direction.y), float(m.halfRad), float(m.softRad)},
+            {m.power.r, m.power.g, m.power.b, float(m.lensM)},
+            {float(m.behind.x), float(m.behind.y), float(m.lossPerM), float(m.farSoftRad)}};
 }
 
 void filmShadows(LookBlock& u, const aether::FrameProducts& products, std::span<const AetherShadowBox> boxes,
@@ -1125,9 +1138,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
             const double cell = tmap.cellWidth();
             for (std::size_t k = 0; k < housings.size(); ++k) {
                 const aether::LightSource& src = *housings[k];
-                const double core = std::max(src.radius, .75 * cell);
-                const double inner = core + .5 * cell;
-                const double outer = std::max(src.housingM, inner + 2 * cell);
+                const auto [core, inner, outer, slit] = aether::housingOf(src, cell);
                 const double half = std::clamp(src.apertureRad, 0., 2 * pi) / 2;
                 // The core's cells, as emitDirectional counts them.
                 int cells = 0;
@@ -1146,7 +1157,7 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                 HousingBlock& h = u.housings[k];
                 h.place = {float(src.position.x), float(src.position.y), float(inner), float(outer)};
                 h.shape = {float(src.directionRad), float(half), float(core), float(cells)};
-                h.power = {power.r, power.g, power.b, 0};
+                h.power = {power.r, power.g, power.b, float(slit)};
                 h.cell = cells > 0 ? IVec4{-1, -1, 0, 0}
                                    : IVec4{int(std::floor(at.x)), int(std::floor(at.y)), 0, 0};
             }
@@ -1769,6 +1780,14 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                      if (out.pixelShadows) {
                          filmShadows(u, products, *options.shadowBoxes, float(outMap.cellWidth()),
                                      look.sigmaPlane * std::max(atmosphere, 0.f));
+                     }
+                     if (lightTex && !out.pixelShadows) {
+                         const auto mouths = aether::beamMouths(products.sources, plan.light.map,
+                                                                look.sigmaPlane * std::max(atmosphere, 0.f));
+                         u.counts.x = int(std::min(mouths.size(), u.mouths.size()));
+                         for (std::size_t k = 0; k < std::size_t(u.counts.x); ++k) {
+                             u.mouths[k] = filmMouth(mouths[k]);
+                         }
                      }
                      SDL_GPUColorTargetInfo target{};
                      target.texture = filmTex;

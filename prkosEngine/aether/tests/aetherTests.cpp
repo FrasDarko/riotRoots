@@ -5,6 +5,7 @@
 // One rule per behaviour AETHER_10 asks to check, plus the parts the work order relies on (plans, the
 // composition's arithmetic, the random streams the GPU shares). The R-HRC rules run the CPU reference; they
 // say nothing about the GPU's shaders, which are not compiled here.
+#include "prkos/aether/beamMouth.hpp"
 #include "prkos/aether/composite.hpp"
 #include "prkos/aether/flipbook.hpp"
 #include "prkos/aether/fogEdges.hpp"
@@ -20,11 +21,13 @@
 #include "prkos/geometry/perspective.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <numbers>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -1000,6 +1003,47 @@ void housing() {
     const float behind = light.at(int(core.x) - 30, int(core.y)).r;
     require(ahead > 0, "no light left through the aperture");
     require(behind <= 1e-3f * ahead, "light left the housing backwards: " + std::to_string(behind / ahead));
+    // The grid's core is wider than a narrow opening; the beam still carries most of what an open lamp sends
+    // there.
+    LightSource open = lamp;
+    open.directional = false;
+    open.radius = housingOf(lamp, map.cellWidth()).coreM;
+    const Grid<Rgb> all = transferLight(
+        rasteriseTransfer(map, std::span<const LightSource>(&open, 1), {}, {}, nullptr, {}, .5f).image,
+        map.cellWidth());
+    const float share = ahead / all.at(int(core.x) + 30, int(core.y)).r;
+    require(share > .65f && share < 1.2f, "the housing kept the beam's light: " + std::to_string(share));
+}
+
+/// Close to a lamp that shines one way the light is the lamp's own, not the cells' of its housing: it falls
+/// evenly along the beam, there is none beside it, and further away the grid's is left as it was.
+void beamMouth() {
+    const GridMap map{{0, 0, 16, 9}, {128, 72}};
+    LightSource lamp;
+    lamp.position = {8, 4.5};
+    lamp.radius = .05;
+    lamp.intensity = 10;
+    lamp.directional = true;
+    lamp.apertureRad = .7;
+    LightSource round = lamp;
+    round.directional = false;
+    const std::array sources{round, lamp};
+    const auto mouths = beamMouths(sources, map, .2);
+    require(mouths.size() == 1, "only a lamp that shines one way has a mouth");
+    const Rgb trapped{100, 100, 100}, around{.25f, .25f, .25f};
+    const BeamMouth& mouth = mouths.front();
+    const auto grid = [&](WorldPoint p) {
+        return p.x < 8 - housingOf(lamp, map.cellWidth()).outerM ? around : trapped;
+    };
+    const auto at = [&](double x, double y) {
+        return lightAtMouths(mouths, {8 + x, 4.5 + y}, trapped, grid).r;
+    };
+    for (double x = .1; x < mouth.fromM; x += .05) {
+        require(std::abs(at(x, 0) - (.25 + 10 / (2 * std::numbers::pi) * std::exp(-.2 * x) / x)) < 1e-3,
+                "the beam is not the lamp's");
+    }
+    require(at(-.2, 0) == .25f && at(0, .2) == .25f, "the lamp shines beside its beam");
+    require(at(mouth.toM, 0) == trapped.r, "the grid's light further away was changed");
 }
 
 // ---- Shared with the GPU
@@ -1299,6 +1343,7 @@ int main(int argc, char** argv) {
                                                   {"quality", quality},
                                                   {"composition", composition},
                                                   {"housing", housing},
+                                                  {"beamMouth", beamMouth},
                                                   {"random", streams},
                                                   {"worldMasks", worldMasks},
                                                   {"fogEdges", fogEdges},

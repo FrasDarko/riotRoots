@@ -1,5 +1,6 @@
 // The CPU reference of a whole frame. Plain loops, one image at a time, in the order of the GPU's passes.
 #include "prkos/aether/reference.hpp"
+#include "prkos/aether/beamMouth.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -172,11 +173,8 @@ float lightCoverageAt(const Obstacles& obstacles, WorldPoint p) {
 void addHousing(TransferInputs& t, const LightSource& s) {
     const GridMap& map = t.map;
     const double cell = map.cellWidth();
-    // The grid cannot draw a housing thinner than its cells: it grows to two cells of wall around an
-    // emitting core of at least three quarters of a cell, with half a cell of open space between.
-    const double core = std::max(s.radius, .75 * cell);
-    const double inner = core + .5 * cell;
-    const double outer = std::max(s.housingM, inner + 2 * cell);
+    const Housing housing = housingOf(s, cell);
+    const double inner = housing.innerM, outer = housing.outerM;
     const double half = std::clamp(s.apertureRad, 0., 2 * pi) / 2;
     const WorldPoint lo = map.toCells({s.position.x - outer, s.position.y - outer});
     const WorldPoint hi = map.toCells({s.position.x + outer, s.position.y + outer});
@@ -195,8 +193,9 @@ void addHousing(TransferInputs& t, const LightSource& s) {
             t.coverage.at(i, j) = 0;
             if (d > inner) {
                 double off = std::atan2(dy, dx) - s.directionRad;
-                off = std::remainder(off, 2 * pi);
-                if (std::abs(off) > half) {
+                off = std::abs(std::remainder(off, 2 * pi));
+                const bool slit = off < pi / 2 && d * std::sin(off) <= housing.slitM;
+                if (off > half && !slit) {
                     t.coverage.at(i, j) = 1;
                 }
             }
@@ -208,7 +207,7 @@ void addHousing(TransferInputs& t, const LightSource& s) {
 /// whose cells would send light backwards.
 void emitDirectional(TransferInputs& t, const LightSource& s, Rgb power) {
     const GridMap& map = t.map;
-    const double core = std::max(s.radius, .75 * map.cellWidth());
+    const double core = housingOf(s, map.cellWidth()).coreM;
     std::vector<std::pair<int, int>> cells;
     const WorldPoint lo = map.toCells({s.position.x - core, s.position.y - core});
     const WorldPoint hi = map.toCells({s.position.x + core, s.position.y + core});
@@ -544,6 +543,14 @@ ReferenceFrame renderReference(const TargetPlan& plan, const FrameProducts& prod
     }
 
     // 3: the film per pixel.
+    const auto received = [&](WorldPoint p) {
+        return upsampleLight(light, transfer.coverage, transfer.map, p, lightCoverageAt(obstacles, p),
+                             settings.edges);
+    };
+    const double air = medium ? std::max(medium->settings().atmosphere, 0.) : 0.;
+    const auto mouths = frame.transferRan
+                            ? beamMouths(products.sources, transfer.map, settings.look.sigmaPlane * air)
+                            : std::vector<BeamMouth>{};
     Grid<Paint> film(size);
     Grid<float> front(size, 0.f);
     for (int j = 0; j < size.height; ++j) {
@@ -555,9 +562,7 @@ ReferenceFrame renderReference(const TargetPlan& plan, const FrameProducts& prod
             }
             const float rho =
                 (medium ? medium->densityAt(p) : 0.f) + sampleField(transfer.instant, transfer.map, p);
-            const Rgb l = frame.transferRan ? upsampleLight(light, transfer.coverage, transfer.map, p,
-                                                            lightCoverageAt(obstacles, p), settings.edges)
-                                            : Rgb{};
+            const Rgb l = frame.transferRan ? lightAtMouths(mouths, p, received(p), received) : Rgb{};
             auto look = settings.look;
             if (!obstacles.sky.empty()) {
                 look.ambient = look.ambient * obstacles.sky.sample(p);

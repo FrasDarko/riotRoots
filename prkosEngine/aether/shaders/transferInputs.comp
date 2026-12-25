@@ -18,7 +18,7 @@ layout(set = 1, binding = 2, r8) uniform writeonly image2D coverage;
 struct Housing {
     vec4 place; // centre x, y (metres); inner, outer radius
     vec4 shape; // direction (radians), half aperture, core radius, number of core cells
-    vec4 power; // rgb: power of the source
+    vec4 power; // rgb: power of the source; half the least width of its opening, metres
     ivec4 cell; // with no cell centre in the core: the cell that takes the power (i, j), else -1
 };
 layout(set = 2, binding = 0, std140) uniform Inputs {
@@ -75,7 +75,8 @@ void main() {
         if (d > h.place.z) {
             float a = atan(off.y, off.x) - h.shape.x;
             a = a - 6.283185307 * floor((a + 3.141592654) / 6.283185307); // to [-pi, pi)
-            if (abs(a) > h.shape.y) {
+            const bool slit = abs(a) < 1.570796327 && d * sin(abs(a)) <= h.power.w;
+            if (abs(a) > h.shape.y && !slit) {
                 c = 1.0;
             }
         }

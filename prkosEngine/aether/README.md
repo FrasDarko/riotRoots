@@ -20,6 +20,7 @@ and of the composition, and the plan of the GPU passes are C++ here; the GPU pas
 | `prkos/aether/flipbook.hpp` | atlas frames over time, cell rectangles, the safe mip |
 | `prkos/aether/transfer.hpp` | `transferLight`: R-HRC on the CPU, and its memory |
 | `prkos/aether/composite.hpp` | the fog film, the order of layers, edge-aware upsampling |
+| `prkos/aether/beamMouth.hpp` | the housing of a lamp that shines one way, and the film's light close to it |
 | `prkos/aether/reference.hpp` | `renderReference`: a whole frame on the CPU, and its diagnostic views |
 | `prkos/aether/quality.hpp` | profiles Low to Ultra, the frame's images planned within a memory budget |
 | `prkos/aether/gpuPlan.hpp` | the GPU passes and resources as data; what GPU particles exchange with the CPU |
