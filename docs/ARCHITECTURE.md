@@ -84,6 +84,7 @@ the table below on every test run.
 | animator | `motion/animator/` | picks and joins a biped's generators from its platformer body, in fixed steps | math, collision, rig, biped, platformer | no |
 | profile | `motion/profile/` | what a character can do, measured, as a file from the workbench to the level editor | nothing | no |
 | ballistics | `motion/ballistics/` | thrown and struck things: flight, bounces, rolling, predicted paths | math, collision | no |
+| schrodinger | `schrodinger/` | physics: round bodies in steps, contacts with the level and one another, the laws of impact | math, collision | no |
 | strike | `strike/` | a swept striker against round and capsule targets | math | no |
 | input | `input/` | actions, bindings and device states: nothing reads keys directly | — | no |
 | model | `model/` | skinned 3D models and the GLB loader | math | no |

@@ -27,6 +27,7 @@ Lowest first. A layer may include only layers above it in this list (the exact t
 | `prkos::animator` | [motion/animator/](motion/animator/) | a biped's generators driven by its platformer body |
 | `prkos::profile` | [motion/profile/](motion/profile/) | what a character can do, measured: the file between a workbench and a level editor |
 | `prkos::ballistics` | [motion/ballistics/](motion/ballistics/) | thrown and struck things: flight, bounces, paths |
+| `prkos::schrodinger` | [schrodinger/](schrodinger/) | physics: moving bodies, what they meet, the laws of impact |
 | `prkos::strike` | [strike/](strike/) | a swept striker against round and capsule targets |
 | `prkos::input` | [input/](input/) | actions, bindings and device states |
 | `prkos::model` | [model/](model/) | skinned 3D models and the GLB loader |
