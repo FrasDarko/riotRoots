@@ -28,6 +28,7 @@ layout(set = 3, binding = 0, std140) uniform Material {
     // z controls thin-surface transmission, w is zero for glTF, 1 + detail for packed properties.
     vec4 coverage;   // 1 when the base colour's alpha counts (masked or blended), the mask's cutoff (0: none).
 };
+#include "daylight.glsl"
 #include "surfaceLight.glsl"
 #define LAMP_BINDING 7
 #include "lamp.glsl"
@@ -63,8 +64,9 @@ void main() {
 
     // The light that reaches it: the daylight where it lies in the plane of the level (as much lower as it
     // is drawn higher for lying further back), and what the shadows of rock, buildings and models leave.
-    vec2 day = daylightAt(positionM + vec2(0., lampFrame.x * depthMetres));
-    float sunLit = receiveCast(positionM, z, day.y, sunShadow, lampShadows);
+    vec3 day = daylightAt(daylightMap, daylight, daylightFrame.xy,
+                          positionM + vec2(0., lampFrame.x * depthMetres));
+    float sunLit = receiveCast(positionM, z, day.y * day.z, sunShadow, lampShadows);
     vec4 roughMetal = texture(roughMetalMap, uv);
     float rough = clamp(response.x * roughMetal.g, .05, 1.), metal = clamp(response.y * roughMetal.b, 0., 1.);
     float detail = max(0., coverage.w - 1.);
@@ -94,7 +96,7 @@ void main() {
         float edge = 1. - max(n.z, 0.);
         extra += sunLight.rgb * sunLight.w * max(beam.x, .5 * beam.y) * (.3 + 1.7 * edge * edge);
     }
-    vec3 lighting = levelLight(n, visibility, sunLit, extra);
+    vec3 lighting = levelLight(n, visibility, day.z, sunLit, extra);
     float shade = dot(pow(lighting, vec3(1. / 2.2)), vec3(.2126, .7152, .0722));
     // Metal reflects its own colour, everything else a little white.
     vec3 reflectance = mix(vec3(.045), base.rgb, metal);

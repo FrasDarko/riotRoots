@@ -24,7 +24,7 @@ struct ModelFrame {
 };
 /// @brief The floats of the level's light as the shaders that light a surface take it (surfaceLight.glsl's
 /// Sun block): the shadow lattice, the level's light, the lamps, the daylight and the sky's light.
-inline constexpr std::size_t sunFloats = 80;
+inline constexpr std::size_t sunFloats = 84;
 /// @brief What the level casts on models, as a colour pass looks it up: the daylight (model.frag, binding
 /// 5), the lattice's depth (binding 6: where the sky shows through the rear windows), and the shadows the
 /// rock and the buildings cast at the ends of the models' capsules (model.vert).

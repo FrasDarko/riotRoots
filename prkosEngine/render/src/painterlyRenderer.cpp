@@ -444,6 +444,7 @@ struct PainterlyRenderer::Impl {
     std::array<float, 3> towardsSky{};
     bool ownSky = true;
     std::array<float, 8> skyTints{1, 1, 1, 1, 1, 1, 1, 1};
+    std::array<float, 4> nightTint{}; ///< The ambient light where it is always night.
     float skyFront = 0; ///< The share of the direct light that comes round to the front (SkyLight::front).
     /// The uploaded models and their pipelines, made with the first model (uploadModel).
     std::unique_ptr<ModelPass> modelPass;
@@ -484,7 +485,7 @@ struct PainterlyRenderer::Impl {
             loadShader(dev, shaders / "building.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         buildingPaint = buildingPipeline(
             dev, buildingVertex.get(),
-            loadShader(dev, shaders / "building.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 3, 1).get(),
+            loadShader(dev, shaders / "building.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 3, 1).get(),
             depthFormat);
         buildingDepth = latticePipeline(
             dev, buildingVertex.get(),
@@ -648,12 +649,6 @@ struct PainterlyRenderer::Impl {
         towardsSky = sunlight(seen);
         skyTints = {1, 1, 1, 1, 1, 1, 1, 1};
         skyFront = 0;
-        ownSky = !given;
-        if (ownSky) {
-            return;
-        }
-        const SkyLight& sky = *given;
-        towardsSky = unit(sky.towards).value_or(towardsSky);
         const auto tint = [](const std::array<float, 3>& colour, float strength, float* out) {
             const float luma = .2126f * colour[0] + .7152f * colour[1] + .0722f * colour[2];
             for (size_t c = 0; c < 3; ++c) {
@@ -661,6 +656,14 @@ struct PainterlyRenderer::Impl {
             }
             out[3] = std::max(strength, 0.f);
         };
+        const SkyLight unlit{};
+        tint((given ? *given : unlit).nightColour, (given ? *given : unlit).night, nightTint.data());
+        ownSky = !given;
+        if (ownSky) {
+            return;
+        }
+        const SkyLight& sky = *given;
+        towardsSky = unit(sky.towards).value_or(towardsSky);
         tint(sky.ambientColour, sky.ambient, &skyTints[0]);
         tint(sky.directColour, sky.direct, &skyTints[4]);
         skyFront = towardsSky[2] < 0 ? std::max(sky.front, 0.f) : 0.f;
@@ -745,7 +748,7 @@ struct PainterlyRenderer::Impl {
         daylightShown = field;
         if (field && field->width > 0 && field->height > 0) {
             daylight = uploadPixels(device, field->light.data(), Uint32(field->width), Uint32(field->height),
-                                    SDL_GPU_TEXTUREFORMAT_R8G8_UNORM, 2, stats.textureBytes);
+                                    SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, stats.textureBytes);
         }
     }
     /// Upload what the buildings take of the rock, and their triangles, when they are other objects than
@@ -1080,7 +1083,7 @@ struct PainterlyRenderer::Impl {
         auto* lampBuffer = lampTiles.get();
         SDL_BindGPUFragmentStorageBuffers(pass, 0, &lampBuffer, 1);
         // the lattice, the level's light on a building, the lamps and the sky's light
-        std::array<float, 80> lit{};
+        std::array<float, 92> lit{};
         std::ranges::copy(latticeBlock({}), lit.begin());
         if (!setIn) {
             lit[3] = lit[6] = 0; // the lattice knows nothing of what the rock covers
@@ -1107,6 +1110,8 @@ struct PainterlyRenderer::Impl {
         lit[60] = skyFront;
         lit[61] = float(gameplayDepthM);
         std::ranges::copy(coneBlock(), lit.begin() + 64);
+        std::ranges::copy(daylightBlock({}), lit.begin() + 80);
+        std::ranges::copy(nightTint, lit.begin() + 88);
         SDL_PushGPUFragmentUniformData(cmd, 0, lit.data(), sizeof(lit));
         const auto material = ceramicBlock(level, look);
         SDL_PushGPUFragmentUniformData(cmd, 1, &material, sizeof(material));
@@ -1118,8 +1123,9 @@ struct PainterlyRenderer::Impl {
             {ceramic->surface.get(), ceramic->sampler.get()},
             {ceramic->wear.get(), ceramic->sampler.get()},
             {skin.used ? skin.slopes.get() : noTexture.get(),
-             skin.used ? skin.sampler.get() : nearestSampler.get()}};
-        SDL_BindGPUFragmentSamplers(pass, 0, maps, 6);
+             skin.used ? skin.sampler.get() : nearestSampler.get()},
+            {daylight ? daylight.get() : noTexture.get(), rockSampler.get()}};
+        SDL_BindGPUFragmentSamplers(pass, 0, maps, 7);
         std::span<const TriangleRuns::Run> selected;
         if (set.filter) {
             const auto start = SDL_GetTicksNS();
@@ -2084,6 +2090,7 @@ struct PainterlyRenderer::Impl {
         }
         std::ranges::copy(skyTints, sun.begin() + 56);
         std::ranges::copy(coneBlock(), sun.begin() + 64);
+        std::ranges::copy(nightTint, sun.begin() + 80);
         const auto& l = lattice;
         if (level) {
             sun[7] = l.cast && towards[2] < 0 ? rearWallM : 0.f;

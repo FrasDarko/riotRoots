@@ -89,6 +89,10 @@ struct SkyLight {
     /// round to the front, from the same side and height, soft and without cast shadows. It keeps faces
     /// turned to the viewer readable: rock, buildings and models take it alike.
     float front = 0;
+    /// The ambient light where it is always night (geometry::DaylightSample::day): how strong, as a share of
+    /// the level's, and its colour. Under the level's own light too.
+    float night = .35f;
+    std::array<float, 3> nightColour{.5f, .64f, 1};
     bool operator==(const SkyLight&) const = default;
 };
 /// Off allocates nothing. Observe reports the same decisions as On without changing the submission.

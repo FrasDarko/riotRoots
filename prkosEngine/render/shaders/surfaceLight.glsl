@@ -1,7 +1,7 @@
 // The level's light on a model's surface (model.frag): the sun, the ambient light, the daylight, the lamps and
 // the shadows, as they light the rock and the buildings.
 //
-// The including shader declares before it: the sampler daylightMap, and a uniform block at set 3, binding 0
+// The including shader declares before it a uniform block at set 3, binding 0
 // with `lightMode`: the direction towards the sun in xyz (x right, y down, z towards the viewer; the sky's
 // under prkos::paint::SkyLight). It includes lamp.glsl after this file, which uses it through the declarations
 // below (includes stay one level deep).
@@ -25,22 +25,11 @@ layout(set = 3, binding = 1, std140) uniform Sun {
     // sun's, the colour at a luma of one and the strength.
     vec4 skyLight, sunLight;
     vec4 lampCones[4]; // Where each shines and the cosine of half its opening (lamp.glsl).
+    vec4 nightLight;   // The ambient light where it is always night, as skyLight.
 };
 vec3 lampLight(int i, vec2 positionM, float z, out vec3 towards);
 vec3 compressed(vec3 c);
 
-// How much of the sky (x) and of the sun (y) reaches the point `at` of the plane of the level, in the mesh's
-// metres (prkos/geometry/daylight.hpp): all of it without a daylight field and outside it.
-vec2 daylightAt(vec2 at) {
-    if (daylight.w == 0.) {
-        return vec2(1.);
-    }
-    vec2 node = (at - daylight.xy) * daylight.z;
-    if (any(lessThan(node, vec2(0.))) || any(greaterThan(node, daylightFrame.xy - 1.))) {
-        return vec2(1.);
-    }
-    return texture(daylightMap, (node + .5) / daylightFrame.xy).rg;
-}
 vec3 displayColor(vec3 linearColor) {
     return mix(12.92 * linearColor, 1.055 * pow(max(linearColor, vec3(0)), vec3(1. / 2.4)) - .055,
                greaterThan(linearColor, vec3(.0031308)));
@@ -60,18 +49,19 @@ float receiveCast(vec2 positionM, float z, float daySun, float sunCast, vec4 lam
     }
     return (1. - light.z * sunCast) * daySun;
 }
-// The level's light on a surface of normal `n` reached by `visibility` of the ambient light and `sunLit` of
+// The level's light on a surface of normal `n` reached by `visibility` of the ambient light, `day` of it the
+// sky's and the rest the night's (daylightAt), and `sunLit` of
 // the sun's, and the lamps' light (receiveCast): the rock's shading value, lifted as the rock's ramp lifts it
 // (light.w), in linear light (the rock is shaded in the display's values, a model in linear light), so that a
 // face turned to the viewer in full sun shows its material's own colour, and a shadow on it is as deep as on
 // the rock. The measure stays the same when the light stands behind the level: she is then as dark
 // as the room she stands in, not lit by the ambient light alone as if that were the sun.
-vec3 levelLight(vec3 n, float visibility, float sunLit, vec3 extra) {
+vec3 levelLight(vec3 n, float visibility, float day, float sunLit, vec3 extra) {
     vec3 l = normalize(lightMode.xyz);
-    vec3 v = light.y * extra + light.x * visibility * skyLight.w * skyLight.rgb +
+    vec3 v = light.y * extra + light.x * visibility * mix(nightLight.w * nightLight.rgb, skyLight.w * skyLight.rgb, day) +
              light.y * max(dot(n, l), 0.) * sunLit * sunLight.w * sunLight.rgb;
     if (daylightFrame.z > 0.) {
-        v += light.y * daylightFrame.z * max(dot(n, vec3(l.xy, abs(l.z))), 0.) * sunLight.w * sunLight.rgb;
+        v += light.y * daylightFrame.z * day * max(dot(n, vec3(l.xy, abs(l.z))), 0.) * sunLight.w * sunLight.rgb;
     }
     for (int i = 0; i < int(lampFrame.z); i++) {
         v += lampReceived[i] * light.y * max(dot(n, lampTowards[i]), 0.) * lampLit[i];

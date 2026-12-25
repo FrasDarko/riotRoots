@@ -4,7 +4,8 @@
 /// @details A dark cave takes some of the light of the sky and of the sun (prkos::LevelDaylight says how
 /// much, from the terrain). sampleDaylight() puts that into a lattice of nodes over the areas where it may
 /// be, which a renderer uploads once: everywhere else there is all of the light. A renderer multiplies the
-/// ambient light by `sky` and the sun's by `sun`; lamps are not changed.
+/// ambient light by `sky` and the sun's by `sun`; lamps are not changed. Where no day comes at all, in a room
+/// under the ground without windows, `day` says so: it is night there whatever the hour outside.
 ///
 /// @code
 ///   const prkos::Bounds cave{0, 20, 0, 8};                      // metres, +y down
@@ -25,6 +26,8 @@ namespace prkos::geometry {
 struct DaylightSample {
     double sky = 1; ///< Of the ambient light, the sky's.
     double sun = 1; ///< Of the sun's light.
+    /// 1: the light is the outside's, as above; 0: always the night's (prkos::paint::SkyLight::night).
+    double day = 1;
     bool operator==(const DaylightSample&) const = default;
 };
 /// @brief The light on a lattice of nodes. Immutable once made; share it.
@@ -32,7 +35,8 @@ struct Daylight {
     WorldPoint corner{};   ///< Where the first node lies, metres.
     double cell{};         ///< Metres between nodes.
     int width{}, height{}; ///< Nodes across and down; none: all of the light everywhere.
-    /// Per node, row by row from the top: its sky and its sun, 0 to 255 (all of it).
+    /// Per node, row by row from the top: its sky, its sun and its day, 0 to 255 (all of it), and
+    /// 255.
     std::vector<std::uint8_t> light;
     /// @return The light at a point, bilinear between the nodes; all of it outside the lattice.
     DaylightSample at(WorldPoint point) const;

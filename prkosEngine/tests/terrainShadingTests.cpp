@@ -342,20 +342,21 @@ void checkTakenRock(const std::vector<std::uint8_t>& set, const std::vector<std:
     }
 }
 
-/// Daylight over the view (8 m around its centre): all of it, but `sky` and `sun` in the box.
-std::shared_ptr<const geometry::Daylight> daylightOver(Bounds box, double sky, double sun) {
+/// Daylight over the view (8 m around its centre): all of it, but `sky`, `sun` and `day` in the box.
+std::shared_ptr<const geometry::Daylight> daylightOver(Bounds box, double sky, double sun, double day = 1) {
     auto d = std::make_shared<geometry::Daylight>();
     d->corner = {-8, -8};
     d->cell = .25;
     d->width = d->height = 129;
-    d->light.assign(size_t(d->width) * d->height * 2, 255);
+    d->light.assign(size_t(d->width) * d->height * 4, 255);
     for (int j = 0; j < d->height; j++) {
         for (int i = 0; i < d->width; i++) {
             const double x = d->corner.x + i * d->cell, y = d->corner.y + j * d->cell;
             if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) {
-                const size_t k = (size_t(j) * d->width + i) * 2;
+                const size_t k = (size_t(j) * d->width + i) * 4;
                 d->light[k] = std::uint8_t(std::lround(sky * 255));
                 d->light[k + 1] = std::uint8_t(std::lround(sun * 255));
+                d->light[k + 2] = std::uint8_t(std::lround(day * 255));
             }
         }
     }
@@ -1279,6 +1280,28 @@ int main(int argc, char** argv) {
                 const auto darkInside = daylightOver({2, 8, 1.4, 5.6}, .4, 0);
                 checkDaylight(hallDark, there({}, {}), there({}, daylightOver({0, 0, 0, 0}, 1, 1)),
                               there({}, darkInside), there(lampInside, darkInside));
+                // where no day comes the building is darker and bluer too, and only there
+                const auto open = there({}, {}), shut = there({}, daylightOver({2, 8, 1.4, 5.6}, 1, 1, 0));
+                const auto mean = [](const std::vector<std::uint8_t>& ofRoom, int px, int py) {
+                    const auto* texel = &ofRoom[(size_t(py) * SIZE + size_t(px)) * 4];
+                    return std::pair{luma(texel), double(texel[2]) / std::max<int>(1, texel[0])};
+                };
+                size_t changed = 0, wrong = 0;
+                for (size_t i = 0; i < open.size(); i += 4) {
+                    if (std::abs(luma(&open[i]) - luma(&shut[i])) > 2) {
+                        ++changed;
+                        wrong += luma(&shut[i]) > luma(&open[i]);
+                    }
+                }
+                const auto [dayLuma, dayBlue] = mean(open, 100, 40);
+                const auto [nightLuma, nightBlue] = mean(shut, 100, 40);
+                std::cout << "a room where it is always night: " << changed << " pixels change, " << wrong
+                          << " get brighter; its wall " << nightLuma << " of " << dayLuma << ", "
+                          << nightBlue / dayBlue << " as blue\n";
+                if (changed < 2000 || changed > open.size() / 4 * 9 / 10 || wrong > 0 ||
+                    !(nightLuma < .75 * dayLuma) || !(nightBlue > 1.2 * dayBlue)) {
+                    fail("a room under the ground is not lit as at night");
+                }
             }
             painter.releaseModel(uploaded);
 

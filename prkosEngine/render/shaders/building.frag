@@ -5,7 +5,8 @@
 // the sun's shadows take, and the lamps' light (lamp.glsl), in their shadows: those rock, models and the
 // buildings themselves cast on the shadow lattice (shadow.glsl). A shadow takes as much of a light as on the
 // rock (Light::light) and leaves the ambient. Inside a hollow there is less of the level's light, not of the
-// lamps'. Under the sky's light (prkos::paint::SkyLight) the ambient and the direct light are the sky's.
+// lamps'. Under the sky's light (prkos::paint::SkyLight) the ambient and the direct light are the sky's; under
+// the ground without windows it is always night (daylight.glsl).
 layout(location = 0) in vec3 materialAt;
 layout(location = 1) in vec2 positionM;
 layout(location = 2) in vec4 facing; // The geometry's normal; w: how open the place lies to the level's light.
@@ -18,6 +19,7 @@ layout(set = 2, binding = 2) uniform sampler2D lampShadow;     // The lamps', on
 layout(set = 2, binding = 3) uniform sampler2D ceramicSurface; // Tone; nothing; the slopes of its height.
 layout(set = 2, binding = 4) uniform sampler2D ceramicWear;    // Growth of chips and scratches; the chips' slopes.
 layout(set = 2, binding = 5) uniform sampler2D ceramicSkin;    // The slopes of its skin, as drawn (buildingSkin.frag).
+layout(set = 2, binding = 6) uniform sampler2D daylightMap;    // Where day comes (daylight.glsl).
 layout(set = 3, binding = 0, std140) uniform Light {
     vec4 lattice;     // The shadow lattice: its corner in level metres, texels per metre, 1 when it is cast.
     vec4 latticeSize; // Texels in use, lamp shadows, rear wall depth in metres.
@@ -33,6 +35,8 @@ layout(set = 3, binding = 0, std140) uniform Light {
     // building's front, metres.
     vec4 fill;
     vec4 lampCones[4]; // Where each shines and the cosine of half its opening (lamp.glsl).
+    vec4 daylight, daylightNodes; // daylight.glsl, in level metres.
+    vec4 nightLight;              // The ambient light where it is always night, as skyLight.
 };
 layout(set = 3, binding = 2, std140) uniform Casters { // The models' capsules (capsules.glsl), level metres.
     vec4 capsuleFrame;
@@ -40,9 +44,10 @@ layout(set = 3, binding = 2, std140) uniform Casters { // The models' capsules (
     vec4 capsules[192];
 };
 #include "buildingMaterial.glsl"
-#define LAMP_BINDING 6
+#define LAMP_BINDING 7
 #include "lamp.glsl"
 #include "shadow.glsl"
+#include "daylight.glsl"
 #include "capsules.glsl"
 #include "rearWindows.glsl"
 vec3 displayColor(vec3 linearColor) {
@@ -75,7 +80,11 @@ void main() {
                    latticeSize.z != 0., sunCast, lampCast);
     float direct = light.w * max(dot(n, skyTowards.xyz), 0.) * (1. - light.z * sunCast) +
                    light.w * fill.x * max(dot(n, frontOf(skyTowards.xyz)), 0.);
-    vec3 lit = light.x * skyLight.w * skyLight.rgb + direct * sunLight.w * sunLight.rgb;
+    // (in the plane of the level, as much lower as it is drawn higher for lying further back)
+    float day = daylightAt(daylightMap, daylight, daylightNodes.xy,
+                           positionM + vec2(0., lampFrame.x * (materialAt.z - fill.y))).z;
+    vec3 lit = light.x * mix(nightLight.w * nightLight.rgb, skyLight.w * skyLight.rgb, day) +
+               day * direct * sunLight.w * sunLight.rgb;
     vec3 colour = own * facing.w * lit;
     if (latticeSize.w > 0. && materialAt.z > .02) {
         colour += throughWindows(own, n, sunCast);

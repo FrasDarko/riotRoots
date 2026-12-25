@@ -1,8 +1,10 @@
 // The daylight of levels (prkos/level/levelDaylight.hpp): a cave whose floor sets `dark` is dark away from
 // its mouths and lets in no sun there, everywhere else there is all of the light, a level without such a cave
-// has no field at all, and the light is worked out again only when the level changes.
+// has no field at all, a room under the ground without windows has the night, and the light is worked out
+// again only when the level changes.
 //
 //     level_daylight_tests <level.json with a dark cave>
+#include "prkos/level/levelBuildings.hpp"
 #include "prkos/level/levelDaylight.hpp"
 #include "prkos/level/levelDocument.hpp"
 
@@ -28,7 +30,7 @@ std::shared_ptr<const prkos::LevelTerrain> rockOf(const prkos::LevelDocument& do
 /// The darkest of the field's nodes.
 DaylightSample darkest(const Daylight& light) {
     DaylightSample least;
-    for (size_t k = 0; k + 1 < light.light.size(); k += 2) {
+    for (size_t k = 0; k + 1 < light.light.size(); k += 4) {
         if (light.light[k] / 255. < least.sky) {
             least = {light.light[k] / 255., light.light[k + 1] / 255.};
         }
@@ -68,6 +70,33 @@ void darkCave() {
     require(cache.update(gallery)->width == 0, "and another rock too");
     require(cache.update(nullptr)->width == 0, "without a terrain there is all of the light");
 }
+/// A house without windows on the ground, a cellar under it and a tunnel on from there: day above, night
+/// below, but for what comes down through the hatch.
+void cellar() {
+    prkos::LevelDocument document;
+    document.terrain.emplace();
+    document.terrain->seed = 3;
+    document.terrain->groundY = 45;
+    document.terrain->curves = {{u"ground", {{0, 10}, {60, 10}, {120, 10}}}};
+    document.buildingRooms = {{.id = u"house", .bounds = {40, 64, 3, 9}},
+                              {.id = u"cellar", .bounds = {40, 64, 9, 20}}};
+    document.buildingOpenings = {
+        {.kind = prkos::buildings::OpeningKind::Hatch, .room = u"house", .other = u"cellar", .at = 1.}};
+    const auto terrain = rockOf(document);
+    const auto built = prkos::castBuildings(document, terrain);
+    require(terrain->solid({60, 17}) && !terrain->solid({60, 6}),
+            "the cellar lies in the rock, the house not");
+    const auto light = prkos::daylightIn(terrain.get(), built);
+    const double house = light.at({60, 6}).day, under = light.at({42.5, 11}).day,
+                 far = light.at({60, 17}).day;
+    std::printf("cellar: day %.2f in the house, %.2f under the hatch, %.2f away from it\n", house, under,
+                far);
+    require(house == 1, "a house above the ground has the day");
+    require(far == 0, "a cellar without windows has the night");
+    require(under > .2 && under < 1, "some daylight comes down through the hatch");
+    require(light.at({60, 17}).sky == 1, "the night of a room is not the dark of a cave");
+    require(prkos::daylightIn(terrain.get(), {}).width == 0, "without the buildings there is no field");
+}
 void level(const std::filesystem::path& file) {
     const auto document = prkos::LevelDocument::load(file);
     const auto terrain = rockOf(document);
@@ -85,6 +114,7 @@ int main(int argc, char** argv) {
     try {
         require(argc == 2, "usage: level_daylight_tests <level.json with a dark cave>");
         darkCave();
+        cellar();
         level(argv[1]);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL: %s\n", e.what());

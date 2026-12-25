@@ -1,6 +1,7 @@
 #include "prkos/geometry/daylight.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -22,13 +23,14 @@ DaylightSample Daylight::at(WorldPoint point) const {
     const int i = std::min(int(fx), width - 2), j = std::min(int(fy), height - 2);
     const double tx = fx - i, ty = fy - j;
     DaylightSample s;
-    for (int channel = 0; channel < 2; ++channel) {
+    const std::array<double*, 3> channels{&s.sky, &s.sun, &s.day};
+    for (size_t channel = 0; channel < channels.size(); ++channel) {
         const auto v = [&](int a, int b) {
-            return light[2 * (size_t(b) * size_t(width) + size_t(a)) + size_t(channel)] / 255.;
+            return light[4 * (size_t(b) * size_t(width) + size_t(a)) + channel] / 255.;
         };
         const double top = v(i, j) + (v(i + 1, j) - v(i, j)) * tx;
         const double bottom = v(i, j + 1) + (v(i + 1, j + 1) - v(i, j + 1)) * tx;
-        (channel ? s.sun : s.sky) = top + (bottom - top) * ty;
+        *channels[channel] = top + (bottom - top) * ty;
     }
     return s;
 }
@@ -52,7 +54,7 @@ Daylight sampleDaylight(const std::function<DaylightSample(WorldPoint)>& light, 
     out.width = int(std::ceil((box.right + margin - out.corner.x) / c)) + 1;
     out.height = int(std::ceil((box.bottom + margin - out.corner.y) / c)) + 1;
     const size_t count = size_t(out.width) * size_t(out.height);
-    out.light.assign(2 * count, 255);
+    out.light.assign(4 * count, 255);
     std::vector<bool> sampled(count);
     for (const Bounds& b : areas) {
         // the nodes from the first at or after the area's left and top to the last at or before its right
@@ -67,8 +69,9 @@ Daylight sampleDaylight(const std::function<DaylightSample(WorldPoint)>& light, 
                 if (!sampled[k]) {
                     sampled[k] = true;
                     const DaylightSample s = light({out.corner.x + i * c, out.corner.y + j * c});
-                    out.light[2 * k] = byte(s.sky);
-                    out.light[2 * k + 1] = byte(s.sun);
+                    out.light[4 * k] = byte(s.sky);
+                    out.light[4 * k + 1] = byte(s.sun);
+                    out.light[4 * k + 2] = byte(s.day);
                 }
             }
         }

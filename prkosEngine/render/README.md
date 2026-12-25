@@ -168,11 +168,14 @@ once the view rests. Its textures are made with some room to spare and kept for 
 them, since making them takes a busy GPU 20 to 40 ms.
 
 Daylight (`Backdrop::daylight`, `prkos/geometry/daylight.hpp`; for a level `prkos::LevelDaylight`) says how
-much of the sky and the sun reaches each point: less than all of it in a dark cave. It is uploaded as an RG
+much of the sky and the sun reaches each point: less than all of it in a dark cave. It is uploaded as a
 texture when it is another field than the last frame's, and the models take the ambient light times its sky
 and the sun times its sun, looked up where they lie in the plane of the level: as much lower as they are
 drawn higher for lying further back. Lamps are not changed. Neither is the rock, which the painter lights in
-its caves (`terrain::scene::CaveLight`), nor the buildings, which do not take it yet.
+its caves (`terrain::scene::CaveLight`). Its third channel says where day comes at all
+(`DaylightSample::day`, `prkos::daylightIn`): in rooms and tunnels under the ground without windows it does not,
+and there buildings and models take the night's ambient light (`SkyLight::night`) and no sun
+(`shaders/daylight.glsl`). The buildings take nothing else of the field.
 
 Buildings set into the terrain (`prkos/procgen/buildings`: `Backdrop::buildings`, their triangles as
 `extrude` orders them, and `Backdrop::cut`, what they take of the rock as

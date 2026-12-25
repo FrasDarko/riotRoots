@@ -14,14 +14,14 @@ using Colour = std::array<float, 3>;
 constexpr double fadeDeg = 12;
 /// Dawn and dusk: the sky's light grows from the sun this far below the horizon to this far above it.
 constexpr double twilightFromDeg = -10, twilightToDeg = 12;
-/// The moon's light, as a share of the sun's, and the ambient light at night, as a share of the day's.
-constexpr float moonLight = .3f, nightAmbient = .35f;
+/// The moon's light, as a share of the sun's. (The ambient light at night is SkyLight::night.)
+constexpr float moonLight = .3f;
 /// The share of the moonlight that comes round to the front when the moon stands behind the level.
 constexpr float moonFront = .5f;
-/// The sun's light low over the horizon and high up, the moon's, the ambient light at night and at dawn
+/// The sun's light low over the horizon and high up, the moon's, the ambient light at dawn
 /// and dusk (linear; only their hues count).
 constexpr Colour lowSun{1, .6f, .34f}, highSun{1, .96f, .9f}, moon{.62f, .76f, 1};
-constexpr Colour nightSky{.5f, .64f, 1}, twilightSky{.78f, .82f, 1};
+constexpr Colour twilightSky{.78f, .82f, 1};
 /// The sky behind the level by day, at dawn and dusk and at night, 0..1 as shown.
 constexpr Colour dayBackdrop{.38f, .55f, .71f}, twilightBackdrop{.75f, .45f, .33f},
     nightBackdrop{.03f, .05f, .1f};
@@ -92,8 +92,8 @@ prkos::paint::SkyLight DayCycle::light() const {
             sky.front = moonFront;
         }
     }
-    sky.ambient = float(nightAmbient + (1 - nightAmbient) * h.day);
-    sky.ambientColour = mix(mix(nightSky, {1, 1, 1}, h.day), twilightSky, .6 * h.twilight);
+    sky.ambient = float(sky.night + (1 - sky.night) * h.day);
+    sky.ambientColour = mix(mix(sky.nightColour, {1, 1, 1}, h.day), twilightSky, .6 * h.twilight);
     return sky;
 }
 
