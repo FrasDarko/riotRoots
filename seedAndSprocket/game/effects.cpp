@@ -60,8 +60,11 @@ void Game::playEffects() {
         emitEffect(burst ? "furnace-burst" : "spark-burst", levelArena.toMetres(event.point), seed);
     }
     for (const auto& event : foes.events()) {
-        if (event.kind == enemies::EnemyEvent::Kind::Exploded) {
-            emitEffect(EnemyEffects::endOf(event.what), levelArena.toMetres(event.position),
+        using Kind = enemies::EnemyEvent::Kind;
+        if (event.kind == Kind::Exploded || event.kind == Kind::Collided) {
+            emitEffect(event.kind == Kind::Exploded ? EnemyEffects::endOf(event.what)
+                                                    : EnemyEffects::collisionOf(event.what),
+                       levelArena.toMetres(event.position),
                        std::uint32_t(session.fixedSteps()) ^ event.enemy);
         }
     }

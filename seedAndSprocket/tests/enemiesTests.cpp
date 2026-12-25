@@ -11,7 +11,8 @@
 //   and returns
 //   collide  an orb in flight that runs into another sends it off as fast as it came and keeps its speed; the
 //            angles are those of two equal masses; none is flown through, a row of them goes on, and two in
-//            flight turn each other aside
+//            flight turn each other aside; it is told once for both, and neither explodes or loses a bounce
+//            by it
 //   homes  places along the ground: free, apart, within reach of a bat, away from the start
 // Usage: enemies_tests <rule>
 #include "enemies/pollenOrb.hpp"
@@ -324,11 +325,21 @@ void collide() {
             foes.step(1. / hz, things, {});
             const std::vector<play::PlayEvent> hits{strike(foes.all()[0], {500, 0})};
             foes.step(1. / hz, things, hits);
-            int launched = 0, deflected = 0;
+            int launched = 0, deflected = 0, collided = 0;
+            const int bounces = foes.all()[0].bouncesLeft;
             // (until just before the wall, 370 units on)
             for (double flown = 0; flown < .3; flown += 1. / hz) {
                 for (const auto& event : foes.events()) {
                     launched += event.kind == Kind::Launched && event.enemy == 2;
+                    if (event.kind == Kind::Collided) {
+                        ++collided;
+                        require(event.position.x > 321 && event.position.x < 331 &&
+                                    std::abs(event.position.y - 300) <= radius + 1,
+                                "it is told where they touch");
+                    }
+                    require(event.kind != Kind::Exploded || std::abs(event.position.y - 300) > 200 ||
+                                event.position.x > 690,
+                            "orbs explode at the level only, never at one another");
                     if (event.kind != Kind::Deflected) {
                         continue;
                     }
@@ -337,6 +348,8 @@ void collide() {
                             "the first must meet the second where it hangs");
                     const double pull = 3 * 25. / hz + 2; // gravity since then
                     ++deflected;
+                    require(first.bouncesLeft == bounces, "a collision must take none of its bounces");
+                    require(second.present(), "the second must fly, not end");
                     require(std::abs(speedOf(first) - 45 * 25) < pull, "the first keeps its speed");
                     require(std::abs(speedOf(second) - 45 * 25) < pull, "and gives it to the second");
                     const double cosine =
@@ -348,7 +361,7 @@ void collide() {
                 }
                 foes.step(1. / hz, things, {});
             }
-            require(launched == (std::abs(aside) < 2) && deflected == launched,
+            require(launched == (std::abs(aside) < 2) && deflected == launched && collided == launched,
                     "it must hit what is in its way, and nothing else");
         }
 

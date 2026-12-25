@@ -12,8 +12,8 @@
 ///
 /// The physics is the engine's (`prkos::schrodinger`): it moves every enemy in flight, stops it at the first
 /// thing in its way and gives the angles of an impact. An enemy in flight that runs into another sends that
-/// one flying too: both go where the law of momentum sends two of the same mass, both as fast as the faster
-/// one came.
+/// one flying too, and neither ends by it: both go where the law of momentum sends two of the same mass, both
+/// as fast as the faster one came.
 ///
 /// An enemy inside the picture and in the same room (`Room`) knows where the character in play is
 /// (`Quarry`); what it makes of that is its behaviour's. Where one of them is in no room, outside or in a
@@ -99,6 +99,7 @@ struct EnemyEvent {
     enum class Kind : std::uint8_t {
         Launched,  ///< A bat, or another enemy in flight, sent it flying.
         Bounced,   ///< In flight it came back from the level.
+        Collided,  ///< Two ran into one another: once for both, with the place where they touched.
         Deflected, ///< In flight it ran into another enemy and goes on another way.
         Exploded,  ///< It hit the level and burst there.
         Returned,  ///< It is back at its home.

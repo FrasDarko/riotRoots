@@ -127,7 +127,8 @@ same room come slowly to the character in play. Every swing hits one before her 
 and sends it off at 45 m/s where the arrow keys point. A short press is a full swing; hold the key to keep
 the bat back and let go to strike. The orb explodes in its own colour, with shards in the colours of the
 rainbow, on the first wall, floor or ceiling; from each it bounces back four times in five, up to four times.
-On its way it sends off every orb it runs into, as fast as it came, and flies on at a right angle to it.
+On its way it sends off every orb it runs into, as fast as it came, and flies on at a right angle to it;
+shards in all colours fly from there, but neither explodes by it.
 It leaves a glowing streak on its way, which lights what it passes (`assets/effects/pollen-streak.json`); the
 bat's swing lights its surroundings too (`swing-light.json`). While one is in reach, a large arrow shows where it would fly if she
 struck now. It is back after 8 seconds and does no harm yet. `--enemies N` changes their number (0 to 400)

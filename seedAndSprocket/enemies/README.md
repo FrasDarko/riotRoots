@@ -23,7 +23,7 @@ for (prkos::math::Vec2 home : enemies::pollenHomes(levelArena.arena(), walks, {.
 // every frame, after the session:
 foes.step(secondsPlayed, session.strikeables(), session.events(),
           enemies::Quarry{play::reachFrom(session.batter(0)), viewTopLeft, viewBottomRight});
-for (const enemies::EnemyEvent& event : foes.events()) { /* Launched, Bounced, Deflected, Exploded, Returned */ }
+for (const enemies::EnemyEvent& event : foes.events()) { /* Launched, Bounced, Collided, Deflected, Exploded, Returned */ }
 ```
 
 ## The pollen orb
@@ -40,6 +40,8 @@ One in flight that runs into another sends it flying too, and that one the next.
 equal masses whose momentum is kept: the struck orb goes along the line between their middles, the first at a
 right angle to it. The speeds are not: the first keeps its own and the second gets the same. Hit exactly in the
 middle, where the first would stop, both go straight on. Two in flight turn each other aside.
+Running into one another never ends an orb and takes none of its bounces: only the level does. Shards fly from
+where they touch (`assets/effects/pollen-shards.json`).
 
 ## Adding an enemy
 
@@ -48,7 +50,8 @@ middle, where the first would stop, both go straight on. Two in flight turn each
    (`State::Launched`) `Enemies` moves it with the engine's physics and tells it what it met (`metLevel`,
    `metEnemy`).
 3. Put it into the table in `enemies.cpp`.
-4. Give it a look in `game/enemyEffects.cpp`: an effect while it lives and one for its end.
+4. Give it a look in `game/enemyEffects.cpp`: an effect while it lives, one for its end and one
+   for running into another.
 5. Test its rules in `tests/enemiesTests.cpp`.
 
 ## Rules

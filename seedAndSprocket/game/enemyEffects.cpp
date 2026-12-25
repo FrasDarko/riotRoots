@@ -5,11 +5,12 @@ namespace {
 struct Look {
     const char* alive;
     const char* end;
+    const char* collision;
 };
 Look lookOf(enemies::EnemyKind kind) {
     switch (kind) {
     case enemies::EnemyKind::PollenOrb:
-        return {"pollen-orb", "pollen-burst"};
+        return {"pollen-orb", "pollen-burst", "pollen-shards"};
     }
     return {};
 }
@@ -17,6 +18,10 @@ Look lookOf(enemies::EnemyKind kind) {
 
 const char* EnemyEffects::endOf(enemies::EnemyKind kind) {
     return lookOf(kind).end;
+}
+
+const char* EnemyEffects::collisionOf(enemies::EnemyKind kind) {
+    return lookOf(kind).collision;
 }
 
 bool EnemyEffects::follow(const enemies::Enemies& foes, const arena::LevelArena& level,

@@ -93,6 +93,8 @@ void Enemies::fly(double seconds) {
         const double speed = std::max(length(a.velocity), length(b.velocity));
         const physics::Impact after =
             physics::atOneSpeed(physics::impact(first, second, contact.normal), first, contact.normal, speed);
+        events_.push_back(
+            {EnemyEvent::Kind::Collided, enemy.id, enemy.kind, a.position - contact.normal * a.radius});
         other.position = b.position; // (one that floated is stopped where it was hit)
         behaviour.metEnemy(enemy, after.first, events_);
         behaviourOf(other.kind).metEnemy(other, after.second, events_);

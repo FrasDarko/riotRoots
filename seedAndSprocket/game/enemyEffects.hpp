@@ -1,8 +1,9 @@
 /// @file
-/// @brief What enemies look like: an Aether effect that follows each one in view, and one for its end.
+/// @brief What enemies look like: an Aether effect that follows each one in view, one for its end
+/// and one for running into another.
 /// @details A kind's look is a row of the table in enemyEffects.cpp. An enemy has an effect only while it is
 /// near the view, so a level full of them costs what is seen. Colour, light and particles are data
-/// (`assets/effects/pollen-orb.json`, `pollen-burst.json`).
+/// (`assets/effects/pollen-orb.json`, `pollen-burst.json`, `pollen-shards.json`).
 ///
 /// @code
 ///   EnemyEffects looks;
@@ -22,6 +23,8 @@ class EnemyEffects {
 public:
     /// @return The effect an enemy of this kind ends in.
     static const char* endOf(enemies::EnemyKind kind);
+    /// @return The effect where an enemy of this kind runs into another.
+    static const char* collisionOf(enemies::EnemyKind kind);
     /// @brief Put the effects where the enemies are drawn now.
     /// @param near The part of the level whose enemies have one, metres.
     /// @return Whether an effect was made: this frame has something to draw.
