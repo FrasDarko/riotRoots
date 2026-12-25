@@ -133,7 +133,7 @@ It leaves a glowing streak on its way, which lights what it passes (`assets/effe
 bat's swing lights its surroundings too (`swing-light.json`). While one is in reach,
 a ring of shards turns about it. If it would run into another when struck now, the way there draws itself in shards
 and streams on, and a ring turns about that one too. They are the shards of
-`pollen-burst.json`: change the explosion and the marks change with it.
+`pollen-burst.json`: change them there and the marks and the shards of a collision change too.
 It is back after 8 seconds and does no harm yet. `--enemies N` changes their number (0 to 400) and puts
 them into any other level too. Runs with `--frames` or `--route` have none unless it is given. See
 [enemies](enemies/README.md).

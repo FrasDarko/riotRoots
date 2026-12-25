@@ -178,7 +178,8 @@ private:
     bool queuedFx{}, reportedFx{}, failedFx{};
     std::uint32_t manualBursts{};
     std::size_t particleContacts{};
-    void emitEffect(std::string_view id, prkos::WorldPoint point, std::uint32_t seed);
+    /// @param fire Without it only the shards of an enemy's end fly (EnemyEffects::fire).
+    void emitEffect(std::string_view id, prkos::WorldPoint point, std::uint32_t seed, bool fire = true);
     void explodeAt(prkos::WorldPoint point);
     void playEffects();
     /// Mark the enemies in reach of the bat and those they would run into.

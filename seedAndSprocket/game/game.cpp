@@ -281,7 +281,6 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
             if (options.enemies > 0) {
                 preload("pollen-orb");
                 preload("pollen-burst");
-                preload("pollen-shards");
             }
         });
     }

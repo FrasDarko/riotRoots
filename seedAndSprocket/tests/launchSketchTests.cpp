@@ -3,6 +3,7 @@
 //   The shards are the explosion's: its colours, sizes and kinds, and another explosion gives others. The way
 //   reaches the other enemy, rings turn about both, it stays in motion, stands still with the clock and
 //   crumbles.
+//   Where two enemies collide the explosion plays without its fire: the same shards and nothing else.
 // Usage: launch_sketch_tests <pollen-burst.json>
 #include "view/launchSketch.hpp"
 
@@ -139,6 +140,31 @@ int main(int argc, char** argv) {
                                                       return far > .15 && far < .5;
                                                   }),
             "a ring and no way");
+    // The explosion, and the same without its fire (EnemyEffects::fire).
+    const auto thrown = [&](double power) {
+        fx::EffectLibrary library;
+        library.stage(text, "pollen-burst");
+        library.commit();
+        fx::EffectSystem effects(library, {.stepSeconds = 1. / 120});
+        const auto handle = effects.create("pollen-burst", {}, 7);
+        effects.setParameter(handle, "power", power);
+        effects.start(handle);
+        fx::FrameContext frame{};
+        frame.current = frame.previous = {{{0, 0}, 1}, {1280, 720, 1280, 720}};
+        frame.elapsedSeconds = 1. / 120;
+        std::size_t shards = 0, fire = 0;
+        for (int i = 0; i < 12; ++i) {
+            frame.frame = std::uint64_t(i) + 1;
+            const auto& shown = effects.beginFrame(frame, {});
+            shards = std::size_t(
+                std::ranges::count(shown.sprites, fx::Blend::Premultiplied, &fx::SpriteInstance::blend));
+            fire += shown.sprites.size() - shards + shown.ribbons.size() + shown.sources.size();
+        }
+        return std::pair{shards, fire};
+    };
+    const auto end = thrown(1), collision = thrown(0);
+    require(end.first == 28 && end.second > 0, "shards and fire at its end");
+    require(collision.first == end.first && collision.second == 0, "only the shards where two collide");
     std::printf("game.launch-sketch: %d failed\n", failed);
     return failed != 0;
 }

@@ -44,7 +44,7 @@ equal masses whose momentum is kept: the struck orb goes along the line between 
 right angle to it. The speeds are not: the first keeps its own and the second gets the same. Hit exactly in the
 middle, where the first would stop, both go straight on. Two in flight turn each other aside.
 Running into one another never ends an orb and takes none of its bounces: only the level does. Shards fly from
-where they touch (`assets/effects/pollen-shards.json`).
+where they touch: those of its explosion, `assets/effects/pollen-burst.json` with `power` 0.
 
 ## Adding an enemy
 

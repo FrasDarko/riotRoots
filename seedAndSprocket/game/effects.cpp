@@ -10,9 +10,12 @@ double Game::fogDensity() const {
     return fogOverride.value_or(options.fog.value_or(world.atmosphere().density));
 }
 
-void Game::emitEffect(std::string_view id, prkos::WorldPoint point, std::uint32_t seed) {
+void Game::emitEffect(std::string_view id, prkos::WorldPoint point, std::uint32_t seed, bool fire) {
     const auto h = particles.create(id, {.position = point}, seed);
     if (h) {
+        if (!fire) {
+            particles.setParameter(h, EnemyEffects::fire, 0);
+        }
         particles.start(h);
         particles.release(h);
         queuedFx = true;
@@ -62,10 +65,8 @@ void Game::playEffects() {
     for (const auto& event : foes.events()) {
         using Kind = enemies::EnemyEvent::Kind;
         if (event.kind == Kind::Exploded || event.kind == Kind::Collided) {
-            emitEffect(event.kind == Kind::Exploded ? EnemyEffects::endOf(event.what)
-                                                    : EnemyEffects::collisionOf(event.what),
-                       levelArena.toMetres(event.position),
-                       std::uint32_t(session.fixedSteps()) ^ event.enemy);
+            emitEffect(EnemyEffects::endOf(event.what), levelArena.toMetres(event.position),
+                       std::uint32_t(session.fixedSteps()) ^ event.enemy, event.kind == Kind::Exploded);
         }
     }
 }
