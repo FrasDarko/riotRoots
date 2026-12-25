@@ -56,7 +56,6 @@ corner with the frame rate what is lowered. `--without quality` fixes it.
 | C | the batter's aerial; Shift walks |
 | left click | put the one you drive there: in the air it falls, in rock or too close to it it goes to the nearest place with room. It starts there from now on, and a free camera follows it again |
 | right click | trigger a plasma explosion at the cursor in `--lantern-hall` or `--demo` |
-| Shift + right click | trigger a nuclear explosion in the same modes |
 | R | respawn the one you drive, at its start or where you last clicked |
 | Tab | drive the other of the batter and the Crawler |
 | V | free camera (arrows or WASD fly it, the characters stand); V again: it goes back and follows |
@@ -146,17 +145,12 @@ the underside of a platform to watch the bounce. If the click is just inside a s
 the game searches up to half a metre along the axes for open space. Deeper clicks are ignored.
 Manual explosions are visual effects only. They leave the character controls and game physics alone.
 
-Shift + right-click makes a 6.4-second mushroom cloud. It spreads under ceilings and emits
-billows at impact. Barriers limit the pressure ring, fog impulses and rising light sources.
-Flash and glare appear over scenery, including foreground grass.
-
-Use `--explode X Y` for plasma or `--nuke X Y` for a mushroom cloud at startup. Coordinates are
-level metres. Both options can be repeated or combined on any level.
+Use `--explode X Y` for one at startup. Coordinates are level metres. The option can be repeated, on any
+level.
 To see only the explosions' light sources in the hall, run
 
 ```sh
 build/release/bin/seed-and-sprocket --lantern-hall --no-lamps --focus 24 -1.6 10 --explode 21.8 -.9 --explode 26.2 -.9
-build/release/bin/seed-and-sprocket --lantern-hall --no-lamps --focus 24 -3.1 16 --nuke 24 -.25
 ```
 
 For repeatable comparisons use `--without quality`. Compare `--shadow-detail half` with
@@ -170,7 +164,7 @@ for faint distant smoke, preserving the central six metres and active plumes.
 World particles use the same 2 cm collision grid as the characters, including walls, floors,
 ceilings and openings. Sparks and debris bounce. Plasma embers and smoke particles expire on contact.
 Smoke transport uses its own obstacle mask. Changing zoom, fog density or fog shadows leaves
-particle collisions active. For scripted tests, `--frames` with `--explode` or `--nuke` reports total contacts,
+particle collisions active. For scripted tests, `--frames` with `--explode` reports total contacts,
 remaining particles and live effect instances when the run ends.
 
 The game loads the effect library and decodes the hit and burst sprite sheets while preparing

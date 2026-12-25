@@ -82,7 +82,7 @@ void addWindows(std::vector<Building>& built, std::span<const Room> rooms, std::
             if (windows.empty()) {
                 return;
             }
-            WindowSite site{owner, faceM, wallM, {}, 0, within, {}, {}};
+            WindowSite site{owner, faceM, wallM, false, {}, 0, within, {}, {}};
             for (const auto& inside : building.interior) {
                 if (std::abs(depthOf(inside) - faceM) < 1e-9) {
                     site.wall.insert(site.wall.end(), inside.rings.begin(), inside.rings.end());
@@ -136,11 +136,14 @@ void addWindows(std::vector<Building>& built, std::span<const Room> rooms, std::
             }
             std::vector<CastWindow> done; // of this wall
             for (const auto& window : building.windows) {
-                if (std::abs(window.faceM - faceM) < 1e-9) {
+                if (!window.roof && std::abs(window.faceM - faceM) < 1e-9) {
                     done.push_back(window);
                 }
             }
             for (size_t w = 0; w < windows.size(); ++w) {
+                if (windows[w].roof) {
+                    continue; // addRoofWindows
+                }
                 done.push_back(castWindow(windows[w], w, site, done, previous));
                 building.windows.push_back(done.back());
             }
@@ -153,6 +156,11 @@ void addWindows(std::vector<Building>& built, std::span<const Room> rooms, std::
         for (const auto& tunnel : tunnels) {
             if (std::ranges::find(building.tunnels, tunnel.id) != building.tunnels.end()) {
                 cast(tunnel.id, tunnel.windows, tunnel.depth(style), tunnel.wall(style), std::nullopt);
+            }
+        }
+        for (size_t i = 0; i < rooms.size(); ++i) {
+            if (std::ranges::find(building.rooms, rooms[i].id) != building.rooms.end()) {
+                addRoofWindows(building, rooms[i], hollows[i], style, built, surroundings, previous);
             }
         }
     }

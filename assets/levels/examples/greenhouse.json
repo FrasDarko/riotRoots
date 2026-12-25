@@ -1,0 +1,203 @@
+{
+  "version": 3,
+  "units": "m",
+  "nextObjectId": 1,
+  "terrain": {
+    "seed": 19,
+    "groundY": 0.0,
+    "curves": [
+      {
+        "id": "yard",
+        "points": [
+          {
+            "x": -14,
+            "y": 0
+          },
+          {
+            "x": 40,
+            "y": 0
+          },
+          {
+            "x": 76,
+            "y": 0
+          },
+          {
+            "x": 82,
+            "y": -3
+          },
+          {
+            "x": 92,
+            "y": -9
+          },
+          {
+            "x": 104,
+            "y": -12
+          },
+          {
+            "x": 126,
+            "y": -12
+          }
+        ]
+      }
+    ],
+    "parameters": {
+      "arches": 0,
+      "legs": 0,
+      "holeDensity": 0
+    },
+    "look": {
+      "version": 2,
+      "palette": "ochre"
+    }
+  },
+  "buildingsV1": {
+    "rooms": [
+      {
+        "id": "propagation",
+        "left": 0,
+        "right": 9,
+        "top": -5,
+        "bottom": 0,
+        "windows": [
+          {
+            "left": 0,
+            "right": 9,
+            "top": -5,
+            "bottom": -4,
+            "kind": "honeycomb",
+            "seed": 3,
+            "roof": true
+          },
+          {
+            "left": 1,
+            "right": 8,
+            "top": -4.2,
+            "bottom": -1.2,
+            "kind": "plain",
+            "seed": 1
+          }
+        ]
+      },
+      {
+        "id": "great-house",
+        "left": 9,
+        "right": 33,
+        "top": -11,
+        "bottom": 0,
+        "windows": [
+          {
+            "left": 9,
+            "right": 33,
+            "top": -11,
+            "bottom": -10,
+            "kind": "honeycomb",
+            "seed": 5,
+            "roof": true
+          },
+          {
+            "left": 10.5,
+            "right": 31.5,
+            "top": -10,
+            "bottom": -1.2,
+            "kind": "honeycomb",
+            "seed": 4
+          }
+        ]
+      },
+      {
+        "id": "packing",
+        "left": 33,
+        "right": 42,
+        "top": -4.5,
+        "bottom": 0,
+        "windows": [
+          {
+            "left": 33,
+            "right": 42,
+            "top": -4.5,
+            "bottom": -1,
+            "kind": "mosaic",
+            "seed": 2
+          }
+        ]
+      },
+      {
+        "id": "loft",
+        "left": 33,
+        "right": 39,
+        "top": -9,
+        "bottom": -4.5,
+        "windows": [
+          {
+            "left": 33,
+            "right": 39,
+            "top": -9,
+            "bottom": -8,
+            "kind": "branches",
+            "seed": 7,
+            "roof": true
+          }
+        ]
+      },
+      {
+        "id": "tall-house",
+        "left": 50,
+        "right": 58,
+        "top": -15,
+        "bottom": 0,
+        "windows": [
+          {
+            "left": 50,
+            "right": 58,
+            "top": -15,
+            "bottom": -14,
+            "kind": "mosaic",
+            "seed": 9,
+            "roof": true
+          },
+          {
+            "left": 51,
+            "right": 57,
+            "top": -14,
+            "bottom": -1.5,
+            "kind": "branches",
+            "seed": 2
+          }
+        ]
+      },
+      {
+        "id": "under-the-hill",
+        "left": 104,
+        "right": 114,
+        "top": -6,
+        "bottom": 0,
+        "windows": [
+          {
+            "left": 104,
+            "right": 114,
+            "top": -6,
+            "bottom": -5,
+            "kind": "honeycomb",
+            "seed": 1,
+            "roof": true
+          }
+        ]
+      }
+    ],
+    "platforms": [
+      {
+        "id": "gallery",
+        "points": [
+          {
+            "x": 9.2,
+            "y": -5.4
+          },
+          {
+            "x": 15,
+            "y": -5.4
+          }
+        ]
+      }
+    ]
+  }
+}

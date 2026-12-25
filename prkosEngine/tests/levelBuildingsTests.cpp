@@ -66,6 +66,7 @@ void windowsSaved(const std::string& head) {
                             WindowKind::BranchNetwork, WindowKind::LongSpan, WindowKind::Clerestory}) {
         hall.windows.push_back(windowOf(kind, {1, 29, -7, -1}));
     }
+    hall.windows.push_back(windowOf(WindowKind::Honeycomb, {1, 29, -7, -1}, true));
     auto& mosaic = hall.windows[1];
     mosaic.cells = 24;
     mosaic.variety = .5;
@@ -100,6 +101,8 @@ void windowsSaved(const std::string& head) {
                         window + "}]}]}}");
     };
     expect(!refused(R"(, "kind": "mosaic", "cells": 12)"), "a mosaic is read");
+    expect(!refused(R"(, "kind": "honeycomb", "roof": true)") && refused(R"(, "roof": "yes")"),
+           "whether it is in the roof is true or false");
     expect(refused(R"(, "kind": "rose")") && refused(R"(, "kind": 2)") &&
                refused(R"(, "kind": "mosaic", "gapM": 3)") && refused(R"(, "kind": "mosaic", "cells": -1)") &&
                refused(R"(, "kind": "mosaic", "cells": 2.5)") && refused(R"(, "kind": "vent", "seed": -4)") &&

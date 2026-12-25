@@ -19,7 +19,7 @@ void Game::emitEffect(std::string_view id, prkos::WorldPoint point, std::uint32_
     }
 }
 
-void Game::explodeAt(prkos::WorldPoint point, bool nuclear) {
+void Game::explodeAt(prkos::WorldPoint point) {
     // Clicks on a lip or wall face can land just inside its solid cells. Put the
     // emitter on the nearest open side so the first sparks can leave the surface.
     if (levelArena.solidAt(point)) {
@@ -42,7 +42,7 @@ void Game::explodeAt(prkos::WorldPoint point, bool nuclear) {
             return;
         }
     }
-    emitEffect(nuclear ? "nuclear-burst" : "furnace-burst", point, ++manualBursts);
+    emitEffect("furnace-burst", point, ++manualBursts);
 }
 
 void Game::playEffects() {

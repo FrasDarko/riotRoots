@@ -99,9 +99,7 @@ std::string usage() {
            "  --fog-edges MODE   low, sdf, native or adaptive (default adaptive)\n"
            "  --aether-shadows METHOD   auto, rhrc or local (default auto)\n"
            "  --explode X Y  trigger an explosion at level metres X Y on startup (repeatable).\n"
-           "  --nuke X Y     trigger a mushroom cloud at X Y (repeatable).\n"
-           "                 In --demo or --lantern-hall right-click for plasma, Shift+right-click for a "
-           "mushroom cloud.\n"
+           "                 In --demo or --lantern-hall right-click for one.\n"
            "  --no-aether   disable game atmosphere and gameplay effects\n"
            "  --no-lamps    no lanterns along the ground and none on the batter's head\n"
            "  --hidden      do not show the window\n"
@@ -341,10 +339,10 @@ Options parseOptions(int argc, char** argv) {
             }
             options.focus = prkos::WorldPoint{values[0], values[1]};
             options.focusWidthM = values[2];
-        } else if (argument == "--explode" || argument == "--nuke") {
+        } else if (argument == "--explode") {
             const char* option = argv[i];
             const double x = numberAfter(option, argc, argv, i);
-            options.explosions.push_back({{x, numberAfter(option, argc, argv, i)}, argument == "--nuke"});
+            options.explosions.push_back({x, numberAfter(option, argc, argv, i)});
         } else if (argument == "--spawn") {
             const double x = numberAfter("--spawn", argc, argv, i);
             options.spawn = prkos::WorldPoint{x, numberAfter("--spawn", argc, argv, i)};
@@ -556,7 +554,7 @@ Options parseOptions(int argc, char** argv) {
         }
     }
     if (!options.aether && !options.explosions.empty()) {
-        throw std::invalid_argument("--explode and --nuke need Aether, remove --no-aether");
+        throw std::invalid_argument("--explode needs Aether, remove --no-aether");
     }
     return options;
 }

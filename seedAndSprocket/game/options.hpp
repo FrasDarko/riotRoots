@@ -99,11 +99,7 @@ struct Options {
     double focusWidthM = 16;
     /// Where the characters start, level metres (dropped onto the ground); empty: the first walkable line.
     std::optional<prkos::WorldPoint> spawn;
-    struct Explosion {
-        prkos::WorldPoint position;
-        bool nuclear;
-    };
-    std::vector<Explosion> explosions; ///< Manual explosions at startup, in level metres.
+    std::vector<prkos::WorldPoint> explosions; ///< Manual explosions at startup, in level metres.
     std::optional<prkos::WorldPoint>
         crawlerSpawn; ///< Where the first Crawler starts instead, beside `spawn`.
     int batters = 1;  ///< Batters in the session (the first is driven by the keyboard).

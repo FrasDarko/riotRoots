@@ -117,7 +117,7 @@ inline constexpr double defaultDepthM = 3.8;
 struct Room {
     Id id;
     Bounds bounds{};               ///< Its place in the level; `bottom` is its floor.
-    std::vector<Window> windows{}; ///< In its rear wall (prkos/procgen/buildings/windows.hpp).
+    std::vector<Window> windows{}; ///< In its rear wall and its roof (prkos/procgen/buildings/windows.hpp).
     /// Set into the terrain where it lies in it: its envelope, inside and all, takes the rock
     /// (Building::cut). Off: the rock stays whole over it and it is drawn behind the rock, with no space
     /// of its own in the rock's collision.
@@ -483,8 +483,11 @@ struct Building {
     std::vector<Support> supports;
     std::vector<Unsupported> unsupported; ///< In the order of `supports`.
     /// The windows in the rear walls of its rooms and its tunnels, by room, then by tunnel, in document
-    /// order: fitted to the wall, the supports and the rock as they finally stand. For the eye only.
+    /// order, then those in its roofs, by room: fitted to the wall, the supports and the rock as they finally
+    /// stand. For the eye only.
     std::vector<CastWindow> windows;
+    /// The stretches of its roofs that have windows, by room, left to right.
+    std::vector<RoofStretch> roofs;
     /// The rock it takes where it is set into the terrain (Room::terrainMasking, Tunnel::terrainMasking,
     /// Platform::terrainMasking), as cast: the whole envelope of its rooms and of its tunnels (walls, floors,
     /// roofs and the space inside them, to the rear wall), the open openings through it and the slabs of its

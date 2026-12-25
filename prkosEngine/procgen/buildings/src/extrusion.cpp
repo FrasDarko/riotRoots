@@ -1,15 +1,18 @@
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include "casting.hpp"
 #include "prkos/geometry/polygonSlabs.hpp"
+#include "windows.hpp"
 #include <algorithm>
 #include <cmath>
 #include <functional>
 #include <numbers>
+#include <ranges>
 #include <unordered_map>
 #include <utility>
 
 namespace prkos::buildings {
 namespace {
+using detail::heightOn;
 using Normal = std::array<float, 3>;
 constexpr Normal towardsViewer{0, 0, 1};
 using detail::roundestM;
@@ -43,6 +46,14 @@ constexpr int jambSteps = 8;
 constexpr float recessShade = 1.3f;
 /// Surfaces of a window that meet in a curve overlap by this much, so that no seam shows between them.
 constexpr double underlapM = .01;
+/// How wide the bright edge of a pane of glass is.
+constexpr double glassEdgeM = .02;
+/// What lies on a roof is drawn in triangles with no edge longer than this, so that it follows the roof.
+constexpr double coverEdgeM = .1;
+/// The rounding of a roof's lower edge is seen from this step on (roundings()): before it, it turns away
+/// under the roof. That first part, this high by the radius, stays as Builder::edges draws it.
+constexpr size_t lowerRoundFrom = 18;
+constexpr double lowerRimShare = .2;
 /// Where the groove round a frame begins (MeshVertex::groove): 0 would be the plain wall.
 constexpr float grooveStart = 1 / 255.f;
 
@@ -85,6 +96,27 @@ bool insideEvenOdd(std::span<const Ring> rings, WorldPoint p) {
         }
     }
     return inside;
+}
+
+/// The place a share of the way from one corner to another of a triangle, and what holds there.
+MeshVertex between(const MeshVertex& a, const MeshVertex& b, float t) {
+    const auto mix = [t](float from, float to) { return from + (to - from) * t; };
+    auto v = a;
+    v.x = mix(a.x, b.x);
+    v.y = mix(a.y, b.y);
+    v.depth = mix(a.depth, b.depth);
+    double l = 0;
+    for (size_t axis = 0; axis < 3; ++axis) {
+        v.normal[axis] = mix(a.normal[axis], b.normal[axis]);
+        l += double(v.normal[axis]) * v.normal[axis];
+    }
+    for (auto& n : v.normal) {
+        n = l > 0 ? float(n / std::sqrt(l)) : n;
+    }
+    v.hollow = mix(a.hollow, b.hollow);
+    v.clean = mix(a.clean, b.clean);
+    v.groove = mix(a.groove, b.groove);
+    return v;
 }
 
 /// The section with `endSteps` points more along the first and the last `endReachM` of every edge longer than
@@ -193,10 +225,237 @@ private:
     std::unordered_map<std::uint64_t, std::vector<std::pair<size_t, size_t>>> cells_;
 };
 
+/// A triangle's corners, and what is left of a mesh.
+using Triangles = std::vector<MeshVertex>;
+/// The part of a convex polygon on the side of a line `keep` is positive on; `keep` is linear in x and y.
+template <class Side>
+std::vector<MeshVertex> cutTo(const std::vector<MeshVertex>& polygon, const Side& keep) {
+    std::vector<MeshVertex> out;
+    for (size_t k = 0; k < polygon.size(); ++k) {
+        const auto &a = polygon[k], &b = polygon[(k + 1) % polygon.size()];
+        const double da = keep(a), db = keep(b);
+        if (da >= 0) {
+            out.push_back(a);
+        }
+        if ((da > 0 && db < 0) || (da < 0 && db > 0)) {
+            out.push_back(between(a, b, float(da / (da - db))));
+        }
+    }
+    return out.size() < 3 ? std::vector<MeshVertex>{} : out;
+}
+
+/// The rounding of a front's edge for a radius of 1, as Builder::edges draws it: from the face running back
+/// to the front, how far in from the edge and how deep it lies, and how much of its normal lies in the plane.
+struct Rounding {
+    double inset, depth, inPlane, towards;
+};
+constexpr size_t roundingSteps = 64;
+const std::array<Rounding, roundingSteps + 1>& roundings() {
+    static const auto table = [] {
+        std::array<Rounding, roundingSteps + 1> all{};
+        for (size_t k = 0; k <= roundingSteps; ++k) {
+            const double theta = std::numbers::pi / 2 * double(k) / roundingSteps;
+            const double ca = std::pow(std::max(0., std::cos(theta)), 2 / roundPower),
+                         sb = std::pow(std::sin(theta), 2 / roundPower);
+            all[k] = {1 - ca, 1 - sb, std::pow(ca, roundPower - 1), std::pow(sb, roundPower - 1)};
+        }
+        return all;
+    }();
+    return table;
+}
+/// The place on the rounding where `height`, which grows from step `first` on, comes to `wanted`.
+template <class Height> Rounding roundingWhere(size_t first, double wanted, const Height& height) {
+    const auto& table = roundings();
+    size_t low = first, high = roundingSteps;
+    while (high - low > 1) {
+        const size_t middle = (low + high) / 2;
+        (height(table[middle]) < wanted ? low : high) = middle;
+    }
+    const auto &a = table[low], &b = table[high];
+    const double from = height(a), to = height(b);
+    const double t = to > from ? std::clamp((wanted - from) / (to - from), 0., 1.) : 0.;
+    return {std::lerp(a.inset, b.inset, t), std::lerp(a.depth, b.depth, t),
+            std::lerp(a.inPlane, b.inPlane, t), std::lerp(a.towards, b.towards, t)};
+}
+
+/// One stretch of a roof with windows (RoofStretch): the place it takes in the picture, and how what was laid
+/// out flat there lies on it.
+class RoofCover {
+public:
+    RoofCover(const RoofStretch& roof, const Style& style, double viewRise) : roof_(roof), rise_(viewRise) {
+        const double thick = roof.ceiling[roof.ceiling.size() / 2].y - roof.top[roof.top.size() / 2].y;
+        round_ = style.rounded ? std::min({roundShare * thick, roundLimit * roof.depthM, roundestM})
+                               : std::max(style.bevelM, 1e-3);
+        const double left = roof.top.front().x + underlapM, right = roof.top.back().x - underlapM;
+        stops_ = {left, right};
+        for (const auto* line : {&roof.top, &roof.ceiling}) {
+            for (const auto p : *line) {
+                if (p.x > left && p.x < right) {
+                    stops_.push_back(p.x);
+                }
+                high_ = std::min(high_, p.y + walkFrontM - viewRise * roof.depthM);
+                low_ = std::max(low_, p.y + walkFrontM);
+            }
+        }
+        std::ranges::sort(stops_);
+    }
+    /// Whether a place of the flat layout is on it, its back included.
+    bool holds(double x, double y) const {
+        return x >= roof_.top.front().x && x <= roof_.top.back().x &&
+               y > farEdge(x) - (heightOn(roof_.ceiling, x) - heightOn(roof_.top, x)) &&
+               y < heightOn(roof_.ceiling, x) + walkFrontM + .1;
+    }
+    /// Take the triangles out of its place in the picture, all but a hair at its edges, which runs on under
+    /// what is drawn there instead. The very rim of the front's lower edge goes to `rims`, thin like the
+    /// rest.
+    void clear(Triangles& mesh, Triangles* rims = nullptr) const {
+        const double left = stops_.front(), right = stops_.back();
+        const auto near = [&](size_t t) {
+            const auto [x0, x1] = std::minmax({mesh[t].x, mesh[t + 1].x, mesh[t + 2].x});
+            const auto [y0, y1] = std::minmax({mesh[t].y, mesh[t + 1].y, mesh[t + 2].y});
+            return x1 > left && x0 < right && y1 > high_ && y0 < low_ && mesh[t].face != Face::Support;
+        };
+        size_t untouched = 0;
+        while (untouched + 2 < mesh.size() && !near(untouched)) {
+            untouched += 3;
+        }
+        if (untouched >= mesh.size()) {
+            return;
+        }
+        Triangles kept;
+        kept.reserve(mesh.size());
+        const auto keep = [](const std::vector<MeshVertex>& polygon, Triangles& to) {
+            for (size_t k = 1; k + 1 < polygon.size(); ++k) {
+                const auto &a = polygon[0], &b = polygon[k], &c = polygon[k + 1];
+                if (std::abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) > 1e-7f) {
+                    to.insert(to.end(), {a, b, c});
+                }
+            }
+        };
+        for (size_t t = 0; t + 2 < mesh.size(); t += 3) {
+            std::vector<MeshVertex> rest(mesh.begin() + std::ptrdiff_t(t),
+                                         mesh.begin() + std::ptrdiff_t(t + 3));
+            if (!near(t)) {
+                keep(rest, kept);
+                continue;
+            }
+            const auto leftOf = [](double x) { return [x](const MeshVertex& v) { return x - v.x; }; };
+            const auto rightOf = [](double x) { return [x](const MeshVertex& v) { return v.x - x; }; };
+            keep(cutTo(rest, leftOf(left)), kept);
+            rest = cutTo(rest, rightOf(left));
+            const float first = std::min({mesh[t].x, mesh[t + 1].x, mesh[t + 2].x});
+            const auto after = std::ranges::upper_bound(stops_, double(first));
+            for (size_t k = after == stops_.begin() ? 0 : size_t(after - stops_.begin()) - 1;
+                 k + 1 < stops_.size() && !rest.empty(); ++k) {
+                const double from = stops_[k], to = stops_[k + 1];
+                if (to - from < 1e-9) {
+                    continue;
+                }
+                const auto column = cutTo(rest, leftOf(to));
+                const auto line = [&](const std::vector<WorldPoint>& points, double down) {
+                    const double a = heightOn(points, from) + down, b = heightOn(points, to) + down;
+                    return [=](double x) { return a + (b - a) * (x - from) / (to - from); };
+                };
+                const auto top = line(roof_.top, walkFrontM - rise_ * roof_.depthM + underlapM),
+                           under =
+                               line(roof_.ceiling, walkFrontM - (rims ? lowerRimShare * round_ : underlapM)),
+                           end = line(roof_.ceiling, walkFrontM + underlapM);
+                keep(cutTo(column, [&](const MeshVertex& v) { return top(v.x) - v.y; }), kept);
+                auto rim = cutTo(column, [&](const MeshVertex& v) { return v.y - under(v.x); });
+                keep(cutTo(rim, [&](const MeshVertex& v) { return v.y - end(v.x); }), kept);
+                rim = cutTo(rim, [&](const MeshVertex& v) { return end(v.x) - v.y; });
+                // As thin as the rest: solid all the way back it would shut the windows to the light.
+                for (auto& v : rim) {
+                    v.thin = v.thin || v.face == Face::Front || v.face == Face::Bevel;
+                }
+                keep(rim, rims ? *rims : kept);
+                rest = cutTo(rest, rightOf(to));
+            }
+            keep(rest, kept);
+        }
+        mesh = std::move(kept);
+    }
+    /// Lay a triangle on the roof: cut finely enough to follow it, each corner at its depth there and turned
+    /// as the roof is. In the picture it stays where it is.
+    void lay(MeshVertex a, MeshVertex b, MeshVertex c, Triangles& out) const {
+        const auto apart = [](const MeshVertex& p, const MeshVertex& q) {
+            return std::hypot(p.x - q.x, p.y - q.y);
+        };
+        const double ab = apart(a, b), bc = apart(b, c), ca = apart(c, a);
+        if (std::max({ab, bc, ca}) <= coverEdgeM) {
+            // The back faces away from the eye.
+            const auto seen =
+                cutTo({a, b, c}, [&](const MeshVertex& v) { return v.y - walkFrontM - farEdge(v.x); });
+            for (size_t k = 1; k + 1 < seen.size(); ++k) {
+                out.insert(out.end(), {over(seen[0]), over(seen[k]), over(seen[k + 1])});
+            }
+        } else if (ab >= bc && ab >= ca) {
+            const auto m = between(a, b, .5f);
+            lay(a, m, c, out);
+            lay(m, b, c, out);
+        } else if (bc >= ca) {
+            const auto m = between(b, c, .5f);
+            lay(a, b, m, out);
+            lay(a, m, c, out);
+        } else {
+            const auto m = between(c, a, .5f);
+            lay(a, b, m, out);
+            lay(m, b, c, out);
+        }
+    }
+
+private:
+    /// Where the top's far edge shows in the flat layout.
+    double farEdge(double x) const {
+        return heightOn(roof_.top, x) - Perspective{}.rise * roof_.depthM;
+    }
+    MeshVertex over(MeshVertex v) const {
+        const double relief = v.depth, flat = v.y + rise_ * relief - walkFrontM,
+                     top = heightOn(roof_.top, v.x);
+        double up = top - flat; // how far over the front edge of the top it shows
+        if (up > 0) {           // laid out for the default view
+            const double seen = up * rise_ / Perspective{}.rise;
+            v.y -= float(seen - up);
+            up = seen;
+        }
+        const auto &upper = roof_.top, &lower = roof_.ceiling;
+        const double over = heightOn(lower, v.x) - flat; // the front's lower edge
+        const bool below = up <= 0 && over < -up;
+        const auto& edge = below ? lower : upper;
+        const double slope = (heightOn(edge, v.x + .2) - heightOn(edge, v.x - .2)) / .4,
+                     s = std::hypot(1., slope);
+        // How deep it lies there, and how the roof is turned: up, towards the viewer or, below, down.
+        Rounding at{0, 0, 0, 1};
+        if (below && over < round_ * s) {
+            at = roundingWhere(lowerRoundFrom, over / round_,
+                               [&](const Rounding& r) { return r.inset * s + rise_ * r.depth; });
+            at.inPlane = -at.inPlane;
+        } else if (up >= rise_ * round_) {
+            at = {0, up / rise_ / round_, 1, 0};
+        } else if (!below && up > -round_ * s) {
+            at = roundingWhere(0, -up / round_,
+                               [&](const Rounding& r) { return r.inset * s - rise_ * r.depth; });
+        }
+        const double depth = at.depth * round_;
+        const double l = std::hypot(at.inPlane, at.towards), sine = at.inPlane / l, cosine = at.towards / l;
+        const double x = v.normal[0], y = v.normal[1] * cosine - v.normal[2] * sine,
+                     z = v.normal[1] * sine + v.normal[2] * cosine;
+        v.normal = {float((x - y * slope) / s), float((x * slope + y) / s), float(z)};
+        v.depth = float(relief + std::clamp(depth, 0., roof_.depthM));
+        v.face = Face::Front;
+        v.thin = true;
+        return v;
+    }
+    const RoofStretch& roof_;
+    double rise_, round_{};
+    std::vector<double> stops_;          ///< Where its place in the picture begins, bends and ends.
+    double high_ = 1e300, low_ = -1e300; ///< Between these heights.
+};
+
 struct Builder {
     double rise;
     const Style& style;
-    std::vector<MeshVertex> rear, front, edge;
+    std::vector<MeshVertex> rear, front, edge, glass;
     /// Triangles drawn between the rear walls and the front, back to front by the height of their front.
     struct Band {
         double height; ///< The lower a band, the further away: drawn first.
@@ -549,6 +808,135 @@ struct Builder {
         }
     }
 
+    // The back of a roof that has windows, seen from inside through the panes before it: the rear wall drawn
+    // on up to the far edge of the top, open where the windows reach over that edge.
+    void roofBack(const Building& building, const RoofStretch& roof) {
+        Ring wall = roof.top;
+        for (const auto p : roof.ceiling | std::views::reverse) {
+            wall.push_back({p.x, p.y + underlapM});
+        }
+        // What of a ring of the flat layout lies over the far edge, folded down behind it.
+        const auto folded = [&](const Ring& ring) {
+            const auto beyond = [&](WorldPoint p) {
+                return heightOn(roof.top, p.x) - Perspective{}.rise * roof.depthM - p.y;
+            };
+            Ring back;
+            // From a point over the edge on, so that it leaves before it comes back.
+            const auto over = std::ranges::find_if(ring, [&](WorldPoint p) { return beyond(p) >= 0; });
+            if (over == ring.end()) {
+                return back;
+            }
+            const size_t start = size_t(over - ring.begin());
+            for (size_t n = 0; n < ring.size(); ++n) {
+                const auto a = ring[(start + n) % ring.size()], b = ring[(start + n + 1) % ring.size()];
+                const double da = beyond(a), db = beyond(b);
+                if (da >= 0) {
+                    back.push_back({a.x, heightOn(roof.top, a.x) + da});
+                }
+                if ((da > 0 && db < 0) || (da < 0 && db > 0)) {
+                    const double x = a.x + (b.x - a.x) * da / (da - db);
+                    if (da < 0) { // back along the edge
+                        const double from = back.back().x;
+                        std::vector<WorldPoint> between;
+                        for (const auto p : roof.top) {
+                            if (p.x > std::min(from, x) && p.x < std::max(from, x)) {
+                                between.push_back(p);
+                            }
+                        }
+                        if (from > x) {
+                            std::ranges::reverse(between);
+                        }
+                        back.insert(back.end(), between.begin(), between.end());
+                    }
+                    back.push_back({x, heightOn(roof.top, x)});
+                }
+            }
+            return back;
+        };
+        std::vector<Ring> outlines, panes;
+        for (const auto& window : building.windows) {
+            for (const auto& frame : window.frames) {
+                const double x = frame.outer.front().x;
+                if (!window.roof || x < roof.top.front().x || x > roof.top.back().x) {
+                    continue;
+                }
+                if (auto ring = folded(frame.outer); ring.size() > 2) {
+                    outlines.push_back(std::move(ring));
+                }
+                for (const auto& pane : frame.panes) {
+                    if (auto ring = folded(pane.ring); ring.size() > 2) {
+                        panes.push_back(std::move(ring));
+                    }
+                }
+            }
+        }
+        std::vector<const Ring*> ceramic{&wall}, frames;
+        for (const auto& ring : outlines) {
+            ceramic.push_back(&ring);
+            frames.push_back(&ring);
+        }
+        for (const auto& ring : panes) {
+            frames.push_back(&ring);
+        }
+        MeshVertex like{0, 0, float(roof.depthM), towardsViewer, Face::Rear};
+        fillMerged(ceramic, like, rear);
+        like.clean = 1;
+        fillMerged(frames, like, rear);
+    }
+
+    // The roofs that have windows (Building::roofs), as the view shows them: their ceramic with the frames
+    // and the ribs into `rear`, the panes into `glass`, all of it still flat, for RoofCover::over.
+    void roofs(const Building& building) {
+        std::vector<Ring> shown;
+        const double lift = Perspective{}.rise;
+        for (const auto& roof : building.roofs) {
+            auto& ring = shown.emplace_back();
+            for (const auto p : roof.top) { // a little over the far edge, for RoofCover::lay to cut there
+                ring.push_back({p.x, p.y - lift * roof.depthM - coverEdgeM});
+            }
+            ring.insert(ring.end(), roof.ceiling.rbegin(), roof.ceiling.rend());
+        }
+        std::vector<const Ring*> rings;
+        for (const auto& ring : shown) {
+            rings.push_back(&ring);
+        }
+        for (const auto& window : building.windows) {
+            if (window.roof) {
+                behindWall(window);
+                for (const auto& frame : window.frames) {
+                    rings.push_back(&frame.mouth);
+                }
+            }
+        }
+        fillMerged(rings, {0, 0, 0, towardsViewer, Face::Front}, rear);
+        for (const auto& window : building.windows) {
+            if (!window.roof) {
+                continue;
+            }
+            onWall(window);
+            for (const auto& frame : window.frames) {
+                for (const auto& pane : frame.panes) {
+                    const Ring* ring = &pane.ring;
+                    fillMerged({&ring, 1}, {0, 0, 0, towardsViewer, Face::Front}, glass);
+                    const auto n = normalsOf(pane.ring); // out of the opening
+                    const size_t before = glass.size();
+                    for (size_t k = 0; k < pane.ring.size(); ++k) {
+                        const size_t j = (k + 1) % pane.ring.size();
+                        const auto corner = [&](size_t v, double in) {
+                            return at(along(pane.ring[v], n.corners[v], -in), 0, towardsViewer, Face::Front);
+                        };
+                        const auto a0 = corner(k, 0), b0 = corner(j, 0), b1 = corner(j, glassEdgeM),
+                                   a1 = corner(k, glassEdgeM);
+                        glass.insert(glass.end(), {a0, b0, b1, a0, b1, a1});
+                    }
+                    for (size_t k = before; k < glass.size(); ++k) {
+                        glass[k].clean = 1;
+                    }
+                }
+            }
+        }
+    }
+
     // A jamb: the wall drawn on behind a doorway through it, from the rear wall forward to `jambM` before
     // it, its front end round. It runs on up behind the wall over the doorway, to where the doorway's top
     // lies on the rear wall in the view: no face of that wall runs back below its end, and where it leans,
@@ -707,13 +1095,13 @@ struct Extruder::Part {
         size_t from, count;
     };
     std::vector<Band> bands; ///< Of `banded`.
-    std::vector<MeshVertex> banded, front, edge;
+    std::vector<MeshVertex> banded, front, edge, glass;
 };
 
 namespace {
 Extruder::Part partOf(const Building& building, const Style& style, double rise) {
     Extruder::Part part;
-    Builder builder{rise, style, {}, {}, {}, {}, {}};
+    Builder builder{rise, style, {}, {}, {}, {}, {}, {}};
     // The rear walls close the insides at their depths, behind the passages and hatches too. The rooms'
     // windows go through theirs.
     for (const auto& inside : building.interior) {
@@ -722,7 +1110,7 @@ Extruder::Part partOf(const Building& building, const Style& style, double rise)
             back.push_back(&ring);
         }
         const auto inThisWall = [&](const CastWindow& window) {
-            return std::abs(window.faceM - inside.depthM) < 1e-9 && !window.frames.empty() &&
+            return !window.roof && std::abs(window.faceM - inside.depthM) < 1e-9 && !window.frames.empty() &&
                    insideEvenOdd(inside.rings, window.frames.front().outer.front());
         };
         std::vector<const CastWindow*> windows;
@@ -761,20 +1149,68 @@ Extruder::Part partOf(const Building& building, const Style& style, double rise)
     for (const auto& support : building.supports) {
         builder.support(support);
     }
-    const auto refined = withEndPoints(building.section);
+    const std::span<const SectionRing> shown = building.section;
+    const auto refined = withEndPoints(shown);
     const Thickness thickness(refined);
     std::vector<const Ring*> section;
-    for (size_t r = 0; r < building.section.size(); ++r) {
-        section.push_back(&building.section[r].ring);
+    for (size_t r = 0; r < shown.size(); ++r) {
+        section.push_back(&shown[r].ring);
         builder.edges(refined, r, thickness, building.interior);
     }
     builder.fill(section, 0, Face::Front, builder.front);
-    for (const auto& band : builder.bands) {
-        part.bands.push_back({band.height, band.from, band.count});
+    std::vector<RoofCover> covers;
+    for (const auto& roof : building.roofs) {
+        covers.emplace_back(roof, style, rise);
     }
-    part.banded = std::move(builder.banded);
+    const auto clear = [&](Triangles& mesh) {
+        for (const auto& cover : covers) {
+            cover.clear(mesh);
+        }
+    };
+    for (const auto& band : builder.bands) {
+        if (covers.empty()) {
+            part.bands.push_back({band.height, band.from, band.count});
+            continue;
+        }
+        Triangles left(builder.banded.begin() + std::ptrdiff_t(band.from),
+                       builder.banded.begin() + std::ptrdiff_t(band.from + band.count));
+        clear(left);
+        if (!left.empty()) {
+            part.bands.push_back({band.height, part.banded.size(), left.size()});
+            part.banded.insert(part.banded.end(), left.begin(), left.end());
+        }
+    }
+    if (covers.empty()) {
+        part.banded = std::move(builder.banded);
+    }
     part.front = std::move(builder.front);
     part.edge = std::move(builder.edge);
+    if (!covers.empty()) {
+        // Behind the glass the rear wall shows, and runs on up through the roof to its far edge.
+        for (const auto& roof : building.roofs) {
+            builder.roofBack(building, roof);
+            part.rears.push_back({roof.depthM, std::exchange(builder.rear, {})});
+        }
+        clear(part.front);
+        Triangles rims;
+        for (const auto& cover : covers) {
+            cover.clear(part.edge, &rims);
+        }
+        builder.roofs(building);
+        const auto lay = [&](const Triangles& flat, Triangles& to) {
+            for (size_t t = 0; t + 2 < flat.size(); t += 3) {
+                const double x = (double(flat[t].x) + flat[t + 1].x + flat[t + 2].x) / 3;
+                const double y = (double(flat[t].y) + flat[t + 1].y + flat[t + 2].y) / 3;
+                const auto cover = std::ranges::find_if(covers, [&](const auto& c) { return c.holds(x, y); });
+                if (cover != covers.end()) {
+                    cover->lay(flat[t], flat[t + 1], flat[t + 2], to);
+                }
+            }
+        };
+        lay(builder.rear, part.edge);
+        part.edge.insert(part.edge.end(), rims.begin(), rims.end());
+        lay(builder.glass, part.glass);
+    }
     return part;
 }
 
@@ -818,6 +1254,7 @@ Mesh assemble(std::span<const Extruder::Part* const> parts, double rise) {
     }
     for (const auto* part : parts) {
         mesh.vertices.insert(mesh.vertices.end(), part->edge.begin(), part->edge.end());
+        mesh.glass.insert(mesh.glass.end(), part->glass.begin(), part->glass.end());
     }
     if (!mesh.vertices.empty()) {
         const auto [left, right] = std::ranges::minmax_element(mesh.vertices, {}, &MeshVertex::x);

@@ -9,7 +9,8 @@ prkos_engine_module(render
 #   Create a build target that compiles the engine's GLSL into SPIR-V files in the given folder.
 #   The renderer loads them from <asset root>/shaders at start-up, so pass <staged assets>/shaders.
 #   Every source may include the shared lamp.glsl, shadow.glsl and surfaceLight.glsl (the light model of
-#   models), latticeMarch.glsl (the rays through the shadow lattice), capsules.glsl (the models' shadows)
+#   models), latticeDepth.glsl and latticeMarch.glsl (what the shadow lattice holds and the rays through
+#   it), capsules.glsl (the models' shadows),
 #   rearWindows.glsl (light from behind through the windows)
 #   daylight.glsl (where day comes) and terrainCut.glsl (the rock buildings set into the terrain take). The sun's shadows take a few small
 #   passes: the depth of rock and buildings (rockDepth, buildingDepth), then fullscreen.vert with shadowMin,
@@ -18,7 +19,7 @@ prkos_engine_module(render
 #   places it in the level's oblique view for model.frag. building.vert and building.frag draw the buildings
 #   set into the terrain against the depth rockCut leaves of the rock, in the material of
 #   buildingMaterial.glsl, and buildingSkin the relief of its skin into the texels building.frag looks it up
-#   in (both with the noises of spaceNoise.glsl).
+#   in (both with the noises of spaceNoise.glsl); glass.frag blends their roof windows over them.
 #
 #   Aether's passes (prkosEngine/aether/shaders, with shared GLSL includes) go to <output>/aether/
 #   for the game and effect workbench (see prkosEngine/aether/README.md).
@@ -40,6 +41,7 @@ function(prkos_compile_shaders target output_dir)
         "rockCut.frag|rockDepth.frag|-DBUILDINGS=1"
         "building.vert|building.vert|"
         "building.frag|building.frag|"
+        "glass.frag|glass.frag|"
         "buildingSkin.frag|buildingSkin.frag|"
         "buildingSkinNone.frag|buildingSkin.frag|-DNONE=1"
         "buildingDepth.frag|buildingDepth.frag|"
@@ -72,6 +74,7 @@ function(prkos_compile_shaders target output_dir)
                 -o "${output_dir}/${name}.spv"
             DEPENDS "${source_dir}/${source}" "${source_dir}/lamp.glsl" "${source_dir}/shadow.glsl"
                 "${source_dir}/surfaceLight.glsl" "${source_dir}/latticeMarch.glsl"
+                "${source_dir}/latticeDepth.glsl"
                 "${source_dir}/capsules.glsl" "${source_dir}/terrainCut.glsl"
                 "${source_dir}/buildingMaterial.glsl" "${source_dir}/spaceNoise.glsl"
                 "${source_dir}/rearWindows.glsl" "${source_dir}/daylight.glsl" VERBATIM)

@@ -3,6 +3,8 @@
 // metres) and `z` deep. `lattice` holds the lattice's corner in that frame, its texels per metre and 1 when
 // it is cast; `size` its texels in use.
 
+#include "latticeDepth.glsl"
+
 // The sun's shadow there (`sun`, 0 to 1) and the lamps' (`lamp`, one in each channel): those of the four
 // nearest texels, each by its distance and by how close its depth is to z, so that a shadow does not bleed
 // across depth edges (the terrain painter's bilateral sampling).
@@ -21,7 +23,7 @@ void latticeShadows(sampler2D sunSoft, sampler2D lampSoft, sampler2D depth, vec4
     float sum = 0., closest = 1e30;
     int best = 0;
     for (int k = 0; k < 4; k++) {
-        float zk = texelFetch(depth, p + corner[k], 0).r;
+        float zk = depthOf(texelFetch(depth, p + corner[k], 0).r);
         if (zk >= 1e29) {
             weight[k] = 0.;
             continue;
