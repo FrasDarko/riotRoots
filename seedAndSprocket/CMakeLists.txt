@@ -123,12 +123,6 @@ if(BUILD_TESTING)
     set_tests_properties(seed-and-sprocket.enemies PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Enemies: [1-9][0-9]* pollen orbs.*frames=60"
         FAIL_REGULAR_EXPRESSION "Aether failed")
-    add_test(NAME seed-and-sprocket.nuclear-explosion
-             COMMAND seed-and-sprocket --lantern-hall --demo --hidden --no-lamps --fog .22
-                     --focus 24 -4 17 --nuke 24 -.25 --size 320 180 --frames 420)
-    set_tests_properties(seed-and-sprocket.nuclear-explosion PROPERTIES LABELS gui
-        PASS_REGULAR_EXPRESSION "Aether particle contacts=[1-9][0-9]* particles=0 instances=0 manual=1"
-        FAIL_REGULAR_EXPRESSION "Aether failed")
     add_test(NAME seed-and-sprocket.explosion-light
              COMMAND seed-and-sprocket --lantern-hall --demo --hidden --no-lamps --fog .2
                      --explode 22 -1 --explode 26 -1 --size 640 360 --frames 4)

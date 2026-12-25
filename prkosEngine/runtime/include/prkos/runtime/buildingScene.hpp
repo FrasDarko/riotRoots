@@ -36,6 +36,8 @@ struct BuildingScene {
     /// Their triangles: those set into the rock (Backdrop::buildings) and those the rock covers
     /// (Backdrop::buildingsBehind), as prkos::buildings::drawnInFront divides them. Null: none.
     std::shared_ptr<const std::vector<BuildingVertex>> front, behind;
+    /// The glass of their roof windows (Backdrop::glass, Backdrop::glassBehind). Null: none.
+    std::shared_ptr<const std::vector<BuildingVertex>> glass, glassBehind;
     std::shared_ptr<const buildings::CutField> cut; ///< What they take of the rock; null: nothing.
     buildings::Material material;                   ///< What they are cast from.
     terrain::paint::ochre::Settling settling;       ///< The colours of what has settled on them.

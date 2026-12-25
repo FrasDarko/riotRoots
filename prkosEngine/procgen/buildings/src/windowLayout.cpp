@@ -29,6 +29,9 @@ constexpr double beyondRimM = .2;
 constexpr double forkRoomM = .35, forkRoomShare = .3;
 /// The handles of a rib's curve, by the length of its chord.
 constexpr double handleShare = .32;
+/// Forks along a band, by its height: how far apart, how far the first is from the end, how far to its side
+/// the two arms and the stem of one reach, and how far off the middle it lies, towards its stem.
+constexpr double bandForkEvery = 2.6, bandForkFrom = 1.3, bandArm = .95, bandStem = .3, bandOff = .16;
 
 struct Site {
     WorldPoint at;
@@ -452,6 +455,50 @@ std::vector<RibLine> spanLines(const Ring& rim, const PlaneGrid& grid, std::span
         if (leaveOut < 1) {
             lines.push_back(branchFrom(opening, *fork, along, c));
         }
+    }
+    return lines;
+}
+
+std::vector<RibLine> bandLines(const Ring& rim, const PlaneGrid& grid, std::span<const float> inside,
+                               double organic, bool endsOnly, LayoutRandom& random) {
+    const Opening opening(rim, grid, inside);
+    const double high = 2 * opening.roomM, loose = std::max(organic, .25),
+                 free = opening.wide() - 2 * bandForkFrom * high;
+    const int gaps = free < .5 * bandForkEvery * high ? 0
+                     : endsOnly                       ? 1
+                                                      : std::max(1, int(free / (bandForkEvery * high)));
+    bool down = random.next() < .5; // the stem
+    std::vector<RibLine> lines;
+    for (int k = 0; k <= gaps; ++k, down = !down) {
+        double x = gaps ? opening.box.left + bandForkFrom * high + free * k / gaps
+                        : (opening.box.left + opening.box.right) / 2;
+        x += .3 * loose * high * random.around();
+        // The middle of the band there.
+        const int i = std::clamp(int(std::lround((x - grid.left) / grid.cell)), 0, grid.nx - 1);
+        int j = 0;
+        for (int other = 1; other < grid.ny; ++other) {
+            j = inside[grid.at(i, other)] < inside[grid.at(i, j)] ? other : j;
+        }
+        const double sign = down ? 1 : -1, off = bandOff + .05 * loose * random.around();
+        const auto fork = opening.fork(plus(grid.point(i, j), {0, sign * off * high}));
+        if (!fork) {
+            continue;
+        }
+        const auto towards = [&](double side, double up) {
+            return plus(*fork, {(side + .2 * loose * random.around()) * high, up * high});
+        };
+        // One arm runs on into the stem, the other leaves it.
+        const double lean = random.next() < .5 ? -1 : 1;
+        const auto from = opening.anchor(*fork, towards(-lean * bandArm, -sign * (.5 + off))),
+                   to = opening.anchor(*fork, towards(lean * bandStem, sign * (.5 - off)));
+        const auto along = unit(minus(to.at, from.at));
+        RibLine main;
+        curve(main.points, from.at, times(from.out, -1), *fork, along);
+        curve(main.points, *fork, along, to.at, to.out);
+        intoFrame(main.points, true);
+        intoFrame(main.points, false);
+        lines.push_back(std::move(main));
+        lines.push_back(branchFrom(opening, *fork, along, towards(lean * bandArm, -sign * (.5 + off))));
     }
     return lines;
 }

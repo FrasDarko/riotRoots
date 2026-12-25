@@ -187,19 +187,28 @@ themselves, whichever was drawn first; your rectangle stays as you drew it. The 
 (**9 openings, fitted to what is free of the wall**), and a rectangle in which nothing could be cast is
 outlined in red. A window never digs: behind a wall in the rock only a vent can be cast.
 
+**Roof** beside the kind puts the next window into the roof of its room instead, and **In the roof** in
+the inspector moves the chosen one there and back. Every kind but the vent can lie in a roof, with the
+same frames and ribs, and with glass: sun and moon shine in through it, and characters walk on it. It
+reaches over the front edge of the roof and as far over the back one. Of the rectangle only the left and
+right side count, wherever in the room you draw it. Such a window is cast where the roof is free: not
+under a room, a deck or a column that stands on it, not under rock, and not in the rounded corners. A
+tunnel has none.
+
 Click a window in Opening mode to choose it, drag it to move it, an edge or a corner to resize it;
 **Delete** removes it. It moves with its room, and with a tunnel that is moved as a whole. In the
 inspector, under **Windows**, the chosen one has:
 
 - **Type**: another kind starts with the sizes that suit it;
-- **Cell count** (mosaic and honeycomb; **Auto** goes by the area), **Size variety** and **Organic** (how
+- **Cell count** (mosaic and honeycomb; **Auto** goes by the size), **Size variety** and **Organic** (how
   far borders, outline and ribs bend);
 - **Frame gap**, **Frame width**, **Rib width** (panoramas) and **Rounding**, in metres;
 - **Seed** and **Next**: another arrangement; the same seed always gives the same one;
 - its sides in metres, and **Remove window**.
 
 Every change is one undo step. **File → Examples → Windows** shows every kind but the plain one in a hall, a tower, a
-room with a platform and a column, a room half in the rock and rooms inside it.
+room with a platform and a column, a room half in the rock and rooms inside it. **Greenhouses** shows roof
+windows on houses of several heights, and a room under a hill whose roof stays closed.
 
 #### Buildings in the rock
 

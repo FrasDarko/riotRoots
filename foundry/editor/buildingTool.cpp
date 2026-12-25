@@ -495,6 +495,8 @@ void LevelEditor::drawBuildings(SDL_Renderer* renderer, const prkos::Camera& cam
                              ? nullptr
                              : std::make_shared<const std::vector<prkos::paint::BuildingVertex>>(
                                    prkos::paint::buildingVertices(hiddenMesh));
+        buildingGlass = prkos::paint::glassVertices(buildingMesh);
+        hiddenGlass = prkos::paint::glassVertices(hiddenMesh);
         auto cut = cutCache.field(shown, doc.buildingStyle);
         buildingCut =
             cut.empty() ? nullptr : std::make_shared<const prkos::buildings::CutField>(std::move(cut));

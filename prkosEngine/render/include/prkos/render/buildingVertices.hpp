@@ -13,12 +13,15 @@
 #include "prkos/procgen/terrainContact/shell.hpp"
 #include "prkos/render/painterlyRenderer.hpp"
 
+#include <memory>
 #include <span>
 #include <vector>
 
 namespace prkos::paint {
 /// @return The mesh with nothing settled on it.
 std::vector<BuildingVertex> buildingVertices(const buildings::Mesh& mesh);
+/// @return Its glass (Backdrop::glass), or null when it has none.
+std::shared_ptr<const std::vector<BuildingVertex>> glassVertices(const buildings::Mesh& mesh);
 /// @return The same with the minerals and the sediment of `shell` on it.
 /// @param shell prkos::terrainContact::refineShell() of this mesh.
 std::vector<BuildingVertex> buildingVertices(const buildings::Mesh& mesh,
