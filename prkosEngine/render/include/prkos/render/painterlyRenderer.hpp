@@ -50,13 +50,17 @@ const char* viewName(View view);
 /// @brief A light in the level: a lamp, a light strip, a torch, something glowing. It lights the rock, the
 /// buildings and the models as the sun does, by the inverse square of its distance, and they cast its shadows
 /// on each other.
-/// @details It hangs where it is drawn in the plane characters move in (Perspective::gameplayDepthM), as
-/// they carry it: a surface further behind or in front of that plane is further away. The shadows are cast
-/// with the sun's (Appearance::shadows).
+/// @details It hangs `depthM` behind the plane characters move in (Perspective::gameplayDepthM), or in it, as
+/// they carry it: a surface nearer or further back is that much further away. `position` is where it is
+/// drawn, which is Perspective::rise x `depthM` above where it hangs. The shadows are cast with the sun's
+/// (Appearance::shadows). They take what stands in front of a lamp for solid as far back as it: a lamp the
+/// viewer cannot see, because a floor or the edge of a ceiling covers it, lies in its shadow.
 struct Lamp {
     WorldPoint position{}; ///< Where it is drawn, level metres.
-    float reachM = 4;      ///< Surface light fades out at this distance. Fog has its own attenuation.
-    float strength = 0;    ///< 0 switches it off; 1 lights a surface facing it from 1 m like the sun.
+    /// How far behind the plane characters move in it hangs, metres; negative: nearer to the viewer.
+    double depthM = 0;
+    float reachM = 4;   ///< Surface light fades out at this distance. Fog has its own attenuation.
+    float strength = 0; ///< 0 switches it off; 1 lights a surface facing it from 1 m like the sun.
     std::array<float, 3> colour{1, .78f, .52f}; ///< Linear, warm by default.
     /// The model that carries it (an index into PainterlyRenderer::draw's models), or -1: its light passes
     /// the hand that holds it, so that model casts no shadow of it.
@@ -73,6 +77,9 @@ struct Lamp {
     std::array<float, 3> direction{1, 0,
                                    0}; ///< Where it shines: x right, y down, z towards the viewer; unit.
     float fogShare = 1;                ///< Of its strength, what lights the fog; 0: the fog does not see it.
+    /// The light itself is seen: a strip's diffuser in its rail, a point's lens. Behind the plane characters
+    /// move in it is covered by what stands nearer; in it or in front of it, or carried, by nothing.
+    bool seen = false;
     bool operator==(const Lamp&) const = default;
 };
 /// Number of detailed surface shadow channels. Additional lamps use tiled lighting.
@@ -143,6 +150,8 @@ struct Appearance {
     /// same to TerrainLayer::prepare(), which paints the rock that casts them.
     std::optional<terrain::paint::ShadowRay> shadowRay{};
     std::vector<Lamp> lamps{}; ///< Every lamp reaching the view adds light.
+    /// A soft halo round each point lamp that is seen: for air without fog, which shows none.
+    bool lampHalos = true;
     /// The shadows that rock, buildings and models cast on each other in the sun's and the lamps' light, cast
     /// on the GPU (Backdrop): those of the rock and the buildings once and kept while they stay as they are,
     /// those of the models every frame from a few capsules each; off: none.

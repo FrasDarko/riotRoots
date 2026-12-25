@@ -64,7 +64,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   the front of the rock: buildings are drawn a third of a metre below their gameplay outline, as the
   rock's walkable plates are.
 - Lamps light buildings and the rock and cast their shadows as the sun does (up to four a frame); a
-  light strip shines, and casts its shadows, from all along it. One lamp follows the pointer in Foundry
+  light strip shines, and casts its shadows, from all along it, and a cone lights what it is turned to.
+  A level's lamps hang at any depth in a room (`prkos/runtime/levelLamps.hpp`); Foundry does not edit
+  them yet. One lamp follows the pointer in Foundry
   (Display tab, K), to see their relief, normal maps and gloss answer to light. One light, the level's
   sun and ambient light, lights it all, each surface answering by its material, and the sun's shadows
   are cast on the GPU and kept while nothing changes: the rock and the buildings set into it shadow each

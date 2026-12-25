@@ -770,6 +770,14 @@ Json written(const LevelDocument& doc) {
         if (lamp.stripLengthM > 0) {
             block["lamps"].back()["stripLengthM"] = lamp.stripLengthM;
         }
+        if (lamp.depthM != 0) {
+            block["lamps"].back()["depthM"] = lamp.depthM;
+        }
+        if (lamp.cone) {
+            block["lamps"].back()["cone"] = {{"openingDeg", lamp.cone->openingDeg},
+                                             {"headingDeg", lamp.cone->headingDeg},
+                                             {"intoDepthDeg", lamp.cone->intoDepthDeg}};
+        }
     }
     saved["vegetationV1"] = plantingJson(doc.vegetation);
     saved["buildingsV1"] = buildingsJson(doc.buildingRooms, doc.buildingStyle, doc.buildingOpenings,
@@ -937,8 +945,14 @@ void LevelDocument::validate() const {
         ensure(!lamp.id.empty() && ids.insert(lamp.id).second && std::isfinite(lamp.position.x) &&
                    std::isfinite(lamp.position.y) && validColour(lamp.colour) && lamp.strength >= 0 &&
                    lamp.strength <= 10 && lamp.radiusM >= .01 && lamp.radiusM <= 1 && lamp.reachM >= .1 &&
-                   lamp.reachM <= 20 && lamp.stripLengthM >= 0 && lamp.stripLengthM <= 2 * lamp.reachM,
+                   lamp.reachM <= 20 && lamp.stripLengthM >= 0 && lamp.stripLengthM <= 2 * lamp.reachM &&
+                   std::abs(lamp.depthM) <= 20,
                "Invalid or duplicate level lamp");
+        if (const auto& cone = lamp.cone) {
+            ensure(lamp.stripLengthM == 0 && cone->openingDeg >= 1 && cone->openingDeg <= 170 &&
+                       std::abs(cone->headingDeg) <= 360 && std::abs(cone->intoDepthDeg) <= 90,
+                   "Invalid cone of a level lamp");
+        }
     }
     const auto validateWindows = [](const std::vector<buildings::Window>& windows) {
         for (const auto& window : windows) {
@@ -1028,6 +1042,14 @@ LevelDocument LevelDocument::parse(std::string_view json) {
             l.strength = lamp.value("strength", l.strength);
             l.radiusM = lamp.value("radiusM", l.radiusM);
             l.stripLengthM = lamp.value("stripLengthM", l.stripLengthM);
+            l.depthM = lamp.value("depthM", l.depthM);
+            if (lamp.contains("cone")) {
+                const auto& cone = lamp.at("cone");
+                const LampCone usual;
+                l.cone = {.openingDeg = cone.value("openingDeg", usual.openingDeg),
+                          .headingDeg = cone.value("headingDeg", usual.headingDeg),
+                          .intoDepthDeg = cone.value("intoDepthDeg", usual.intoDepthDeg)};
+            }
             a.lamps.push_back(l);
         }
         std::ranges::move(unknownFields(record,

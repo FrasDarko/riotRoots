@@ -44,6 +44,11 @@ struct Perspective {
     double gameplayDepthM() const {
         return walkFrontM / rise;
     }
+    /// @return The height at which something at the height `y` is drawn that lies `behindM` metres behind the
+    /// plane characters move in.
+    double drawnY(double y, double behindM) const {
+        return y - rise * behindM;
+    }
     /// @return Whether both values are finite and inside their limits.
     bool valid() const {
         return rise >= minimumRise && rise <= maximumRise && sunDeg >= minimumSunDeg &&

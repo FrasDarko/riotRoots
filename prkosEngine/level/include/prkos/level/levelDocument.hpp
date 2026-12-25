@@ -27,15 +27,26 @@
 #include <vector>
 
 namespace prkos {
-/// Authored in level metres. A missing atmosphere keeps legacy levels clear.
+/// @brief The way a lamp shines that lights in one direction only: a cone with a soft edge.
+struct LampCone {
+    double openingDeg = 60;  ///< From edge to edge.
+    double headingDeg = 90;  ///< In the picture: 0 to the right, 90 down, 180 to the left, 270 up.
+    double intoDepthDeg = 0; ///< Turned from there towards the rear walls, to 90; negative: to the viewer.
+    bool operator==(const LampCone&) const = default;
+};
+/// @brief A lamp of the level, in level metres: a point that shines all round, a strip, or a cone.
 struct LevelLamp {
     Id id;
-    WorldPoint position{};
+    WorldPoint position{}; ///< Where it hangs in the level, like the corners of a room.
     std::array<float, 3> colour{1, .78f, .52f};
     double strength = 1, reachM = 4, radiusM = .05;
     double stripLengthM{}; ///< Length of a horizontal light strip in metres. Zero: a point lamp.
+    /// How far behind the plane characters move in it hangs, metres; negative: nearer to the viewer.
+    double depthM{};
+    std::optional<LampCone> cone{}; ///< Shines one way only; not for a strip.
     bool operator==(const LevelLamp&) const = default;
 };
+/// Authored in level metres. A missing atmosphere keeps legacy levels clear.
 struct LevelAtmosphere {
     double density{}, gradient{}, referenceY{};
     std::array<float, 3> colour{.51f, .58f, .655f};

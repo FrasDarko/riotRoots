@@ -88,6 +88,24 @@ SDL_GPUColorTargetDescription paintTarget(bool depthOnly) {
     blend.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
     return target;
 }
+Pipeline canvasPipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* fragment,
+                        SDL_GPUTextureFormat depth, bool premultiplied) {
+    SDL_GPUGraphicsPipelineCreateInfo info{};
+    info.vertex_shader = vertex;
+    info.fragment_shader = fragment;
+    info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    auto target = paintTarget(false);
+    if (premultiplied) {
+        target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    }
+    info.target_info.color_target_descriptions = &target;
+    info.target_info.num_color_targets = 1;
+    info.target_info.has_depth_stencil_target = true;
+    info.target_info.depth_stencil_format = depth;
+    Pipeline result{SDL_CreateGPUGraphicsPipeline(device, &info), {device}};
+    requireGpu(bool(result), "Create canvas pipeline");
+    return result;
+}
 Texture uploadTexture(SDL_GPUDevice* device, const std::vector<Uint8>& bytes, Uint32 w, Uint32 h, bool srgb,
                       size_t& allocated, bool mips) {
     SDL_GPUTextureCreateInfo info{};

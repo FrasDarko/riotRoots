@@ -1,6 +1,7 @@
 #include "buildingFilter.hpp"
 #include "ceramicTile.hpp"
 #include "gpuResources.hpp"
+#include "lampSet.hpp"
 #include "modelPass.hpp"
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include "prkos/procgen/terrain/scene.hpp"
@@ -9,7 +10,6 @@
 #include "prkos/sokrat/scaleSteps.hpp"
 #include "triangleRuns.hpp"
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -142,25 +142,6 @@ struct Caster {
 };
 double since(Uint64 start) {
     return double(SDL_GetTicksNS() - start) / 1e6;
-}
-// Canvas passes generate vertices in the shader. The optional underlay already includes alpha.
-Pipeline canvasPipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* fragment,
-                        SDL_GPUTextureFormat depth, bool premultiplied = false) {
-    SDL_GPUGraphicsPipelineCreateInfo info{};
-    info.vertex_shader = vertex;
-    info.fragment_shader = fragment;
-    info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-    auto target = paintTarget(false);
-    if (premultiplied) {
-        target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-    }
-    info.target_info.color_target_descriptions = &target;
-    info.target_info.num_color_targets = 1;
-    info.target_info.has_depth_stencil_target = true;
-    info.target_info.depth_stencil_format = depth;
-    Pipeline result{SDL_CreateGPUGraphicsPipeline(device, &info), {device}};
-    requireGpu(bool(result), "Create terrain pipeline");
-    return result;
 }
 // The depth of the rock left where buildings are set into it (rockCut.frag), of the screen: no colour.
 Pipeline rockCutPipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* fragment,
@@ -425,19 +406,7 @@ struct PainterlyRenderer::Impl {
                    2 * area(capacityW / 16 + 1, capacityH / 16 + 1) * 4;
         }
     } lattice;
-    struct RankedLamp {
-        const Lamp* lamp;
-        double weight;
-    };
-    std::vector<RankedLamp> ranked;
-    std::vector<Lamp> lamps; ///< The lamps with detailed shadow channels.
-    std::array<float, maxLamps> shadowWeights{};
-    using LampRow = std::array<float, 4>;
-    std::vector<std::vector<LampRow>> bins;
-    int lampColumns{};
-    Uint32 lampCapacity{};
-    Buffer lampTiles;
-    GpuOwner<SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer> lampStaging;
+    LampSet lamps;                   ///< The lamps of this frame.
     double rise{}, gameplayDepthM{}; ///< The frame's perspective.
     float rearWallM{};               ///< Appearance::rearWallM of the frame.
     /// This frame's light of the sky (chooseSky): towards it (unit), whether it is the level's own, and
@@ -471,7 +440,8 @@ struct PainterlyRenderer::Impl {
     SDL_GPUTexture* colorTarget{}; // Borrowed from canvas, for offscreen native GPU passes only.
     int width{}, height{};
     Impl(SDL_GPUDevice* dev, SDL_Renderer* ren, const std::filesystem::path& folder)
-        : device(dev), renderer(ren), assets(folder), depthFormat(paintDepth(dev)) {
+        : device(dev), renderer(ren), assets(folder), depthFormat(paintDepth(dev)),
+          lamps(dev, folder / "shaders", depthFormat) {
         const auto shaders = folder / "shaders";
         const auto tileVertex =
             loadShader(dev, shaders / "terrain.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
@@ -548,109 +518,11 @@ struct PainterlyRenderer::Impl {
     static std::array<float, 4> levelLight(const Backdrop& level) {
         return level.rock.empty() ? defaultLevelLight() : level.rock.front().shading->light();
     }
-    // Keep every light that can reach the view. Only the four channels in the shadow
-    // lattice are scarce. Fade a shadow to zero as its priority approaches the fifth
-    // lamp's, so the two shading paths agree exactly at a handover.
-    void chooseLamps(std::span<const Lamp> candidates, const Perspective& seen, const Bounds& view) {
-        lamps.clear();
-        ranked.clear();
+    /// Take this frame's view of the level and the lamps that light it.
+    void lookAlong(const Perspective& seen, std::span<const Lamp> given, const Bounds& view) {
         rise = seen.rise;
         gameplayDepthM = seen.gameplayDepthM();
-        for (const Lamp& lamp : candidates) {
-            if (lamp.strength <= 0 || lamp.reachM <= 0)
-                continue;
-            const auto p = lamp.position;
-            const double half = lamp.stripLengthM / 2;
-            const double dx = std::max({view.left - p.x - half, p.x - half - view.right, 0.});
-            const double dy = std::max({view.top - p.y, p.y - view.bottom, 0.});
-            const double outside = std::max(dx, dy / std::hypot(1., rise)) / lamp.reachM;
-            if (outside >= 1.)
-                continue;
-            const double x = std::max(std::abs(p.x - (view.left + view.right) * .5) - half, 0.);
-            const double y = p.y - (view.top + view.bottom) * .5;
-            const double power = lamp.strength * std::ranges::max(lamp.colour);
-            const double weight = power * (1. - outside) * (1. - outside) / (1. + x * x + y * y);
-            ranked.push_back({&lamp, weight});
-        }
-        if (ranked.size() > maxLamps) {
-            std::partial_sort(ranked.begin(), ranked.begin() + maxLamps + 1, ranked.end(),
-                              [](const auto& a, const auto& b) { return a.weight > b.weight; });
-        }
-        const double cutoff = ranked.size() > maxLamps ? ranked[maxLamps].weight : 0.;
-        for (size_t i = 0; i < std::min(ranked.size(), maxLamps); ++i) {
-            const auto& entry = ranked[i];
-            lamps.push_back(*entry.lamp);
-            const double t = cutoff == 0 ? 1 : std::clamp((1. - cutoff / entry.weight) * 3., 0., 1.);
-            shadowWeights[i] = float(t * t * (3. - 2. * t));
-        }
-    }
-
-    // One header per 128-pixel tile, then three rows, position, colour and cone, for all
-    // additional lights that can reach that tile. Reuse staging and GPU allocations.
-    void uploadLampTiles(SDL_GPUCommandBuffer* cmd, const Camera& camera, const Viewport& viewport) {
-        constexpr int tile = 128;
-        lampColumns = 0;
-        if (ranked.size() <= maxLamps) {
-            if (!lampTiles)
-                lampTiles = meshBuffer(device, 16, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
-            return;
-        }
-        lampColumns = ceilDiv(width, tile);
-        const int rows = ceilDiv(height, tile);
-        const double ppm = camera.pixelsPerMeter(viewport);
-        const auto edge = [](double x, int end) {
-            return int(std::clamp(std::floor(x / tile), 0., double(end)));
-        };
-        bins.resize(size_t(lampColumns) * size_t(rows));
-        for (auto& bin : bins)
-            bin.clear();
-        for (size_t i = maxLamps; i < ranked.size(); ++i) {
-            const auto& lamp = *ranked[i].lamp;
-            const auto at = camera.project(lamp.position, viewport);
-            const double half = lamp.stripLengthM / 2;
-            const double rx = (lamp.reachM + half) * ppm, ry = lamp.reachM * ppm * std::hypot(1., rise);
-            const int x0 = edge(at.x - rx, lampColumns), x1 = edge(at.x + rx, lampColumns - 1);
-            const int y0 = edge(at.y - ry, rows), y1 = edge(at.y + ry, rows - 1);
-            const auto& c = lamp.colour;
-            for (int y = y0; y <= y1; ++y)
-                for (int x = x0; x <= x1; ++x) {
-                    auto& bin = bins[size_t(y * lampColumns + x)];
-                    bin.push_back({float(at.x), float(at.y), float(half), lamp.reachM});
-                    bin.push_back({c[0] * lamp.strength, c[1] * lamp.strength, c[2] * lamp.strength, 0});
-                    bin.push_back(coneOf(lamp));
-                }
-        }
-        size_t count = bins.size();
-        for (const auto& bin : bins)
-            count += bin.size();
-        requireGpu(count <= UINT32_MAX / sizeof(LampRow), "Lamp tile list too large");
-        const auto bytes = Uint32(count * sizeof(LampRow));
-        if (bytes > lampCapacity) {
-            const auto capacity = bytes > (1u << 30) ? bytes : std::bit_ceil(bytes);
-            lampTiles = meshBuffer(device, capacity, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
-            SDL_GPUTransferBufferCreateInfo info{};
-            info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-            info.size = capacity;
-            lampStaging = {SDL_CreateGPUTransferBuffer(device, &info), {device}};
-            requireGpu(bool(lampStaging), "Create lamp tile upload");
-            lampCapacity = capacity;
-        }
-        auto* data = static_cast<LampRow*>(SDL_MapGPUTransferBuffer(device, lampStaging.get(), true));
-        requireGpu(data != nullptr, "Map lamp tile upload");
-        size_t first = bins.size();
-        for (size_t i = 0; i < bins.size(); ++i) {
-            const auto& bin = bins[i];
-            data[i] = {std::bit_cast<float>(Uint32(first)), std::bit_cast<float>(Uint32(first + bin.size())),
-                       float(1 / ppm), float(lampDepth())};
-            std::ranges::copy(bin, data + first);
-            first += bin.size();
-        }
-        SDL_UnmapGPUTransferBuffer(device, lampStaging.get());
-        const SDL_GPUTransferBufferLocation src{lampStaging.get(), 0};
-        const SDL_GPUBufferRegion dst{lampTiles.get(), 0, bytes};
-        auto* copy = SDL_BeginGPUCopyPass(cmd);
-        SDL_UploadToGPUBuffer(copy, &src, &dst, true);
-        SDL_EndGPUCopyPass(copy);
+        lamps.choose(given, rise, view);
     }
     /// Take this frame's light of the sky (Appearance::sky): the level's sun and light (`seen`), or `given`.
     void chooseSky(const Perspective& seen, const std::optional<SkyLight>& given) {
@@ -676,9 +548,12 @@ struct PainterlyRenderer::Impl {
         tint(sky.directColour, sky.direct, &skyTints[4]);
         skyFront = towardsSky[2] < 0 ? std::max(sky.front, 0.f) : 0.f;
     }
-    /// The depth the lamps hang at, the plane characters move in, in the terrain's units.
-    double lampDepth() const {
+    /// The depth of the plane characters move in, in the terrain's units.
+    double planeDepth() const {
         return lattice.frontZ + gameplayDepthM * lattice.unitsPerMetre;
+    }
+    LevelDepths depths() const {
+        return {planeDepth(), lattice.unitsPerMetre, rise};
     }
     /// The lattice as the lighting shaders take it (shadow.glsl), in a frame whose metres are level metres
     /// less `offset`: its corner, its texels per metre, 1 when cast; its texels in use, 1 when the lamps'
@@ -693,47 +568,6 @@ struct PainterlyRenderer::Impl {
                 float(l.h),
                 l.lampsCast ? 1.f : 0.f,
                 0};
-    }
-    /// Where a lamp shines and the cosine of half its opening; -1 all round.
-    static LampRow coneOf(const Lamp& lamp) {
-        const auto& d = lamp.direction;
-        return {d[0], d[1], d[2], lamp.apertureRad > 0 ? std::cos(lamp.apertureRad / 2) : -1.f};
-    }
-    /// The cones of the lamps with shadow channels: the last rows of every block with lampBlock().
-    std::array<float, 16> coneBlock() const {
-        std::array<float, 16> block{};
-        for (size_t i = 0; i < lamps.size(); ++i) {
-            std::ranges::copy(coneOf(lamps[i]), block.begin() + std::ptrdiff_t(4 * i));
-        }
-        return block;
-    }
-    /// Half the length of each of them that is a strip, metres.
-    LampRow halfBlock() const {
-        LampRow block{};
-        for (size_t i = 0; i < lamps.size(); ++i) {
-            block[i] = float(lamps[i].stripLengthM / 2);
-        }
-        return block;
-    }
-    /// The lamps lighting this frame as lamp.glsl takes them, in the frame latticeBlock() describes: the
-    /// view's rise, one over the terrain's units per metre, their number; then for each where it is drawn,
-    /// its depth, its reach, its colour times its strength and its shadow weight.
-    std::array<float, 36> lampBlock(WorldPoint offset) const {
-        std::array<float, 36> block{float(rise), float(1 / lattice.unitsPerMetre), float(lamps.size()),
-                                    float(lampColumns)};
-        for (size_t i = 0; i < lamps.size(); ++i) {
-            const Lamp& lamp = lamps[i];
-            float* at = &block[4 + 8 * i];
-            at[0] = float(lamp.position.x - offset.x);
-            at[1] = float(lamp.position.y - offset.y);
-            at[2] = float(lampDepth());
-            at[3] = float(lamp.reachM);
-            for (size_t c = 0; c < 3; ++c) {
-                at[4 + c] = lamp.colour[c] * lamp.strength;
-            }
-            at[7] = shadowWeights[i];
-        }
-        return block;
     }
     /// @return The index among `shadowers` of the model that carries `lamp` (Lamp::carrier), or -1.
     int carrier(const Lamp& lamp) const {
@@ -1078,7 +912,7 @@ struct PainterlyRenderer::Impl {
         const bool setIn = &set == &buildingsSet;
         const auto tiles = setIn ? level.rock : std::span<const TerrainQuad>{};
         const double ppm = camera.pixelsPerMeter(viewport);
-        const double zLo = lampDepth() - Lattice::span / 2;
+        const double zLo = planeDepth() - Lattice::span / 2;
         const std::array<float, 4> frame{float(camera.center.x), float(camera.center.y),
                                          float(2 * ppm / width), float(-2 * ppm / height)};
         SDL_BindGPUGraphicsPipeline(pass, rockCut.get());
@@ -1100,7 +934,7 @@ struct PainterlyRenderer::Impl {
             ++stats.draws;
         }
         SDL_BindGPUGraphicsPipeline(pass, buildingPaint.get());
-        auto* lampBuffer = lampTiles.get();
+        auto* lampBuffer = lamps.tiles();
         SDL_BindGPUFragmentStorageBuffers(pass, 0, &lampBuffer, 1);
         // the lattice, the level's light on a building, the lamps and the sky's light
         std::array<float, 96> lit{};
@@ -1116,7 +950,7 @@ struct PainterlyRenderer::Impl {
                  buildings::lightness(front, sun);
         lit[10] = light[2];
         lit[11] = buildings::directLight;
-        std::ranges::copy(lampBlock({}), lit.begin() + 12);
+        std::ranges::copy(lamps.block({}), lit.begin() + 12);
         std::ranges::copy(skyTints, lit.begin() + 48);
         std::ranges::copy(towardsSky, lit.begin() + 56);
         if (setIn && lattice.cast && towardsSky[2] < 0) {
@@ -1129,10 +963,10 @@ struct PainterlyRenderer::Impl {
         }
         lit[60] = skyFront;
         lit[61] = float(gameplayDepthM);
-        std::ranges::copy(coneBlock(), lit.begin() + 64);
+        std::ranges::copy(lamps.cones(), lit.begin() + 64);
         std::ranges::copy(daylightBlock({}), lit.begin() + 80);
         std::ranges::copy(nightTint, lit.begin() + 88);
-        std::ranges::copy(halfBlock(), lit.begin() + 92);
+        std::ranges::copy(lamps.halves(), lit.begin() + 92);
         SDL_PushGPUFragmentUniformData(cmd, 0, lit.data(), sizeof(lit));
         const auto material = ceramicBlock(level, look);
         SDL_PushGPUFragmentUniformData(cmd, 1, &material, sizeof(material));
@@ -1193,7 +1027,7 @@ struct PainterlyRenderer::Impl {
         drawBuildingTriangles(cmd, pass, set,
                               {float(camera.center.x), float(camera.center.y), float(2 * ppm / width),
                                float(-2 * ppm / height)},
-                              lampDepth() - Lattice::span / 2, stats);
+                              planeDepth() - Lattice::span / 2, stats);
     }
     /// Make room for a lattice of w x h texels.
     /// @return True when its textures were made anew: what they kept is gone.
@@ -1441,15 +1275,16 @@ struct PainterlyRenderer::Impl {
             // A receiver's ray never goes farther from a lamp than its reach. Include the
             // widest penumbra, even when the light hangs just outside the caster sphere.
             unsigned mask = 0;
-            for (size_t i = 0; i < lamps.size(); ++i) {
-                const auto& lamp = lamps[i];
+            for (size_t i = 0; i < lamps.shadowed().size(); ++i) {
+                const auto& lamp = lamps.shadowed()[i];
+                const auto hangs = lamps.laid(lamp);
                 // The shadow of a strip widens by up to an eighth of half a turn more (lampCapsulesShadow).
                 const double half = lamp.stripLengthM / 2;
                 const double widening = Lattice::widening + (half > 0 ? std::numbers::pi / 8 : 0);
                 const double r = lamp.reachM + s.radius + block[1] + widening * lamp.reachM;
-                const double x = std::max(std::abs(s.centre[0] - lamp.position.x) - half, 0.);
-                const double y = s.centre[1] - lamp.position.y;
-                if (carrier(lamp) != int(m) && x * x + y * y + s.centre[2] * s.centre[2] <= r * r) {
+                const double x = std::max(std::abs(s.centre[0] - hangs[0]) - half, 0.);
+                const double y = s.centre[1] - hangs[1], z = s.centre[2] - hangs[2];
+                if (carrier(lamp) != int(m) && x * x + y * y + z * z <= r * r) {
                     mask |= 1u << i;
                 }
             }
@@ -1825,23 +1660,25 @@ struct PainterlyRenderer::Impl {
         auto* copy = SDL_BeginGPUCopyPass(cmd);
         copyAreas(copy, kept.soft.get(), l.shaded.get(), std::span(&seen, 1));
         SDL_EndGPUCopyPass(copy);
-        std::array<float, 28 + capsuleFloats> block{float(1 / l.perMetre), float(lampDepth()),
+        std::array<float, 28 + capsuleFloats> block{float(1 / l.perMetre), float(planeDepth()),
                                                     float(1 / l.unitsPerMetre), float(rise)};
         const WorldPoint corner{l.x0, l.y0};
         std::ranges::copy(capsuleBlock(corner), block.begin() + 28);
         std::ranges::copy(sun, block.begin() + 4);
         texelPass(cmd, modelShadow, l.shaded.get(), l.w, l.h, {kept.depth.get(), kept.soft.get()}, block,
                   shade, stats);
-        // the lamps': where they cast theirs, which hang in the gameplay plane
+        // the lamps': where they cast theirs
         if (l.lampsCast) {
-            block[4] = float(lamps.size());
-            for (size_t i = 0; i < lamps.size(); ++i) {
-                block[8 + 4 * i] = float(lamps[i].position.x - corner.x);
-                block[9 + 4 * i] = float(lamps[i].position.y - corner.y);
-                block[10 + 4 * i] = lamps[i].reachM;
-                block[11 + 4 * i] = float(carrier(lamps[i]));
+            const auto cast = lamps.shadowed();
+            block[4] = float(cast.size());
+            for (size_t i = 0; i < cast.size(); ++i) {
+                const auto at = lamps.laid(cast[i]);
+                block[8 + 4 * i] = float(at[0] - corner.x);
+                block[9 + 4 * i] = float(at[1] - corner.y);
+                block[10 + 4 * i] = float(at[2]);
+                block[11 + 4 * i] = cast[i].reachM;
             }
-            std::ranges::copy(halfBlock(), block.begin() + 24);
+            std::ranges::copy(lamps.halves(), block.begin() + 24);
             texelPass(cmd, lampModelShadow, l.lampShaded.get(), l.w, l.h,
                       {kept.depth.get(), l.lampSoft.get()}, block, l.lampAreas, stats);
         }
@@ -1876,14 +1713,11 @@ struct PainterlyRenderer::Impl {
                                                             float(1 / l.perMetre),
                                                             float(1 / l.unitsPerMetre),
                                                             float(rise),
-                                                            float(l.lampsCast ? lamps.size() : 0)};
-        for (size_t i = 0; i < lamps.size() && l.lampsCast; ++i) {
-            block[20 + 4 * i] = float((lamps[i].position.x - l.x0) * l.perMetre);
-            block[21 + 4 * i] = float((lamps[i].position.y - l.y0) * l.perMetre);
-            block[22 + 4 * i] = float(lampDepth());
-            block[23 + 4 * i] = float(lamps[i].reachM);
+                                                            float(l.lampsCast ? lamps.shadowed().size() : 0)};
+        for (size_t i = 0; i < lamps.shadowed().size() && l.lampsCast; ++i) {
+            std::ranges::copy(inTexels(lamps.shadowed()[i]), block.begin() + std::ptrdiff_t(20 + 4 * i));
         }
-        std::ranges::copy(halfBlock(), block.begin() + 36);
+        std::ranges::copy(lamps.halves(), block.begin() + 36);
         // each end where it is drawn, rise x its depth higher, in the lattice's texels, and its depth
         for (size_t c = 0; c < capsules.size(); ++c) {
             for (size_t k = 0; k < 2; ++k) {
@@ -1891,7 +1725,7 @@ struct PainterlyRenderer::Impl {
                 float* at = &block[40 + 8 * c + 4 * k];
                 at[0] = float((p[0] - l.x0) * l.perMetre);
                 at[1] = float((p[1] - rise * p[2] - l.y0) * l.perMetre);
-                at[2] = float(lampDepth() + p[2] * l.unitsPerMetre);
+                at[2] = float(planeDepth() + p[2] * l.unitsPerMetre);
             }
         }
         const Area ends{0, 0, int(2 * capsules.size()), 2};
@@ -1899,12 +1733,20 @@ struct PainterlyRenderer::Impl {
                   {kept.depth.get(), kept.min4.get(), kept.min16.get(), kept.soft.get(), l.lampSoft.get()},
                   block, std::span(&ends, 1), stats);
     }
+    /// A lamp as the passes on the lattice take it: where it is drawn in the lattice's texels, its depth, its
+    /// reach in metres.
+    LampSet::Row inTexels(const Lamp& lamp) const {
+        const auto& l = lattice;
+        return {float((lamp.position.x - l.x0) * l.perMetre), float((lamp.position.y - l.y0) * l.perMetre),
+                lamps.depth(lamp), lamp.reachM};
+    }
     /// The lamps' shadows over the view: a ray from each texel to each lamp within its reach, a channel each,
     /// softened.
     void castLamps(SDL_GPUCommandBuffer* cmd, const Camera& camera, const Viewport& viewport,
                    RenderStats& stats) {
         auto& l = lattice;
-        if (lamps.empty()) {
+        const auto cast = lamps.shadowed();
+        if (cast.empty()) {
             return;
         }
         auto& kept = l.sets[l.current];
@@ -1928,15 +1770,12 @@ struct PainterlyRenderer::Impl {
         constexpr int margin = Lattice::soften + 1;
         std::array<float, 32> towards{l.ray[3],    float(l.nearest),      float(l.w),
                                       float(l.h),  float(1 / l.perMetre), float(1 / l.unitsPerMetre),
-                                      float(rise), float(lamps.size())};
-        for (size_t i = 0; i < lamps.size(); ++i) {
-            towards[8 + 4 * i] = float((lamps[i].position.x - l.x0) * l.perMetre);
-            towards[9 + 4 * i] = float((lamps[i].position.y - l.y0) * l.perMetre);
-            towards[10 + 4 * i] = float(lampDepth());
-            towards[11 + 4 * i] = lamps[i].reachM;
-            const double x = towards[8 + 4 * i], y = towards[9 + 4 * i];
-            const double r = lamps[i].reachM * l.perMetre;
-            const double across = r + lamps[i].stripLengthM / 2 * l.perMetre;
+                                      float(rise), float(cast.size())};
+        for (size_t i = 0; i < cast.size(); ++i) {
+            const auto at = inTexels(cast[i]);
+            std::ranges::copy(at, towards.begin() + std::ptrdiff_t(8 + 4 * i));
+            const double x = at[0], y = at[1], r = cast[i].reachM * l.perMetre;
+            const double across = r + cast[i].stripLengthM / 2 * l.perMetre;
             const auto bound = [](double value, int lo, int hi) {
                 return int(std::clamp(value, double(lo), double(hi)));
             };
@@ -1951,7 +1790,7 @@ struct PainterlyRenderer::Impl {
         if (l.lampAreas.empty()) {
             return;
         }
-        std::ranges::copy(halfBlock(), towards.begin() + 28);
+        std::ranges::copy(lamps.halves(), towards.begin() + 28);
         if (l.lampAreas.size() > 1) {
             l.lampAreas = tidy(std::move(l.lampAreas), view);
             long long covered = 0;
@@ -2020,16 +1859,16 @@ struct PainterlyRenderer::Impl {
     void drawRock(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, std::span<const TerrainQuad> tiles,
                   const Camera& camera, const Viewport& viewport, RenderStats& stats) {
         SDL_BindGPUGraphicsPipeline(pass, rock.get());
-        auto* lampBuffer = lampTiles.get();
+        auto* lampBuffer = lamps.tiles();
         SDL_BindGPUFragmentStorageBuffers(pass, 0, &lampBuffer, 1);
         // the lattice, the lamps and the sky's light, in level metres
         std::array<float, 76> light{};
         std::ranges::copy(latticeBlock({}), light.begin());
-        std::ranges::copy(lampBlock({}), light.begin() + 8);
+        std::ranges::copy(lamps.block({}), light.begin() + 8);
         std::ranges::copy(skyTints, light.begin() + 44);
         light[52] = skyFront;
-        std::ranges::copy(coneBlock(), light.begin() + 56);
-        std::ranges::copy(halfBlock(), light.begin() + 72);
+        std::ranges::copy(lamps.cones(), light.begin() + 56);
+        std::ranges::copy(lamps.halves(), light.begin() + 72);
         SDL_PushGPUFragmentUniformData(cmd, 0, light.data(), sizeof(light));
         const auto cuts = cutBlock(); // what the buildings take is not drawn
         SDL_PushGPUFragmentUniformData(cmd, 2, cuts.data(), sizeof(cuts));
@@ -2135,14 +1974,14 @@ struct PainterlyRenderer::Impl {
         std::array<float, sunFloats> sun{};
         std::ranges::copy(latticeBlock(camera.center), sun.begin());
         std::ranges::copy(light, sun.begin() + 8);
-        std::ranges::copy(lampBlock(camera.center), sun.begin() + 12);
+        std::ranges::copy(lamps.block(camera.center), sun.begin() + 12);
         if (level) {
             std::ranges::copy(daylightBlock(camera.center), sun.begin() + 48);
         }
         std::ranges::copy(skyTints, sun.begin() + 56);
-        std::ranges::copy(coneBlock(), sun.begin() + 64);
+        std::ranges::copy(lamps.cones(), sun.begin() + 64);
         std::ranges::copy(nightTint, sun.begin() + 80);
-        std::ranges::copy(halfBlock(), sun.begin() + 84);
+        std::ranges::copy(lamps.halves(), sun.begin() + 84);
         const auto& l = lattice;
         if (level) {
             sun[7] = l.cast && towards[2] < 0 ? rearWallM : 0.f;
@@ -2154,7 +1993,7 @@ struct PainterlyRenderer::Impl {
             {level && daylight ? daylight.get() : noTexture.get(), rockSampler.get()},
             {cast ? l.ends.get() : noTexture.get(), nearestSampler.get()},
             {l.cast ? l.sets[l.current].depth.get() : noTexture.get(), nearestSampler.get()},
-            lampTiles.get()};
+            lamps.tiles()};
         std::array<float, 4 + capsuleFloats> shadows{};
         if (l.cast) {
             std::ranges::copy(sunAsLaid(), shadows.begin());
@@ -2164,8 +2003,8 @@ struct PainterlyRenderer::Impl {
         // gameplay plane.
         const double ppm = camera.pixelsPerMeter(viewport);
         const ModelFrame frame{
-            camera.center,         {2 * ppm / width, -2 * ppm / height}, rise,         lampDepth(),
-            lattice.unitsPerMetre, lampDepth() - Lattice::span / 2,      Lattice::span};
+            camera.center,         {2 * ppm / width, -2 * ppm / height}, rise,         planeDepth(),
+            lattice.unitsPerMetre, planeDepth() - Lattice::span / 2,     Lattice::span};
         modelPass->drawColour(cmd, pass, modelsShown, shownShadowers, frame, sun, shadows,
                               {towards[0], towards[1], towards[2], float(view)}, maps, stats);
     }
@@ -2280,7 +2119,7 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
                                     std::span<const ModelInstance> models) {
     RenderStats stats;
     const Bounds view = viewOf(camera, viewport);
-    impl->chooseLamps(look.lamps, look.perspective, view);
+    impl->lookAlong(look.perspective, look.lamps, view);
     impl->chooseSky(look.perspective, look.sky);
     impl->rearWallM = look.rearWallM;
     const auto reach = impl->planShadows(level, camera, viewport, look, view);
@@ -2297,7 +2136,8 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
     const auto any = [](const auto& triangles) { return triangles && !triangles->empty(); };
     const bool buildings = any(level.buildings) || any(level.buildingsBehind);
     if (level.rock.empty() && !buildings && !level.behindModels && !level.beforeFrontGrass &&
-        !level.atmosphere && !level.grass && impl->modelsShown.empty()) {
+        !level.atmosphere && !level.grass && impl->modelsShown.empty() &&
+        !impl->lamps.any(LampSet::Bodies::Behind) && !impl->lamps.any(LampSet::Bodies::InFront)) {
         stats.targetBytes = impl->targetBytes();
         return stats;
     }
@@ -2308,8 +2148,8 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
     stats.targetBytes = impl->targetBytes();
     auto* cmd = SDL_AcquireGPUCommandBuffer(impl->device);
     requireGpu(cmd != nullptr, "Acquire material command");
-    impl->uploadLampTiles(cmd, camera, viewport);
-    stats.targetBytes += impl->lampCapacity;
+    impl->lamps.upload(cmd, camera, viewport, impl->depths());
+    stats.targetBytes += impl->lamps.tileBytes();
     impl->nearBuildings = look.nearBuildings;
     impl->showBuildings(level, stats);
     for (auto* set : {&impl->buildingsSet, &impl->buildingsBehind}) {
@@ -2419,6 +2259,23 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
         stats.grassMs += (SDL_GetTicksNS() - t) * 1e-6;
     };
     grass(false);
+    // The lights themselves: those behind the plane characters move in before the models, in the fog; the
+    // others last, over everything, as they hang in front of it all.
+    const auto drawLights = [&](LampSet::Bodies which) {
+        if (look.view != View::Lit || !impl->lamps.any(which)) {
+            return;
+        }
+        auto* pass = impl->beginPass(cmd, first);
+        const auto& l = impl->lattice;
+        impl->lamps.drawBodies(
+            cmd, pass, which, camera, viewport,
+            {{l.cast ? l.sets[l.current].depth.get() : impl->noTexture.get(), impl->nearestSampler.get()},
+             impl->latticeBlock({})},
+            look.lampHalos);
+        SDL_EndGPURenderPass(pass);
+        first = false;
+    };
+    drawLights(LampSet::Bodies::Behind);
     if (first && impl->modelsShown.empty()) { // nothing is in the view: the picture is an empty one
         SDL_EndGPURenderPass(impl->beginPass(cmd, first));
     }
@@ -2439,6 +2296,7 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
     overlay(frontFlowers, level.layerLight);
     grass(true);
     overlay(optics, 1, {.image = optics});
+    drawLights(LampSet::Bodies::InFront);
     impl->submit(cmd, synchronize, start, stats);
     return stats;
 }
@@ -2452,7 +2310,7 @@ RenderStats PainterlyRenderer::drawModels(std::span<const ModelInstance> models,
     l.planned = l.cast = l.lampsCast = false;
     l.unitsPerMetre = TerrainQuad{}.unitsPerMetre;
     l.frontZ = 0;
-    impl->chooseLamps(plain.lamps, Perspective{.rise = plain.rise}, view);
+    impl->lookAlong(Perspective{.rise = plain.rise}, plain.lamps, view);
     impl->chooseSky({}, std::nullopt);
     impl->placeModels(models, view, view);
     const auto start = SDL_GetTicksNS();
@@ -2465,8 +2323,8 @@ RenderStats PainterlyRenderer::drawModels(std::span<const ModelInstance> models,
     auto* image = canvasTexture(destination, viewport);
     auto* cmd = SDL_AcquireGPUCommandBuffer(impl->device);
     requireGpu(cmd != nullptr, "Acquire model command");
-    impl->uploadLampTiles(cmd, camera, viewport);
-    stats.targetBytes += impl->lampCapacity;
+    impl->lamps.upload(cmd, camera, viewport, impl->depths());
+    stats.targetBytes += impl->lamps.tileBytes();
     auto* pass = impl->beginPass(cmd, !image, true, image);
     if (!impl->modelsShown.empty()) {
         impl->paintModels(cmd, pass, camera, viewport, plain.towardsSun, View::Lit,

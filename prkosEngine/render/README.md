@@ -119,9 +119,9 @@ the one the painter would cast with (`prkos::terrain::paint::shadowRay`). The te
 shadows cost and checks that they fall where the painter's do, that buildings and the rock shadow each
 other, and that those kept are the ones cast anew after a building came, changed or went.
 
-Lamps (`Appearance::lamps`) that reach the view are
-lights hanging where they are drawn in the plane characters move in, as if one of them carried
-it. They light the rock, the buildings and the models as the sun does (`shaders/lamp.glsl`):
+Lamps (`Appearance::lamps`) that reach the view are lights hanging where they are drawn, in the plane
+characters move in or `Lamp::depthM` behind it, close to a rear wall or before the front. `LampSet`
+(`src/lampSet.hpp`) chooses them and holds all the passes need to know of them. They light the rock, the buildings and the models as the sun does (`shaders/lamp.glsl`):
 their light adds to the shading value with the level's diffuse share, by the inverse square of the
 distance and fading out at their reach, so the rock answers it along the material's ramp and turns the
 light's colour towards its own, and a building's material answers it as it answers the sun. All contribute even in crowded views.
@@ -129,7 +129,8 @@ The four highest priorities (power, projected distance and overlap) receive deta
 shadows. Near a tie with the next lamp the shadow fades continuously. The other lamps use lists
 per 128 × 128 pixel tile and the same distance, material and normal response. Only the four
 shadow channels need the lattice. A lamp with an `apertureRad` shines only into that cone around its
-`direction`, with a soft edge; `fogShare` 0 keeps a lamp out of the fog. `lampMarch.frag` sends a ray from each texel within a lamp's reach to the
+`direction`, with a soft edge; `fogShare` 0 keeps a lamp out of the fog, which takes a cone as it looks in
+the picture: one turned far into the depth shines all round there. `lampMarch.frag` sends a ray from each texel within a lamp's reach to the
 lamp (its depth changing in a straight line on the way), with the sun's skipping and bias, a lamp to a
 channel, and `shadowSoften.frag` softens them. A shadow takes as much of a lamp's light as of the sun's.
 The march, both blur passes and the models' cast shadows share the projected bounds of the lamps'
@@ -143,6 +144,13 @@ an exact sum (`incidentLight` in `shaders/lamp.glsl`), so it costs no more than 
 sharp close to what casts it, wide and faint further away. The shadows the models cast are taken from four
 points of it, each softened over the quarter it stands for, and those cast on the models from sixteen. In the
 fog it is a segment (`aether::SourceShape::Segment`).
+
+The light of a lamp that is `seen` is drawn as well (`shaders/lampBody.frag`): the diffuser of a strip in its
+rail, or a lens, with a halo where no fog draws one (`Appearance::lampHalos`). Those behind the plane
+characters move in are covered by whatever of the level stands nearer (the shadow lattice knows) and by the
+models; the others lie over everything. What stands in front of a lamp is solid all the way back to the
+lattice: a lamp the viewer cannot see lies in its own shadow, so a lamp under a ceiling must hang below the
+ceiling's front edge as it is drawn.
 
 A lamp a model carries (`Lamp::carrier`) casts no shadow of that model: the hand that holds it does not
 darken its light. Four lamps add about 0.25 ms to a 1920 x 1080 view on the development machine's

@@ -1,17 +1,17 @@
 /// @file
 /// @brief The lamps of a level in play: lanterns hung along the ground around where play starts, and the lamp
 /// on the head of the batter the keyboard drives.
-/// @details Levels with authored lamps use their placements. Otherwise hang one every `spacingM` along the
+/// @details A level with lamps of its own keeps them. Otherwise hang one every `spacingM` along the
 /// level from a little behind the start to well ahead of it, a post's height above the ground there
 /// (arena::LevelArena::dropOnto); none where there is no ground. The one on her head shines
 /// where her head points, a little into the depth so that its beam lies on the walls behind, and lights the
-/// level without her shadow (prkos::paint::Lamp::carrier). The renderer assigns shadow channels independently
-/// of visible lamps and their glows.
+/// level without her shadow (prkos::paint::Lamp::carrier). The renderer draws the lights themselves
+/// (prkos::paint::Lamp::seen); only the beam in the air is drawn here.
 ///
 /// @code
 ///   Lanterns lanterns(levelArena, startM);
 ///   lanterns.gather(session, carrier, cast, levelArena.originM(), rise, look.lamps);
-///   Lanterns::drawGlows(renderer, view, viewport, look.lamps, scattered);
+///   Lanterns::drawBeam(renderer, view, viewport, look.lamps, levelArena);   // over the drawn level
 /// @endcode
 #pragma once
 #include "arena/levelArena.hpp"
@@ -19,10 +19,8 @@
 #include "stage/cast.hpp"
 
 #include "prkos/geometry/camera.hpp"
-#include "prkos/level/levelDocument.hpp"
 #include "prkos/render/painterlyRenderer.hpp"
 
-#include <span>
 #include <vector>
 
 struct SDL_Renderer;
@@ -36,8 +34,9 @@ public:
     static constexpr double spacingM = 7, heightM = 1.7;
 
     /// @param level The ground to hang them over. @param startM Where play starts, level metres.
+    /// @param placed The level's own lamps (prkos::paint::levelLamps); lanterns are hung when there are none.
     Lanterns(const arena::LevelArena& level, prkos::WorldPoint startM,
-             std::span<const prkos::LevelLamp> authored = {});
+             std::vector<prkos::paint::Lamp> placed = {});
 
     /// @brief This frame's lamps into `out` (replaced): the lamp on batter `carrier`'s head, as `cast`
     /// shows her, then all hanging lamps in stable level order.
@@ -58,10 +57,6 @@ public:
     /// Draw the beam of the lamp on her head in the air, as far as the level lets it.
     static void drawBeam(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& viewport,
                          const std::vector<prkos::paint::Lamp>& lamps, const arena::LevelArena& level);
-    /// Draw every visible emitter. Without fog, draw its halo too.
-    static void drawGlows(SDL_Renderer* renderer, const prkos::Camera& camera,
-                          const prkos::Viewport& viewport, const std::vector<prkos::paint::Lamp>& lamps,
-                          bool scattered);
 
 private:
     std::size_t stride = 1;

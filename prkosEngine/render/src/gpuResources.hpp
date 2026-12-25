@@ -128,6 +128,10 @@ bool decodePng(std::span<const std::uint8_t> encoded, std::vector<Uint8>& rgba, 
 /// @brief The colour target of the passes that paint the canvas, which holds premultiplied colour: surfaces
 /// alpha-composite onto what is drawn already. `depthOnly`: no colour writes.
 SDL_GPUColorTargetDescription paintTarget(bool depthOnly);
+/// @brief A pipeline that paints the canvas with vertices its shader makes, without testing depths.
+/// @param premultiplied The shader's colour includes its alpha already: what it adds beyond that glows.
+Pipeline canvasPipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* fragment,
+                        SDL_GPUTextureFormat depth, bool premultiplied = false);
 /// A shared depth format for the composited canvas and standalone previews.
 SDL_GPUTextureFormat paintDepth(SDL_GPUDevice* device);
 } // namespace prkos::paint

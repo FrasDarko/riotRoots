@@ -39,6 +39,7 @@
 #include "prkos/platform/window.hpp"
 #include "prkos/render/atmosphere.hpp"
 #include "prkos/render/terrainLayer.hpp"
+#include "prkos/runtime/levelLamps.hpp"
 #include "prkos/runtime/vegetationScene.hpp"
 #include "prkos/sokrat/lightSteps.hpp"
 #include "stage/cast.hpp"

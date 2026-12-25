@@ -308,19 +308,29 @@ int main() {
     withAir.atmosphere.wind = {-1, .1};
     withAir.atmosphere.lamps.push_back({.id = withAir.allocateId("lamp"), .position = {2, -1}});
     withAir.atmosphere.lamps.push_back(
-        {.id = withAir.allocateId("strip"), .position = {2, -2}, .stripLengthM = 1.8});
+        {.id = withAir.allocateId("strip"), .position = {2, -2}, .stripLengthM = 1.8, .depthM = -.5});
+    withAir.atmosphere.lamps.push_back(
+        {.id = withAir.allocateId("spot"),
+         .position = {3, -2},
+         .depthM = 1.2,
+         .cone = prkos::LampCone{.openingDeg = 40, .headingDeg = 120, .intoDepthDeg = 35}});
     expect(prkos::LevelDocument::parse(withAir.serialize()).atmosphere == withAir.atmosphere,
            "placed lights and atmosphere survive a save");
     expect(later.serialize().find("atmosphereV1") == std::string::npos,
            "clear levels need no atmosphere block");
+    const auto refused = [](const prkos::LevelDocument& level) {
+        try {
+            level.validate();
+        } catch (const std::invalid_argument&) {
+            return true;
+        }
+        return false;
+    };
+    auto shaded = withAir;
+    shaded.atmosphere.lamps[1].cone.emplace();
+    expect(refused(shaded), "a strip has no cone");
     withAir.atmosphere.lamps.front().id = u"a";
-    bool duplicate = false;
-    try {
-        withAir.validate();
-    } catch (const std::invalid_argument&) {
-        duplicate = true;
-    }
-    expect(duplicate, "a lamp must not reuse a room id");
+    expect(refused(withAir), "a lamp must not reuse a room id");
     auto changed = later;
     expect(changed.allocateId("room") == u"room-4" && changed.allocateId("room") == u"room-6",
            "an identifier of an unknown object is taken");

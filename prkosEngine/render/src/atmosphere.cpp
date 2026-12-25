@@ -9,6 +9,8 @@
 #include <cmath>
 #include <future>
 #include <map>
+#include <numbers>
+#include <optional>
 #include <tuple>
 
 namespace prkos::render {
@@ -287,6 +289,24 @@ void vegetationMasks(const vegetation::Field& field, const vegetation::View& vie
         }
     }
 }
+/// The beam of a lamp that shines one way, as the picture shows it.
+struct Beam {
+    double directionRad, apertureRad;
+};
+/// A cone turned into the depth is seen broader than it is, and from within all round: then there is none.
+std::optional<Beam> beamInPicture(const paint::Lamp& lamp, double rise) {
+    if (lamp.apertureRad <= 0) {
+        return std::nullopt;
+    }
+    const auto& d = lamp.direction;
+    // How much of its axis lies in the picture's plane, and of its half width across it
+    const double flat = std::hypot(d[0], d[1]),
+                 edge = std::sin(std::min(lamp.apertureRad / 2., std::numbers::pi / 2));
+    if (edge >= flat) {
+        return std::nullopt;
+    }
+    return Beam{std::atan2(d[1] + rise * d[2], d[0]), 2 * std::asin(edge / flat)};
+}
 } // namespace
 
 void Atmosphere::begin(const fx::FrameContext& frame, const Environment& env,
@@ -325,6 +345,7 @@ void Atmosphere::begin(const fx::FrameContext& frame, const Environment& env,
                                          plan.visible.top - p.y, p.y - plan.visible.bottom});
         const double limit = frame.marginM;
         const double t = limit > 0 ? std::clamp(2. * (1. - outside / limit), 0., 1.) : 1.;
+        const auto beam = beamInPicture(lamp, look.perspective.rise);
         s.sources.push_back({.id = lamp.id,
                              .shape = half > 0 ? fx::SourceShape::Segment : fx::SourceShape::Disc,
                              .position = {lamp.position.x - half, lamp.position.y},
@@ -332,9 +353,9 @@ void Atmosphere::begin(const fx::FrameContext& frame, const Environment& env,
                              .radius = lamp.radiusM,
                              .colour = rgb(lamp.colour),
                              .intensity = lamp.strength * lamp.fogShare * t * t * (3. - 2. * t),
-                             .directional = lamp.apertureRad > 0,
-                             .directionRad = std::atan2(lamp.direction[1], lamp.direction[0]),
-                             .apertureRad = lamp.apertureRad});
+                             .directional = beam.has_value(),
+                             .directionRad = beam ? beam->directionRad : 0,
+                             .apertureRad = beam ? beam->apertureRad : 0});
         if (lamp.carrier >= 0) {
             s.apertures.push_back(lamp.position);
         }

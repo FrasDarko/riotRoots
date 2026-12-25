@@ -343,6 +343,48 @@ std::vector<Lamp> asPoints(const Lamp& strip, int count) {
     }
     return points;
 }
+/// `lamp` after so many others, which light nothing, that none of the channels is left for it.
+std::vector<Lamp> listed(const Lamp& lamp) {
+    Lamp first;
+    first.position = lamp.position;
+    first.reachM = 1e-3f;
+    first.strength = 1e6f;
+    std::vector<Lamp> lamps(maxLamps, first);
+    lamps.push_back(lamp);
+    return lamps;
+}
+/// A lamp in a room (`shown` draws it lit by some lamps), drawn at pixel `x`, `y` with the rear wall behind
+/// it: hung close to that wall it lights a smaller part of it, and that more brightly; as a cone it lights
+/// only what it is turned to; and all this whether it has a shadow channel or is one of many in the lists by
+/// tile.
+template <class Shown> void checkHung(const Lamp& lamp, int x, int y, const Shown& shown) {
+    Lamp near = lamp, into = lamp, away = lamp;
+    near.depthM = 1.5;
+    into.apertureRad = away.apertureRad = 1.f;
+    into.direction = {0, 0, -1};
+    away.direction = {0, 0, 1};
+    const auto dark = shown({}, false), plane = shown({lamp}, false), wall = shown({near}, false),
+               cone = shown({into}, false), turned = shown({away}, false);
+    const auto middle = [&](const auto& lit) { return brightening(dark, lit, x - 4, y - 4, x + 4, y + 4); };
+    const auto aside = [&](const auto& lit) { return brightening(dark, lit, x - 36, y, x - 28, y + 8); };
+    int most = 0;
+    for (const Lamp& one : {near, into}) {
+        most = std::max(most, apart(shown({one}, false), shown(listed(one), false)).most);
+    }
+    std::cout << "lamp in a room: behind it " << middle(plane) << " brighter and aside " << aside(plane)
+              << "; hung close to the wall " << middle(wall) << " and " << aside(wall) << "; as a cone "
+              << middle(cone) << " and " << aside(cone) << ", turned away " << middle(turned)
+              << "; in the lists at most " << most << " different\n";
+    if (!(middle(wall) > 1.2 * middle(plane) && aside(wall) < .8 * aside(plane))) {
+        fail("a lamp hung close to the rear wall does not light it from there");
+    }
+    if (!(middle(cone) > .9 * middle(plane) && aside(cone) < .1 * aside(plane) && middle(turned) < 1)) {
+        fail("a cone does not light what it is turned to, and that alone");
+    }
+    if (most > 1) {
+        fail("a lamp hung in the depth, or a cone, lights differently among many lamps");
+    }
+}
 /// A light strip in a scene (`shown` draws it lit by some lamps, with their shadows or without) lights it as
 /// the lamps it can be taken apart into, whether it has a shadow channel or is one of many in the lists by
 /// tile, and nearer to their shadows than a lamp in its middle does; no longer than a hair, it is that lamp.
@@ -350,16 +392,9 @@ template <class Shown> void checkStrip(const Lamp& strip, const Shown& shown) {
     Lamp middle = strip, hair = strip;
     middle.stripLengthM = 0;
     hair.stripLengthM = 1e-3;
-    std::vector<Lamp> listed(maxLamps, strip); // takes every channel, and lights nothing
-    for (Lamp& lamp : listed) {
-        lamp.stripLengthM = 0;
-        lamp.reachM = 1e-3f;
-        lamp.strength = 1e6f;
-    }
-    listed.push_back(strip);
     const auto open = shown({strip}, false), points = shown(asPoints(strip, 48), false);
     const auto lit = apart(open, points), far = apart(shown({middle}, false), points),
-               tiled = apart(open, shown(listed, false)),
+               tiled = apart(open, shown(listed(strip), false)),
                one = apart(shown({hair}, true), shown({middle}, true));
     const auto four = shown(asPoints(strip, 4), true);
     const auto cast = apart(shown({strip}, true), four), point = apart(shown({middle}, true), four);
@@ -1317,16 +1352,20 @@ int main(int argc, char** argv) {
             if (!(inHall > 20)) {
                 fail("a lamp in a building does not light its rear wall");
             }
+            const auto litBy = [&](std::vector<Lamp> lamps, bool shadows) {
+                Appearance look = shadows ? Appearance{} : unshadowed;
+                look.lamps = std::move(lamps);
+                return draw(painter, renderer, ahead, look, concrete);
+            };
+            Lamp hung = inside;
+            hung.strength = .5f;
+            checkHung(hung, 80, 56, litBy);
             // -- a light strip over that building's roof, whose edge shadows the rear wall
             Lamp strip = above;
             strip.position = {5, -.4};
             strip.reachM = 40;
             strip.stripLengthM = 5;
-            checkStrip(strip, [&](std::vector<Lamp> lamps, bool shadows) {
-                Appearance look = shadows ? Appearance{} : unshadowed;
-                look.lamps = std::move(lamps);
-                return draw(painter, renderer, ahead, look, concrete);
-            });
+            checkStrip(strip, litBy);
             // -- a model in that building takes the light from its rear wall: that of a sun standing low in
             // front of it, which reaches the wall under the roof, and a lamp's
             Appearance lowSun;

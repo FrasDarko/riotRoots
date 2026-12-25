@@ -12,7 +12,7 @@ layout(set = 3, binding = 0, std140) uniform Casters {
     vec4 place;
     // The sun: the direction towards it (unit) and how far its rays go, metres. The lamps: their number.
     vec4 light;
-    vec4 lampsAt[4]; // Lamp xy in the gameplay plane, reach, carrier or -1.
+    vec4 lampsAt[4]; // Where each lamp hangs, as the capsules lie, and its reach.
     vec4 halves;     // Half the length of each lamp that is a strip, metres.
     vec4 capsuleFrame;
     vec4 casters[32];
@@ -36,8 +36,8 @@ void main() {
 #ifdef LAMPS
     for (int i = 0; i < int(light.x); i++) {
         if (shadow[i] < 1.) {
-            vec3 toLamp = vec3(lampsAt[i].xy, 0.) - p;
-            shadow[i] = max(shadow[i], lampCapsulesShadow(p, toLamp, halves[i], lampsAt[i].z, -1, i));
+            vec3 toLamp = lampsAt[i].xyz - p;
+            shadow[i] = max(shadow[i], lampCapsulesShadow(p, toLamp, halves[i], lampsAt[i].w, -1, i));
         }
     }
 #else

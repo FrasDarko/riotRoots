@@ -1,8 +1,7 @@
 #include "game/lanterns.hpp"
 
-#include "game/glow.hpp"
-
 #include "prkos/motion/biped/body.hpp"
+#include "prkos/platform/sdl.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -19,43 +18,13 @@ constexpr std::array<std::array<float, 3>, 2> hungColours{{{1, .78f, .52f}, {1, 
 constexpr float headReachM = 16, headStrength = 38, headApertureRad = .8f;
 constexpr std::array<float, 3> headColour{1, .93f, .8f};
 constexpr double beforeHeadM = .14, intoDepth = .35, followsHead = 14;
-
-// The fixture is a narrow diffuser in a dark rail. The centre lamp already lights
-// surfaces and fog, so this short falloff only softens the edge of the diffuser.
-void drawStrip(SDL_Renderer* renderer, SDL_FPoint p, float length, float ppm,
-               const prkos::paint::Lamp& lamp) {
-    const auto& c = lamp.colour;
-    const float h = std::max(.45f, .022f * ppm);
-    const float half = .5f * length;
-    const float brightness = std::min(1.f, lamp.strength * 2.f) * std::min(1.f, length * .18f);
-    const auto band = [&](float width, float height, SDL_FColor colour) {
-        const SDL_FRect rect{p.x - width, p.y - height, 2 * width, 2 * height};
-        prkos::platform::checkSdl(
-            SDL_SetRenderDrawColorFloat(renderer, colour.r, colour.g, colour.b, colour.a),
-            "Tint light strip");
-        prkos::platform::checkSdl(SDL_RenderFillRect(renderer, &rect), "Draw light strip");
-    };
-    prkos::platform::checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND), "Blend light rail");
-    if (ppm > 12) {
-        band(half + 2 * h, 2.3f * h, {.09f, .1f, .12f, .95f});
-    }
-    prkos::platform::checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_ADD), "Blend light strip");
-    if (ppm > 6) {
-        for (int i = 5; i > 0; --i) {
-            const float edge = float(i) * .045f * ppm;
-            band(half + .5f * edge, h + edge, {c[0], c[1], c[2], brightness * .16f / float(i)});
-        }
-    }
-    band(half, h, {.5f + c[0] * .5f, .5f + c[1] * .5f, .5f + c[2] * .5f, brightness});
-    prkos::platform::checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE), "End light strip");
-}
 } // namespace
 
 // The fog's grid is too coarse for a source this small and strong, so the beam in the air is drawn: a fan of
 // rays, each as far as the level lets it, fading along its way and towards both edges.
 void Lanterns::drawBeam(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& viewport,
                         const std::vector<prkos::paint::Lamp>& lamps, const arena::LevelArena& level) {
-    const auto lamp = std::ranges::find_if(lamps, [](const auto& l) { return l.apertureRad > 0; });
+    const auto lamp = std::ranges::find_if(lamps, [](const auto& l) { return l.carrier >= 0; });
     if (lamp == lamps.end()) {
         return;
     }
@@ -98,22 +67,9 @@ void Lanterns::drawBeam(SDL_Renderer* renderer, const prkos::Camera& camera, con
 }
 
 Lanterns::Lanterns(const arena::LevelArena& level, prkos::WorldPoint startM,
-                   std::span<const prkos::LevelLamp> authored) {
-    if (!authored.empty()) {
-        for (const auto& lamp : authored) {
-            // Reserve independent ID ranges for authored, carried, preview and effect sources.
-            std::uint64_t id = 0;
-            for (const auto ch : lamp.id) {
-                id = id * 131 + std::uint64_t(ch);
-            }
-            hung.push_back({.position = lamp.position,
-                            .reachM = float(lamp.reachM),
-                            .strength = float(lamp.strength),
-                            .colour = lamp.colour,
-                            .id = (id & 0x0fffffffffffffffull) | 0x1000000000000000ull,
-                            .radiusM = lamp.radiusM,
-                            .stripLengthM = lamp.stripLengthM});
-        }
+                   std::vector<prkos::paint::Lamp> placed)
+    : hung(std::move(placed)) {
+    if (!hung.empty()) {
         return;
     }
     const double from = level.toUnits(startM).y - 3 * play::unitsPerMetre;
@@ -129,7 +85,8 @@ Lanterns::Lanterns(const arena::LevelArena& level, prkos::WorldPoint startM,
                         .reachM = hungReachM,
                         .strength = hungStrength,
                         .colour = hungColours[std::size_t(i) % hungColours.size()],
-                        .id = std::uint64_t(i) + 2});
+                        .id = std::uint64_t(i) + 2,
+                        .seen = true});
     }
 }
 
@@ -160,6 +117,7 @@ void Lanterns::gather(const play::Session& session, int carrier, const stage::Ca
         out.push_back(
             {.position = {originM.x + middle.x / play::unitsPerMetre + beforeHeadM * beam.x,
                           originM.y + middle.y / play::unitsPerMetre - rise * depthM + beforeHeadM * beam.y},
+             .depthM = depthM,
              .reachM = headReachM,
              .strength = headStrength,
              .colour = headColour,
@@ -167,39 +125,11 @@ void Lanterns::gather(const play::Session& session, int carrier, const stage::Ca
              .id = 1,
              .apertureRad = headApertureRad,
              .direction = {float(beam.x), float(beam.y), float(beam.z)},
-             .fogShare = 0});
+             .fogShare = 0,
+             .seen = true});
     }
     for (std::size_t i = 0; i < hung.size(); i += stride) {
         out.push_back(hung[i]);
-    }
-}
-
-void Lanterns::drawGlows(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& viewport,
-                         const std::vector<prkos::paint::Lamp>& lamps, bool scattered) {
-    const float ppm = float(camera.pixelsPerMeter(viewport));
-    const auto lo = camera.unproject({0, 0}, viewport);
-    const auto hi = camera.unproject({double(viewport.pixelWidth), double(viewport.pixelHeight)}, viewport);
-    for (const prkos::paint::Lamp& lamp : lamps) {
-        if (lamp.strength <= 0 || lamp.position.x < lo.x - lamp.reachM ||
-            lamp.position.x > hi.x + lamp.reachM || lamp.position.y < lo.y - lamp.reachM ||
-            lamp.position.y > hi.y + lamp.reachM) {
-            continue;
-        }
-        if (lamp.id >> 63) {
-            continue; // An effect already has its own visible emitter.
-        }
-        const prkos::PixelPoint p = camera.project(lamp.position, viewport);
-        const SDL_FPoint at{float(p.x), float(p.y)};
-        if (lamp.stripLengthM > 0) {
-            drawStrip(renderer, at, float(lamp.stripLengthM) * ppm, ppm, lamp);
-            continue;
-        }
-        const auto& c = lamp.colour;
-        if (!scattered)
-            drawDisc(renderer, at, .45f * ppm, {c[0], c[1], c[2], .35f}, {c[0], c[1], c[2], 0},
-                     SDL_BLENDMODE_ADD);
-        drawDisc(renderer, at, std::max(1.5f, (lamp.apertureRad > 0 ? .04f : .06f) * ppm), {1, 1, .95f, 1},
-                 {c[0], c[1], c[2], .8f}, SDL_BLENDMODE_BLEND);
     }
 }
 } // namespace seedAndSprocket

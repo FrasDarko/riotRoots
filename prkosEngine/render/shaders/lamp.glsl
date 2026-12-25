@@ -55,13 +55,12 @@ vec3 tiledLight(vec3 n, float z, float exponent, out vec3 spec) {
     if (lampFrame.w == 0.) return vec3(0);
     ivec2 tile = ivec2(gl_FragCoord.xy) / 128;
     vec4 header = tileData[tile.y * int(lampFrame.w) + tile.x];
-    float behind = (header.w - z) * lampFrame.y;
     vec3 diffuse = vec3(0);
     for (uint i = floatBitsToUint(header.x); i < floatBitsToUint(header.y); i += 3) {
-        vec4 at = tileData[i];
+        vec4 at = tileData[i], sent = tileData[i+1];
         vec3 towards;
-        vec3 received = incidentLight((at.xy - gl_FragCoord.xy) * header.z, behind,
-                                      at.w, at.z, tileData[i+1].rgb, towards);
+        vec3 received = incidentLight((at.xy - gl_FragCoord.xy) * header.z, (sent.w - z) * lampFrame.y,
+                                      at.w, at.z, sent.rgb, towards);
         received *= inCone(tileData[i+2], towards);
         diffuse += received * max(dot(n, towards), 0.);
         if (exponent > 0.) {

@@ -501,7 +501,7 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
                              ? levelArena.toMetres(session.batter(0).drawnPosition)
                              : levelArena.toMetres({session.crawler(0).drawnPose().position.x,
                                                     session.crawler(0).drawnPose().position.y}),
-                         world.atmosphere().lamps);
+                         prkos::paint::levelLamps(world.atmosphere().lamps, look.perspective));
     }
     if (const auto& terrain = world.terrain()) {
         // the layer keeps the terrain alive through an aliasing pointer to its scene
@@ -1323,6 +1323,7 @@ bool Game::draw(double alpha) {
         lab.cpu = (SDL_GetTicksNS() - grassBegin) * 1e-6;
     }
     level.atmosphere = drawEffects(view, viewport, level.grass);
+    look.lampHalos = !(level.atmosphere && air.last.reference.transferRan); // else the fog shows them
     drawn = painter.draw(view, viewport, look, options.synchronize, level, cast.instances());
     if (measureGrass) {
         grassBegin = SDL_GetTicksNS();
@@ -1340,8 +1341,6 @@ bool Game::draw(double alpha) {
         lab.cpu += drawn.grassMs + (SDL_GetTicksNS() - grassBegin) * 1e-6;
     }
     Lanterns::drawBeam(renderer, view, viewport, look.lamps, levelArena);
-    Lanterns::drawGlows(renderer, view, viewport, look.lamps,
-                        level.atmosphere && air.last.reference.transferRan);
     for (const BatTrail& trail : batTrails) {
         trail.draw(renderer, view, viewport, levelArena.originM(), look.perspective.rise,
                    session.simulatedSeconds());
