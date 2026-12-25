@@ -127,7 +127,8 @@ same room come slowly to the character in play. Every swing hits one before her 
 and sends it off at 45 m/s where the arrow keys point. A short press is a full swing; hold the key to keep
 the bat back and let go to strike. The orb explodes in its own colour, with shards in the colours of the
 rainbow, on the first wall, floor or ceiling; from each it bounces back four times in five, up to four times.
-It leaves a glowing streak on its way. While one is in reach, a large arrow shows where it would fly if she
+It leaves a glowing streak on its way, which lights what it passes (`assets/effects/pollen-streak.json`); the
+bat's swing lights its surroundings too (`swing-light.json`). While one is in reach, a large arrow shows where it would fly if she
 struck now. It is back after 8 seconds and does no harm yet. `--enemies N` changes their number (0 to 400)
 and puts them into any other level too. Runs with `--frames` or `--route` have none unless it is given. See
 [enemies](enemies/README.md).
@@ -220,8 +221,8 @@ seedAndSprocket/
   game/world.*        a loaded level: document → terrain → buildings → drawable scene
   game/dayCycle.*     the day passing: the sun's and the moon's light, the sky drawn behind the level
   game/lanterns.*     the lamps: lanterns hung along the ground, the one on the batter's head, their glow
-  game/batTrail.*     the glowing ribbon a swing leaves in the air
-  game/launchTrail.*  the glowing streak an enemy leaves when it is struck
+  game/batTrail.*     the glowing ribbon a swing leaves in the air, and its light
+  game/launchTrail.*  the way a struck enemy has flown, given to its streak effect
   game/launchArrow.*  the arrow at an enemy in reach: where it flies if it is struck now
   game/enemyEffects.* the effects that draw the enemies and their end
   game/loadingScreen.* the bar while a level loads

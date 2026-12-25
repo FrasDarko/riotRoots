@@ -1346,7 +1346,6 @@ bool Game::draw(double alpha) {
     Lanterns::drawBeam(renderer, view, viewport, look.lamps, levelArena);
     Lanterns::drawGlows(renderer, view, viewport, look.lamps,
                         level.atmosphere && air.last.reference.transferRan);
-    launchTrails.draw(renderer, view, viewport, levelArena, session.simulatedSeconds());
     for (const BatTrail& trail : batTrails) {
         trail.draw(renderer, view, viewport, levelArena.originM(), look.perspective.rise,
                    session.simulatedSeconds());

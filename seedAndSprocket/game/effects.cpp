@@ -110,6 +110,11 @@ prkos::paint::AtmosphereLayer Game::drawEffects(const prkos::Camera& view, const
     if (options.aether) {
         // Their light reaches into the view from a little outside it.
         queuedFx |= enemyEffects.follow(foes, levelArena, particles, visible.expanded(2.5));
+        const double playedSeconds = session.simulatedSeconds();
+        queuedFx |= launchTrails.show(particles, levelArena, playedSeconds);
+        for (BatTrail& trail : batTrails) {
+            queuedFx |= trail.shine(particles, levelArena.originM(), look.perspective.rise, playedSeconds);
+        }
     }
     bool preview = false;
 #ifdef PRKOS_ATLAS

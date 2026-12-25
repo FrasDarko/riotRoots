@@ -1,0 +1,30 @@
+{
+  "schema": "prkos.aether.effect/1",
+  "id": "pollen-streak",
+  "name": "Pollen Streak",
+  "origin": "seed-and-sprocket",
+  "parameters": [
+    {"name": "glow", "unit": "relative", "default": 1, "min": 0, "max": 4, "interpolation": "step"}
+  ],
+  "emitters": [
+    {
+      "id": "glow",
+      "space": "local",
+      "shape": {"kind": "segment", "offset": [-4, 0], "to": [4, 0]},
+      "particle": {"colourOverLife": [[0, [0.62, 0.32, 0.07]], [1, [0.62, 0.32, 0.07]]],
+                   "emissionOverLife": [[0, 5], [1, 5]]},
+      "render": {"kind": "beam", "blend": "additive", "layer": "front", "width": 0.8, "softness": 1, "order": 0}
+    },
+    {
+      "id": "core",
+      "space": "local",
+      "shape": {"kind": "segment", "offset": [-4, 0], "to": [4, 0]},
+      "particle": {"colourOverLife": [[0, [1.7, 1.15, 0.45]], [1, [1.7, 1.15, 0.45]]]},
+      "render": {"kind": "beam", "blend": "additive", "layer": "front", "width": 0.2, "softness": 1, "order": 1}
+    }
+  ],
+  "lights": [
+    {"id": "after", "alsoIn3D": true, "radius": 0.2, "colour": [1, 0.62, 0.22], "intensity": {"param": "glow", "scale": 26}}
+  ],
+  "cost": {"priority": 1, "maxParticles": 1, "stopSeconds": 0.1, "reach": 30}
+}

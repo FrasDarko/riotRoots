@@ -1,0 +1,13 @@
+{
+  "schema": "prkos.aether.effect/1",
+  "id": "swing-light",
+  "name": "Swing Light",
+  "origin": "seed-and-sprocket",
+  "parameters": [
+    {"name": "glow", "unit": "relative", "default": 1, "min": 0, "max": 4, "interpolation": "step"}
+  ],
+  "lights": [
+    {"id": "tip", "alsoIn3D": true, "radius": 0.12, "colour": [0.4, 0.75, 1], "intensity": {"param": "glow", "scale": 34}}
+  ],
+  "cost": {"priority": 1, "maxParticles": 1, "stopSeconds": 0.1, "reach": 5}
+}

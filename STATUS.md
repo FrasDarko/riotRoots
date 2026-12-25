@@ -16,7 +16,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   on impact. Optical flashes appear over the scenery.
   Particles, rays and fog are drawn at the window's resolution; only light, shadows and smoke are coarser.
   Pollen orbs float in the hall (`seedAndSprocket/enemies`): every swing in reach launches them, and they
-  explode in their own colour and rainbow shards. A struck one leaves a glowing streak. Those in the
+  explode in their own colour and rainbow shards. A struck one leaves a glowing streak that lights its way. Those in the
   picture and in her room come slowly to the batter, and only those before her are hit. They are the
   module's first enemy and do no harm yet.
   A short press is a full swing, a key held on keeps the bat back, and the swing leaves a glowing ribbon.

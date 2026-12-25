@@ -38,6 +38,7 @@ void BatTrail::follow(const play::Batter& batter, const prkos::biped::SwingTunin
         if (strike_ != batter.strikes) {
             strike_ = batter.strikes;
             places_.clear(); // no ribbon from one swing to the next
+            since_ = seconds;
         }
         if (const auto bat = prkos::biped::swingBat(batter.rig(), swing, batter.drawnPose());
             bat && (places_.empty() || seconds > places_.back().seconds)) {
@@ -49,6 +50,34 @@ void BatTrail::follow(const play::Batter& batter, const prkos::biped::SwingTunin
            (seconds - places_.front().seconds > glowSeconds || seconds < places_.front().seconds)) {
         places_.pop_front();
     }
+}
+
+bool BatTrail::shine(prkos::aether::EffectSystem& effects, prkos::WorldPoint originM, double rise,
+                     double seconds) {
+    if (places_.empty()) {
+        if (light_) {
+            effects.kill(light_);
+            effects.release(light_);
+            light_ = {};
+        }
+        return false;
+    }
+    const Place& last = places_.back();
+    const Vec3 tip = last.tip * (1 / play::unitsPerMetre);
+    const prkos::aether::Transform at{.position = {originM.x + tip.x, originM.y + tip.y - rise * tip.z}};
+    bool made = false;
+    if (!light_) {
+        light_ = effects.create("swing-light", at, 1);
+        effects.start(light_);
+        made = bool(light_);
+    }
+    effects.setTransform(light_, at);
+    // it comes up with the strike and goes with the ribbon
+    constexpr double riseSeconds = .06;
+    const double up = std::clamp((seconds - since_) / riseSeconds, 0., 1.);
+    const double left = std::clamp(1 - (seconds - last.seconds) / glowSeconds, 0., 1.);
+    effects.setParameter(light_, "glow", up * left * left);
+    return made;
 }
 
 void BatTrail::draw(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& viewport,
