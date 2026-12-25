@@ -8,6 +8,7 @@ It knows no game: what is a body, what a contact means and how strongly things b
 | `prkos/schrodinger/stepper.hpp` | `Body`, `Stepper`, `Contact`: one step in time for many bodies, against the level and one another |
 | `prkos/schrodinger/impact.hpp` | the laws: `impact` (momentum is kept), `atOneSpeed` (its angles, one speed), `bounced`, `withSpeed` |
 | `prkos/schrodinger/disc.hpp` | one or two discs: `discTouches`, `wayOut`, `sweepDisc`, `discsMeet`, `slideDisc` |
+| `prkos/schrodinger/aim.hpp` | `aimAt`: which way to send a body so that it meets one that moves |
 | `prkos/schrodinger/steering.hpp` | `steered`: a body that goes to a place by itself |
 
 Depends on: `prkos::math`, `prkos::collision`. Target: `prkos::schrodinger`.

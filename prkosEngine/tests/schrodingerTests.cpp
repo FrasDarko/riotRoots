@@ -3,8 +3,10 @@
 //   again disc     touching, the way out, sweeps that pass no thin wall, two discs that meet, miss or part
 //   stepper  the first contact in time wins, fast bodies pass nothing, bodies that do not seek are only met,
 //            the same whatever the order
+//   aim      a body sent off as told meets a moving target while it falls; none when it is too slow
 //   steering a body comes to its place, no faster than allowed and not past it
 // Usage: schrodinger_tests <rule>
+#include "prkos/schrodinger/aim.hpp"
 #include "prkos/schrodinger/disc.hpp"
 #include "prkos/schrodinger/impact.hpp"
 #include "prkos/schrodinger/steering.hpp"
@@ -183,6 +185,24 @@ void steps() {
     }
 }
 
+void aims() {
+    for (int way = 0; way < 360; way += 30) {
+        const Vec2 from{10, 20}, target = from + at(way, 250), moving = at(way * 3 + 40, 20);
+        const auto aim = aimAt(from, 1125, 75, target, moving);
+        require(aim && near(length(aim->direction), 1), "a way must be found");
+        if (aim) {
+            const double t = aim->seconds;
+            require(near(from + aim->direction * (1125 * t) + Vec2{0, 75 * t * t / 2}, target + moving * t,
+                         1e-5) &&
+                        near(aim->place, target + moving * t, 1e-5),
+                    "on that way they must meet");
+        }
+    }
+    require(!aimAt({0, 0}, 10, 75, {250, -250}), "too slow to get up there");
+    require(!aimAt({0, 0}, 10, 0, {100, 0}, {20, 0}), "too slow for one that flees");
+    require(!aimAt({3, 3}, 10, 75, {3, 3}), "it is there already");
+}
+
 void steering() {
     Vec2 place{0, 0}, velocity{};
     const Vec2 target{30, -10};
@@ -204,10 +224,12 @@ int main(int argc, char** argv) {
         discs();
     } else if (rule == "stepper") {
         steps();
+    } else if (rule == "aim") {
+        aims();
     } else if (rule == "steering") {
         steering();
     } else {
-        std::fprintf(stderr, "usage: schrodinger_tests impact|disc|stepper|steering\n");
+        std::fprintf(stderr, "usage: schrodinger_tests impact|disc|stepper|aim|steering\n");
         return 2;
     }
     std::printf("engine.schrodinger.%s: %d failed\n", argv[1], failed);
