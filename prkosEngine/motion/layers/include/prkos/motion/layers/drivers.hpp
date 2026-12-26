@@ -11,7 +11,7 @@
 ///   drivers.step(animation, {before, body, intent, level, model, walkCycle, animatorsLastFrame});
 ///   // every drawn frame, `share` of the way from the step before to the last one:
 ///   composer.compose(drivers.at(animation, {.frame = frame, .body = body, .model = model,
-///                                           .generated = frame.unswungSolved, .box = drawnPlace,
+///                                           .generated = frame.solved, .box = drawnPlace,
 ///                                           .share = share, .seconds = frameSeconds}));
 /// @endcode
 #pragma once
@@ -53,6 +53,10 @@ struct DrawnMoment {
     /// How far the generators have turned her toward the viewer by themselves.
     double generatedAsideDeg = animator::Overlay{}.cheat.pelvis;
 };
+
+/// @return The speed a throw to the jump's height takes, game units a second: what `Moment::risePerJump` is a
+/// share of. (The jump's own curve starts with a kick far above it.)
+double jumpSpeed(const platformer::Model& model);
 
 /// @return What left the ground, or began anew in the air, in a step.
 TakeOff takeOffOf(const DriverStep& step);

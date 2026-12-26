@@ -4,6 +4,7 @@
 ///     puppetworks_play_tests <case>      runs one case (see `cases` below); no argument runs them all
 #include "play/tuningFile.hpp"
 #include "prkos/input/controls.hpp"
+#include "prkos/motion/layers/drivers.hpp"
 #include "workbench/courseEditing.hpp"
 #include "workbench/courseView.hpp"
 #include "workbench/layerBench.hpp"
@@ -633,7 +634,7 @@ void layersAsPlayed() {
             script.hold(*session.actions().set.find("swing"), strikesAt, .05);
 
             LayerBench bench(tuning.batter.animation);
-            bench.controls = {.state = state, .risePerJump = -1, .left = left};
+            bench.controls = {.state = State::Idle, .left = left};
             const sp::Batter& her = session.batter(0);
             double most = 0;
             int struck = 0;
@@ -645,6 +646,11 @@ void layersAsPlayed() {
                     // (a picture is between the last two steps)
                     bench.controls.strikeMs = LayerBench::firstMs - 1000 * tick * (2 - her.blend.alpha);
                 }
+                // (how she balances in the air goes by all of her flight)
+                bench.controls.state = her.layers().state().value_or(State::Idle);
+                bench.controls.risePerJump =
+                    -her.body.velocity.y / prkos::layers::jumpSpeed(tuning.batter.model);
+                bench.controls.alongPerRun = her.body.velocity.x / tuning.batter.model.params.runSpeed;
                 bench.frame(tick);
                 if (!her.clock.striking()) {
                     continue;

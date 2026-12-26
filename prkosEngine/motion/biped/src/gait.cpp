@@ -1365,7 +1365,8 @@ Pose gaitStart(const Body& body, const Tuning& tuning, GaitState& st, const Gait
                : land                  ? pOf(land->at ? *land->at * duty : 0.03, ahead)
                : behind == Side::Right ? std::fmod(duty + 0.02, 1)
                                        : std::fmod(duty + 0.02 + 0.5, 1);
-    const std::optional<Solved> ra = land ? std::optional(solve(body, land->pose, fo)) : std::nullopt;
+    const std::optional<Solved> ra =
+        !land ? std::nullopt : std::optional(land->drawn ? *land->drawn : solve(body, land->pose, fo));
     const auto angles = [](const Solved& r, Side s) {
         const Vec3 fwd = math::rotate(r.worldRotation, {1, 0, 0});
         const Vec3 up = math::rotate(r.worldRotation, {0, 1, 0});
@@ -1430,7 +1431,7 @@ Pose gaitStart(const Body& body, const Tuning& tuning, GaitState& st, const Gait
     st.hipOff = st.hipOffV = 0;
     st.x = in.x;
     // The pelvis starts from the drawn pose's angles.
-    const Pose* p0 = land ? &land->pose : stand;
+    const Pose* p0 = !land ? stand : land->drawn ? nullptr : &land->pose;
     st.pelvisFrom = p0 ? std::optional(p0->hasRotation(Pelvis)
                                            ? rig::quatToParams(body.bone(Pelvis), p0->rotations[Pelvis])
                                            : p0->joints[Pelvis])

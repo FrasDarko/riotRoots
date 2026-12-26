@@ -40,7 +40,7 @@ endforeach()
 
 # game.layered.*: the batter's layered animation in play.
 play_test_program(layered_tests layeredTests.cpp)
-foreach(rule through pops smooth slopes alive replay holds contact jump chain steer rolls-out reads)
+foreach(rule through pops smooth slopes alive replay holds contact jump arms turns catches chain steer rolls-out reads)
     add_test(NAME game.layered.${rule} COMMAND layered_tests ${rule})
 endforeach()
 add_test(NAME game.layered.course

@@ -50,7 +50,8 @@ corner with the frame rate what is lowered. `--without quality` fixes it.
 | Keys | |
 | --- | --- |
 | A D or left right | run |
-| W, up, Z, K or Space | jump (the Crawler needs a run-up). Space also releases a wall or ceiling grip. Up and down also aim the swing |
+| Z, K or Space | jump, and again in the air for a salto (the Crawler needs a run-up). Space also releases a wall or ceiling grip |
+| W S or up down | aim the swing |
 | J or X | swing the bat, at full strength every time |
 | B | the Crawler throws a seed to the batter |
 | C | the batter's aerial; Shift walks |
@@ -124,7 +125,7 @@ With an ATLAS build, `--atlas stress` adds bursts.
 Glowing pollen orbs 25 cm across float along the floors, up to 160 of them. Those in the picture and in the
 same room come slowly to the character in play. A swing hits the nearest one before her 70 ms after the press:
 straight ahead or, with the up or down key, 40° up or down, and at another orb that stands near that way. A short
-press is a full swing; keep the key down to hold the bat back after it and let go to strike again. The orb flies
+press is a full swing, and one press is one swing, however long the key is held. The orb flies
 straight at 2.2 times her running speed, comes back six times from walls, floors and ceilings, and explodes in its
 own colour, with shards in the colours of the rainbow, at the next.
 On its way it sends off every orb it runs into; shards in all colours fly from there, but neither explodes by it.

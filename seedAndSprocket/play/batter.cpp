@@ -11,6 +11,9 @@ using prkos::math::Vec2;
 prkos::platformer::Level levelOf(const Arena& arena) {
     return {arena.solid, {0, 0, arena.width, arena.height}};
 }
+prkos::animator::Tunings tuningsOf(const BatterTuning& tuning) {
+    return {tuning.motion, tuning.swing, tuning.style, tuning.look};
+}
 /// @param aim The clock's: +1 up, -1 down.
 prkos::layers::Aim arcAimed(int aim) {
     using prkos::layers::Aim;
@@ -31,8 +34,7 @@ prkos::biped::SwingTuning battingSwing() {
 
 Batter::Batter(const prkos::biped::Body& rig, const BatterTuning& tuning, const Arena& arena, Vec2 at)
     : spawn(at), composer_(rig, tuning.animation), rig_(&rig), tuning_(&tuning),
-      animator_(std::make_unique<prkos::animator::BipedAnimator>(
-          rig, prkos::animator::Tunings{tuning.motion, tuning.swing, tuning.style, tuning.look})) {
+      animator_(std::make_unique<prkos::animator::BipedAnimator>(rig, tuningsOf(tuning))) {
     place(arena, at);
 }
 
@@ -56,8 +58,8 @@ void Batter::place(const Arena& arena, Vec2 at) {
 void Batter::respawn(const Arena& arena, Vec2 at) {
     place(arena, at);
     // (the prototype: the animation back to idle - here all of it anew)
-    animator_ = std::make_unique<prkos::animator::BipedAnimator>(
-        *rig_, prkos::animator::Tunings{tuning_->motion, tuning_->swing, tuning_->style, tuning_->look});
+    animator_ = std::make_unique<prkos::animator::BipedAnimator>(*rig_, tuningsOf(*tuning_));
+    base_.reset();
     frame = nullptr;
     lastBarrel.reset();
     pendingJump = pendingAerial = pendingSwing = false;
@@ -94,6 +96,17 @@ prkos::biped::SwingInput Batter::swingInput(double share) const {
     return in;
 }
 
+void Batter::poseBase(const prkos::animator::Input& input) {
+    if (!tuning_->layered) {
+        base_.reset();
+        return;
+    }
+    if (!base_) {
+        base_ = std::make_unique<BasePose>(*rig_, tuningsOf(*tuning_));
+    }
+    base_->update(input, layers().state() ? layered_ : nullptr);
+}
+
 void Batter::composeLayers(const Arena& arena, const prkos::biped::SolveOptions& options) {
     if (!tuning_->layered) {
         composer_.reset();
@@ -103,14 +116,16 @@ void Batter::composeLayers(const Arena& arena, const prkos::biped::SolveOptions&
     if (layered_ == nullptr) { // (turned on just now)
         drivers_.reset(body);
     }
-    layeredPass_ = poseForPass(frame->unswung, frame->unswungSolved, options);
+    base_->follow(body);
+    const prkos::animator::Frame& base = baseFrame();
+    layeredPass_ = poseForPass(base.pose, base.solved, options);
     constexpr double reachUnits = 24;
     // (the line a slope's staircase of cells stands for, which the generators climb on too)
     const prkos::animator::SmoothProbe line{arena.solid, arena.solidCellsPerUnit, reachUnits, reachUnits};
-    prkos::layers::DrawnMoment now{.frame = *frame,
+    prkos::layers::DrawnMoment now{.frame = base,
                                    .body = body,
                                    .model = tuning_->model,
-                                   .generated = layeredPass_ ? *layeredPass_ : frame->unswungSolved,
+                                   .generated = layeredPass_ ? *layeredPass_ : base.solved,
                                    .box = drawnPosition,
                                    .share = blend.alpha,
                                    .seconds = frameSeconds,
@@ -170,7 +185,7 @@ void Batter::fixedStep(const prkos::platformer::Intent& in, const prkos::platfor
                                            .level = level,
                                            .model = tuning_->model,
                                            .walkCycle = walkCycle,
-                                           .frame = frame,
+                                           .frame = base_ ? base_->frame() : nullptr,
                                            .over = crossing.has_value(),
                                            .seconds = dt});
     }

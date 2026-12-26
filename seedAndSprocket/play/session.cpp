@@ -279,7 +279,6 @@ void Session::animateBatter(int index, double dt, double a) {
     ov.styleLevel = T.batter.styleLevel;
     ov.swing = si;
     ov.swingAimHelp.emplace(help);
-    ov.unswungWanted = T.batter.layered;
     ov.strikeFrameWanted = !seeds_.all().empty() || !things_.all().empty();
     // (her head on the seed in the air nearest her)
     double best = T.batter.lookRangeUnits;
@@ -296,6 +295,7 @@ void Session::animateBatter(int index, double dt, double a) {
     const prkos::animator::Input in{
         b.body, b.blend,      T.batter.model, arena_->solid, dt, b.intent.move, arena_->solidCellsPerUnit,
         ov,     b.intent.walk};
+    b.poseBase(in);
     b.frame = &b.animator().update(in);
     b.poseForPlay({.cheat = ov.cheat});
     b.composeLayers(*arena_, {.cheat = ov.cheat});

@@ -15,6 +15,7 @@ Game units: 1 unit = 4 cm, x right, y down, 25 units a metre. The fixed step is 
 | `session.hpp` | `Session`: a course, any number of batters and Crawlers, the seeds and the hits, stepped frame by frame from control sources; exact replay, slow motion |
 | `course.hpp` | `Course` (polygons, size, spawns) to and from JSON; `CourseMap` rasterises it into the `Arena` a session plays in |
 | `batter.hpp` | `Batter`: her body (prkos::platformer), her animation (prkos::animator), her swing's input and her batting help |
+| `basePose.hpp` | `BasePose`: a second run of the generators for the layered animation, which knows what is drawn and has no say in how she moves |
 | `passing.hpp` | `PassingDepth`: the eased move toward or away from the camera when characters overlap |
 | `crawlerBot.hpp` | `CrawlerBot`: the Crawler (prkos::crawler) steered like a character, and its pitch (`aimThrow`) |
 | `seeds.hpp` | `SeedKind` (data), `SeedBehaviours` (code by name), `Seeds` (the flying, landing, resting and going) |

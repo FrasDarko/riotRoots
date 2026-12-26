@@ -14,6 +14,7 @@ std::string_view sectionLabel(std::string_view section) {
            : section == "hair"      ? "Hair"
            : section == "limits"    ? "Joint limits"
            : section == "alive"     ? "Always moving"
+           : section == "balance"   ? "Balance in a jump"
            : section == "inertia"   ? "Inertia"
                                     : "Changes of shape";
 }
@@ -43,13 +44,34 @@ std::vector<Number> numbersOf(Animation& a) {
                            std::string_view label, std::string_view unit, double most, double step) {
         out.push_back({&value, section, {}, {}, key, label, unit, 0, most, step});
     };
-    share("spin", a.spin.inFlight, "inFlight", "Share of the flight a turn takes", .3, 1);
-    angle("spin", a.spin.fastestDegPerSecond, "fastest", "Fastest", "\u00b0/s", 1080, 10);
-    out.push_back({&a.spin.followPerSecond, "spin", {}, {}, "follow", "Follows", "/s", 1, 60, 1});
-    time("spin", a.spin.tuckBelowSeconds, "tuckBelowSeconds", "Only tucks with less flight left than");
+    out.push_back(
+        {&a.spin.openSeconds, "spin", {}, {}, "open", "A cartwheel takes", "ms", 200, 1200, 10, 1000});
+    out.push_back(
+        {&a.spin.tuckedSeconds, "spin", {}, {}, "tucked", "A salto takes", "ms", 200, 1200, 10, 1000});
+    share("spin", a.spin.inFlight, "inFlight", "But no more of the flight than", .3, 1);
+    angle("spin", a.spin.fastestOpen, "fastest", "A cartwheel's fastest", "\u00b0/s", 1600, 10);
+    angle("spin", a.spin.fastestTucked, "fastestTucked", "A salto's fastest", "\u00b0/s", 1600, 10);
+    out.push_back({&a.spin.changePerSecond,
+                   "spin",
+                   {},
+                   {},
+                   "change",
+                   "Speeds up and slows down by",
+                   "\u00b0/s\u00b2",
+                   2000,
+                   30000,
+                   500});
+    out.push_back(
+        {&a.spin.followPerSecond, "spin", {}, {}, "follow", "On the ground it follows", "/s", 1, 60, 1});
+    time("spin", a.spin.pushesSeconds, "pushes", "Off a wall she turns after");
+    time("spin", a.spin.tucksBelowSeconds, "tucksBelowSeconds",
+         "A cartwheel is a salto with less flight than");
+    time("spin", a.spin.tuckBelowSeconds, "tuckBelowSeconds", "And no turn at all with less than");
     angle("spin", a.spin.shapeUntilDeg, "shapeUntil", "Holds its shape until", "\u00b0 left", 180, 1);
     angle("spin", a.spin.rollAboveDeg, "rollAbove", "Rolls out a landing with over", "\u00b0 left", 180, 1);
     angle("facing", a.facing.fastestDegPerSecond, "fastest", "Fastest", "\u00b0/s", 2400, 50);
+    angle("facing", a.facing.asideDegPerSecond, "asideFastest", "To the viewer, fastest", "\u00b0/s", 2400,
+          50);
     const auto aside = [&](double& value, std::string_view key, std::string_view label) {
         angle("facing", value, key, label, "\u00b0", 90, 1);
     };
@@ -135,6 +157,7 @@ std::vector<Number> numbersOf(Animation& a) {
     moment(turn.takes, "twistTakes", "It takes them");
     moment(turn.later, "twistLater", "The chest and the shoulder later by");
     time("contacts", a.contacts.takesSeconds, "takes", "A foot to its place");
+    time("contacts", a.contacts.wallSeconds, "wall", "A foot or a hand to a wall");
     angle("contacts", a.contacts.heelUpDeg, "heelUp", "The heel rises up to", "\u00b0", 90, 1);
     time("hair", a.hair.lagSeconds, "lag", "Behind the head by");
     angle("hair", a.hair.degPerSpeed, "bend", "Bends for each m/s", "\u00b0", 20, .5);
@@ -157,6 +180,20 @@ std::vector<Number> numbersOf(Animation& a) {
     share("alive", l.striking, "striking", "Left in a strike", 0, 1);
     angle("alive", l.heelDeg, "heel", "A heel lifts by", "\u00b0", 15, .5);
     out.push_back({&l.slipCm, "alive", {}, {}, "slip", "Feet and hand slip on a wall by", "cm", 0, 15, .5});
+    BalanceRules& b = a.balance;
+    const auto much = [&](double& value, std::string_view key, std::string_view label) {
+        out.push_back({&value, "balance", {}, {}, key, label, "%", 0, 200, 5, 100});
+    };
+    much(b.arms, "arms", "The arms go round");
+    much(b.legs, "legs", "The legs tread");
+    much(b.trunk, "trunk", "The trunk leans against them");
+    out.push_back({&b.roundSeconds, "balance", {}, {}, "round", "Once round with the arms", "s", .2, 2, .02});
+    much(b.throws, "throws", "The arms are thrown up at the take-off");
+    much(b.opens, "opens", "and open coming down");
+    much(b.upsets, "upsets", "A change of way throws them");
+    much(b.falling, "falling", "More of it coming down, by");
+    share("balance", b.turning, "turning", "Left while she turns over", 0, 1);
+    share("balance", b.striking, "striking", "Left in a strike", 0, 1);
     out.push_back({&a.inertia.mostChange,
                    "inertia",
                    {},

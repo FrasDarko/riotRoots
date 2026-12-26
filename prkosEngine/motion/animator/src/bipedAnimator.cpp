@@ -128,8 +128,10 @@ Feet tplFeet(Context& c) {
 // The feet where the air pose put them (moved with the box), on the ground below.
 Feet landedFeet(Context& c) {
     const Feet tf = tplFeet(c);
-    const biped::Pose last = c.S.lastPose.value_or(biped::Pose{});
-    const biped::Solved ra = biped::solve(c.body, last, c.opts);
+    const biped::Solved* const drawn = c.in.overlay.drawn;
+    const biped::Solved ra =
+        drawn ? *drawn : biped::solve(c.body, c.S.lastPose.value_or(biped::Pose{}), c.opts);
+    const double farthest = drawn ? 45 : 30; // cm
     const double dir = c.p.facing < 0 ? -1 : 1;
     Feet out{};
     for (const Side s : biped::sides) {
@@ -144,7 +146,7 @@ Feet landedFeet(Context& c) {
                 best = best ? std::min(*best, *g) : *g;
             }
         }
-        out[i] = best && std::abs(a.x - c.x) < 30 * c.unit ? math::Vec3{a.x, *best + dh, a.z} : tf[i];
+        out[i] = best && std::abs(a.x - c.x) < farthest * c.unit ? math::Vec3{a.x, *best + dh, a.z} : tf[i];
     }
     return out;
 }
@@ -417,7 +419,7 @@ const Frame& BipedAnimator::update(const Input& in) {
     if (S.mode == Move::Roll) {
         out.roll = {S.roll.u, S.roll.params.durationSeconds * (1 - S.roll.u)};
     }
-    out.support = in.overlay.unswungWanted ? supportOf(c, pose) : Frame::Support{};
+    out.support = in.overlay.supportWanted ? supportOf(c, pose) : Frame::Support{};
     out.exertion = S.exertion;
     out.moveChanged = S.mode != startMove;
     return out;

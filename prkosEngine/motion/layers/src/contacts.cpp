@@ -17,6 +17,7 @@ using math::Vec3;
 constexpr double d2r = std::numbers::pi / 180;
 constexpr double jumpsCmPerSecond = 1800;   ///< A place that goes faster is another one,
 constexpr double fastestCmPerSecond = 1700; ///< to which a limb goes about as fast as this
+constexpr double roundCmPerSecond = 1100;   ///< or, joint by joint, as this: that is no straight way;
 constexpr double steepest = 1.9;            ///< at the steepest place of `leftAt`.
 constexpr double arrivesCmPerSecond = 100;  ///< A hand slower than this on its hold has arrived.
 constexpr double shortestFrame = 1. / 240;
@@ -224,7 +225,8 @@ std::bitset<biped::boneCount> Contacts::letGo(State state, const animator::Frame
                                               bool strikes) {
     std::bitset<biped::boneCount> freed;
     for (std::size_t i = 0; i < limbCount; ++i) {
-        if (!held_[i].on || (i < FreeArm ? footHolds(state) : armOf(i, state, support, strikes) != nullptr)) {
+        const bool holds = i < FreeArm ? footHolds(state) : armOf(i, state, support, strikes) != nullptr;
+        if (!held_[i].on || (holds && (state == State::Wall || !held_[i].joins()))) {
             continue;
         }
         held_[i].on = false;
@@ -247,7 +249,8 @@ Contacts::End Contacts::endOf(std::size_t limb, const Moment& now, const Contact
     // (a leg that swings on as fast as it did is at no other place)
     const Vec3 expected = held.placeCm + held.speedCm * now.seconds;
     const double most = jumpsCmPerSecond * seconds;
-    const bool jumps = math::length(placeCm - held.placeCm) > most && math::length(placeCm - expected) > most;
+    const bool jumps = !held.joins() && math::length(placeCm - held.placeCm) > most &&
+                       math::length(placeCm - expected) > most;
     const bool setsOut = seen_ && (!held.on || jumps);
     if (!held.on) {
         held.taken = 0;
@@ -256,7 +259,10 @@ Contacts::End Contacts::endOf(std::size_t limb, const Moment& now, const Contact
         held.fromCm = held.on ? held.movedCm : Vec3{};
         held.fromTurn = held.on ? held.turned : Quat{};
         held.setCm = math::length(wayCm - held.fromCm);
-        held.duration = std::max(rules.takesSeconds, steepest * held.setCm / fastestCmPerSecond);
+        held.byJoints = !held.on && now.state == State::Wall;
+        held.duration = held.byJoints
+                            ? std::max(rules.wallSeconds, steepest * held.setCm / roundCmPerSecond)
+                            : std::max(rules.takesSeconds, steepest * held.setCm / fastestCmPerSecond);
         held.elapsed = 0;
         held.stands = false;
         held.besideCm = {};
@@ -276,6 +282,10 @@ Contacts::End Contacts::endOf(std::size_t limb, const Moment& now, const Contact
     held.taken = std::max(held.taken - now.seconds / rules.takesSeconds, 1 - held.left);
     const Quat wayTurn = math::normalized(place.turn * math::conjugate(own.turn));
     held.wayTurn = sameSign(wayTurn, setsOut || !seen_ ? held.fromTurn : held.wayTurn);
+    if (held.byJoints) { // (its joints go there, see `apply`: its end is at its place from the first)
+        held.fromCm = wayCm;
+        held.fromTurn = held.wayTurn;
+    }
     held.turned = onTheWay(held.wayTurn, held.fromTurn, held.left);
     const Quat turn = math::normalized(held.turned * own.turn);
     // What it is still away from its place.
@@ -291,9 +301,10 @@ Contacts::End Contacts::endOf(std::size_t limb, const Moment& now, const Contact
     if (!held.stands) { // (what it was beside its place, made good)
         beside = beside + held.besideCm * leftAt(held.sinceStood / rules.takesSeconds);
     }
+    constexpr double nearly = .2; // (the step after a landing may lift off before it has quite arrived)
     if (stands) {
         beside = standing(limb, now, rules, body, place, {place.at + beside * unit, turn}, toes, slidCm);
-    } else if (limb < FreeArm && now.state != State::Wall && held.left <= 0 && held.goesOn) {
+    } else if (limb < FreeArm && now.state != State::Wall && held.left < nearly && held.goesOn) {
         // (a swing no more sudden than a leg can be)
         const double mostCm = rules.mostChange * 100 * seconds * now.seconds;
         const Vec3 swung = held.endCm + held.endSpeedCm * now.seconds;
@@ -494,9 +505,15 @@ void Contacts::apply(const biped::Body& body, const ContactRules& rules, const M
                 Quat& local = pose.local[clavicle];
                 local = math::slerp(
                     local, math::normalized(local * math::conjugate(was) * own.bones[clavicle].rotation),
-                    now.weight);
+                    now.weight * (held.joins() ? 1 - held.left : 1));
             }
             turns = reached(body, rules, now, i, own, end, toes);
+            for (std::size_t k = 0; k < turns.size() && held.joins(); ++k) {
+                Quat& way = held.ways[k];
+                way = sameSign(math::normalized(turns[k] * math::conjugate(before[k])),
+                               held.elapsed > now.seconds ? way : Quat{});
+                turns[k] = math::normalized(onTheWay(way, {}, held.left) * before[k]);
+            }
             for (std::size_t k = 0; k < turns.size() && now.weight < 1; ++k) {
                 turns[k] = math::slerp(before[k], turns[k], now.weight);
             }

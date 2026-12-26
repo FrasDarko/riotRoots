@@ -206,6 +206,9 @@ Pose gait(const Body& body, const Tuning& tuning, GaitState& state, const GaitIn
 /// @brief How a gait begins on feet that are already somewhere. Prototype: `gaitStart`'s `land`.
 struct GaitLanding {
     Pose pose{}; ///< The pose drawn last (the landing's, the standing one).
+    /// The same where it is no `Pose`: the leg in the air goes on from it, the pelvis is the gait's own.
+    /// Borrowed for the call.
+    const Solved* drawn = nullptr;
     /// A start from standing: the foot behind lifts off from where it stands (`land.stand`); the other
     /// fields are not read.
     bool stand = false;

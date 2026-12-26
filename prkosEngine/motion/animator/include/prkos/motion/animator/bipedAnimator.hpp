@@ -114,9 +114,13 @@ struct Overlay {
     /// A game that works out the strike a tap would make (`biped::swingStrikePlan`) wants the body's
     /// frame computed while the swing is out (`SwingPoseInput::wantFrame`).
     bool strikeFrameWanted = false;
-    /// The pose without the swing is wanted as well (`Frame::unswung`), for a character whose swing is laid
-    /// on by other means.
-    bool unswungWanted = false;
+    /// What stands and holds is wanted as well (`Frame::support`), for a character that is posed further.
+    bool supportWanted = false;
+    /// The pose she was drawn in last, for a character that is drawn otherwise in the air than the generators
+    /// have her and changes its pose by other means: she lands on the feet she is drawn on, and out of the
+    /// air and on a wall a generator begins with its own pose. Without one it begins with the pose before it:
+    /// the rest of a turn over, the trunk, the pelvis. Borrowed for the update.
+    const biped::Solved* drawn = nullptr;
     /// A point the head follows while a generator that can swing is running (world, depth 0 for the
     /// walk line); none lets the head go.
     std::optional<math::Vec3> lookTarget{};
@@ -160,11 +164,8 @@ struct StrikerSweep {
 
 /// @brief What `update` returns: valid until the next call.
 struct Frame {
-    biped::Pose pose{};     ///< What is drawn: generator, style, swing and look.
-    biped::Solved solved{}; ///< `pose` solved with the overlay's cheat.
-    /// `pose` as it is without the swing, and solved: only when asked for (`Overlay::unswungWanted`).
-    biped::Pose unswung{};
-    biped::Solved unswungSolved{};
+    biped::Pose pose{};      ///< What is drawn: generator, style, swing and look.
+    biped::Solved solved{};  ///< `pose` solved with the overlay's cheat.
     Move move = Move::Idle;  ///< The generator that posed it.
     double yawDeg = 0;       ///< The yaw the character is drawn at (0 faces +x, -180 faces -x).
     double yawTargetDeg = 0; ///< The yaw she is turning to: 0 or -180.
@@ -174,7 +175,7 @@ struct Frame {
         double secondsLeft = 0;
     };
     std::optional<Roll> roll{};
-    /// What stands on the ground or holds on to something: only with `Overlay::unswungWanted`.
+    /// What stands on the ground or holds on to something: only with `Overlay::supportWanted`.
     struct Support {
         std::array<bool, 2> feetStand{}; ///< By side: the foot stays where it is on the ground.
         /// An arm on the wall or on steep ground, as the generator has it before the style: the springs take

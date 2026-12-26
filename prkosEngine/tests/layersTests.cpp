@@ -1,5 +1,6 @@
 // engine.layers.<rule>: the parts a layered animation is made of, each by itself.
 #include "prkos/motion/layers/animation.hpp"
+#include "prkos/motion/layers/balance.hpp"
 #include "prkos/motion/layers/composer.hpp"
 #include "prkos/motion/layers/facing.hpp"
 #include "prkos/motion/layers/flight.hpp"
@@ -396,10 +397,21 @@ void spin() {
             spin.step(rules,
                       {.takeOff = left == seconds ? how : TakeOff::None, .way = way, .flightSeconds = left},
                       dt);
-            require(std::abs(spin.angleDeg() - before) <= rules.fastestDegPerSecond * dt + 1e-9, "too fast");
+            const double most = spin.tucked() ? rules.fastestTucked : rules.fastestOpen;
+            require(std::abs(spin.angleDeg() - before) <= most * dt + 1e-9, "too fast");
             require(spin.angleDeg(0) == before, "between two steps she is between their angles");
         }
         return spin.angleDeg();
+    };
+    // Off a wall for a flight of so long, seen only until `seconds` of it are over.
+    const auto begin = [&](layers::Spin& spin, int way, double seconds, double flight) {
+        for (double gone = 0; gone < seconds - 1e-9; gone += dt) {
+            spin.step(rules,
+                      {.takeOff = gone == 0 ? TakeOff::Wall : TakeOff::None,
+                       .way = way,
+                       .flightSeconds = flight - gone},
+                      dt);
+        }
     };
     const auto stand = [&](layers::Spin& spin, int steps) {
         for (int i = 0; i < steps; ++i) {
@@ -408,19 +420,19 @@ void spin() {
     };
     layers::Spin spin;
     require(fly(spin, TakeOff::Jump, 1, .6) == 0, "a jump off the ground does not turn her");
-    require(std::abs(fly(spin, TakeOff::Open, 1, .6) - 360) < 45, "one off a wall turns her once");
+    require(std::abs(fly(spin, TakeOff::Wall, 1, .6) - 360) < 45, "one off a wall turns her once");
     require(!spin.tucked(), "open");
     stand(spin, 30);
     require(spin.angleDeg() == 360 && spin.leftDeg() == 0 && !spin.rollsOut(), "and she stands upright");
-    fly(spin, TakeOff::Open, -1, .6);
+    fly(spin, TakeOff::Wall, -1, .6);
     stand(spin, 30);
     require(spin.angleDeg() == 0, "the other way it goes back");
     // In the air one more turn on top of what is left, tucked.
-    fly(spin, TakeOff::Open, 1, .2);
+    begin(spin, 1, .2, .6);
     require(std::abs(fly(spin, TakeOff::Double, 1, .7) - 720) < 60 && spin.tucked(), "two turns");
     stand(spin, 30);
     // Too little time for another: she tucks and opens, and what is under way ends in time.
-    fly(spin, TakeOff::Open, 1, .4);
+    fly(spin, TakeOff::Wall, 1, .4);
     fly(spin, TakeOff::Double, 1, .05);
     spin.step(rules, {.takeOff = TakeOff::Double, .way = 1, .flightSeconds = .25}, dt);
     require(spin.hopping(), "tucks without a turn");
@@ -429,10 +441,10 @@ void spin() {
     require(!spin.hopping() && std::remainder(spin.angleDeg(), 360) == 0, "and opens");
     // Landed in the middle of a turn.
     layers::Spin cut;
-    fly(cut, TakeOff::Open, 1, .8);
+    fly(cut, TakeOff::Wall, 1, .8);
     cut = {};
     for (int i = 0; i < 40; ++i) {
-        cut.step(rules, {.takeOff = i == 0 ? TakeOff::Open : TakeOff::None, .way = 1, .flightSeconds = .5},
+        cut.step(rules, {.takeOff = i == 0 ? TakeOff::Wall : TakeOff::None, .way = 1, .flightSeconds = .5},
                  dt);
     }
     const double landedAt = cut.angleDeg();
@@ -442,9 +454,33 @@ void spin() {
     require(cut.angleDeg() == 360 && !cut.rollsOut(), "forward to the upright");
     // Hardly begun it is taken back.
     layers::Spin begun;
-    begun.step(rules, {.takeOff = TakeOff::Open, .way = 1, .flightSeconds = .6}, dt);
+    begun.step(rules, {.takeOff = TakeOff::Wall, .way = 1, .flightSeconds = .6}, dt);
     stand(begun, 60);
     require(begun.angleDeg() == 0, "a turn that had hardly begun is taken back");
+    // A turn has a time of its own: in a long flight she is upright before it and after it.
+    const auto turnsFor = [&](TakeOff how, double flight) {
+        layers::Spin turned;
+        std::pair<double, double> out{flight, 0}; // (from when to when after the take-off)
+        for (double gone = 0; gone < flight - 1e-9; gone += dt) {
+            turned.step(
+                rules, {.takeOff = gone == 0 ? how : TakeOff::None, .way = 1, .flightSeconds = flight - gone},
+                dt);
+            if (turned.speedDegPerSecond() != 0) {
+                out = {std::min(out.first, gone), gone + dt};
+            }
+        }
+        require(turned.angleDeg() == 360, "it is a whole turn");
+        return out;
+    };
+    for (const double flight : {.7, 1., 1.5}) {
+        const auto [out, back] = turnsFor(TakeOff::Double, flight);
+        require(out == 0 && back - out < rules.tuckedSeconds + 2 * dt, "a salto is over at once");
+        const auto [from, to] = turnsFor(TakeOff::Wall, flight);
+        require(std::abs(from - rules.pushesSeconds) < 2 * dt, "off a wall she pushes off first");
+        require(to - from < rules.openSeconds + 2 * dt, "and the turn is short as well");
+    }
+    layers::Spin leap;
+    require(fly(leap, TakeOff::Wall, 1, .25) == 0, "a leap from wall to wall is too short for a turn");
     // The controller's roll is one turn over its time, each of a row of them.
     layers::Spin roll;
     for (int n = 1; n <= 3; ++n) {
@@ -466,13 +502,129 @@ void spin() {
     require(std::abs(over.angleDeg() - 360) < 30, "the ground does not take a roll back");
 }
 
+// In a jump the arms go up with it, round against each other and up again as she falls; the elbows and knees
+// bend only the way they do; and the same jump is the same at any frame rate.
+void balance() {
+    const layers::Animation animation;
+    using layers::State;
+    struct Jumped {
+        std::vector<layers::Shape> shapes;
+        std::vector<layers::ShapeName> names;
+    };
+    enum class Way { On, Turns, Back }; // (all the way, with a salto over the top, or steered back there)
+    // Up and down in .62 s.
+    const auto jumped = [&](const layers::BalanceRules& rules, int perSecond, double weight = 1,
+                            Way how = Way::On, bool toLeft = false) {
+        Jumped out;
+        layers::Balance balance;
+        constexpr double flight = .62;
+        for (int i = 0; i <= int(flight * perSecond); ++i) {
+            const double t = double(i) / perSecond, rise = 1 - 2 * t / flight;
+            State state = rise > .45 ? State::Rise : rise < -.35 ? State::Reach : State::Middle;
+            const double way = how == Way::Back && t > .3 ? -1 : 1;
+            state = how == Way::Turns && t > .2 && t < .4 ? State::Tuck : state;
+            const layers::ShapeName name = state == State::Rise    ? layers::ShapeName::Rise
+                                           : state == State::Tuck  ? layers::ShapeName::Tuck
+                                           : state == State::Reach ? layers::ShapeName::Reach
+                                                                   : layers::ShapeName::Middle;
+            balance.step(rules, {.state = state,
+                                 .risePerJump = rise,
+                                 .alongPerRun = toLeft ? -way : way,
+                                 .toLeft = toLeft,
+                                 .seconds = i == 0 ? 0 : 1. / perSecond});
+            layers::Shape shape = animation.shapes[name];
+            balance.apply(rules, weight, shape);
+            out.shapes.push_back(shape);
+            out.names.push_back(name);
+        }
+        return out;
+    };
+    // How far a part goes from its place in the shape, degrees either way.
+    const auto reach = [&](const Jumped& jump, double layers::Shape::* part) {
+        std::pair<double, double> out{};
+        for (std::size_t i = 0; i < jump.shapes.size(); ++i) {
+            const double off = jump.shapes[i].*part - animation.shapes[jump.names[i]].*part;
+            out = {std::min(out.first, off), std::max(out.second, off)};
+        }
+        return out;
+    };
+    const Jumped jump = jumped(animation.balance, 120);
+    for (const auto& [part, least] : {std::pair{&layers::Shape::freeArm, 20.},
+                                      {&layers::Shape::batArm, 20.},
+                                      {&layers::Shape::nearThigh, 5.},
+                                      {&layers::Shape::farThigh, 5.}}) {
+        const auto [down, up] = reach(jump, part);
+        require(down < -least || part == &layers::Shape::batArm, "a limb goes down for the balance");
+        require(up > least || part == &layers::Shape::batArm, "and up");
+        require(up - down > 2 * least, "a limb hardly moves in a jump");
+    }
+    const auto offAt = [&](double seconds, double layers::Shape::* part) {
+        const auto i = std::size_t(seconds * 120);
+        return jump.shapes[i].*part - animation.shapes[jump.names[i]].*part;
+    };
+    require(offAt(.12, &layers::Shape::freeArm) > 50 && offAt(.12, &layers::Shape::batArm) < -10,
+            "both arms are thrown up with the jump");
+    for (const Way how : {Way::On, Way::Turns, Way::Back}) {
+        const Jumped seen = jumped(animation.balance, 120, 1, how);
+        for (std::size_t i = 0; i < seen.shapes.size(); ++i) {
+            const layers::Shape &is = seen.shapes[i], &was = animation.shapes[seen.names[i]];
+            const auto bends = [](const layers::Shape& s, double layers::Shape::* upper,
+                                  double layers::Shape::* lower) {
+                return std::remainder(s.*lower - s.*upper, 360);
+            };
+            for (const auto& [upper, lower] :
+                 {std::pair{&layers::Shape::freeArm, &layers::Shape::freeForearm},
+                  {&layers::Shape::batArm, &layers::Shape::batForearm},
+                  {&layers::Shape::nearThigh, &layers::Shape::nearShin},
+                  {&layers::Shape::farThigh, &layers::Shape::farShin}}) {
+                const double bent = bends(is, upper, lower), usual = bends(was, upper, lower);
+                require(bent * usual > 0 && std::abs(bent) > std::min(10., std::abs(usual) - 1),
+                        "an elbow or a knee bends the wrong way");
+            }
+            if (i == 0 || seen.names[i] != seen.names[i - 1]) {
+                continue;
+            }
+            for (const layers::ShapePart& part : layers::shapeParts()) { // (degrees a step: 1800 a second)
+                require(std::abs(is.*part.member - seen.shapes[i - 1].*part.member) < 15, "a part jumps");
+            }
+        }
+    }
+    // Turning over she keeps the shape of the turn, and after it her arms go out for her balance again.
+    const Jumped salto = jumped(animation.balance, 120, 1, Way::Turns);
+    double turning = 0, after = 0;
+    for (std::size_t i = 0; i < salto.shapes.size(); ++i) {
+        const double off = std::abs(salto.shapes[i].freeArm - animation.shapes[salto.names[i]].freeArm);
+        turning = std::max(turning, i > 40 && i < 48 ? off : 0);
+        after = std::max(after, i >= 48 ? off : 0);
+    }
+    require(turning < 15 && after > 40, "she balances after the turn, not in it");
+    // Thrown off her way she balances, mirrored she does the same, nothing is left of it at no weight, and
+    // frames do not matter.
+    const Jumped back = jumped(animation.balance, 120, 1, Way::Back);
+    double thrown = 0;
+    for (std::size_t i = 0; i < back.shapes.size(); ++i) {
+        thrown = std::max(thrown, std::abs(back.shapes[i].freeArm - jump.shapes[i].freeArm));
+    }
+    require(thrown > 15, "a change of her way in the air throws her arms out");
+    require(jumped(animation.balance, 120, 1, Way::Back, true).shapes == back.shapes,
+            "to the left it is the same");
+    require(jumped(animation.balance, 120, 0).shapes.back() == animation.shapes[layers::ShapeName::Reach],
+            "without weight the shape is as it was");
+    const Jumped fine = jumped(animation.balance, 480);
+    for (std::size_t i = 0; i < jump.shapes.size() && i * 4 < fine.shapes.size(); ++i) {
+        require(std::abs(jump.shapes[i].freeArm - fine.shapes[i * 4].freeArm) < 3 ||
+                    jump.names[i] != fine.names[i * 4],
+                "another frame rate is another jump");
+    }
+}
+
 // Half a turn about her own axis takes about a tenth of a second, and it does not go too far.
 void facing() {
     const layers::FacingRules rules;
     layers::Facing facing;
     int steps = 0;
     while (facing.yawDeg() != -180 && steps < 100) {
-        facing.step(rules, -180, 1. / 120);
+        facing.step(rules.fastestDegPerSecond, -180, 1. / 120);
         require(facing.yawDeg() <= 0 && facing.yawDeg() >= -180,
                 "she turns by the viewer's side, no further");
         ++steps;
@@ -720,6 +872,8 @@ int main(int argc, char** argv) try {
         flight();
     } else if (rule == "spin") {
         spin();
+    } else if (rule == "balance") {
+        balance();
     } else if (rule == "facing") {
         facing();
     } else if (rule == "swing") {
@@ -731,11 +885,10 @@ int main(int argc, char** argv) try {
     } else if (rule == "files") {
         files();
     } else {
-        std::fprintf(
-            stderr,
-            "usage: layers_tests "
-            "neutral|shapes|transition|interrupted|limits|settings|flight|spin|facing|swing|everywhere|"
-            "follows|files\n");
+        std::fprintf(stderr,
+                     "usage: layers_tests "
+                     "neutral|shapes|transition|interrupted|limits|settings|flight|spin|balance|facing|swing|"
+                     "everywhere|follows|files\n");
         return 2;
     }
     std::printf("engine.layers.%s: passed\n", argv[1]);

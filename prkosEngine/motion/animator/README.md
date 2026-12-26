@@ -91,6 +91,12 @@ test against a thing), the striker's sweep (`StrikerSweep`: the barrel's two seg
 strike frames, to test with `prkos::strike` while `active`), and `landed` and `tookOff` for
 sounds.
 
+A game that draws her otherwise than these generators pose her and lays its own strikes and changes on top
+(`prkos::layers`) gives what it drew last as `Overlay::drawn`: she lands on the feet she is drawn on, and out of the
+air and on a wall a generator begins with its own pose, taking nothing over from the one before. `supportWanted` tells
+it what stands and holds (`Frame::support`). What is drawn then reaches the climb's reports as well, so such a run
+gets a copy of the body, next to the one that poses the body itself.
+
 ## Tests
 
 `engine.animator.<scenario>` replays recorded runs of the prototype's real `step()` and `animate()` (a

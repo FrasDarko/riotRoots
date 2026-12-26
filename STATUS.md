@@ -28,7 +28,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   rolls. The slope is the average over 80 cm either way, so rough rock is no hindrance. "Movement level" on
   Puppetworks' Course page has slopes, bends, steps, edges and walls to try it on.
   The batter is drawn by the engine's layered animation (`prkos::layers`): it has shapes of its own in the air,
-  one angle for cartwheel, salto and roll (an ordinary jump keeps her upright), no jump and no jolt between any two
+  one angle for cartwheel, salto and roll (an ordinary jump keeps her upright; a turn takes about .4 s and the rest of
+  the flight she is upright), arms and legs that work for her balance in a jump, no jump and no jolt between any two
   poses, no part of her that is ever still (down a wall she steadies herself), and strikes of the whole body round
   her, with the bat at the same place in the plane of play at every contact; feet stand still, feet and the free
   hand hold on to a wall and slip a little on it, joints stay within their ranges. How she moves and strikes does

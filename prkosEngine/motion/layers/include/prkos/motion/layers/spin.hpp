@@ -2,16 +2,16 @@
 /// @brief The one angle she is turned over by: cartwheel, salto and roll.
 /// @details The angle is counted in the world, clockwise as it is seen, and only ever added to: whole turns
 /// stay in it, nothing sets it back, and which way she faces is no part of it. A jump off the ground does not
-/// turn her; one off a wall asks for one more turn the way she travels, a jump in the air for another. How
-/// fast she turns is worked out in every step from what is left and from how long she still flies, so she
-/// lands on her feet; a landing in the middle of a turn is rolled out on the ground. Steering the other way
-/// sends her back, or lets her finish what is nearly done: the speed goes through zero, the angle never
-/// jumps.
+/// turn her; one off a wall asks for one more turn the way she travels, a jump in the air for another. A
+/// turn is short: it takes the time it has in the rules, speeds up and slows down evenly, and the rest of the
+/// flight she is upright. Where she flies no longer than that it is as much faster, so she lands on her feet;
+/// a landing in the middle of a turn is rolled out on the ground. Steering the other way sends her back, or
+/// lets her finish what is nearly done: the speed goes through zero, the angle never jumps.
 ///
 /// @code
 ///   layers::Spin spin;
 ///   // every fixed step:
-///   spin.step(rules, {.takeOff = layers::TakeOff::Open, .way = 1, .flightSeconds = flight.seconds()}, dt);
+///   spin.step(rules, {.takeOff = layers::TakeOff::Wall, .way = 1, .flightSeconds = flight.seconds()}, dt);
 ///   const double drawn = spin.angleDeg(share);       // between the last two steps
 ///   if (spin.leftDeg() > rules.shapeUntilDeg) { ... } // the open or the tucked shape
 /// @endcode
@@ -21,12 +21,19 @@
 namespace prkos::layers {
 
 struct SpinRules {
-    double inFlight = .92; ///< The share of the flight a turn takes.
-    double fastestDegPerSecond = 980;
-    double followPerSecond = 26;  ///< How closely the speed follows what is wanted.
-    double tuckBelowSeconds = .3; ///< A jump in the air with less flight left tucks and opens, no turn.
-    double shapeUntilDeg = 45;    ///< The open and the tucked shape are held while more is left.
-    double rollAboveDeg = 60;     ///< A landing with more left is rolled out.
+    double openSeconds = .43;                        ///< An open turn takes this long,
+    double tuckedSeconds = .37;                      ///< a tucked one this,
+    double inFlight = .92;                           ///< and neither more than this share of the flight.
+    double fastestOpen = 1000, fastestTucked = 1150; ///< Degrees in a second: stretched out she is slower.
+    double pushesSeconds = .1;      ///< Off a wall she pushes off first, where there is time, and turns then.
+    double tucksBelowSeconds = .36; ///< An open turn with less flight than this is a tucked one.
+    double changePerSecond = 22000; ///< In the air she speeds up and slows down by so much, degrees/s².
+    double followPerSecond = 26;    ///< On the ground: how closely the speed follows what is wanted.
+    /// With less flight than this there is no turn: a jump in the air tucks and opens, one off a wall is a
+    /// leap.
+    double tuckBelowSeconds = .3;
+    double shapeUntilDeg = 45; ///< The open and the tucked shape are held while more is left.
+    double rollAboveDeg = 60;  ///< A landing with more left is rolled out.
     bool operator==(const SpinRules&) const = default;
 };
 
@@ -34,7 +41,8 @@ struct SpinRules {
 enum class TakeOff {
     None,
     Jump,   ///< Off the ground: no turn.
-    Open,   ///< Off a wall, or an aerial: an open turn.
+    Wall,   ///< Off a wall: an open turn, once she has pushed off.
+    Aerial, ///< An open turn at once.
     Double, ///< In the air: a tucked turn.
 };
 
@@ -66,6 +74,8 @@ public:
     double speedDegPerSecond() const {
         return speed_;
     }
+    /// @return The angle so long after the last step, if nothing else is asked for until then.
+    double aheadDeg(const SpinRules& rules, double seconds, double stepSeconds) const;
     /// @return How far she still is from the end of what she turns, degrees, without a sign.
     double leftDeg() const;
     /// @return Whether the turn in the air is a tucked one.
@@ -83,12 +93,21 @@ public:
 
 private:
     void ask(const SpinRules& rules, const SpinInput& input);
-    void turnOnce(const SpinInput& input);
-    void steer(int way);
+    void turnOnce(const SpinInput& input, double seconds);
+    double inTheAir(const SpinRules& rules, double flightSeconds, double seconds) const;
+    void steer(const SpinRules& rules, int way);
+    double takes(const SpinRules& rules) const {
+        return tucked_ ? rules.tuckedSeconds : rules.openSeconds;
+    }
+    double fastest(const SpinRules& rules) const {
+        return tucked_ ? rules.fastestTucked : rules.fastestOpen;
+    }
     void land(const SpinRules& rules);
 
     double angle_ = 0, before_ = 0, target_ = 0, speed_ = 0;
     double hopSeconds_ = 0;
+    double seconds_ = 0, waits_ = 0; ///< What is left of a turn has so long, from so long on.
+    SpinInput last_{};
     std::optional<double> rolled_; ///< How far the roll was in the last step.
     int way_ = 0;                  ///< Of the turn asked for last.
     bool tucked_ = false, rollsOut_ = false, touched_ = true;

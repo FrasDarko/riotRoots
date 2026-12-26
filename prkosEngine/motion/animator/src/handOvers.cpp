@@ -174,6 +174,7 @@ void handOverCart(Context& c) {
         land.foot = S.cart.kick;
         land.at = 0.5;
         land.swingU = 0.6;
+        land.drawn = c.in.overlay.drawn;
         S.carry = carryOf(c, biped::gaitStart(c.body, c.tu(), S.gait, c.gin, cf, land), true);
         S.mode = Move::Gait;
     } else {
@@ -239,6 +240,7 @@ void handOverAir(Context& c) {
             if (c.sp > 15) {
                 biped::GaitLanding land;
                 land.pose = S.lastPose.value_or(biped::Pose{});
+                land.drawn = c.in.overlay.drawn;
                 S.carry = carryOf(c, biped::gaitStart(c.body, c.tu(), S.gait, c.gin, feet, land), true);
                 S.mode = Move::Gait;
             } else {
@@ -570,9 +572,39 @@ void handOverIdleGait(Context& c) {
     }
 }
 
+bool offTheGround(Move mode) {
+    return mode == Move::Air || mode == Move::Wall || mode == Move::Cartwheel;
+}
+
+// For a caller that goes over from pose to pose itself, and draws another one in the air than this: what
+// comes after the air or a wall takes nothing over from the pose before it, neither what is left of its turn
+// nor its trunk nor where it had the pelvis. On a wall she has her back to it at any moment: feet that keep
+// their places on it while she turns round would cross.
+void beginAfresh(Context& c, Move before) {
+    State& S = c.S;
+    if (c.in.overlay.drawn == nullptr) {
+        return;
+    }
+    if (S.mode == Move::Wall) {
+        S.yaw = c.gin.yawDeg = S.yawTarget;
+        S.yawV = 0;
+    }
+    if (S.mode != before && (offTheGround(before) || offTheGround(S.mode))) {
+        S.ubBlend.reset();
+        S.spinC.reset();
+        S.carry.reset();
+        S.handover = Handover::None;
+        S.handoverT.reset();
+        S.wall.entry.reset();
+        S.style.position = {};
+        S.prevMode = S.mode;
+    }
+}
+
 } // namespace
 
 void handOvers(Context& c) {
+    const Move before = c.S.mode;
     handOverWall(c);
     handOverSlopeOff(c);
     handOverCart(c);
@@ -580,6 +612,7 @@ void handOvers(Context& c) {
     handOverClimb(c);
     handOverSlide(c);
     handOverIdleGait(c);
+    beginAfresh(c, before);
 }
 
 } // namespace prkos::animator::detail

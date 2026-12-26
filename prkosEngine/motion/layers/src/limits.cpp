@@ -119,8 +119,8 @@ void limitTrunk(const biped::Body& body, const LimitRules& rules, double weight,
     pose.pelvisCm = pose.pelvisCm + before - chestCm();
 }
 
-bool holdBack(const biped::Body& body, const NeutralPose& last, const Placement& lastAt, const Placement& at,
-              double mostCm, NeutralPose& pose) {
+Late holdBack(const biped::Body& body, const NeutralPose& last, const Placement& lastAt, const Placement& at,
+              double mostCm, const Late& still, NeutralPose& pose) {
     using Chain = std::array<int, 4>; // (from the trunk on; -1 for none)
     static constexpr std::array<Chain, 4> chains{
         {{biped::Neck, biped::Head, -1, -1},
@@ -131,8 +131,9 @@ bool holdBack(const biped::Body& body, const NeutralPose& last, const Placement&
     const detail::Turned was(body, last.local);
     detail::Turned is(body, pose.local);
     const auto wasAt = jointsCm(body, last), wantedAt = jointsCm(body, pose);
-    bool behind = false;
-    for (const Chain& chain : chains) {
+    Late late{};
+    for (std::size_t which = 0; which < chains.size(); ++which) {
+        const Chain& chain = chains[which];
         const auto each = [&](auto&& act) {
             for (std::size_t i = 0; i < chain.size() && chain[i] >= 0; ++i) {
                 act(i, chain[i]);
@@ -143,33 +144,36 @@ bool holdBack(const biped::Body& body, const NeutralPose& last, const Placement&
         root = root - math::rotate(is[first], body.bone(static_cast<biped::Bone>(first)).to);
         std::array<Quat, 4> wanted, turns;
         each([&](std::size_t i, int bone) { wanted[i] = is[bone]; });
-        // The chain a share of the way from how it was turned to how it is to be. @return The longest way,
-        // cm.
+        // The chain a share of the way from how it was turned to how it is to be. @return The longest way
+        // from where it was, cm; `left`: to where it is to be.
+        double left = 0;
         const auto wayAt = [&](double share) {
             Vec3 joint = root;
             double way = 0;
+            left = 0;
             each([&](std::size_t i, int bone) {
                 turns[i] = share < 1 ? math::slerp(back * was[bone], wanted[i], share) : wanted[i];
                 joint = joint + math::rotate(turns[i], body.bone(static_cast<biped::Bone>(bone)).to);
                 const Vec3 now = math::rotate(to, joint - pose.centreCm);
                 const Vec3 before = math::rotate(from, wasAt[std::size_t(bone)] - last.centreCm);
                 way = std::max(way, math::length(now - before));
+                left = std::max(left, math::length(joint - wantedAt[std::size_t(bone)]));
             });
             return way;
         };
-        if (wayAt(1) <= mostCm) {
+        if (still[which] <= 0 && wayAt(1) <= mostCm) {
             continue;
         }
         double low = 0, high = 1;
         for (int i = 0; i < 12; ++i) {
             const double middle = (low + high) / 2;
-            (wayAt(middle) <= mostCm ? low : high) = middle;
+            (wayAt(middle) <= mostCm && left >= still[which] ? low : high) = middle;
         }
         wayAt(low);
-        behind = true;
+        late[which] = left;
         each([&](std::size_t i, int bone) { is.set(bone, turns[i]); });
     }
     pose.local = is.local;
-    return behind;
+    return late;
 }
 } // namespace prkos::layers

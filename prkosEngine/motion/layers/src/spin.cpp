@@ -35,27 +35,36 @@ void Spin::ask(const SpinRules& rules, const SpinInput& in) {
     if (in.takeOff == TakeOff::Jump) {
         return;
     }
-    if (tucked_ && in.flightSeconds < rules.tuckBelowSeconds) {
-        hopSeconds_ = in.flightSeconds - openBeforeSeconds;
+    if (in.flightSeconds < rules.tuckBelowSeconds) {
+        hopSeconds_ = tucked_ ? in.flightSeconds - openBeforeSeconds : 0;
         return;
     }
-    turnOnce(in);
+    tucked_ = tucked_ || in.flightSeconds < rules.tucksBelowSeconds;
+    turnOnce(in, takes(rules));
+    waits_ = in.takeOff != TakeOff::Wall || speed_ != 0
+                 ? 0
+                 : std::clamp(rules.inFlight * in.flightSeconds - seconds_, 0., rules.pushesSeconds);
 }
 
-void Spin::turnOnce(const SpinInput& in) {
+void Spin::turnOnce(const SpinInput& in, double seconds) {
     const int way = in.way != 0 ? in.way : in.facesLeft ? -1 : 1;
     // One more turn that way: on top of what she still turns the same way, or from the upright before it.
     const bool goesOn = (target_ - angle_) * way > 0;
     target_ = (goesOn ? target_ : nextUpright(angle_, way)) + way * turn;
+    seconds_ = (goesOn ? std::max(0., seconds_) : 0) + seconds;
     way_ = way;
 }
 
-void Spin::steer(int way) {
+void Spin::steer(const SpinRules& rules, int way) {
     if (way == 0 || way == way_ || leftDeg() < 1e-6) {
         return;
     }
     const double finish = nextUpright(angle_, way_);
-    target_ = std::abs(finish - angle_) < nearlyDoneDeg ? finish : nextUpright(angle_, way);
+    const bool nearly = std::abs(finish - angle_) < nearlyDoneDeg;
+    target_ = nearly ? finish : nextUpright(angle_, way);
+    if (!nearly) { // (what she has done of it back again, once she has stopped)
+        seconds_ = leftDeg() / turn * takes(rules) + std::abs(speed_) / rules.changePerSecond;
+    }
     way_ = way;
 }
 
@@ -69,35 +78,79 @@ void Spin::land(const SpinRules& rules) {
     rollsOut_ = leftDeg() > rules.rollAboveDeg;
 }
 
+/// The speed of the next step of a turn that sets out and ends at rest and has `seconds_` for what is left,
+/// or the share of the flight, if that is less: up evenly, on as fast as it takes, and down evenly.
+double Spin::inTheAir(const SpinRules& rules, double flightSeconds, double seconds) const {
+    const double way = target_ < angle_ ? -1 : 1, left = leftDeg(), change = rules.changePerSecond;
+    const double is = speed_ * way,
+                 time = std::max(std::min(seconds_, rules.inFlight * flightSeconds), seconds);
+    const double speedsUp = is + change * time;
+    const double root = speedsUp * speedsUp - 4 * (is * is / 2 + change * left);
+    double wanted = root < 0 ? fastest(rules) : (speedsUp - std::sqrt(root)) / 2;
+    if (root >= 0 && wanted < is) { // (she is faster than she has to be)
+        const double after = time - is / change;
+        wanted = after > 0 ? std::max(0., left - is * is / (2 * change)) / after : is;
+    }
+    const double by = change * seconds;
+    const double next = is + std::clamp(std::min(wanted, fastest(rules)) - is, -by, by);
+    // (no faster than she can still stop in, step by step, at the upright)
+    const double stops = by * (std::sqrt(.25 + 2 * left / (by * seconds)) - .5);
+    return way * std::min(next, std::max(stops, by));
+}
+
+double Spin::aheadDeg(const SpinRules& rules, double seconds, double stepSeconds) const {
+    Spin ahead = *this;
+    SpinInput in = last_;
+    in.takeOff = TakeOff::None;
+    if (in.roll) {
+        in.roll->share = 1; // (no other turn begins in it)
+    }
+    for (; seconds > stepSeconds; seconds -= stepSeconds) {
+        in.flightSeconds = std::max(0., in.flightSeconds - stepSeconds);
+        if (in.roll) {
+            in.roll->secondsLeft = std::max(0., in.roll->secondsLeft - stepSeconds);
+        }
+        ahead.step(rules, in, stepSeconds);
+    }
+    return ahead.angle_ + ahead.speed_ * std::max(0., seconds);
+}
+
 void Spin::step(const SpinRules& rules, const SpinInput& in, double seconds) {
     before_ = angle_;
+    last_ = in;
     ask(rules, in);
-    hopSeconds_ = std::max(0., hopSeconds_ - seconds);
     const bool touches = in.flightSeconds <= 0;
+    hopSeconds_ = touches ? 0 : std::max(0., hopSeconds_ - seconds);
+    if (touches) {
+        waits_ = 0;
+    }
     if (touches && !touched_ && !(in.roll && rolled_)) { // (a roll begun in the air goes on over the ground)
         land(rules);
     }
     touched_ = touches;
-    double wanted = 0;
+    const auto follow = [&](double wanted) {
+        wanted = std::clamp(wanted, -fastest(rules), fastest(rules));
+        speed_ += (wanted - speed_) * (1 - std::exp(-rules.followPerSecond * seconds));
+    };
     if (in.roll) {
         if ((!rolled_ || in.roll->share < *rolled_) && leftDeg() < rules.rollAboveDeg) {
-            turnOnce(in); // (a roll out of an upright landing is a turn of its own)
+            turnOnce(in, in.roll->secondsLeft); // (a roll out of an upright landing is a turn of its own)
         }
         rolled_ = in.roll->share;
-        wanted = (target_ - angle_) / std::max(in.roll->secondsLeft, seconds);
+        follow((target_ - angle_) / std::max(in.roll->secondsLeft, seconds));
     } else {
         rolled_.reset();
         if (touches) {
             const double left = target_ - angle_;
-            wanted = std::copysign(std::max(groundSlowest, std::abs(left) * groundPerSecond), left);
+            follow(std::copysign(std::max(groundSlowest, std::abs(left) * groundPerSecond), left));
         } else {
-            steer(in.way);
-            wanted = (target_ - angle_) / std::max(rules.inFlight * in.flightSeconds, seconds);
+            steer(rules, in.way);
+            speed_ = waits_ > 0 ? 0 : inTheAir(rules, in.flightSeconds, seconds);
         }
     }
+    (waits_ > 0 ? waits_ : seconds_) -= seconds;
+    seconds_ = std::max(0., seconds_);
     rollsOut_ = rollsOut_ && touches && leftDeg() > rules.shapeUntilDeg;
-    wanted = std::clamp(wanted, -rules.fastestDegPerSecond, rules.fastestDegPerSecond);
-    speed_ += (wanted - speed_) * (1 - std::exp(-rules.followPerSecond * seconds));
     const double left = target_ - angle_, way = speed_ * seconds;
     if (std::abs(left) <= std::abs(way) && left * way >= 0) { // (there: she does not turn past the upright)
         angle_ = target_;

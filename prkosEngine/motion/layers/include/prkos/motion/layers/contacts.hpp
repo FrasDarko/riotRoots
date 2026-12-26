@@ -8,8 +8,9 @@
 /// short for its place raises the heel over the tip of the foot. The hand with the bat holds only on steep
 /// ground, where it leans on the bat's knob, and not in a strike.
 ///
-/// Coming to the ground or to the wall, a limb goes from where it was drawn to its place in a while; off it
-/// again nothing holds it. WHAT STANDS DOES NOT SLIDE: once a foot that stands touches the ground it stays
+/// Coming to the ground, a limb's end goes from where it was drawn to its place in a while; coming to a wall,
+/// where she may still be turned over, each of its joints does, so that no knee changes sides. Off it again
+/// nothing holds it. WHAT STANDS DOES NOT SLIDE: once a foot that stands touches the ground it stays
 /// where it is, a little beside its place if need be, and goes to its place with the next step. Farther from
 /// it than `staysCm` it steps there, over the ground. A foot that stands is on the ground, and a flat one
 /// lies along it, however the generators have it.
@@ -31,6 +32,7 @@ namespace prkos::layers {
 
 struct ContactRules {
     double takesSeconds = .1; ///< A limb to its place when it comes from somewhere else, at least.
+    double wallSeconds = .2;  ///< To a wall, where the whole limb may have to go round.
     double heelUpDeg = 60;    ///< How far a heel rises when the leg is too short.
     double staysCm = 6;       ///< What stands this near its place, or nearer, stays there,
     double dragsCm = 16; ///< and does not go along with a place that slides: this far from it it steps there.
@@ -105,6 +107,11 @@ private:
         math::Vec3 endCm{}, endSpeedCm{}; ///< Where it was last, from the box, and its speed,
         bool goesOn = false;              ///< which it had already before.
         double liftCm = 0;                ///< A foot on a step to its place: over the ground.
+        bool byJoints = false;            ///< On the way to a wall: its joints go there, not its end;
+        Bones ways{};                     ///< the turns they have to make, and which way round.
+        bool joins() const {
+            return on && byJoints && left > 0;
+        }
     };
     End endOf(std::size_t limb, const Moment& moment, const ContactRules& rules, const biped::Body& body,
               const End& own, const End& place, const math::Quat& toes);

@@ -29,6 +29,7 @@ namespace puppetworks {
 struct LayerControls {
     prkos::layers::State state = prkos::layers::State::Run;
     double risePerJump = .2; ///< The vertical speed in the air, a share of the jump's.
+    double alongPerRun = 0;  ///< The speed to the right in the air, a share of the run's.
     double speedMs = 9.6;
     double runPhase = 0;  ///< Of a stride, 0..1; follows a run that plays.
     double spinDeg = 0;   ///< How far she is turned over, 0..360; a turn that plays goes round.
@@ -60,7 +61,7 @@ public:
     /// What a strike is played and scrubbed over: from its press to when the arm is back, milliseconds from
     /// the contact.
     static constexpr double firstMs = -200. / 3, lastMs = 400;
-    static constexpr double spinDegPerSecond = 540; ///< Of a turn that plays: about a jump's off a wall.
+    static constexpr double spinDegPerSecond = 840; ///< Of a turn that plays: about a jump's off a wall.
 
     /// @return Where the bat's side of her body is: -1 the viewer's, +1 away from it.
     int batSide() const;

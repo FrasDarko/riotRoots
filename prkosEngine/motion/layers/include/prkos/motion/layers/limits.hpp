@@ -12,10 +12,13 @@
 /// @code
 ///   layers::limitLimbs(body, rules, 1, pose);        // before the pose is held back to its speed
 ///   layers::limitTrunk(body, rules, 1, pose);        // after the bat has bent the trunk
-///   layers::holdBack(body, last, lastAt, at, 18, pose);     // what hangs on the trunk comes after it
+///   late = layers::holdBack(body, last, lastAt, at, 18, {}, pose);   // what hangs on the trunk comes after
+///   it
 /// @endcode
 #pragma once
 #include "prkos/motion/layers/neutralPose.hpp"
+
+#include <array>
 
 namespace prkos::layers {
 
@@ -32,13 +35,17 @@ void limitLimbs(const biped::Body& body, const LimitRules& rules, double weight,
 /// turned; the hips move a little instead.
 void limitTrunk(const biped::Body& body, const LimitRules& rules, double weight, NeutralPose& pose);
 
+/// @brief How far head, free arm, right and left leg were drawn from where the pose had them, cm.
+using Late = std::array<double, 4>;
+
 /// @brief When the trunk goes round fast, the head, the legs and the arm without the bat come after it: no
 /// joint of theirs further than `mostCm` from where it was drawn last, against her centre, unless the trunk
 /// itself takes it there.
 /// @param last,lastAt The pose drawn last and where it was. @param at Where `pose` will be.
-/// @return Whether something was held back.
-bool holdBack(const biped::Body& body, const NeutralPose& last, const Placement& lastAt, const Placement& at,
-              double mostCm, NeutralPose& pose);
+/// @param still How far each has to stay behind yet: one that catches up does not get there at full speed.
+/// @return How far each is behind now; 0 for one that was not held back.
+Late holdBack(const biped::Body& body, const NeutralPose& last, const Placement& lastAt, const Placement& at,
+              double mostCm, const Late& still, NeutralPose& pose);
 
 /// @return How far a joint is over its range, degrees: the way it points, and its turn about itself.
 struct Excess {

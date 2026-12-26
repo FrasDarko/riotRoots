@@ -76,7 +76,7 @@ void LayerBench::compose(double seconds) {
     }
     const prkos::layers::FacingRules& facing = animation_->facing;
     if (const double aside = asideOf(facing, controls.state); controls.playing && seconds > 0) {
-        aside_.step(facing, aside, seconds);
+        aside_.step(facing.asideDegPerSecond, aside, seconds);
     } else {
         aside_.reset(aside);
     }
@@ -95,6 +95,7 @@ void LayerBench::compose(double seconds) {
         &composer_.compose({.generated = slides ? slide_.solved : bench_.solved(),
                             .state = controls.state,
                             .risePerJump = controls.risePerJump,
+                            .alongPerRun = controls.alongPerRun,
                             .box = {bench_.walkedX(), 0},
                             .yawDeg = bench_.controls.facingDeg,
                             .asideDeg = aside_.yawDeg(),

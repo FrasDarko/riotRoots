@@ -14,6 +14,8 @@ namespace {
 constexpr double changedCmPerSecond = 1700; ///< Faster: a generator went over to another pose by itself.
 constexpr double fastestCmPerSecond = 2150; ///< No joint is drawn faster than this.
 constexpr double shortestFrame = 1. / 240;
+/// A limb that came behind is there again within a few of these; nearer than `hardlyCm` it is there.
+constexpr double catchesUpSeconds = .03, hardlyCm = .3;
 /// How long it takes her to come down on the ground for a roll, and to leave it again.
 constexpr double settleSeconds = .08;
 
@@ -84,7 +86,8 @@ Composer::Stance Composer::stanceAt(const Moment& now) const {
     }
     out.turn = {.bodyDeg = out.yawDeg - out.planeDeg,
                 .headDeg = facing + toViewer * std::min(now.asideDeg, rules.head) - out.planeDeg};
-    out.turnedAsideDeg = -toViewer * now.generatedAsideDeg;
+    out.turnedAsideDeg =
+        weight * std::cos(now.generated.yawDeg * std::numbers::pi / 180) * now.generatedAsideDeg;
     return out;
 }
 
@@ -279,11 +282,21 @@ void Composer::holdContacts(const Moment& now, const Placement& at, Contacts& co
     contacts.apply(*body_, animation_->contacts, contactsAt(now), at, pose);
 }
 
-/// Head and limbs no faster than they may go. @return Whether one comes behind.
-bool Composer::hold(const Moment& now, const Placement& at, NeutralPose& pose) const {
+/// Head and limbs no faster than they may go. @return How far each comes behind.
+Late Composer::hold(const Moment& now, const Placement& at, NeutralPose& pose) const {
     const double weight = animation_->layers.weight(Layer::Transition);
     const double most = fastestCmPerSecond * std::max(now.seconds, shortestFrame);
-    return final_ && weight > 0 && holdBack(*body_, *final_, finalAt_, at, most / weight, pose);
+    if (!final_ || weight <= 0) {
+        return {};
+    }
+    Late still{};
+    if (inAir(now.state)) { // (on the ground a foot has to be there when it stands)
+        for (std::size_t i = 0; i < still.size(); ++i) {
+            const double left = late_[i] * std::exp(-now.seconds / catchesUpSeconds);
+            still[i] = left > hardlyCm ? left : 0;
+        }
+    }
+    return holdBack(*body_, *final_, finalAt_, at, most / weight, still, pose);
 }
 
 /// The change of shape in which a limb is let go begins from where it was held. @return Whether one is.
@@ -325,7 +338,16 @@ const biped::Solved& Composer::compose(const Moment& now) {
         .box = now.box, .yawDeg = stance.yawDeg, .spinRad = now.spinDeg * spin * std::numbers::pi / 180};
     batSide_ = stance.toLeft ? 1 : -1;
     time.went(Layer::Facing);
-    const std::optional<Shape> shape = shapeOf(now);
+    std::optional<Shape> shape = shapeOf(now);
+    balance_.step(animation_->balance, {.state = now.state,
+                                        .risePerJump = now.risePerJump,
+                                        .alongPerRun = now.alongPerRun,
+                                        .toLeft = stance.toLeft,
+                                        .strikes = now.strike.has_value(),
+                                        .seconds = now.seconds});
+    if (shape) {
+        balance_.apply(animation_->balance, layers.weight(Layer::Alive), *shape);
+    }
     NeutralPose pose =
         shape ? posed(*body_, *shape, standingCm_, stance.turn) : neutralOf(*body_, now.generated, now.box);
     if (!shape) {
@@ -371,7 +393,9 @@ const biped::Solved& Composer::compose(const Moment& now) {
                       inTime ? Transition::Pace::InTime : Transition::Pace::Unhurried);
         inertia_.restart();
     } else if (last_ && (now.state != state_ || afresh || lets)) {
-        change_.start(*body_, *last_, pose, secondsInto(now.state));
+        const bool sink = !inAir(now.state) && now.state != State::Wall && now.state != State::Roll;
+        change_.start(*body_, *last_, pose, secondsInto(now.state),
+                      sink ? Transition::Pace::ArmsAfter : Transition::Pace::Unhurried);
         inertia_.restart();
     }
     state_ = now.state;
@@ -419,7 +443,7 @@ const biped::Solved& Composer::compose(const Moment& now) {
     time.went(Layer::Limits);
     holdContacts(now, at, contacts_, pose);
     time.went(Layer::Contacts);
-    behind_ = hold(now, at, pose);
+    late_ = hold(now, at, pose);
     time.went(Layer::Transition);
     for (std::size_t i = 0; i < finalSpeeds_.size() && final_ && now.seconds > 0; ++i) {
         finalSpeeds_[i] = Inertia::speedOf(final_->local[i], pose.local[i], now.seconds);

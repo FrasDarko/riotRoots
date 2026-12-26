@@ -16,6 +16,7 @@
 /// @endcode
 #pragma once
 #include "prkos/motion/layers/alive.hpp"
+#include "prkos/motion/layers/balance.hpp"
 #include "prkos/motion/layers/batArc.hpp"
 #include "prkos/motion/layers/batLayer.hpp"
 #include "prkos/motion/layers/contacts.hpp"
@@ -45,7 +46,7 @@ struct TransitionTimes {
     double rise = .12;
     double run = .13;
     double cartwheel = .14;
-    double wall = .15;
+    double wall = .2;
     double idle = .16;
     double fall = .18;                                       ///< The top of a jump and the way down.
     double windUp = .06, contact = .045, followThrough = .1; ///< The three shapes of a strike,
@@ -69,6 +70,7 @@ struct Animation {
     TransitionTimes transitions;
     InertiaRules inertia;
     AliveRules alive;
+    BalanceRules balance;
     bool operator==(const Animation&) const = default;
 };
 

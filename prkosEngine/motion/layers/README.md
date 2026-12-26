@@ -11,6 +11,7 @@ how she moves and strikes cannot depend on it.
 | `prkos/motion/layers/state.hpp` | `State`: what she is doing, as the layers tell it apart; in the air by the vertical speed as a share of the jump's |
 | `prkos/motion/layers/shape.hpp` | `Shape`: a pose off her feet as directions of the parts in the plane of play; `Shapes`: the built-in ones; `posed` lays the bones along one |
 | `prkos/motion/layers/alive.hpp` | `Alive`: no part of her is ever still: a sway on her feet, balance in the air, steadying herself down a wall |
+| `prkos/motion/layers/balance.hpp` | `Balance`: in a jump the arms go up, round and out for her balance, the legs tread, the trunk leans against them |
 | `prkos/motion/layers/transition.hpp` | `Transition`: what a new pose differs from the last picture by, faded away; one mechanism for every change |
 | `prkos/motion/layers/inertia.hpp` | `Inertia`: no joint and not her body starts, stops or turns back from one step to the next |
 | `prkos/motion/layers/flight.hpp` | `Flight`: how long until she touches something, by the engine's own movement on a copy of the body |
@@ -46,8 +47,8 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
 
 ## How a pose comes about
 
-1. **Base.** On the ground, on a slope and on a wall the generators' pose without the swing
-   (`animator::Overlay::unswungWanted`), taken apart into the neutral frame. In the air, landing and rolling one of
+1. **Base.** On the ground, on a slope and on a wall the generators' pose without a swing
+   (`animator::Overlay::drawn`, `supportWanted`), taken apart into the neutral frame. In the air, landing and rolling one of
    the shapes, her centre of mass where it is when she stands. Going up, at the top and coming down the shape goes a
    little toward the next one as the vertical speed changes; while enough of a turn is left the open or the tucked
    shape takes their place.
@@ -60,11 +61,15 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
 3. **Always moving.** Every joint goes slowly round a small way of its own (`AliveRules`): a sway and a breath on her
    feet, arms and legs for balance in the air, and down a wall the trunk rocks, the arms work against it, and feet and
    hand slip up to 12 cm and take hold again further down. What stands on the ground does not slide, only a heel lifts
-   a little. The clocks run all the time, so the same moment gives the same pose.
+   a little. The clocks run all the time, so the same moment gives the same pose. In a jump `Balance` moves the shape
+   itself, before it is posed: the arms are thrown up with the take-off, go round with one up while the other is down,
+   and open as she falls; a change of her way in the air or the end of a turn throws them further. While she turns over
+   or strikes little of it is left.
 4. **Transition.** When the state or the shape of a strike changes, or a generator goes over to another pose by
    itself, the turn of each joint from the new pose to the last one drawn is taken once and fades: the short way, or, when both are nearly as
    long, the one the joint can go. How
-   long that takes is in `TransitionTimes`; a long way takes longer. After it comes the inertia: when the speed of a
+   long that takes is in `TransitionTimes`; a long way takes longer, and back on the ground the arms sink more slowly
+   than the legs take their places. After it comes the inertia: when the speed of a
    joint changes by more than a body can do (`InertiaRules`), the pose is left for as long as what is too much needs
    to die away, about a tenth of a second. A change of shape so goes on from the speed she had. A motion that runs
    steadily is not altered, a strike's wind-up hardly, and the bat and the feet that stand come after it.
@@ -74,7 +79,9 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
    turns (`Turn`); a generator's pose turns as a whole.
 6. **Spin.** The turn over about her centre of mass. The angle is the world's, clockwise as it is seen: a jump
    off the ground does not turn her, one off a wall adds one turn the way she travels, one in the air another, and
-   nothing ever sets it back. Its speed is what is left over the time she still flies. Steered the other way, or
+   nothing ever sets it back. A turn is short (`SpinRules`): a salto takes .37 s from the press, one off a wall .43 s
+   once she has pushed off for .1 s, and the rest of the flight she is upright. Only a flight that is shorter than that
+   makes it faster, and under .3 s there is none. Steered the other way, or
    landing, she goes on to the next upright or back to the last one, whichever is nearer to being done; a landing with
    much left is rolled out, which the controller knows nothing of. The controller's own roll is one turn, begun in the
    air or on the ground, and down a slope one goes over into the next.
@@ -98,7 +105,8 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
    is too much for one of them. The bat, the feet and the hand keep their places.
 10. **Contacts.** Standing, running, on a slope and on a wall her feet are where the generators have them, however the
    body was turned and bent since, and so are the free hand planted on a wall and both hands on steep ground (the
-   bat's hand on the knob, and not in a strike). What stands does not slide: a foot stays where it came down until its
+   bat's hand on the knob, and not in a strike). To a wall a limb goes joint by joint, within .2 s: caught out of a
+   turn it may have to come round from anywhere, and its knee never turns over. What stands does not slide: a foot stays where it came down until its
    next step, even a little beside the generators' place, and lies along the ground; one that is far from its place
    steps there. The knees go with the feet, over a tenth of a second; hips that would be too high for both legs come
    down, and a shoulder goes after a hand that holds farther away than the arm is long. On a wall the bat's hand holds
@@ -107,11 +115,13 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
 
 But for 50 ms before and after a contact no joint is ever drawn faster than 21.5 m/s against her centre: what the turn
 over leaves of that is shared by the pose and the facing, and head and limbs come after a trunk that goes that fast.
+In the air a limb that came behind catches up more and more slowly: it does not arrive at full speed.
 
 `Composer::measure` tells what each layer takes; the whole pose is some 15 to 30 microseconds, 50 in a strike and
 80 in one at a run.
 
 Whoever draws both ways (the game's `BatterTuning::layered`) keeps the generators running either way: they tell
-the body about climbs, and the layers start from what they pose.
+the body about climbs. What the layers start from is a second run of them (the game's `BasePose`), which knows how
+she is drawn, lands on those feet and tells the body nothing.
 
 Tests: `engine.layers.*` (each part by itself) and `game.layered.*` (in play).

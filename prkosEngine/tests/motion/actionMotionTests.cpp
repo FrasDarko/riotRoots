@@ -85,7 +85,7 @@ void changePace(double style, int direction) {
 // not stop there.
 void summit(double style, bool walk) {
     Scene scene(style, walk ? 370 : 300, true);
-    scene.overlay.unswungWanted = true; // (the frame says what stands)
+    scene.overlay.supportWanted = true; // (the frame says what stands)
     constexpr int hz = 120;
     constexpr double before = .35, after = .08; // s
     double exit = 0;
@@ -103,7 +103,7 @@ void summit(double style, bool walk) {
             double least = 1e9; // (what turns about a point of the foot stands)
             for (std::size_t k = 0; k < was[n].size(); ++k) {
                 const auto point = biped::sided(std::array{biped::HeelR, biped::BallR, biped::TipR}[k], side);
-                const math::Vec3 at = f.unswungSolved.points[std::size_t(point)];
+                const math::Vec3 at = f.solved.points[std::size_t(point)];
                 least = std::min(least, math::length(at - was[n][k]));
                 was[n][k] = at;
             }

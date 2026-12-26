@@ -22,6 +22,13 @@ constexpr SliderSpec riseSpec{.label = "Vertical speed",
                               .maximum = 1.5,
                               .step = .01,
                               .hint = "up is positive; 1 is the speed a jump starts with"};
+constexpr SliderSpec alongSpec{.label = "Speed along",
+                               .minimum = -1,
+                               .maximum = 1,
+                               .step = .01,
+                               .hint =
+                                   "to the right is positive; 1 is a full run. A change of it throws her off "
+                                   "balance"};
 constexpr SliderSpec spinSpec{.label = "Turned over",
                               .minimum = 0,
                               .maximum = 360,
@@ -82,6 +89,7 @@ void LayersPage::drivers() {
         }
     } else if (inAir(c.state) && !LayerBench::turnsOver(c.state)) {
         toolkit::paramSlider(riseSpec, c.risePerJump, .2);
+        toolkit::paramSlider(alongSpec, c.alongPerRun, 0);
     }
     if (toolkit::paramSlider(spinSpec, c.spinDeg, 0) && LayerBench::turnsOver(c.state)) {
         playback_.pause();

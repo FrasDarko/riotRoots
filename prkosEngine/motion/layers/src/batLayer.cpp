@@ -164,6 +164,15 @@ void BatLayer::apply(const biped::Body& body, const BatArcs& arcs, const StrikeR
             solved.bones[biped::ClavicleR].end - centre, solved.bones[biped::UpperarmR].end - centre,
             solved.bones[biped::ForearmR].end - centre, solved.bones[biped::HandR].end - centre};
     };
+    const auto farthest = [&] {
+        const auto arm = joints();
+        double way = 0;
+        for (std::size_t i = 0; i < arm.size(); ++i) {
+            way = std::max(way, math::length(arm[i] - arm_[i]));
+        }
+        return way;
+    };
+    const double most = fastestCmPerSecond * unit * std::max(now.seconds, shortestFrame);
     const auto keep = [&] {
         drawn_ = pose;
         last_ = waysOf(solved);
@@ -186,7 +195,7 @@ void BatLayer::apply(const biped::Body& body, const BatArcs& arcs, const StrikeR
     const double left = duration_ > 0 ? leftAt(std::min(1., elapsed_ / duration_)) : 0;
     if (strike) {
         acts_ = true;
-    } else if (!acts_ || (left <= 0 && !behind_)) {
+    } else if (!acts_ || (left <= 0 && !behind_ && farthest() <= most)) {
         acts_ = false;
         keep();
         return;
@@ -239,15 +248,6 @@ void BatLayer::apply(const biped::Body& body, const BatArcs& arcs, const StrikeR
     constexpr double rounding = 1e-6;
     const bool contact = strike && std::abs(strike->seconds) < rules.firmBefore - rounding;
     behind_ = false;
-    const auto farthest = [&] {
-        const auto arm = joints();
-        double way = 0;
-        for (std::size_t i = 0; i < arm.size(); ++i) {
-            way = std::max(way, math::length(arm[i] - arm_[i]));
-        }
-        return way;
-    };
-    const double most = fastestCmPerSecond * unit * std::max(now.seconds, shortestFrame);
     constexpr int byTheWays = 6;
     for (int tries = 0; tries < 2 * byTheWays && drawn_ && !contact; ++tries) {
         const double way = farthest();

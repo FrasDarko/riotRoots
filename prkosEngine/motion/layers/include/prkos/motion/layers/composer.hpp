@@ -15,11 +15,13 @@
 #pragma once
 #include "prkos/motion/layers/alive.hpp"
 #include "prkos/motion/layers/animation.hpp"
+#include "prkos/motion/layers/balance.hpp"
 #include "prkos/motion/layers/batLayer.hpp"
 #include "prkos/motion/layers/contacts.hpp"
 #include "prkos/motion/layers/hair.hpp"
 #include "prkos/motion/layers/inertia.hpp"
 #include "prkos/motion/layers/layerCosts.hpp"
+#include "prkos/motion/layers/limits.hpp"
 #include "prkos/motion/layers/neutralPose.hpp"
 #include "prkos/motion/layers/state.hpp"
 #include "prkos/motion/layers/swingBody.hpp"
@@ -34,14 +36,15 @@ struct Moment {
     const biped::Solved& generated; ///< The generators' pose, without a swing.
     State state = State::Idle;
     double risePerJump = 0; ///< The speed upwards as a share of the jump's speed.
+    double alongPerRun = 0; ///< The speed to the level's right as a share of the run's.
     math::Vec2 box{};       ///< The middle of the bottom of her box.
     double yawDeg = 0;      ///< The way she faces: 0 the level's right, -180 its left, -90 the viewer.
     std::optional<double> turnsToDeg{}; ///< The way she will face, while she is turning.
     double asideDeg = 0;                ///< How far she is turned from there toward the viewer,
     double generatedAsideDeg = 0;       ///< and how much of that `generated` has already.
     double spinDeg = 0; ///< How far she is turned over, clockwise as it is seen; whole turns count too.
-    double spinDegPerSecond = 0;
-    bool turning = false; ///< Some of a turn is left.
+    double spinDegPerSecond = 0; ///< On the average until a strike's contact, or from there to its arc's end.
+    bool turning = false;        ///< Some of a turn is left.
     std::optional<double> landsIn =
         0; ///< Seconds until she stands on something, if she will; 0 while she does.
     std::optional<biped::GroundQuery> ground{}; ///< The ground near her; level at the box without one.
@@ -80,7 +83,7 @@ public:
 
     /// @return Whether a foot or a hand is still on its way to where it stands or holds.
     bool settling() const {
-        return contacts_.settles() || behind_;
+        return contacts_.settles() || late_ != Late{};
     }
     /// @return How far what holds is from where the generators have it in the last pose.
     const std::array<Contacts::Shift, Contacts::limbCount>& shifts() const {
@@ -117,7 +120,7 @@ private:
     void lowerHips(const Moment& now, const Placement& at, bool bent, NeutralPose& pose) const;
     Contacts::Moment contactsAt(const Moment& now) const;
     void holdContacts(const Moment& now, const Placement& at, Contacts& contacts, NeutralPose& pose) const;
-    bool hold(const Moment& now, const Placement& at, NeutralPose& pose) const;
+    Late hold(const Moment& now, const Placement& at, NeutralPose& pose) const;
     bool letGo(const Moment& now);
 
     const biped::Body* body_;
@@ -139,11 +142,12 @@ private:
     double stands_ = 0; ///< and how far it is only kept out of it.
     Transition change_;
     Alive alive_;
+    Balance balance_;
     std::array<Contacts::Shift, Contacts::limbCount> shifts_{};
     SwingBody swing_;
     BatLayer bat_;
     Contacts contacts_;
-    bool behind_ = false; ///< A limb or the head could not go as fast as the trunk.
+    Late late_{}; ///< Head and limbs that could not go as fast as the trunk.
     Inertia inertia_;
     Hair hair_;
     double armStretch_ = 1;

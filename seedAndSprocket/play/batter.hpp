@@ -17,6 +17,7 @@
 /// @endcode
 #pragma once
 #include "play/barrelSweep.hpp"
+#include "play/basePose.hpp"
 #include "play/battingHelp.hpp"
 #include "play/controls.hpp"
 #include "play/course.hpp"
@@ -111,6 +112,13 @@ public:
     PassingDepth depth; ///< Visual separation from the other character.
     /// Apply the steps under a carried bat and passing footfalls after locomotion.
     void poseForPlay(const prkos::biped::SolveOptions& options);
+    /// @brief Have the generators pose what the layers begin with, when the tuning asks for them.
+    /// @param input What `animator()` is updated with next.
+    void poseBase(const prkos::animator::Input& input);
+    /// @return The generators' frame she is drawn from: the layers' own, or `frame`.
+    const prkos::animator::Frame& baseFrame() const {
+        return base_ ? *base_->frame() : *frame;
+    }
     /// @brief Put her pose together from its layers for this frame, when the tuning asks for it.
     void composeLayers(const Arena& arena, const prkos::biped::SolveOptions& options);
     const prkos::biped::Solved& drawnPose() const {
@@ -162,6 +170,7 @@ public:
 
 private:
     std::optional<prkos::biped::Solved> playPose_;
+    std::unique_ptr<BasePose> base_; ///< While the tuning asks for the layers.
     prkos::layers::Composer composer_;
     const prkos::biped::Solved* layered_ = nullptr;   ///< The composer's, while the tuning asks for it.
     std::optional<prkos::biped::Solved> layeredPass_; ///< What it composed from while she passes somebody.

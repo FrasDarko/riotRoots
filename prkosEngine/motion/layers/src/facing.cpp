@@ -23,12 +23,11 @@ double asideOf(const FacingRules& rules, State state) {
     }
 }
 
-void Facing::step(const FacingRules& rules, double targetDeg, double seconds) {
+void Facing::step(double fastestDegPerSecond, double targetDeg, double seconds) {
     before_ = yaw_;
     target_ = targetDeg;
     const double left = targetDeg - yaw_;
-    const double wanted =
-        std::clamp(left * slowsPerSecond, -rules.fastestDegPerSecond, rules.fastestDegPerSecond);
+    const double wanted = std::clamp(left * slowsPerSecond, -fastestDegPerSecond, fastestDegPerSecond);
     speed_ += (wanted - speed_) * (1 - std::exp(-followPerSecond * seconds));
     if (std::abs(left) <= std::max(thereDeg, std::abs(speed_ * seconds)) && left * speed_ >= 0) {
         yaw_ = targetDeg;

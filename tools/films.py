@@ -42,6 +42,7 @@ MOVES = {
     "turn": ([6, 0], [key("right", .1, .9), key("left", 1., .8)], (.95, 1.4)),
     "jump": ([4, 0], [key("right", .1, 3), key("jump", .6, .4)], (.58, 1.12)),
     "double-jump": ([4, 0], [key("right", .1, 3), key("jump", .6, .3), key("jump", .95, .3)], (.9, 1.55)),
+    "aerial": ([4, 0], [key("right", .1, 3), key("aerial", .6, .4)], (.58, 1.12)),
     "wall-slide": ([29, 0], [key("right", .1, 3), key("jump", .3, .4), key("jump", .75, .4)], (.7, 1.6)),
     "wall-jump": ([29, 0], [key("right", .1, 1.2), key("jump", .3, .4), key("jump", .75, .4), key("jump", 1.3, .3),
                             key("left", 1.3, 1.)], (1.2, 1.75)),

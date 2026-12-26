@@ -333,9 +333,32 @@ void layerBench() {
     bench.controls.playing = true;
     bench.frame(.1);
     require(bench.controls.spinDeg > 200, "a turn that plays goes on");
+    // Playing, she works for her balance in the air, and a change of her way throws her off it.
+    const auto hands = [&](double alongAfter) { // over half a round of the arms
+        bench.controls = {.state = prkos::layers::State::Idle, .alongPerRun = 1};
+        bench.frame(1);
+        bench.controls.state = prkos::layers::State::Rise;
+        bench.controls.risePerJump = 1;
+        std::vector<Vec3> places;
+        for (int i = 0; i < 94; ++i) {
+            bench.controls.alongPerRun = i < 60 ? 1 : alongAfter;
+            bench.frame(1. / 120);
+            places.push_back(bench.solved().bones[biped::HandL].end);
+        }
+        places.erase(places.begin(), places.begin() + 60);
+        return places;
+    };
+    const std::vector<Vec3> steady = hands(1), turnedBack = hands(-1);
+    double balancing = 0, thrownOff = 0;
+    for (std::size_t i = 0; i < steady.size(); ++i) {
+        balancing = std::max(balancing, length(steady[i] - steady[0]) * 4);
+        thrownOff = std::max(thrownOff, length(turnedBack[i] - steady[i]) * 4);
+    }
+    std::printf("  the free hand goes %.0f cm in half a round, and %.0f cm elsewhere when she turns back\n",
+                balancing, thrownOff);
+    require(balancing > 20 && thrownOff > 15, "she balances with her arms");
     // An edit shows at once, and the held shape follows the vertical speed.
-    bench.controls = {.state = prkos::layers::State::Rise, .risePerJump = 1};
-    bench.frame(.5);
+    bench.controls = {.state = prkos::layers::State::Rise, .risePerJump = 1, .playing = false};
     bench.frame(.5);
     const Vec3 knee = bench.solved().bones[biped::ThighR].end;
     bench.controls.risePerJump = .5;
