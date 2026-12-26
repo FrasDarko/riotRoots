@@ -1,5 +1,6 @@
 // engine.layers.<rule>: the parts a layered animation is made of, each by itself.
 #include "prkos/motion/layers/animation.hpp"
+#include "prkos/motion/layers/composer.hpp"
 #include "prkos/motion/layers/facing.hpp"
 #include "prkos/motion/layers/flight.hpp"
 #include "prkos/motion/layers/neutralPose.hpp"
@@ -327,6 +328,65 @@ void facing() {
     require(steps > 12 && steps < 48, "in time: " + std::to_string(steps));
 }
 
+// The bat meets the same place against the box in every state, any way up, facing either way.
+void everywhere() {
+    const biped::Body body(biped::defaultBodySpec());
+    const double height = 176;
+    layers::Animation animation;
+    biped::Pose stands;
+    stands.joints = biped::namedPose("stride");
+    double most = 0;
+    for (const layers::Aim aim : {layers::Aim::Flat, layers::Aim::Down, layers::Aim::Up}) {
+        std::optional<math::Vec3> grip, tip; // (against the box, forward the way she strikes)
+        for (std::size_t s = 0; s < layers::stateCount; ++s) {
+            const layers::State state = static_cast<layers::State>(s);
+            for (int angle = 0; angle < 360; angle += 15) {
+                for (const int side : {1, -1}) {
+                    stands.yawDeg = side > 0 ? 0 : -180;
+                    const biped::Solved generated =
+                        biped::solve(body, biped::grounded(body, stands, 300, 200));
+                    layers::Composer composer(body, animation);
+                    const auto draw = [&](int step) -> const biped::Solved& {
+                        layers::Moment now{.generated = generated, .state = state, .box = {300, 200}};
+                        now.yawDeg = stands.yawDeg;
+                        now.spinDeg = angle;
+                        now.landsIn = inAir(state) ? std::nullopt : std::optional(0.);
+                        now.seconds = 1. / 120;
+                        if (step >= 0) {
+                            now.strike = {
+                                .number = 1, .seconds = (step - 8) / 120., .aim = aim, .side = side};
+                        }
+                        return composer.compose(now);
+                    };
+                    for (int step = -40; step < 8; ++step) {
+                        draw(step);
+                    }
+                    const biped::Solved& her = draw(8);
+                    const auto against = [&](math::Vec3 at) {
+                        return math::Vec3{(at.x - 300) * side, at.y - 200, at.z * side} *
+                               (1 / body.unitsPerCm());
+                    };
+                    const math::Vec3 held = against(her.attachments[0].grip),
+                                     end = against(her.attachments[0].end);
+                    grip = grip.value_or(held);
+                    tip = tip.value_or(end);
+                    const double off = std::max(math::length(held - *grip), math::length(end - *tip));
+                    if (off > .02 * height || (angle % 90 == 0 && side > 0 && aim == layers::Aim::Flat)) {
+                        std::printf("  %s, %s, %d degrees, side %d: %.1f cm off, stretch %.2f\n",
+                                    std::string(nameOf(aim)).c_str(), std::string(labelOf(state)).c_str(),
+                                    angle, side, off, composer.drawnArmStretch());
+                    }
+                    most = std::max(most, off);
+                }
+            }
+        }
+        std::printf("  %s: the grip %.0f cm ahead and %.0f up, the tip %.0f and %.0f\n",
+                    std::string(nameOf(aim)).c_str(), grip->x, -grip->y, tip->x, -tip->y);
+    }
+    std::printf("  at most %.2f cm off\n", most);
+    require(most < .02 * height, "the bat does not come to its place");
+}
+
 void files() {
     layers::Animation animation;
     animation.layers[Layer::Spin].mute = true;
@@ -377,11 +437,14 @@ int main(int argc, char** argv) try {
         spin();
     } else if (rule == "facing") {
         facing();
+    } else if (rule == "everywhere") {
+        everywhere();
     } else if (rule == "files") {
         files();
     } else {
-        std::fprintf(stderr,
-                     "usage: layers_tests neutral|shapes|transition|flight|spin|facing|settings|files\n");
+        std::fprintf(
+            stderr,
+            "usage: layers_tests neutral|shapes|transition|flight|spin|facing|everywhere|settings|files\n");
         return 2;
     }
     std::printf("engine.layers.%s: passed\n", argv[1]);

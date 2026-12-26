@@ -6,6 +6,8 @@ std::string_view sectionLabel(std::string_view section) {
            : section == "air"    ? "In the air"
            : section == "spin"   ? "Turning over"
            : section == "facing" ? "Facing"
+           : section == "arcs"   ? "The bat's arcs"
+           : section == "strike" ? "The strike's reach"
                                  : "Changes of shape";
 }
 
@@ -42,6 +44,45 @@ std::vector<Number> numbersOf(Animation& a) {
     angle("spin", a.spin.shapeUntilDeg, "shapeUntil", "Holds its shape until", "\u00b0 left", 180, 1);
     angle("spin", a.spin.rollAboveDeg, "rollAbove", "Rolls out a landing with over", "\u00b0 left", 180, 1);
     angle("facing", a.facing.fastestDegPerSecond, "fastest", "Fastest", "\u00b0/s", 2400, 50);
+    struct Column {
+        double ArcAngles::* angle;
+        std::array<std::string_view, 5> keys, labels;
+    };
+    static constexpr std::array<Column, 3> columns{
+        {{&ArcAngles::upperArm,
+          {"startUpperArm", "windUpUpperArm", "contactUpperArm", "pastUpperArm", "endUpperArm"},
+          {"Start, upper arm", "Wind-up, upper arm", "Contact, upper arm", "Past, upper arm",
+           "End, upper arm"}},
+         {&ArcAngles::forearm,
+          {"startForearm", "windUpForearm", "contactForearm", "pastForearm", "endForearm"},
+          {"Start, forearm", "Wind-up, forearm", "Contact, forearm", "Past, forearm", "End, forearm"}},
+         {&ArcAngles::bat,
+          {"startBat", "windUpBat", "contactBat", "pastBat", "endBat"},
+          {"Start, bat", "Wind-up, bat", "Contact, bat", "Past, bat", "End, bat"}}}};
+    for (std::size_t i = 0; i < aimCount; ++i) {
+        const Aim aim = static_cast<Aim>(i);
+        for (std::size_t k = 0; k < a.arcs[aim].size(); ++k) {
+            for (const Column& column : columns) {
+                out.push_back({&(a.arcs[aim][k].angles.*column.angle), "arcs", nameOf(aim), labelOf(aim),
+                               column.keys[k], column.labels[k], "\u00b0", -360, 360, 1});
+            }
+        }
+    }
+    const auto length = [&](double& value, std::string_view key, std::string_view label, double most) {
+        out.push_back({&value, "strike", {}, {}, key, label, "cm", 0, most, 1});
+    };
+    ReachRules& reach = a.strike.reach;
+    length(reach.hubUpCm, "hubUp", "The contact is measured from this high", 176);
+    length(reach.hubSideCm, "hubSide", "and this far to the bat's side", 40);
+    length(reach.shiftCm, "shift", "The body moves toward the bat up to", 60);
+    angle("strike", reach.bendForwardDeg, "bendForward", "The torso bends forward up to", "\u00b0", 120, 1);
+    angle("strike", reach.bendBackDeg, "bendBack", "and back up to", "\u00b0", 90, 1);
+    angle("strike", reach.twistDeg, "twist", "The torso turns up to", "\u00b0", 90, 1);
+    share("strike", reach.stretch, "stretch", "The arm grows to", 1, 1.5);
+    time("strike", a.strike.enter, "enter", "Into the arc");
+    time("strike", a.strike.leave, "leave", "Out of it");
+    time("strike", a.strike.firmBefore, "firmBefore", "Bound to the box before the contact");
+    time("strike", a.strike.firmAfter, "firmAfter", "and after it");
     TransitionTimes& t = a.transitions;
     time("transitions", t.landing, "landing", "Landing");
     time("transitions", t.roll, "roll", "Roll");

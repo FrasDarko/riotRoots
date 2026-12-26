@@ -93,6 +93,12 @@ ImVec2 CharacterView::toScreen(Vec2 m) const {
     return {origin_.x + float(p.x) / density_, origin_.y + float(p.y) / density_};
 }
 
+Vec2 CharacterView::toPicture(ImVec2 screen) const {
+    const prkos::WorldPoint m = camera_.unproject(
+        {double(screen.x - origin_.x) * density_, double(screen.y - origin_.y) * density_}, viewport_);
+    return {m.x, m.y};
+}
+
 void CharacterView::ensureTarget() {
     if (target_) {
         float w = 0, h = 0;
@@ -129,7 +135,7 @@ void CharacterView::draw(const char* id, ImVec2 size, const ViewScene& scene) {
         camera_ = {{centre.x + view.panM.x, centre.y + view.panM.y}, perMetre / unit};
     };
     frame();
-    if (active && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) {
+    if (active && !scene.holdStill && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) {
         if (view.orbit && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             view.orbitYawDeg = std::remainder(view.orbitYawDeg + io.MouseDelta.x * 0.5, 360.0);
             view.orbitPitchDeg = std::clamp(view.orbitPitchDeg + io.MouseDelta.y * 0.5, -89.0, 89.0);

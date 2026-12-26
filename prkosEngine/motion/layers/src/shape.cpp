@@ -1,7 +1,6 @@
 #include "prkos/motion/layers/shape.hpp"
 
-#include "prkos/math/quaternion.hpp"
-#include "prkos/motion/rig/skeleton.hpp"
+#include "limbs.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +9,7 @@
 namespace prkos::layers {
 namespace {
 using biped::Side;
+using detail::Turned;
 using math::Quat;
 using math::Vec3;
 constexpr double d2r = std::numbers::pi / 180;
@@ -35,77 +35,15 @@ Vec3 along(double deg, double spreadDeg, Side side) {
     return {std::cos(rad(deg)) * c, std::sin(rad(deg)) * c, side == Side::Right ? z : -z};
 }
 
-/// A limb bone's frame: its -y along `way`, its hinge (z) as near `hinge` as that allows.
-Quat boneAlong(Vec3 way, Vec3 hinge) {
-    const Vec3 y = way * -1;
-    const Vec3 x = math::normalized(math::cross(y, hinge));
-    return math::fromBasis(x, y, math::cross(x, y));
-}
-
-/// Each bone's rotation in the neutral frame, from its parent on.
-class Turned {
-public:
-    explicit Turned(const biped::Body& body) : body_(body) {}
-    void set(biped::Bone bone, Quat world) {
-        world_[bone] = world;
-        const int parent = body_.bone(bone).parent;
-        local[bone] = parent < 0 ? world : math::conjugate(world_[std::size_t(parent)]) * world;
-    }
-    void setLocal(biped::Bone bone, Quat own) {
-        const int parent = body_.bone(bone).parent;
-        local[bone] = own;
-        world_[bone] = parent < 0 ? own : world_[std::size_t(parent)] * own;
-    }
-    Quat operator[](biped::Bone bone) const {
-        return world_[bone];
-    }
-    rig::Rotations local{};
-
-private:
-    const biped::Body& body_;
-    rig::Rotations world_{};
-};
-
-/// The shoulder goes up and back with the arm, as `biped::solve` has it.
-Quat clavicleFor(const biped::Body& body, Side side, Quat chest, Vec3 arm) {
-    const biped::Bone clavicle = biped::sided(biped::ClavicleR, side);
-    if (!body.spec().rhythm) {
-        return {};
-    }
-    const biped::ShoulderRhythm& rhythm = *body.spec().rhythm;
-    const Vec3 own = math::rotate(math::conjugate(chest), arm);
-    const double raised = std::acos(std::clamp(-own.y, -1., 1.)) / d2r;
-    const double share = std::clamp((raised - rhythm.startDeg) / (rhythm.endDeg - rhythm.startDeg), 0., 1.);
-    return rig::paramsToQuat(body.bone(clavicle),
-                             {rhythm.elevationDeg * share, -rhythm.retractionDeg * share, 0});
-}
-
 void arm(const biped::Body& body, Turned& out, Side side, Vec3 upper, Vec3 lower) {
     const biped::Bone clavicle = biped::sided(biped::ClavicleR, side);
-    out.setLocal(clavicle, clavicleFor(body, side, out[biped::Spine3], upper));
+    out.setLocal(clavicle, detail::clavicleFor(body, side, out[biped::Spine3], upper));
     // The hinge stands across both bones, the forearm bent forward about it. With the arm straight it is
     // where it hangs.
     const Vec3 across = math::cross(upper, lower);
     const Vec3 hinge = math::length(across) > .08 ? math::normalized(across) : Vec3{0, 0, 1};
-    out.set(biped::sided(biped::UpperarmR, side), boneAlong(upper, hinge));
-    out.set(biped::sided(biped::ForearmR, side), boneAlong(lower, hinge));
-}
-
-/// The forearm turned about itself until the bat lies in the plane the wrist bends it in, the wrist as far
-/// as it goes toward it, and the rest in the fingers.
-Vec3 hold(const biped::Body& body, Turned& out, Vec3 bat) {
-    const rig::AttachmentSpec& held = *body.held(Side::Right);
-    const Quat elbow = out[biped::ForearmR];
-    const Vec3 y = math::rotate(elbow, {0, 1, 0});
-    const Vec3 side = bat - y * math::dot(bat, y);
-    if (math::length(side) > .2) {
-        const Vec3 x = math::normalized(side);
-        out.set(biped::ForearmR, math::fromBasis(x, y, math::cross(x, y)));
-    }
-    const Vec3 own = math::rotate(math::conjugate(out[biped::ForearmR]), bat);
-    const double wanted = std::atan2(own.y, own.x) - std::atan2(held.direction.y, held.direction.x);
-    out.setLocal(biped::HandR, math::rotZ(std::clamp(wanted, rad(-30), rad(20))));
-    return math::rotate(math::conjugate(out[biped::HandR]), bat);
+    out.set(biped::sided(biped::UpperarmR, side), detail::boneAlong(upper, hinge));
+    out.set(biped::sided(biped::ForearmR, side), detail::boneAlong(lower, hinge));
 }
 } // namespace
 
@@ -187,7 +125,7 @@ NeutralPose posed(const biped::Body& body, const Shape& s, double centreCm) {
     }
     NeutralPose pose;
     if (const int held = body.heldIndex(Side::Right); held >= 0) {
-        pose.held[std::size_t(held)] = hold(body, out, along(s.bat, s.batSpread, Side::Right));
+        pose.held[std::size_t(held)] = detail::hold(out, along(s.bat, s.batSpread, Side::Right));
     }
     pose.local = out.local;
     const math::Vec3 mass = centreOfMassCm(body, pose);

@@ -17,6 +17,13 @@ math::Quat frameOf(const Placement& at) {
     return math::rotX(std::numbers::pi) * math::rotZ(-at.spinRad) * math::rotY(at.yawDeg * d2r);
 }
 
+math::Vec3 intoNeutral(const biped::Body& body, math::Vec3 centreCm, const Placement& at, math::Vec3 world) {
+    const math::Vec3 up = math::rotate(math::rotX(-std::numbers::pi), world - point(at.box));
+    const math::Vec3 fromCentre = up * (1 / body.unitsPerCm()) - centreCm;
+    return math::rotate(math::rotY(-at.yawDeg * d2r),
+                        math::rotate(math::rotZ(at.spinRad), fromCentre) + centreCm);
+}
+
 NeutralPose neutralOf(const biped::Body& body, const biped::Solved& solved, math::Vec2 box) {
     const math::Quat back = math::conjugate(frameOf({.box = box, .yawDeg = solved.yawDeg}));
     NeutralPose out;
@@ -64,6 +71,26 @@ biped::Solved placed(const biped::Body& body, const NeutralPose& pose, const Pla
     }
     out.breath = pose.breath;
     out.hairBend = pose.hairBend;
+    if (pose.batArmStretch != 1) {
+        const auto apart = [&](biped::Bone bone, math::Vec3 by) {
+            rig::BoneState& state = out.bones[bone];
+            state.start = state.start + by;
+            const math::Vec3 longer = (state.end - state.start + by) * (pose.batArmStretch - 1);
+            state.end = state.end + by + longer;
+            return by + longer;
+        };
+        const math::Vec3 by = apart(biped::ForearmR, apart(biped::UpperarmR, {}));
+        out.bones[biped::HandR].start = out.bones[biped::HandR].start + by;
+        out.bones[biped::HandR].end = out.bones[biped::HandR].end + by;
+        for (std::size_t i = 0; i < things.size(); ++i) {
+            if (things[i].bone == biped::HandR) {
+                rig::AttachmentState& thing = out.attachments[i];
+                thing.start = thing.start + by;
+                thing.end = thing.end + by;
+                thing.grip = thing.grip + by;
+            }
+        }
+    }
     return out;
 }
 
@@ -96,6 +123,7 @@ NeutralPose between(const NeutralPose& from, const NeutralPose& to, double share
     }
     out.pelvisCm = math::lerp(from.pelvisCm, to.pelvisCm, share);
     out.centreCm = math::lerp(from.centreCm, to.centreCm, share);
+    out.batArmStretch += (from.batArmStretch - to.batArmStretch) * (1 - share);
     return out;
 }
 

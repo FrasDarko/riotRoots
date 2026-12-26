@@ -14,6 +14,7 @@
 /// @endcode
 #pragma once
 #include "prkos/motion/layers/animation.hpp"
+#include "prkos/motion/layers/batLayer.hpp"
 #include "prkos/motion/layers/neutralPose.hpp"
 #include "prkos/motion/layers/state.hpp"
 #include "prkos/motion/layers/transition.hpp"
@@ -30,11 +31,13 @@ struct Moment {
     math::Vec2 box{};       ///< The middle of the bottom of her box.
     double yawDeg = 0;      ///< The way she faces: 0 the level's right, -180 its left, -90 the viewer.
     double spinDeg = 0;     ///< How far she is turned over, clockwise as it is seen; whole turns count too.
-    bool turning = false;   ///< Some of a turn is left.
+    double spinDegPerSecond = 0;
+    bool turning = false; ///< Some of a turn is left.
     std::optional<double> landsIn =
         0; ///< Seconds until she stands on something, if she will; 0 while she does.
-    std::optional<biped::GroundQuery> ground{}; ///< The ground under her; level at the box without one.
-    double seconds = 0;                         ///< Since the last moment; 0 changes nothing.
+    std::optional<biped::GroundQuery> ground{}; ///< The ground near her; level at the box without one.
+    std::optional<Strike> strike{};
+    double seconds = 0; ///< Since the last moment; 0 changes nothing.
 };
 
 class Composer {
@@ -45,18 +48,24 @@ public:
     /// @brief Forget what was drawn: the next pose has nothing to go over from.
     void reset() {
         last_.reset();
+        bat_.reset();
     }
     /// @return The state of the last moment, if there was one.
     std::optional<State> state() const {
         return last_ ? std::optional(state_) : std::nullopt;
     }
-    /// @return The pose of the last moment before the facing and the spin.
+    /// @return The pose of the last moment before the facing, the spin and the bat.
     const std::optional<NeutralPose>& neutral() const {
         return last_;
     }
     /// @return The point she was turned over about in the last pose, world.
     math::Vec3 centre() const {
         return centre_;
+    }
+
+    /// @return How many times as long as it is the bat arm was drawn last.
+    double drawnArmStretch() const {
+        return armStretch_;
     }
 
 private:
@@ -77,6 +86,8 @@ private:
     double rests_ = 0;  ///< How far the lowest point of her body is held on the ground, 0..1,
     double stands_ = 0; ///< and how far it is only kept out of it.
     Transition change_;
+    BatLayer bat_;
+    double armStretch_ = 1;
     biped::Solved drawn_{};
 };
 

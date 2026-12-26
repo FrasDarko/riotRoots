@@ -37,6 +37,8 @@ struct NeutralPose {
     double hairBend = 0;
     /// The point the body turns over about, cm, in the same frame.
     math::Vec3 centreCm{};
+    /// The bat arm's bones are as long as they are; its joints stand this many times as far from each other.
+    double batArmStretch = 1;
 };
 
 /// @brief Where a neutral pose is put.
@@ -48,6 +50,9 @@ struct Placement {
 
 /// @return The rotation of the upright body's frame in the world.
 math::Quat frameOf(const Placement& placement);
+
+/// @return A point of the world in the neutral frame of a pose turned over about `centreCm`, cm.
+math::Vec3 intoNeutral(const biped::Body& body, math::Vec3 centreCm, const Placement& at, math::Vec3 world);
 
 /// @brief Take a solved pose apart: `placed(body, neutralOf(...), {box, solved.yawDeg})` gives it back. What
 /// turns the body otherwise than by its yaw is in the pelvis' rotation.

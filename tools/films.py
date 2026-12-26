@@ -53,6 +53,12 @@ MOVES = {
                                     key("swing", 1.1, .05)], (1.1, 1.4)),
     "strike-wall": ([29, 0], [key("right", .1, 3), key("jump", .3, .4), key("jump", .75, .4),
                               key("swing", 1.35, .05)], (1.35, 1.65)),
+    "strike-up": ([6, 0], [key("right", .1, .05), key("up", .5, .5), key("swing", .6, .05)], (.6, .9)),
+    "strike-down": ([6, 0], [key("right", .1, .05), key("down", .6, .4), key("swing", .6, .05)], (.6, .9)),
+    "strike-jumping-up": ([4, 0], [key("right", .1, 3), key("jump", .6, .4), key("up", .7, .4), key("swing", .8, .05)],
+                          (.8, 1.1)),
+    "strike-jumping-down": ([4, 0], [key("right", .1, 3), key("jump", .6, .4), key("down", .7, .4),
+                                     key("swing", .8, .05)], (.8, 1.1)),
     "strike-rolling": ([68, -7.8], [key("left", .1, 3), key("swing", 1.0, .05)], (1.0, 1.3)),
     # Up between the shaft's two walls, and three jumps in a row off one of them: she presses jump by herself.
     "climb-shaft": ([30, 0], [], (.3, 2.6), {"climb": {"from": .1, "to": 2.7}, "path": True}),

@@ -19,9 +19,12 @@ namespace prkos::layers {
 
 class Transition {
 public:
+    enum class Pace { Unhurried, InTime };
     /// @param from What was drawn last. @param to The new pose at this moment.
-    /// @param seconds How long it takes; longer when a joint would have to go faster than a body can.
-    void start(const biped::Body& body, const NeutralPose& from, const NeutralPose& to, double seconds);
+    /// @param seconds How long it takes.
+    /// @param pace Whether it may take longer, when a joint would else have to go faster than a body can.
+    void start(const biped::Body& body, const NeutralPose& from, const NeutralPose& to, double seconds,
+               Pace pace = Pace::Unhurried);
     void advance(double seconds) {
         elapsed_ += seconds;
     }

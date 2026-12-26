@@ -24,6 +24,7 @@ puppetworks/
   workbench/  head-less, unit-tested, no SDL or ImGui: what the pages edit and run
                 rigBench       the Rig page's batter: generator, applyStyle, lookAt, solve
                 layerBench     the Layers page's batter: any state of the layered animation, held or scrubbed
+                arcHandles     the bat's arc as ways and handles over her, and what a drag does to it
                 rigChecks      its self tests: the body's checks, the gait's quality measures
                 movementTuning everything the Curves page edits, as one plain struct; the engine model of it
                 curveCharts    the speed, jump and climb charts as toolkit::Graph descriptions and their drags
@@ -43,7 +44,8 @@ puppetworks/
               (wardrobe, machines) and a session's placement as models (cast) are the game's:
               `seedAndSprocket/stage`
   pages/      one class per tab (coursePage, layersPage, rigPage, curvesPage), the movement cards both the Course
-              and Curves pages show (movementCards), the layered animation's panels (layersPanel), the page interface and the list of pages
+              and Curves pages show (movementCards), the layered animation's panels (layersPanel), the
+              bat's arc over the picture (arcEditor), the page interface and the list of pages
   tests/      the workbench's unit tests and the window's smoke tests
 ```
 
@@ -62,7 +64,10 @@ tests. Keys: Space, `.`, Up / Down, T, 1 2 3. Its pipeline is `RigBench`'s: a ge
 **Layers.** The batter as the engine's layered animation (`prkos/motion/layers`) puts her together, by the game's own
 code: standing, running or one of the shapes in the air, facing either way. A run is scrubbed by the phase of its
 stride, the air by the vertical speed. The list of the layers has mute, solo and weight; below it are the numbers of
-the shapes, of when they change and how long a change takes. They are the Course page's and, through the file, a
+the shapes, of when they change and how long a change takes. "Strikes" lays a strike over whatever she does, aimed
+ahead, up or down, played again and again or held at a time from its contact; the bat's arc is drawn over her with
+its contact, and its keys are dragged with the mouse: elbow, hand and tip. The orbit shows it with the plane of play.
+The numbers are the Course page's and, through the file, a
 running game's. Keys: Space, `.`.
 
 **Curves.** The speed curve (Run / Walk), the jump curve (Jump / Double) and the climb rhythm as graph
@@ -158,5 +163,5 @@ Widgets to use:
 
 `puppetworks.workbench.*` (the workbench's units; `playTests.cpp` holds the Course page's: editor, camera,
 triangles, reaction test, texts, players, playfield, marks), `puppetworks.version`,
-`puppetworks.unknown-option`, and `puppetworks.gui.course` / `.layers` / `.rig` / `.curves` (each page for 30 frames in a hidden window; label `gui`, skipped
+`puppetworks.unknown-option`, and `puppetworks.gui.course` / `.layers` / `.rig` / `.curves` / `.layers-strike` (each page for 30 frames in a hidden window; label `gui`, skipped
 with exit code 77 where there is no desktop session).

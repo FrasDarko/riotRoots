@@ -1,7 +1,9 @@
 #include "workbench/layerBench.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
 
 namespace puppetworks {
 using prkos::layers::State;
@@ -37,6 +39,13 @@ void LayerBench::compose(double seconds) {
     }
     bench_.controls.rate = 1;
     bench_.frame(seconds);
+    std::optional<prkos::layers::Strike> strike;
+    if (constexpr double endsMs = 200; controls.strikes && controls.strikeMs < endsMs) {
+        strike = {.number = strikes_,
+                  .seconds = controls.strikeMs / 1000,
+                  .aim = controls.aim,
+                  .side = controls.left ? -1 : 1};
+    }
     solved_ = &composer_.compose({.generated = bench_.solved(),
                                   .state = controls.state,
                                   .risePerJump = controls.risePerJump,
@@ -45,10 +54,26 @@ void LayerBench::compose(double seconds) {
                                   .spinDeg = controls.left ? -controls.spinDeg : controls.spinDeg,
                                   .turning = controls.spinDeg != 0,
                                   .landsIn = inAir(controls.state) ? std::nullopt : std::optional(0.),
+                                  .strike = strike,
                                   .seconds = seconds});
 }
 
 void LayerBench::frame(double seconds) {
+    if (controls.strikes && !controls.playing) {
+        if (const Held now{controls, *animation_}; held_ != now) {
+            holdStrike();
+            held_ = now;
+        }
+        return;
+    }
+    held_.reset();
+    if (controls.strikes) {
+        controls.strikeMs += seconds * controls.rate * 1000;
+        if (controls.strikeMs > lastMs) {
+            controls.strikeMs = firstMs;
+            ++strikes_;
+        }
+    }
     compose(controls.playing ? seconds * controls.rate : 0);
     if (turnsOver(controls.state) && controls.playing) {
         constexpr double degPerSecond = 540; // (a jump at a run)
@@ -60,6 +85,32 @@ void LayerBench::frame(double seconds) {
     }
 }
 
+void LayerBench::anew() {
+    bench_ = RigBench();
+    composer_ = prkos::layers::Composer(bench_.body(), *animation_);
+}
+
+void LayerBench::holdStrike() {
+    // From the press, step by step: the arm is where the steps before have brought it.
+    const LayerControls wanted = controls;
+    if (controls.state == State::Run) {
+        setRunPhase(controls.runPhase);
+    } else {
+        anew();
+        controls.strikes = false;
+        compose(0);
+    }
+    controls = wanted;
+    ++strikes_;
+    constexpr double stepMs = 1000. / 120;
+    const int steps = std::max(0, int(std::lround((wanted.strikeMs - firstMs) / stepMs)));
+    for (int i = steps; i >= 0; --i) {
+        controls.strikeMs = wanted.strikeMs - i * stepMs;
+        compose(stepMs / 1000);
+    }
+    controls = wanted;
+}
+
 void LayerBench::setRunPhase(double phase) {
     controls.playing = false;
     controls.state = State::Run;
@@ -67,13 +118,14 @@ void LayerBench::setRunPhase(double phase) {
     // The generator goes by the distance: from a start of its own, over a few strides, to the phase.
     constexpr double step = 1. / 120;
     constexpr int stridesBefore = 3;
-    bench_ = RigBench();
-    composer_ = prkos::layers::Composer(bench_.body(), *animation_);
+    anew();
     const double seconds =
         (stridesBefore + phase) * cycleUnits() / (controls.speedMs * 100 * body().unitsPerCm());
     const int steps = std::max(1, int(std::lround(seconds / step)));
+    const bool strikes = std::exchange(controls.strikes, false);
     for (int i = 0; i < steps; ++i) {
         compose(seconds / steps);
     }
+    controls.strikes = strikes;
 }
 } // namespace puppetworks

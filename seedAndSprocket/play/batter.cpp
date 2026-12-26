@@ -11,6 +11,11 @@ using prkos::math::Vec2;
 prkos::platformer::Level levelOf(const Arena& arena) {
     return {arena.solid, {0, 0, arena.width, arena.height}};
 }
+/// @param aim The clock's: +1 up, -1 down.
+prkos::layers::Aim arcAimed(int aim) {
+    using prkos::layers::Aim;
+    return aim > 0 ? Aim::Up : aim < 0 ? Aim::Down : Aim::Flat;
+}
 } // namespace
 
 prkos::biped::SwingTuning battingSwing() {
@@ -112,8 +117,15 @@ void Batter::composeLayers(const Arena& arena, const prkos::biped::SolveOptions&
                                    .share = blend.alpha,
                                    .seconds = frameSeconds,
                                    .over = crossing.has_value()};
-    if (body.onGround) { // (off it a roll goes with the box)
-        now.ground = prkos::biped::GroundQuery(under);
+    now.ground = prkos::biped::GroundQuery(under);
+    if (clock.phase() != StrikeClock::Phase::Off) {
+        constexpr double step = prkos::platformer::fixedStepSeconds;
+        const double contact = StrikeClock::contactAt(tuning_->swingSettings, step);
+        now.strike = {.number = clock.number(),
+                      .ready = clock.phase() == StrikeClock::Phase::Ready,
+                      .seconds = clock.sincePress() - (1 - blend.alpha) * step - contact,
+                      .aim = drawnAim_,
+                      .side = clock.side()};
     }
     layered_ = &composer_.compose(drivers_.at(tuning_->animation, now));
 }
@@ -139,6 +151,7 @@ void Batter::fixedStep(const prkos::platformer::Intent& in, const prkos::platfor
     if (body.onGround) {
         crossing.reset();
     }
+    const bool hadArrived = clock.arrived();
     clockEvents = clock.step(tuning_->swingSettings,
                              {.pressed = pendingSwing,
                               .held = buttons.swing,
@@ -147,6 +160,10 @@ void Batter::fixedStep(const prkos::platformer::Intent& in, const prkos::platfor
                               .facing = body.facingAfter.value_or(body.facing),
                               .wallJumped = body.wallJumpCount != before.wallJumpCount},
                              dt);
+    if (!hadArrived ||
+        !clock.arrived()) { // (up and down are read at the contact, and drawn as they were there)
+        drawnAim_ = arcAimed(clock.aim());
+    }
     if (clockEvents.started || clockEvents.ended) { // (she turns when a swing ends)
         body.facing = body.facingAfter.value_or(body.facing);
         body.facingAfter.reset();

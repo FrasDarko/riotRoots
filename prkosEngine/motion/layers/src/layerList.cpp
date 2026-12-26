@@ -33,7 +33,8 @@ std::optional<Layer> layerNamed(std::string_view name) {
 }
 
 std::span<const Layer> layersInUse() {
-    static constexpr std::array<Layer, 4> all{Layer::Base, Layer::Transition, Layer::Facing, Layer::Spin};
+    static constexpr std::array<Layer, 5> all{Layer::Base, Layer::Transition, Layer::Facing, Layer::Spin,
+                                              Layer::Bat};
     return all;
 }
 

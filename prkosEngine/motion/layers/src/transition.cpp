@@ -25,7 +25,7 @@ Vec3 between(Vec3 from, Vec3 to) {
 } // namespace
 
 void Transition::start(const biped::Body& body, const NeutralPose& from, const NeutralPose& to,
-                       double seconds) {
+                       double seconds, Pace pace) {
     for (std::size_t i = 0; i < turns_.size(); ++i) {
         // (logMap: the short way round)
         turns_[i] = math::logMap(math::normalized(from.local[i] * math::conjugate(to.local[i])));
@@ -36,8 +36,11 @@ void Transition::start(const biped::Body& body, const NeutralPose& from, const N
     pelvisCm_ = from.pelvisCm - to.pelvisCm;
     centreCm_ = from.centreCm - to.centreCm;
     elapsed_ = 0;
-    duration_ = std::max(seconds, steepest * farthestCm(jointsCm(body, from), jointsCm(body, to)) /
-                                      fastestCmPerSecond);
+    duration_ = seconds;
+    if (pace == Pace::Unhurried) {
+        const double farthest = farthestCm(jointsCm(body, from), jointsCm(body, to));
+        duration_ = std::max(seconds, steepest * farthest / fastestCmPerSecond);
+    }
 }
 
 double Transition::left() const {

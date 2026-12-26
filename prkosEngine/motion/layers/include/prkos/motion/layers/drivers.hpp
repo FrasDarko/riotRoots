@@ -43,6 +43,7 @@ struct DrawnMoment {
     const platformer::Model& model;
     const biped::Solved& generated; ///< Their pose without the swing.
     std::optional<biped::GroundQuery> ground{};
+    std::optional<Strike> strike{};
     math::Vec2 box{};
     double share = 1; ///< 0 the step before the last, 1 the last one.
     double seconds = 0;

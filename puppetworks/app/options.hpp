@@ -2,7 +2,8 @@
 /// @brief Puppetworks' command line.
 /// @details
 ///
-///     puppetworks [--page course|rig|curves] [--course name|file.json] [--frames N] [--capture file.png]
+///     puppetworks [--page course|layers|rig|curves] [--course name|file.json] [--frames N] [--capture
+///     file.png]
 ///                  [--hidden] [--demo]
 ///     puppetworks --version
 ///
@@ -10,8 +11,9 @@
 /// fixed 1/60 s each and quits; `--capture` saves the window's picture after the last frame (60 frames
 /// unless `--frames` says otherwise); `--hidden` opens no visible window (captures and tests); `--demo`
 /// lets a page play its scripted demo (the Curves page's run, jumps and climb; the Course page's pitch,
-/// swing, run and two shapes drawn into the course) instead of the keyboard. `--course` is the course the
-/// Course page opens on: a file of `assets/courses` without its `.json`, or a path.
+/// swing, run and two shapes drawn into the course; the Layers page's strike in a salto) instead of the
+/// keyboard. `--course` is the course the Course page opens on: a file of `assets/courses` without its
+/// `.json`, or a path.
 ///
 /// @code
 ///   const auto parsed = puppetworks::parseOptions({argv + 1, argv + argc});

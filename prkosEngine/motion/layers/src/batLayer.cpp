@@ -1,0 +1,206 @@
+#include "prkos/motion/layers/batLayer.hpp"
+
+#include "prkos/math/easing.hpp"
+#include "prkos/math/quaternion.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace prkos::layers {
+namespace {
+using math::Vec3;
+
+/// The shortest turn from one way to another, as a rotation vector.
+Vec3 turnBetween(Vec3 from, Vec3 to) {
+    const Vec3 axis = math::cross(from, to);
+    const double sine = math::length(axis);
+    if (sine < 1e-9) {
+        return math::dot(from, to) < 0 ? Vec3{0, 0, std::numbers::pi} : Vec3{};
+    }
+    return axis * (std::atan2(sine, math::dot(from, to)) / sine);
+}
+Vec3 turned(Vec3 way, Vec3 turn, double share) {
+    return math::normalized(math::rotate(math::expMap(turn * share), way));
+}
+/// What is left of a change, as in `Transition`.
+double leftAt(double u) {
+    const double v = 1 - std::clamp(u, 0., 1.);
+    return v * v * v * (1 + 3 * u + 6 * u * u);
+}
+constexpr double fastestCmPerSecond = 2300, shortestFrame = 1. / 240; // (as in the composer)
+
+double firmAt(const StrikeRules& rules, const Strike& strike) {
+    if (strike.ready) {
+        return 0;
+    }
+    const double t = strike.seconds;
+    return math::smoothstep(t < 0 ? 1 + t / rules.firmBefore : 1 - t / rules.firmAfter);
+}
+} // namespace
+
+BatLayer::Ways BatLayer::waysOf(const biped::Solved& solved) {
+    const auto way = [&](biped::Bone bone) {
+        return math::normalized(solved.bones[bone].end - solved.bones[bone].start);
+    };
+    return {way(biped::UpperarmR), way(biped::ForearmR), solved.attachments[0].direction};
+}
+
+Grasp BatLayer::graspOf(const biped::Body& body, const StrikeRules& rules, const Moment& now,
+                        const Placement& at, const NeutralPose& pose, const Ways& ways) const {
+    const auto into = [&](Vec3 world) { return intoNeutral(body, pose.centreCm, at, world); };
+    const Vec3 box{at.box.x, at.box.y, 0};
+    const Vec3 origin = into(box);
+    const auto way = [&](Vec3 w) { return math::normalized(into(box + w) - origin); };
+    const double unit = body.unitsPerCm();
+    const Vec3 hub{now.box.x, now.box.y - rules.reach.hubUpCm * unit, -side_ * rules.reach.hubSideCm * unit};
+    return {.upperArm = way(ways.upperArm),
+            .forearm = way(ways.forearm),
+            .bat = way(ways.bat),
+            .hubCm = into(hub),
+            .bends = bends_,
+            .legsFree = now.legsFree};
+}
+
+BatLayer::Ways BatLayer::onArc(const BatArcs& arcs, const Strike& strike, double seconds) {
+    const ArcAngles angles = arcAt(arcs[strike.aim], seconds);
+    const auto way = [&](double deg) {
+        const math::Vec2 flat = directionOf(deg, strike.side);
+        return Vec3{flat.x, flat.y, 0};
+    };
+    return {way(angles.upperArm), way(angles.forearm), way(angles.bat)};
+}
+
+void BatLayer::change(const biped::Body& body, const BatArcs& arcs, const StrikeRules& rules,
+                      const Moment& now, const std::optional<Strike>& strike, const Ways& to,
+                      const NeutralPose& pose) {
+    const Ways from = last_.value_or(to);
+    off_ = {turnBetween(to.upperArm, from.upperArm), turnBetween(to.forearm, from.forearm),
+            turnBetween(to.bat, from.bat)};
+    elapsed_ = 0;
+    // (whatever is changed before the contact is over by then)
+    constexpr double steepest = 1.9, fastestRadPerSecond = 20; // (steepest: of `leftAt`)
+    const double furthest =
+        std::max({math::length(off_.upperArm), math::length(off_.forearm), math::length(off_.bat)});
+    duration_ = strike && !strike->ready && strike->seconds < 0
+                    ? std::max(1e-3, std::min(rules.enter, -strike->seconds - .005))
+                    : std::max(rules.leave, steepest * furthest / fastestRadPerSecond);
+    if (strike && !strike->ready) {
+        side_ = strike->side;
+        Placement there = now.at;
+        there.spinRad -= strike->seconds * now.spinDegPerSecond * std::numbers::pi / 180;
+        const Grasp contact = graspOf(body, rules, now, there, pose, onArc(arcs, *strike, 0));
+        bends_ = Reach::betterBend(body, rules.reach, contact, pose);
+    }
+}
+
+/// Out of the ground: the bat keeps its length and the way it goes along the ground, and turns aside.
+bool BatLayer::clearGround(const biped::Body& body, const Moment& now, const biped::Solved& solved,
+                           Vec3& way) const {
+    const rig::AttachmentSpec& bat = *body.held(biped::Side::Right);
+    const double unit = body.unitsPerCm(), length = (bat.lengthCm - bat.gripAtCm) * unit;
+    const double thick = bat.profile.back().y * unit;
+    const Vec3 tip = solved.attachments[0].end;
+    const auto ground = now.ground ? (*now.ground)(tip.x, now.box.y) : std::nullopt;
+    if (!ground || tip.y + thick <= *ground) {
+        return false;
+    }
+    const double down = std::clamp((*ground - thick - solved.attachments[0].grip.y) / length, -.9, 1.);
+    const double y = std::min(way.y, down);
+    way = math::normalized(Vec3{way.x, y, -side_ * std::sqrt(std::max(0., 1 - way.x * way.x - y * y))});
+    return true;
+}
+
+void BatLayer::apply(const biped::Body& body, const BatArcs& arcs, const StrikeRules& rules,
+                     const Moment& now, NeutralPose& pose) {
+    const NeutralPose before = pose;
+    biped::Solved solved = placed(body, pose, now.at);
+    const Ways own = waysOf(solved);
+    const double unit = body.unitsPerCm();
+    const Vec3 centre{now.at.box.x + pose.centreCm.x * unit, now.at.box.y - pose.centreCm.y * unit, 0};
+    const auto joints = [&] {
+        return std::array{solved.bones[biped::UpperarmR].end - centre,
+                          solved.bones[biped::ForearmR].end - centre,
+                          solved.bones[biped::HandR].end - centre};
+    };
+    const auto keep = [&] {
+        drawn_ = pose;
+        last_ = waysOf(solved);
+        arm_ = joints();
+    };
+    const std::optional<Strike> strike = now.weight > 0 ? now.strike : std::nullopt;
+    const Ways to = strike ? onArc(arcs, *strike, strike->ready ? rules.readyAt : strike->seconds) : own;
+    elapsed_ += now.seconds;
+    settles_.advance(now.seconds);
+    const auto held = strike ? std::optional(Held{strike->number, strike->ready, strike->aim}) : std::nullopt;
+    const bool changes = held != held_;
+    if (changes) {
+        change(body, arcs, rules, now, strike, to, pose);
+        held_ = held;
+    }
+    const double left = duration_ > 0 ? leftAt(std::min(1., elapsed_ / duration_)) : 0;
+    if (strike) {
+        acts_ = true;
+    } else if (!acts_ || (left <= 0 && !behind_)) {
+        acts_ = false;
+        keep();
+        return;
+    }
+    const auto drawn = [&](Vec3 way, Vec3 off, Vec3 ownWay) {
+        const Vec3 full = turned(way, off, left);
+        return now.weight < 1 ? turned(ownWay, turnBetween(ownWay, full), now.weight) : full;
+    };
+    Ways ways{drawn(to.upperArm, off_.upperArm, own.upperArm), drawn(to.forearm, off_.forearm, own.forearm),
+              drawn(to.bat, off_.bat, own.bat)};
+    const Reach elbow = reach_;
+    // (at the end of a strike the arm comes back to the pose's own, its turn about itself too)
+    constexpr double nearly = .25;
+    const double laid = strike ? now.weight : behind_ ? 1 : std::min(1., left / nearly);
+    const auto reachFor = [&] {
+        Grasp grasp = graspOf(body, rules, now, now.at, before, ways);
+        grasp.firm = strike ? firmAt(rules, *strike) * now.weight : 0;
+        pose = before;
+        reach_ = elbow;
+        reach_.apply(body, rules.reach, grasp, pose);
+        settles_.apply(pose, now.weight);
+        if (laid < 1) {
+            pose = between(before, pose, laid);
+        }
+        solved = placed(body, pose, now.at);
+    };
+    if (changes) {
+        settles_ = {};
+        reachFor();
+        const bool toContact = strike && !strike->ready && strike->seconds < 0;
+        settles_.start(body, drawn_.value_or(before), pose, duration_,
+                       toContact ? Transition::Pace::InTime : Transition::Pace::Unhurried);
+    }
+    reachFor();
+    // Around the contact the arm is as fast as it is; else it has a limit, as every joint.
+    const bool contact = strike && !strike->ready && std::abs(strike->seconds) < rules.firmBefore;
+    behind_ = false;
+    for (int tries = 0; tries < 8 && drawn_ && !contact; ++tries) {
+        const auto arm = joints();
+        double way = 0;
+        for (std::size_t i = 0; i < arm.size(); ++i) {
+            way = std::max(way, math::length(arm[i] - arm_[i]));
+        }
+        const double most = fastestCmPerSecond * unit * std::max(now.seconds, shortestFrame);
+        if (way <= most) {
+            break;
+        }
+        const double share = std::min(.9, .97 * most / way);
+        const auto heldBack = [&](Vec3 from, Vec3 wanted) {
+            return turned(from, turnBetween(from, wanted), share);
+        };
+        ways = {heldBack(last_->upperArm, ways.upperArm), heldBack(last_->forearm, ways.forearm),
+                heldBack(last_->bat, ways.bat)};
+        reachFor();
+        behind_ = true;
+    }
+    if (clearGround(body, now, solved, ways.bat)) {
+        reachFor();
+    }
+    keep();
+}
+} // namespace prkos::layers

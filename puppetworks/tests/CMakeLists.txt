@@ -37,3 +37,6 @@ foreach(page course layers rig curves)
     set_tests_properties(puppetworks.gui.${page} PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
         ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 endforeach()
+add_test(NAME puppetworks.gui.layers-strike COMMAND puppetworks --page layers --demo --frames 30 --hidden)
+set_tests_properties(puppetworks.gui.layers-strike PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")

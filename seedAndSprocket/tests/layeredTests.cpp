@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <map>
 #include <memory>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -116,7 +117,7 @@ void through() {
     int seen = 0;
     for (const unsigned seed : {1u, 2u, 3u, 4u}) {
         Play play({700, 599});
-        for (const Layer layer : {Layer::Transition, Layer::Facing, Layer::Spin}) {
+        for (const Layer layer : {Layer::Transition, Layer::Facing, Layer::Spin, Layer::Bat}) {
             play.tuning.batter.animation.layers[layer].mute = true;
         }
         play.random(seed, 20);
@@ -134,12 +135,20 @@ void through() {
     require(most < 1e-6 && seen > 1500, "the generators' pose comes out as it went in");
 }
 
-// No joint jumps from one step to the next, whatever she is doing.
+/// Seconds from the contact of the swing under way to the moment drawn; far off without one.
+double fromContact(const play::Batter& her) {
+    return her.clock.striking() ? her.clock.sincePress() - (1 - her.blend.alpha) * tick -
+                                      play::StrikeClock::contactAt(play::SwingSettings{}, tick)
+                                : 1e9;
+}
+
+// No joint jumps from one step to the next, whatever she is doing, but for the moment of a contact.
 void pops() {
     struct Worst {
         double cm = 0;
         int bone = 0, tick = 0;
         unsigned seed = 0;
+        double contact = 0;
     };
     std::map<std::pair<int, int>, Worst> worst;
     for (unsigned seed = 20; seed < 26; ++seed) {
@@ -153,8 +162,9 @@ void pops() {
             for (std::size_t b = 0; b < last.size(); ++b) {
                 const Vec3 at = (her.drawnPose().bones[b].end - her.layers().centre()) * 4;
                 Worst& w = worst[{before < 0 ? state : before, state}];
-                if (const double moved = before < 0 ? 0 : length(at - last[b]); moved > w.cm) {
-                    w = {moved, int(b), i, seed};
+                const bool contact = std::abs(fromContact(her)) < .05 + tick / 2;
+                if (const double moved = before < 0 || contact ? 0 : length(at - last[b]); moved > w.cm) {
+                    w = {moved, int(b), i, seed, fromContact(her)};
                 }
                 last[b] = at;
             }
@@ -165,15 +175,67 @@ void pops() {
     for (const auto& [states, w] : worst) {
         most = std::max(most, w.cm);
         if (w.cm > .115 * 176) {
-            std::printf("  %s -> %s: %.1f cm, %s, seed %u step %d\n",
+            std::printf("  %s -> %s: %.1f cm, %s, seed %u step %d, %.3f s from the contact\n",
                         std::string(prkos::layers::labelOf(prkos::layers::State(states.first))).c_str(),
                         std::string(prkos::layers::labelOf(prkos::layers::State(states.second))).c_str(),
                         w.cm, biped::Body(biped::defaultBodySpec()).bone(biped::Bone(w.bone)).id.c_str(),
-                        w.seed, w.tick);
+                        w.seed, w.tick, w.contact);
         }
     }
     std::printf("  the most a joint moves in a step: %.1f cm\n", most);
     require(most < .12 * 176, "a joint jumps");
+}
+
+// Wherever she is, whatever she does and however she is turned, the bat is at the same place against her box
+// at the contact: one place for each way of aiming, mirrored for the other side.
+void contact() {
+    struct Meet {
+        std::optional<Vec3> grip, tip;
+        int seen = 0, turned = 0;
+        double most = 0;
+    };
+    std::array<Meet, 3> meets;
+    std::map<State, double> off;
+    for (unsigned seed = 40; seed < 48; ++seed) {
+        Play play({700, 599});
+        play.random(seed, 40);
+        int aim = 0;
+        for (int i = 0; i < 40 * 120; ++i) {
+            const bool hadArrived = play.her().clock.arrived();
+            const play::Batter& her = play.step();
+            if (her.clock.arrived() && !hadArrived) {
+                aim = her.clock.aim(); // (what is drawn comes to the contact a step later)
+            }
+            if (std::abs(fromContact(her)) > tick / 4) {
+                continue;
+            }
+            const int side = her.clock.side();
+            const auto against = [&](Vec3 at) {
+                return Vec3{(at.x - her.drawnPosition.x) * side, at.y - her.drawnPosition.y, at.z * side} * 4;
+            };
+            const auto& bat = her.drawnPose().attachments[0];
+            const Vec3 grip = against(bat.grip), tip = against(bat.end);
+            Meet& meet = meets[std::size_t(aim + 1)];
+            const double cm =
+                std::max(length(grip - meet.grip.value_or(grip)), length(tip - meet.tip.value_or(tip)));
+            meet.grip = meet.grip.value_or(grip);
+            meet.tip = meet.tip.value_or(tip);
+            meet.most = std::max(meet.most, cm);
+            ++meet.seen;
+            meet.turned += std::abs(std::remainder(her.drivers().spin().angleDeg(), 360)) > 30;
+            double& worst = off[*her.layers().state()];
+            worst = std::max(worst, cm);
+        }
+    }
+    for (const auto& [state, cm] : off) {
+        std::printf("  %s: %.2f cm\n", std::string(labelOf(state)).c_str(), cm);
+    }
+    for (std::size_t i = 0; i < meets.size(); ++i) {
+        std::printf("  aim %+d: %d contacts, %d of them turned over, at most %.2f cm apart\n", int(i) - 1,
+                    meets[i].seen, meets[i].turned, meets[i].most);
+        require(meets[i].seen > 5, "too few contacts");
+        require(meets[i].most < .02 * 176, "the bat is somewhere else at a contact");
+    }
 }
 
 /// Every step's turn over goes on from the last one's, no faster than it may.
@@ -325,6 +387,8 @@ int main(int argc, char** argv) try {
         through();
     } else if (rule == "pops") {
         pops();
+    } else if (rule == "contact") {
+        contact();
     } else if (rule == "chain") {
         chain();
     } else if (rule == "steer") {
@@ -334,7 +398,7 @@ int main(int argc, char** argv) try {
     } else if (rule == "reads") {
         reads();
     } else {
-        std::fprintf(stderr, "usage: layered_tests through|pops|chain|steer|rolls-out|reads\n");
+        std::fprintf(stderr, "usage: layered_tests through|pops|contact|chain|steer|rolls-out|reads\n");
         return 2;
     }
     std::printf("game.layered.%s: passed\n", argv[1]);

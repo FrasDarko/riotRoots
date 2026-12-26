@@ -48,6 +48,7 @@ struct ViewScene {
     prkos::math::Vec3 pivotM{};  ///< The orbit's centre (her pelvis), metres.
     prkos::math::Vec2 followM{}; ///< The picture's centre before panning, metres.
     double groundY = 0;          ///< The ground under her, game units: the orbit's grid lies on it.
+    bool holdStill = false;      ///< The page has the mouse: a drag moves something of its own, not the view.
     /// The ground's top, metres, left to right, for the picture's walk band; empty: flat at `groundY`.
     std::span<const prkos::math::Vec2> groundM{};
 };
@@ -84,6 +85,8 @@ public:
     }
     /// @return Where a point in picture metres is on the screen, logical units, for the last frame.
     ImVec2 toScreen(prkos::math::Vec2 pictureM) const;
+    /// @return The point in picture metres under a place on the screen, for the last frame.
+    prkos::math::Vec2 toPicture(ImVec2 screen) const;
 
 private:
     void ensureTarget();

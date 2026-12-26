@@ -80,9 +80,11 @@ Moment Drivers::at(const Animation& animation, const DrawnMoment& m) {
             .box = m.box,
             .yawDeg = facing_.yawDeg(m.share),
             .spinDeg = spin_.angleDeg(m.share),
+            .spinDegPerSecond = spin_.speedDegPerSecond(),
             .turning = spin_.leftDeg() > 0,
             .landsIn = flight_.landsIn(),
             .ground = m.ground,
+            .strike = m.strike,
             .seconds = m.seconds};
 }
 } // namespace prkos::layers

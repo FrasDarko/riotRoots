@@ -3,6 +3,7 @@
 ///
 ///     puppetworks_workbench_tests <case>      runs one case (see `cases` below); no argument runs them all
 #include "prkos/model/model.hpp"
+#include "workbench/arcHandles.hpp"
 #include "workbench/curveCharts.hpp"
 #include "workbench/layerBench.hpp"
 #include "workbench/movementTuning.hpp"
@@ -348,6 +349,37 @@ void layerBench() {
     bench.setRunPhase(.3);
     const Vec3 again = bench.solved().points[biped::TipR] - bench.solved().bones[biped::Pelvis].start;
     require(length(toe - again) < 1e-9, "a phase of the stride is a pose");
+    // A strike held at its contact puts the bat on the arc's contact in every state; the arc drawn over her
+    // is the same one, and a handle dragged there is where the bat goes.
+    const auto tipM = [&] { return metresOf(bench.solved(), bench.solved().attachments[0].end); };
+    for (const prkos::layers::State state : LayerBench::states()) {
+        for (const bool left : {false, true}) {
+            bench.controls = {.state = state,
+                              .spinDeg = LayerBench::turnsOver(state) ? 130. : 0.,
+                              .strikes = true,
+                              .left = left,
+                              .playing = false};
+            bench.frame(1. / 60);
+            const double boxM = bench.walkedX() * .04;
+            ArcHandles arc =
+                arcHandles(bench.body(), animation, bench.controls.aim, left ? -1 : 1, {boxM, 0});
+            const ArcHandle contact{.key = prkos::layers::contactKey, .part = ArcPart::Bat};
+            const auto off = [&] {
+                const Vec3 apart = tipM() - placeOf(arc, contact);
+                return std::hypot(apart.x, apart.y);
+            };
+            require(off() < .01,
+                    "the bat is on the arc at its contact: " + std::string(prkos::layers::labelOf(state)));
+            const prkos::layers::BatArcs before = animation.arcs;
+            const Vec3 hand = placeOf(arc, {.key = contact.key, .part = ArcPart::Forearm});
+            dragHandle(animation, arc, contact, {hand.x + arc.side * .3, hand.y - .3});
+            require(animation.arcs[arc.aim][contact.key].angles.bat == 45, "the bat points at the mouse");
+            bench.frame(1. / 60);
+            arc = arcHandles(bench.body(), animation, bench.controls.aim, left ? -1 : 1, {boxM, 0});
+            require(off() < .01, "and she strikes where it was dragged to");
+            animation.arcs = before;
+        }
+    }
 }
 
 // ---- the view's geometry ------------------------------------------------------------------------

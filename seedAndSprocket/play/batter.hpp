@@ -162,6 +162,7 @@ private:
     const prkos::biped::Solved* layered_ = nullptr;   ///< The composer's, while the tuning asks for it.
     std::optional<prkos::biped::Solved> layeredPass_; ///< What it composed from while she passes somebody.
     prkos::layers::Drivers drivers_;
+    prkos::layers::Aim drawnAim_ = prkos::layers::Aim::Flat; ///< Of the bat's arc: the aim up to the contact.
     /// @return `pose`, solved as `base`, with the steps aside of passing another character; none when she
     /// passes nobody.
     std::optional<prkos::biped::Solved> poseForPass(prkos::biped::Pose pose, const prkos::biped::Solved& base,

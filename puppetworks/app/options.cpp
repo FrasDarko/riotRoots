@@ -6,7 +6,7 @@
 namespace puppetworks {
 
 const char* usage() {
-    return "usage: puppetworks [--page course|rig|curves] [--course name|file.json] [--frames N]\n"
+    return "usage: puppetworks [--page course|layers|rig|curves] [--course name|file.json] [--frames N]\n"
            "                   [--capture file.png] [--hidden] [--demo]\n"
            "       puppetworks --version\n";
 }

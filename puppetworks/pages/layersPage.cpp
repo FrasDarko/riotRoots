@@ -29,13 +29,23 @@ constexpr SliderSpec speedSpec{.label = "Speed", .minimum = .5, .maximum = 9.6, 
 constexpr std::array<std::string_view, 3> rateLabels{"1×", "¼×", "1/10×"};
 constexpr std::array<double, 3> rates{1, .25, .1};
 constexpr std::array<std::string_view, 2> facingLabels{"Right", "Left"};
+constexpr SliderSpec strikeSpec{.label = "From the contact",
+                                .minimum = LayerBench::firstMs,
+                                .maximum = LayerBench::lastMs,
+                                .step = 1,
+                                .unit = "ms",
+                                .hint = "0 is the contact; it starts with the press"};
 } // namespace
 
 LayersPage::LayersPage(PageContext& context)
-    : panel_(*context.tuning), bench_(context.tuning->session.batter.animation),
+    : animation_(context.tuning->session.batter.animation), panel_(*context.tuning), bench_(animation_),
       view_(context.renderer, context.painter, *context.wardrobe) {
     view_.display.limits = false;
     view_.defaults = view_.view;
+    if (context.demo) { // a strike in the middle of a salto, over and over
+        bench_.controls = {
+            .state = State::Tuck, .strikes = true, .strikeMs = LayerBench::firstMs, .rate = .25};
+    }
 }
 
 void LayersPage::keys(const PageFrame& frame) {
@@ -91,6 +101,35 @@ void LayersPage::drivers() {
     }
 }
 
+void LayersPage::strike() {
+    LayerControls& c = bench_.controls;
+    if (!ImGui::CollapsingHeader("Strike", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    if (toggleButton("Strikes", c.strikes)) {
+        c.strikes = !c.strikes;
+    }
+    if (!c.strikes) {
+        return;
+    }
+    ImGui::SameLine();
+    std::array<std::string_view, prkos::layers::aimCount> labels;
+    for (std::size_t i = 0; i < labels.size(); ++i) {
+        labels[i] = prkos::layers::labelOf(prkos::layers::Aim(i));
+    }
+    if (const auto picked = segment("aim", labels, int(c.aim))) {
+        c.aim = prkos::layers::Aim(*picked);
+    }
+    if (toolkit::paramSlider(strikeSpec, c.strikeMs, 0)) {
+        c.playing = false;
+    }
+    if (ImGui::Button("At the contact")) {
+        c.strikeMs = 0;
+        c.playing = false;
+    }
+    hint("Drag the elbow, the hand or the bat's tip of a key over the picture.");
+}
+
 void LayersPage::frame(const PageFrame& frame) {
     keys(frame);
     bench_.frame(frame.seconds);
@@ -100,16 +139,25 @@ void LayersPage::frame(const PageFrame& frame) {
     const float panel = std::min(460 * u, room.x * .45f);
     const prkos::biped::Solved& her = bench_.solved();
     const double perMetre = her.unitsPerCm * 100;
+    const prkos::math::Vec3 pivot = metresOf(her, her.bones[prkos::biped::Pelvis].start);
     view_.draw("##layers view", {room.x - panel - ImGui::GetStyle().ItemSpacing.x, room.y},
                {.body = &bench_.body(),
                 .solved = &her,
                 .bat = true,
-                .pivotM = metresOf(her, her.bones[prkos::biped::Pelvis].start),
+                .pivotM = pivot,
                 .followM = {bench_.walkedX() / perMetre, -1.0},
-                .groundY = 0});
+                .groundY = 0,
+                .holdStill = bench_.controls.strikes && arcs_.holdsMouse()});
+    if (const LayerControls& c = bench_.controls; c.strikes) {
+        arcs_.draw(
+            view_, pivot,
+            arcHandles(bench_.body(), animation_, c.aim, c.left ? -1 : 1, {bench_.walkedX() / perMetre, 0}),
+            c.strikeMs / 1000, animation_);
+    }
     ImGui::SameLine();
     ImGui::BeginChild("##layers controls", {panel, room.y});
     drivers();
+    strike();
     panel_.draw();
     panel_.numbers();
     view_.controls(bench_.body());

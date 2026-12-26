@@ -3,8 +3,10 @@
 /// drives it in the game.
 /// @details The pose is put together by the game's own `prkos::layers::Composer`. Standing and running come
 /// from the generators through `RigBench`; the shapes in the air are the animation's. What the controller
-/// would give in the game - the state, the vertical speed, the way she faces - is set by hand here, and a run
-/// is scrubbed by the phase of its stride, a turn over by its angle.
+/// would give in the game - the state, the vertical speed, the way she faces, a strike - is set by hand here,
+/// and a run is scrubbed by the phase of its stride, a turn over by its angle, a strike by the time to its
+/// contact. A strike that is held still is played from its press to that moment, so the arm is where the
+/// game would have it.
 ///
 /// @code
 ///   puppetworks::LayerBench bench(tuning.session.batter.animation);
@@ -17,17 +19,24 @@
 #include "prkos/motion/layers/composer.hpp"
 #include "workbench/rigBench.hpp"
 
+#include <optional>
+#include <span>
+
 namespace puppetworks {
 
 struct LayerControls {
     prkos::layers::State state = prkos::layers::State::Run;
     double risePerJump = .2; ///< The vertical speed in the air, a share of the jump's.
     double speedMs = 9.6;
-    double runPhase = 0; ///< Of a stride, 0..1; follows a run that plays.
-    double spinDeg = 0;  ///< How far she is turned over, 0..360; a turn that plays goes round.
+    double runPhase = 0;  ///< Of a stride, 0..1; follows a run that plays.
+    double spinDeg = 0;   ///< How far she is turned over, 0..360; a turn that plays goes round.
+    bool strikes = false; ///< She strikes; played, again and again.
+    double strikeMs = 0;  ///< From the contact.
+    prkos::layers::Aim aim = prkos::layers::Aim::Flat;
     bool left = false;
     bool playing = true;
     double rate = 1;
+    bool operator==(const LayerControls&) const = default;
 };
 
 class LayerBench {
@@ -45,6 +54,9 @@ public:
     void frame(double seconds);
     /// @brief The run held at a phase of its stride, at the speed set.
     void setRunPhase(double phase);
+    /// What a strike is played and scrubbed over: from its press to when the arm is back, milliseconds from
+    /// the contact.
+    static constexpr double firstMs = -200. / 3, lastMs = 400;
 
     const prkos::biped::Solved& solved() const {
         return *solved_;
@@ -59,12 +71,21 @@ public:
 
 private:
     void compose(double seconds);
+    void anew();
+    void holdStrike();
     double cycleUnits() const;
 
     const prkos::layers::Animation* animation_;
     RigBench bench_;
     prkos::layers::Composer composer_;
     const prkos::biped::Solved* solved_ = nullptr;
+    int strikes_ = 0; ///< Played so far.
+    struct Held {     ///< What a strike held still was made from.
+        LayerControls controls;
+        prkos::layers::Animation animation;
+        bool operator==(const Held&) const = default;
+    };
+    std::optional<Held> held_;
 };
 
 } // namespace puppetworks

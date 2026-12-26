@@ -124,7 +124,9 @@ double Composer::raisedUnits(const NeutralPose& pose, const Placement& at, const
     if (rests_ <= 0 && stands_ <= 0) {
         return 0;
     }
-    const double deep = biped::depthInGround(*body_, placed(*body_, pose, at), now.ground, at.box.y);
+    // (in the air a roll goes with the box)
+    const double deep = biped::depthInGround(*body_, placed(*body_, pose, at),
+                                             now.landsIn == 0. ? now.ground : std::nullopt, at.box.y);
     const double rests = math::smoothstep(rests_), stands = math::smoothstep(stands_);
     return rests * deep + (1 - rests) * stands * std::max(0., deep);
 }
@@ -153,6 +155,17 @@ const biped::Solved& Composer::compose(const Moment& now) {
     lastYawDeg_ = at.yawDeg;
     lastWas_ = aboutCentre(*body_, pose, at);
     at.box.y -= raisedUnits(pose, at, now);
+    bat_.apply(*body_, animation_->arcs, animation_->strike,
+               {.at = at,
+                .box = now.box,
+                .strike = now.strike,
+                .spinDegPerSecond = now.spinDegPerSecond * spin,
+                .legsFree = inAir(now.state),
+                .ground = now.ground,
+                .weight = layers.weight(Layer::Bat),
+                .seconds = now.seconds},
+               pose);
+    armStretch_ = pose.batArmStretch;
     drawn_ = placed(*body_, pose, at);
     const double unit = body_->unitsPerCm();
     centre_ = {at.box.x + pose.centreCm.x * unit, at.box.y - pose.centreCm.y * unit, -pose.centreCm.z * unit};
