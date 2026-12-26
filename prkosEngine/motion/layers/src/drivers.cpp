@@ -18,20 +18,19 @@ double jumpSpeed(const platformer::Model& model) {
 }
 } // namespace
 
-TakeOff takeOffOf(const SpinRules& rules, const DriverStep& s) {
+TakeOff takeOffOf(const DriverStep& s) {
     const platformer::Body &was = s.before, &is = s.body;
     if (s.over || is.onGround) {
         return TakeOff::None;
     }
     if (is.wallJumpCount != was.wallJumpCount || (is.aerialDirection != 0 && was.aerialDirection == 0)) {
-        return TakeOff::Run;
+        return TakeOff::Open;
     }
     if (is.jumpsMade == 2 && was.jumpsMade != 2) {
         return TakeOff::Double;
     }
     if ((was.onGround || was.coyoteSeconds > 0) && is.jump && !was.jump) {
-        const bool runs = std::abs(is.velocity.x) > rules.runShare * s.model.params.runSpeed;
-        return runs ? TakeOff::Run : TakeOff::Jump;
+        return TakeOff::Jump;
     }
     return TakeOff::None;
 }
@@ -48,7 +47,7 @@ void Drivers::reset(const platformer::Body& body) {
 void Drivers::step(const Animation& animation, const DriverStep& s) {
     flight_.step(s.body, s.intent, s.level, s.model, s.walkCycle);
     sincePushOff_ = s.body.wallJumpCount != s.before.wallJumpCount ? 0 : sincePushOff_ + s.seconds;
-    SpinInput input{.takeOff = takeOffOf(animation.spin, s),
+    SpinInput input{.takeOff = takeOffOf(s),
                     .way = wayOf(s.body, s.model),
                     .facesLeft = s.body.facing < 0,
                     .flightSeconds = flight_.seconds()};

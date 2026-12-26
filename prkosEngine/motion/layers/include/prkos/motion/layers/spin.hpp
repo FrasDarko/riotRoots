@@ -1,16 +1,17 @@
 /// @file
 /// @brief The one angle she is turned over by: cartwheel, salto and roll.
 /// @details The angle is counted in the world, clockwise as it is seen, and only ever added to: whole turns
-/// stay in it, nothing sets it back, and which way she faces is no part of it. A jump at a run asks for one
-/// more turn the way she travels, a jump in the air for another. How fast she turns is worked out in every
-/// step from what is left and from how long she still flies, so she lands on her feet; a landing in the
-/// middle of a turn is rolled out on the ground. Steering the other way sends her back, or lets her finish
-/// what is nearly done: the speed goes through zero, the angle never jumps.
+/// stay in it, nothing sets it back, and which way she faces is no part of it. A jump off the ground does not
+/// turn her; one off a wall asks for one more turn the way she travels, a jump in the air for another. How
+/// fast she turns is worked out in every step from what is left and from how long she still flies, so she
+/// lands on her feet; a landing in the middle of a turn is rolled out on the ground. Steering the other way
+/// sends her back, or lets her finish what is nearly done: the speed goes through zero, the angle never
+/// jumps.
 ///
 /// @code
 ///   layers::Spin spin;
 ///   // every fixed step:
-///   spin.step(rules, {.takeOff = layers::TakeOff::Run, .way = 1, .flightSeconds = flight.seconds()}, dt);
+///   spin.step(rules, {.takeOff = layers::TakeOff::Open, .way = 1, .flightSeconds = flight.seconds()}, dt);
 ///   const double drawn = spin.angleDeg(share);       // between the last two steps
 ///   if (spin.leftDeg() > rules.shapeUntilDeg) { ... } // the open or the tucked shape
 /// @endcode
@@ -20,7 +21,6 @@
 namespace prkos::layers {
 
 struct SpinRules {
-    double runShare = .45; ///< A jump turns her over at more than this share of the run's speed.
     double inFlight = .92; ///< The share of the flight a turn takes.
     double fastestDegPerSecond = 980;
     double followPerSecond = 26;  ///< How closely the speed follows what is wanted.
@@ -33,8 +33,8 @@ struct SpinRules {
 /// @brief What left the ground, or began anew in the air, in this step.
 enum class TakeOff {
     None,
-    Jump,   ///< On the spot.
-    Run,    ///< At a run, off a wall, or an aerial: an open turn.
+    Jump,   ///< Off the ground: no turn.
+    Open,   ///< Off a wall, or an aerial: an open turn.
     Double, ///< In the air: a tucked turn.
 };
 

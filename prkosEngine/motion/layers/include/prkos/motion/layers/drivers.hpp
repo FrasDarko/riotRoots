@@ -53,7 +53,7 @@ struct DrawnMoment {
 };
 
 /// @return What left the ground, or began anew in the air, in a step.
-TakeOff takeOffOf(const SpinRules& rules, const DriverStep& step);
+TakeOff takeOffOf(const DriverStep& step);
 
 class Drivers {
 public:

@@ -64,6 +64,7 @@ The fixed step is 1/120 s everywhere.
 | Jump timing is 120 / 90 ms, the order says 100 / 100 | Current jump timing wins on the ground. The order's 100 ms apply to walls |
 | W and up jump | The owner's answer: they only aim. The Crawler keeps them |
 | A held strike key kept the bat back | The owner's answer: held past the end of a swing it readies the next one |
+| The order turns her over in a jump at a run | The owner's answer: an ordinary jump keeps her upright; the second jump, one off a wall and the aerial turn her |
 | Seeds waited for the bat | The owner's answer: the same fixed timing for all |
 | Collisions of enemies | The owner's answer: changeable in Puppetworks, the order's rule by default |
 | `AGENTS.md`: no parallel old and new code | The order wins for the animation: the earlier path stays behind a switch until the owner removes it |

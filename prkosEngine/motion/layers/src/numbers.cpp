@@ -41,7 +41,6 @@ std::vector<Number> numbersOf(Animation& a) {
                            std::string_view label, std::string_view unit, double most, double step) {
         out.push_back({&value, section, {}, {}, key, label, unit, 0, most, step});
     };
-    share("spin", a.spin.runShare, "runShare", "A jump turns her above this share of the run", 0, 1);
     share("spin", a.spin.inFlight, "inFlight", "Share of the flight a turn takes", .3, 1);
     angle("spin", a.spin.fastestDegPerSecond, "fastest", "Fastest", "\u00b0/s", 1080, 10);
     out.push_back({&a.spin.followPerSecond, "spin", {}, {}, "follow", "Follows", "/s", 1, 60, 1});

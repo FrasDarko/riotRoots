@@ -24,7 +24,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   bat back for the next one. The swing leaves a glowing ribbon.
   `--practice` opens a room to practise moves in; its tunings follow Puppetworks while it runs.
   The batter is drawn by the engine's layered animation (`prkos::layers`): it has shapes of its own in the air,
-  one angle for cartwheel, salto and roll, no jump between any two poses, and strikes of the whole body round her,
+  one angle for cartwheel, salto and roll (an ordinary jump keeps her upright), no jump between any two poses, and strikes of the whole body round her,
   with the bat at the same place in the plane of
   play at every contact; feet and the free hand stay where they stand or hold, joints within their ranges. How she
   moves and strikes does not depend on it. The earlier animation is still there: L in the game, or the checkbox on

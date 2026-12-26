@@ -63,11 +63,11 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
    while she faces one way (`FacingRules`): a little on her feet, in the air and on a wall, so that no limb hides
    another, and all the way in a cartwheel. The limbs of a shape stay in the plane of play all the same, only the trunk
    turns (`Turn`); a generator's pose turns as a whole.
-5. **Spin.** The turn over about her centre of mass. The angle is the world's, clockwise as it is seen: a jump at a
-   run or off a wall adds one turn the way she travels, one in the air another, and nothing ever sets it back. Its
-   speed is what is left over the time she still flies. Steered the other way, or landing, she goes on to the next
-   upright or back to the last one, whichever is nearer to being done; a landing with much left is rolled out, which
-   the controller knows nothing of.
+5. **Spin.** The turn over about her centre of mass. The angle is the world's, clockwise as it is seen: a jump
+   off the ground does not turn her, one off a wall adds one turn the way she travels, one in the air another, and
+   nothing ever sets it back. Its speed is what is left over the time she still flies. Steered the other way, or
+   landing, she goes on to the next upright or back to the last one, whichever is nearer to being done; a landing with
+   much left is rolled out, which the controller knows nothing of.
 6. **Placement.** The pose is put over the box. Rolling and landing her lowest point rests on the ground; near the
    ground and between two poses she is only kept out of it.
 7. **Bat and arm.** While she strikes the upper arm, the forearm and the bat point where the arc says, in the world:

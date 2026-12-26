@@ -407,20 +407,20 @@ void spin() {
         }
     };
     layers::Spin spin;
-    require(fly(spin, TakeOff::Jump, 1, .6) == 0, "a jump on the spot does not turn her");
-    require(std::abs(fly(spin, TakeOff::Run, 1, .6) - 360) < 45, "one at a run turns her once");
+    require(fly(spin, TakeOff::Jump, 1, .6) == 0, "a jump off the ground does not turn her");
+    require(std::abs(fly(spin, TakeOff::Open, 1, .6) - 360) < 45, "one off a wall turns her once");
     require(!spin.tucked(), "open");
     stand(spin, 30);
     require(spin.angleDeg() == 360 && spin.leftDeg() == 0 && !spin.rollsOut(), "and she stands upright");
-    fly(spin, TakeOff::Run, -1, .6);
+    fly(spin, TakeOff::Open, -1, .6);
     stand(spin, 30);
     require(spin.angleDeg() == 0, "the other way it goes back");
     // In the air one more turn on top of what is left, tucked.
-    fly(spin, TakeOff::Run, 1, .2);
+    fly(spin, TakeOff::Open, 1, .2);
     require(std::abs(fly(spin, TakeOff::Double, 1, .7) - 720) < 60 && spin.tucked(), "two turns");
     stand(spin, 30);
     // Too little time for another: she tucks and opens, and what is under way ends in time.
-    fly(spin, TakeOff::Run, 1, .4);
+    fly(spin, TakeOff::Open, 1, .4);
     fly(spin, TakeOff::Double, 1, .05);
     spin.step(rules, {.takeOff = TakeOff::Double, .way = 1, .flightSeconds = .25}, dt);
     require(spin.hopping(), "tucks without a turn");
@@ -429,10 +429,10 @@ void spin() {
     require(!spin.hopping() && std::remainder(spin.angleDeg(), 360) == 0, "and opens");
     // Landed in the middle of a turn.
     layers::Spin cut;
-    fly(cut, TakeOff::Run, 1, .8);
+    fly(cut, TakeOff::Open, 1, .8);
     cut = {};
     for (int i = 0; i < 40; ++i) {
-        cut.step(rules, {.takeOff = i == 0 ? TakeOff::Run : TakeOff::None, .way = 1, .flightSeconds = .5},
+        cut.step(rules, {.takeOff = i == 0 ? TakeOff::Open : TakeOff::None, .way = 1, .flightSeconds = .5},
                  dt);
     }
     const double landedAt = cut.angleDeg();
@@ -442,7 +442,7 @@ void spin() {
     require(cut.angleDeg() == 360 && !cut.rollsOut(), "forward to the upright");
     // Hardly begun it is taken back.
     layers::Spin begun;
-    begun.step(rules, {.takeOff = TakeOff::Run, .way = 1, .flightSeconds = .6}, dt);
+    begun.step(rules, {.takeOff = TakeOff::Open, .way = 1, .flightSeconds = .6}, dt);
     stand(begun, 60);
     require(begun.angleDeg() == 0, "a turn that had hardly begun is taken back");
     // The controller's roll is one turn over its time, each of a row of them.
@@ -664,9 +664,11 @@ int main(int argc, char** argv) try {
     } else if (rule == "files") {
         files();
     } else {
-        std::fprintf(stderr,
-                     "usage: layers_tests "
-                     "neutral|shapes|transition|flight|spin|facing|swing|everywhere|settings|files\n");
+        std::fprintf(
+            stderr,
+            "usage: layers_tests "
+            "neutral|shapes|transition|interrupted|limits|settings|flight|spin|facing|swing|everywhere|"
+            "follows|files\n");
         return 2;
     }
     std::printf("engine.layers.%s: passed\n", argv[1]);
