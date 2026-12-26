@@ -87,7 +87,7 @@ void climbSpeed(Body& p, const Frame& f, bool wasClimb) {
     p.climbShare = math::smoothstep((angle - 8) / 22);
     double base = *p.climbBaseSpeed;
     // (where the slope turns into a wall she holds on)
-    const bool goesOn = f.dir == sd && !p.steepWallAhead;
+    const bool goesOn = (f.dir == sd || p.climb->finishes) && !p.steepWallAhead;
     const double target = goesOn ? speedUphill(PL, f.intent.walk ? PL.walkSpeed : PL.runSpeed, angle) : 0.0;
     base = base > target ? std::max(target, base - PL.climbAcceleration * f.dt)
                          : std::min(target, base + PL.climbAcceleration * f.dt);

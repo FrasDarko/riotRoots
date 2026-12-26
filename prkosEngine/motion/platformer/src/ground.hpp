@@ -16,8 +16,11 @@ std::optional<double> surfaceAt(collision::SolidQuery solid, double x, double yN
 
 // THE SLOPE OF THE GROUND is never read at a point, where a chip of rough rock says anything: it is the slope
 // of the straight line through the ground `Params::slopeReach` either way of x. Degrees, positive rising to
-// the right. A step or a wall is no slope.
-double averageRiseDeg(collision::SolidQuery solid, const Params& params, double x, double y);
+// the right. A step or a wall is no slope. Where the ground ends nothing more is averaged; past an edge on
+// the side `levelPast` (+1, -1; 0: neither) it counts as going on level: who climbs up to that edge comes to
+// a top.
+double averageRiseDeg(collision::SolidQuery solid, const Params& params, double x, double y,
+                      int levelPast = 0);
 
 // The ground around x evened out as the drawn body rides on it: smoothed by a Gaussian of 6 units.
 struct DrawnGround {

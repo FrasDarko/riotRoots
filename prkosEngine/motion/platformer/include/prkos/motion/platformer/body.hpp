@@ -29,6 +29,9 @@ struct ClimbContact {
     /// The angle of the ground under the box's middle, evened out over a stride (as the drawn body rides on
     /// it): it grows from the slope's foot on and falls over its top, degrees.
     double angleDeg = 0;
+    /// At the slope's top, with nothing asked: she finishes the climb, onto the top. (The box already rests
+    /// on the edge there, but she is still under it.)
+    bool finishes = false;
 };
 
 /// @brief Steep ground being slid down.

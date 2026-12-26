@@ -91,6 +91,12 @@ double groundAt(const std::optional<biped::GroundQuery>& ground, double x, doubl
     return ground ? (*ground)(x, std::round(nearY)).value_or(std::numeric_limits<double>::max()) : nearY;
 }
 
+/// Where the ground under a limb is looked for from: her box - but up a steep slope her feet are so far over
+/// what is under her middle that a thin one ends between them.
+double nearOf(const Contacts::Moment& now, Vec3 limb) {
+    return now.state == State::Slope ? limb.y : now.box.y;
+}
+
 /// A foot's heel, ball and tip, world.
 template <class End>
 std::array<Vec3, 3> soleOf(const biped::Body& body, Side side, const End& foot, const Quat& toes) {
@@ -334,8 +340,8 @@ Vec3 Contacts::standing(std::size_t limb, const Moment& now, const ContactRules&
     const bool isLeg = limb < FreeArm;
     const double unit = body.unitsPerCm();
     constexpr double reach = 3; // units, either way
-    const double rise = groundAt(now.ground, place.at.x - reach, now.box.y) -
-                        groundAt(now.ground, place.at.x + reach, now.box.y);
+    const double rise = groundAt(now.ground, place.at.x - reach, nearOf(now, place.at)) -
+                        groundAt(now.ground, place.at.x + reach, nearOf(now, place.at));
     const bool slopes = std::abs(rise) < 8 * reach; // (else an edge)
     const Vec3 up = math::normalized(Vec3{slopes ? -rise : 0, -2 * reach, 0});
     const Vec3 beside = (end.at - place.at) * (1 / unit);
@@ -368,7 +374,7 @@ Vec3 Contacts::standing(std::size_t limb, const Moment& now, const ContactRules&
     const Vec3 along = beside - up * off;
     const bool there =
         isLeg ? held.liftCm < touching && depthOf(body, limb == RightLeg ? Side::Right : Side::Left, end,
-                                                  toes, now.ground, now.box.y) > -touching * unit
+                                                  toes, now.ground, nearOf(now, end.at)) > -touching * unit
               : math::length(slidCm) < arrivesCmPerSecond * std::max(now.seconds, shortestFrame);
     if (there && math::length(along) <= rules.staysCm) {
         held.stands = true;
@@ -438,8 +444,8 @@ void Contacts::place(const biped::Body& body, const Moment& now) {
         const bool stands = now.support.feetStand[biped::index(side)];
         foot.grounded = std::clamp(foot.grounded + (stands ? 1 : -1) * now.seconds / takes, 0., 1.);
         if (footHolds(now.state)) {
-            toGround(body, side, now.state == State::Idle, foot.toes, now.ground, now.box.y, foot.grounded,
-                     foot.end);
+            toGround(body, side, now.state == State::Idle, foot.toes, now.ground, nearOf(now, foot.end.at),
+                     foot.grounded, foot.end);
         }
         // (what turns about a point does not slide: the one that moved the least of those on the ground)
         foot.slidCm = {};
@@ -452,7 +458,7 @@ void Contacts::place(const biped::Body& body, const Moment& now) {
             for (std::size_t i = 0; i < foot.sole->size() && was; ++i) {
                 const Vec3 at = (*foot.sole)[i], moved = at - (*was)[i];
                 if (const double far = math::length(moved);
-                    far < least && at.y > groundAt(now.ground, at.x, now.box.y) - near) {
+                    far < least && at.y > groundAt(now.ground, at.x, nearOf(now, at)) - near) {
                     least = far;
                     foot.slidCm = moved * (1 / unit);
                 }
@@ -497,9 +503,10 @@ void Contacts::apply(const biped::Body& body, const ContactRules& rules, const M
                                   : math::slerp(own.bones[std::size_t(chain.last)].local, flat, held.taken);
             if (isLeg && held.left > 0 && now.state != State::Wall) { // (over the ground, not through)
                 const Side side = i == RightLeg ? Side::Right : Side::Left;
-                const double usual = std::max(0., depthOf(body, side, place, flat, now.ground, now.box.y));
-                end.at.y -= std::max(0., depthOf(body, side, end, toes, now.ground, now.box.y) - usual +
-                                             held.liftCm * body.unitsPerCm());
+                const double usual =
+                    std::max(0., depthOf(body, side, place, flat, now.ground, nearOf(now, place.at)));
+                end.at.y -= std::max(0., depthOf(body, side, end, toes, now.ground, nearOf(now, end.at)) -
+                                             usual + held.liftCm * body.unitsPerCm());
             }
             if (!isLeg) {
                 const auto clavicle = std::size_t(body.bone(biped::Bone(chain.upper)).parent);

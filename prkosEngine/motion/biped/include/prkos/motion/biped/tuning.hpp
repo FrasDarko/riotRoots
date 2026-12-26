@@ -992,6 +992,26 @@ struct Tuning {
         /// s: the toes as the last pose had them (the gait's toe-off: 42 deg up) straighten over this, the
         /// shoe tip kept [D].
         double toeT = 0.2;
+        /// She keeps to her box (`SlopeInput::inBox`): her hips over its middle, as she runs and stands, and
+        /// the legs under them - not back down the slope, where a run's legs have no room.
+        struct InBox {
+            /// [deg, share]: the pelvis off the smoothed surface, x the standing hip height, in a run.
+            std::array<std::array<double, 2>, 7> hipRun{
+                {{0, 0.93}, {20, 0.87}, {35, 0.81}, {45, 0.79}, {55, 0.79}, {65, 0.79}, {80, 0.76}}};
+            /// ... and in a steady climb or holding on, near enough for the hands.
+            std::array<std::array<double, 2>, 7> hipSlow{
+                {{0, 0.93}, {20, 0.87}, {35, 0.78}, {45, 0.74}, {55, 0.69}, {65, 0.65}, {80, 0.55}}};
+            /// [none to, all from] deg: how far her hips come over the box's middle.
+            std::array<double, 2> over{8, 30};
+            /// The share of the trunk's pump a run leaves out: five times a second it is a shake.
+            double steady = 0.75;
+            /// deg: over a slope's top, where the ground ahead is this much less steep than the slope, her
+            /// hips go round the top at their distance from it.
+            double top = 25;
+            /// cm along the slope: how far one foot stands from the other where she holds on.
+            double apart = 34;
+        };
+        InBox inBox{};
     };
     Slope slope{};
 

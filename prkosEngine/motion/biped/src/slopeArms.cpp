@@ -164,7 +164,7 @@ void SlopeFrame::armsStage() {
     } else if (aP <= C.stabOn[0]) {
         st.stabOn = false;
     }
-    if (bat < 0) {
+    if (bat < 0 || (in.inBox && haste > 0.5)) {
         st.stabOn = false;
     }
     const double kStabT = *st.stabOn ? 1 : 0;

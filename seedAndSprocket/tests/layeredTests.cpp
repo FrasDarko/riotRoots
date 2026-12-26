@@ -1,5 +1,6 @@
 // game.layered.<rule>: the batter's layered animation in play, over fixed and random inputs.
 #include "play/session.hpp"
+#include "prkos/collision/surface.hpp"
 #include "prkos/input/controls.hpp"
 #include "prkos/motion/animator/levelProbes.hpp"
 
@@ -334,6 +335,12 @@ void holds() {
             watch(down, 5);
         }
     }
+    for (const double deg : {52., 60., 66.}) { // (her hands are on it in a climb, not in a run)
+        Play climbs({slopeFoot - 40, 599}, slope(deg));
+        climbs.hold("right", 0, 5);
+        climbs.hold("walk", 0, 5);
+        watch(climbs, 5);
+    }
     std::sort(slid.begin(), slid.end());
     const double usual = slid[slid.size() * 99 / 100];
     for (const auto& [state, seen] : feet) {
@@ -548,6 +555,124 @@ void slopes() {
             }
             require(landed > 0, "she does not come down on the slope");
             require(off == 0, "she does not stay on the slope she came down on");
+        }
+    }
+}
+
+// Up a steep slope and over its top: she runs with her hips over her feet, not crouched, and wherever she is
+// let go she comes to stand or holds on with hands and feet. Nobody comes to rest on the edge or a ridge.
+void tops() {
+    constexpr double foot = 600, left = 200, high = 160;
+    struct Hill {
+        const char* name;
+        std::vector<Vec2> line; ///< From the slope's foot over the top, units.
+        double top;             ///< Where its top is.
+        double seconds;         ///< How long she runs at most.
+    };
+    const double run = high / std::tan(65 * std::numbers::pi / 180);
+    const double top = foot + run, up = floorY - high;
+    const std::array hills{
+        Hill{"a plateau", {{foot, floorY}, {top, up}, {top + 600, up}, {top + 600, floorY}}, top, 2.4},
+        // (as platforms are cast: 25 degrees down to an edge, air under the slab)
+        Hill{"a leaning slab",
+             {{foot, floorY}, {top, up}, {top + 9, up + 4}, {top + 9, up + 24}, {foot + 19, floorY}},
+             top,
+             2.0},
+        Hill{"a ridge", {{foot, floorY}, {top, up}, {top + run, floorY}}, top, 2.4},
+    };
+    for (const Hill& hill : hills) {
+        for (const bool right : {true, false}) {
+            constexpr double wide = 1800;
+            play::Course course;
+            course.name = hill.name;
+            course.width = wide;
+            course.height = 700;
+            const auto put = [&](Vec2 at) { return Vec2{right ? at.x : wide - at.x, at.y}; };
+            std::vector<Vec2> line;
+            for (const Vec2 at : hill.line) {
+                line.push_back(put(at));
+            }
+            course.polygons = {{{0, floorY}, {wide, floorY}, {wide, 700}, {0, 700}}, line};
+            const Vec2 start = put({foot - left, floorY - 1});
+            const char* key = right ? "right" : "left";
+            const std::string where = std::string(hill.name) + (right ? " to the right" : " to the left");
+            const auto offGround = [&](const Play& play, Vec3 at) { // cm, straight down
+                double y = at.y - 6;
+                while (y < at.y + 60 && !play.arena.solid(at.x, y)) {
+                    y += .1;
+                }
+                return (y - at.y) * 4;
+            };
+
+            Play runs(start, course);
+            runs.hold(key, 0, hill.seconds);
+            double nearest = 1e9;
+            for (int i = 0; i < hill.seconds / tick; ++i) {
+                const play::Batter& her = runs.step();
+                const double x = put({her.drawnPosition.x, 0}).x;
+                if (x < foot + 15 || x > top + 6 || !her.body.onGround) {
+                    continue;
+                }
+                const Vec3 hips = her.drawnPose().bones[biped::Pelvis].start;
+                for (double deg = 0; deg <= 180; deg += 5) {
+                    const double a = deg * std::numbers::pi / 180;
+                    if (const auto off = prkos::collision::rayDistance(runs.arena.solid, {hips.x, hips.y},
+                                                                       {std::cos(a), std::sin(a)}, 40)) {
+                        nearest = std::min(nearest, *off * 4);
+                    }
+                }
+            }
+            std::printf("  up %s: her hips no nearer to it than %.0f cm;", where.c_str(), nearest);
+            require(nearest > 58, "she runs up " + where + " crouched");
+
+            int stood = 0, held = 0;
+            double lowest = 1e9, highest = -1e9, lowestHeld = 1e9;
+            for (double let = .9; let < hill.seconds; let += .07) {
+                Play play(start, course);
+                play.hold(key, 0, let);
+                // (from a ridge she slides down first: until she has been at rest for a while)
+                int rests = 0;
+                for (int i = 0; i < (let + 6) / tick && rests < .6 / tick; ++i) {
+                    const play::Batter& now = play.step();
+                    const bool still = now.body.onGround && std::abs(now.body.velocity.x) < 1;
+                    rests = i * tick > let && still ? rests + 1 : 0;
+                }
+                require(rests >= .6 / tick, "let go on " + where + " she does not come to rest");
+                const play::Batter& her = play.her();
+                const double x = put({her.body.position.x, 0}).x;
+                if (offGround(play, {her.body.position.x, her.body.position.y, 0}) > 200) {
+                    continue; // (at an edge with nothing under her middle, as on any ledge)
+                }
+                const biped::Solved& drawn = her.drawnPose();
+                double low = -1e9;
+                for (const biped::Side side : biped::sides) {
+                    const Vec3 tip = drawn.points[std::size_t(biped::sided(biped::TipR, side))],
+                               heel = drawn.points[std::size_t(biped::sided(biped::HeelR, side))];
+                    highest = std::max(highest, std::min(offGround(play, tip), offGround(play, heel)));
+                    low = std::max({low, tip.y, heel.y});
+                }
+                const double hips = (low - drawn.bones[biped::Pelvis].start.y) * 4;
+                if (her.body.climb && her.body.climb->angleDeg > 47) {
+                    ++held;
+                    lowestHeld = std::min(lowestHeld, hips);
+                    require(std::abs(x - top) > 9, "let go on the edge of " + where +
+                                                       " she holds on there, " +
+                                                       std::to_string(int((x - top) * 4)) + " cm from it");
+                } else {
+                    ++stood;
+                    lowest = std::min(lowest, hips);
+                    require(std::string(hill.name) != "a ridge" || std::abs(x - top) > 9,
+                            "she stands on a ridge");
+                }
+            }
+            std::printf(
+                " let go she stands %d times, hips %.0f cm over the lower foot, holds on %d times, %.0f; "
+                "a foot at most %.1f cm off\n",
+                stood, lowest, held, lowestHeld, highest);
+            require(stood > 3 && held > 3, "too little was seen on " + where);
+            require(lowest > 72, "let go on " + where + " she comes to rest crouched");
+            require(lowestHeld > 35, "let go on " + where + " she holds on crouched");
+            require(highest < 7, "let go on " + where + " she rests with a foot in the air");
         }
     }
 }
@@ -1593,6 +1718,8 @@ int main(int argc, char** argv) try {
         smooth();
     } else if (rule == "slopes") {
         slopes();
+    } else if (rule == "tops") {
+        tops();
     } else if (rule == "course" && argc > 2) {
         course(argv[2]);
     } else if (rule == "stands" && argc > 2) {

@@ -59,8 +59,9 @@ constexpr double sight = 40;
 
 // A step or a wall is no slope: what goes up or down more than the steepest climb and its roughness counts as
 // level - but on a slope, where it is one of its chips.
+// Past an edge the ground ends, but on side `levelPast` (0: neither), where it goes on level.
 std::optional<Heights> heightsAround(collision::SolidQuery solid, const Params& params, double x, double y,
-                                     double apart, double below = sight) {
+                                     double apart, double below = sight, int levelPast = 0) {
     constexpr int middle = Heights::points;
     const auto here = surfaceAt(solid, x, y, sight, below);
     if (!here) {
@@ -73,7 +74,11 @@ std::optional<Heights> heightsAround(collision::SolidQuery solid, const Params& 
     for (const int side : {1, -1}) {
         double ground = *here;
         for (int k = 1; k <= middle; ++k) {
-            const auto next = surfaceAt(solid, x + side * k * apart, onGrid(ground), sight, sight);
+            const double there = x + side * k * apart;
+            auto next = surfaceAt(solid, there, onGrid(ground), sight, sight);
+            if (!next && side == levelPast && !solid(there, ground)) {
+                next = ground;
+            }
             if (!next) {
                 break;
             }
@@ -124,10 +129,10 @@ double lineRiseDeg(std::span<const double> up, double apart) {
 }
 } // namespace
 
-double averageRiseDeg(collision::SolidQuery solid, const Params& params, double x, double y) {
+double averageRiseDeg(collision::SolidQuery solid, const Params& params, double x, double y, int levelPast) {
     const double apart = params.slopeReach / Heights::points;
     // (ahead of a box on the edge of the steepest slope the ground is far down)
-    const auto heights = heightsAround(solid, params, x, y, apart, 2 * sight);
+    const auto heights = heightsAround(solid, params, x, y, apart, 2 * sight, levelPast);
     return heights ? lineRiseDeg(std::span(heights->up)
                                      .subspan(std::size_t(heights->first),
                                               std::size_t(heights->last - heights->first + 1)),
@@ -304,6 +309,98 @@ bool climbBeyond(collision::SolidQuery solid, const Params& params, math::Vec2 p
     return rise >= params.climbMinDeg && rise <= params.climbMaxDeg;
 }
 
+namespace {
+// The ground's heights from a place on to side s, one unit apart, followed from each to the next: `sight`
+// lower past an edge, `sight` higher in a wall.
+class Along {
+public:
+    static constexpr int longest = 32;
+    Along(collision::SolidQuery solid, math::Vec2 from, int s, int length) {
+        double at = from.y;
+        for (int off = 0; off <= length; ++off) {
+            const double x = from.x + s * off;
+            const auto next = surfaceAt(solid, x, at, sight, sight);
+            y_[std::size_t(off)] = next ? *next : solid(x, at - sight) ? at - sight : at + sight;
+            at = next.value_or(at);
+        }
+    }
+    double at(int off) const {
+        return y_[std::size_t(off)];
+    }
+    double rise(int from, int to) const {
+        return at(from) - at(to);
+    }
+
+private:
+    std::array<double, longest + 1> y_{};
+};
+
+double tangent(double deg) {
+    return std::tan(deg * pi / 180);
+}
+
+// What she comes to on side s where her middle is over a slope too steep to stand on.
+enum class Top {
+    None,   // more of the slope, or a wall
+    Stands, // its top, at the box's corner or a last step beyond it, and there she can stand
+    Ridge,  // such a top that falls away beyond as steeply
+};
+Top topAhead(collision::SolidQuery solid, const Params& params, math::Vec2 position, int s) {
+    // (the slope under the middle looked at over 24 cm; the last step 24 cm, the ground past the top over 32
+    // cm)
+    constexpr int beside = 3, step = 6, past = 8, ridge = 6;
+    const double steep = tangent(params.slideMinDeg);
+    const auto behind = surfaceAt(solid, position.x - s * beside, position.y, sight, sight);
+    if (!behind) {
+        return Top::None;
+    }
+    const int last = int(std::ceil(params.width / 2)) + step;
+    const Along ground(solid, position, s, std::min(last + past, Along::longest));
+    int near = 0, top = 0;
+    for (int off = 1; off <= last; ++off) {
+        near = off <= beside && ground.rise(near, off) > 0 ? off : near;
+        top = ground.rise(top, off) > 0 ? off : top;
+    }
+    if (*behind - ground.at(near) < 2 * beside * steep) {
+        return Top::None;
+    }
+    for (int off = 1; off <= past; ++off) {
+        if (ground.rise(top, top + off) > past * tangent(params.climbMinDeg)) {
+            return Top::None;
+        }
+    }
+    return ground.rise(top + ridge, top) > ridge * steep ? Top::Ridge : Top::Stands;
+}
+
+// The box rests on a ridge under her middle, that falls away on both sides too steeply to stand on.
+bool onRidge(collision::SolidQuery solid, const Params& params, math::Vec2 position) {
+    for (const int s : {1, -1}) {
+        const Along ground(solid, position, s, 6);
+        if (ground.at(0) - position.y > 3) {
+            return false; // (the box is up on something beside her middle)
+        }
+        for (const int off : {2, 6}) {
+            if (ground.at(off) - position.y <= off * tangent(params.slideMinDeg)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// Her middle is over the top of a slope that rises to side s: from there on the ground goes on no higher.
+bool overTop(collision::SolidQuery solid, const Params& params, math::Vec2 position, int s) {
+    const int length = int(std::ceil(params.width / 2)) + 8;
+    const Along ground(solid, position, s, length);
+    for (int off = 1; off <= length; ++off) {
+        if (ground.rise(0, off) > std::max(rough, off * tangent(params.climbMinDeg - params.climbKeepDeg))) {
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
 std::optional<ClimbContact> climbOf(Body& p, const Params& PL, collision::SolidQuery solid, int dir) {
     // (once she climbs, what is a little steeper on rough ground does not stop her)
     const double steepest = PL.climbMaxDeg + (p.climb ? PL.climbKeepDeg / 2 : 0);
@@ -312,11 +409,29 @@ std::optional<ClimbContact> climbOf(Body& p, const Params& PL, collision::SolidQ
         return std::nullopt;
     }
     const auto rising = [&](int side, double off) {
-        return side * averageRiseDeg(solid, PL, p.position.x + side * off, p.position.y);
+        return side * averageRiseDeg(solid, PL, p.position.x + side * off, p.position.y, side);
     };
     // Going on: pressing up the slope, or letting go (holding on), while it is still under the character or
     // half its reach either way: over its top until the feet are up, at its foot until she has stepped back.
     const double near = PL.slopeReach / 2;
+    if (dir == 0 && !p.slide) {
+        if (onRidge(solid, PL, p.position)) {
+            return std::nullopt; // (she slides down it)
+        }
+        // Nobody holds on to the edge of a slope's top: she goes on over it, and stands there.
+        for (const int side : {1, -1}) {
+            if (p.velocity.x * side < -1) {
+                continue;
+            }
+            const Top top = topAhead(solid, PL, p.position, side);
+            if (top == Top::Stands || (top == Top::Ridge && p.facing == side)) {
+                return ClimbContact{side, rising(side, 0), true};
+            }
+        }
+        if (p.climb && (p.climb->finishes || overTop(solid, PL, p.position, p.climb->side))) {
+            return std::nullopt;
+        }
+    }
     if (p.climb && (dir == p.climb->side || dir == 0)) {
         const int side = p.climb->side;
         const double here = rising(side, 0);
@@ -327,7 +442,18 @@ std::optional<ClimbContact> climbOf(Body& p, const Params& PL, collision::SolidQ
         }
         return std::nullopt;
     }
-    if (dir == 0 || p.steepWallAhead) {
+    if (dir == 0) {
+        // (come down on ground she cannot stand on, and at rest there, she holds on to it)
+        if (!p.slide && std::abs(p.velocity.x) <= 1) {
+            for (const int side : {1, -1}) {
+                if (const double here = rising(side, 0); here > PL.standsMaxDeg) {
+                    return ClimbContact{side, here};
+                }
+            }
+        }
+        return std::nullopt;
+    }
+    if (p.steepWallAhead) {
         return std::nullopt;
     }
     // To start: under the box or just ahead of it, and no wall beyond.
@@ -341,6 +467,11 @@ std::optional<ClimbContact> climbOf(Body& p, const Params& PL, collision::SolidQ
 std::optional<SlideContact> slideOf(const Body& p, const Params& PL, collision::SolidQuery solid, int dir) {
     if (!p.onGround) {
         return std::nullopt;
+    }
+    if (dir == 0 && !p.slide && onRidge(solid, PL, p.position)) {
+        // (nobody stands on a ridge: she goes on down the other side, or the one she faces)
+        const bool goes = std::abs(p.velocity.x) > 1;
+        return SlideContact{goes ? (p.velocity.x > 0 ? 1 : -1) : p.facing, PL.slideMinDeg, 0};
     }
     for (const int s : {1, -1}) {
         if (dir == -s) {

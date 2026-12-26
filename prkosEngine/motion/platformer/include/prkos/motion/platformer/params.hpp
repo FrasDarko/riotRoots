@@ -117,6 +117,8 @@ struct Params {
     double climbKeepDeg = 8;
     /// Ground steeper than this is a wall: not climbed, no step up into it, degrees. Tool: 50 to 85.
     double climbMaxDeg = 70;
+    /// On ground up to this angle she stands upright, on steeper ground she holds on, degrees.
+    static constexpr double standsMaxDeg = 47;
 
     // ---- steep ground: sliding down it, and leaving it
     /// Ground falling away by this angle or more is slid down, degrees. Tool: 20 to 70.

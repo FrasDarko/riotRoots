@@ -138,8 +138,8 @@ bool climbs(Context& c) {
         return p.climb.has_value();
     }
     // (on stairs she walks and runs as on the level, and so does she stand on all that she can stand on)
-    constexpr double standsDeg = 47, atRest = 7.5;
-    if (c.in.move == 0 && std::abs(c.vx) < atRest && std::abs(p.climb->angleDeg) <= standsDeg) {
+    constexpr double atRest = 7.5;
+    if (c.in.move == 0 && std::abs(c.vx) < atRest && std::abs(p.climb->angleDeg) <= c.PL.standsMaxDeg) {
         return false;
     }
     const auto kind = GroundRow(c).kind(c.PL.stepUp + 1);

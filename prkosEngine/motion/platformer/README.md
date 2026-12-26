@@ -91,6 +91,12 @@ the average over `Params::slopeReach` (80 cm) either way, never the angle of a p
 | from `Params::slideMinDeg` (35) on, downwards | slides when pressed or moving down it; off an edge at speed she flies and lands on the slope to go on along it |
 | steeper, overhanging or upright | a wall: never stood on or run up. In the air it is slid down along its lean, with chips of up to 2 units on it; over its top the body falls; where a climb comes to it, it holds on |
 
+With no key held she holds on where she is, up to `Params::standsMaxDeg` (47) upright, on steeper ground with
+hands and feet, also where she comes down on it. But she does not come to rest under the edge of a slope's top: from
+the last step below it on she finishes the climb by herself (`ClimbContact::finishes`) and stands on the top. Nobody
+stands on a ridge that falls away steeply on both sides: she slides down the other one. `game.layered.tops` has these
+rules.
+
 The box stands on a slope by one corner and goes up it a step at a time. She is drawn on the ground under her
 middle, evenly: `Body::drawnBelow`.
 

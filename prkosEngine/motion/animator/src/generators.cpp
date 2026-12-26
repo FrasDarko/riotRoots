@@ -78,6 +78,7 @@ biped::Pose climbPose(Context& c) {
         in.angleDeg = p.climb->angleDeg;
     }
     in.styleLevel = c.gin.styleLevel;
+    in.inBox = c.in.overlay.drawn != nullptr;
     const biped::SlopeResult r = biped::slope(c.body, c.tu(), S.climb, in);
     S.lastFeet = S.climb.feet;
     return r.pose;

@@ -98,6 +98,8 @@ struct SlopeInput {
     /// do not rock the trunk. Unset: the angle of the smoothed surface at x.
     std::optional<double> angleDeg{};
     double styleLevel = 0; ///< 0..1, upper-body drive on the push to the next hold.
+    /// Her hips stay over the box's middle (`Tuning::Slope::InBox`), and a run up the steepest stays a run.
+    bool inBox = false;
 };
 
 /// @brief The last pose a climb starts from. Prototype: `slopeStart`'s `prevPose`, `prevX`, `prevY`.

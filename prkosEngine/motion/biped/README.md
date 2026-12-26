@@ -148,7 +148,10 @@ climb share, the ground angle and the ankles for the next generator. A slow clim
 With `Tuning::slope.haste` (2.5 to 6 m/s) it becomes a run up the slope: a foot gets off the ground and comes to rest
 on it within a share of its swing (`kickOff`), the arms pump as on the level until the ground is steep enough for the
 hands to take hold (`runArms`), a foot goes high enough past a slope's foot (`overBend`), and a standing leg the hips
-would have to come down for by more than `runDrop` lets go. The angle comes from the physics' average (`SlopeInput::angleDeg`), so
+would have to come down for by more than `runDrop` lets go. With `SlopeInput::inBox` (what
+the layered character uses) her hips are over the middle of her box with the legs under them, not back down the slope, go
+round a slope's top at the same distance (`Tuning::Slope::InBox`), and a stopped climber's feet stand one above the
+other. The angle comes from the physics' average (`SlopeInput::angleDeg`), so
 the trunk does not rock with every chip.
 
 Down a slope it is the gait that goes on (`Tuning::Gait::downhill`): shorter steps, set down nearer to her, the hips
