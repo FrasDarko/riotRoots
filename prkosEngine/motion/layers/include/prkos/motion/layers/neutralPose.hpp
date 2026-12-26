@@ -72,6 +72,9 @@ double farthestCm(const std::array<math::Vec3, biped::boneCount>& from,
 /// @return `from` with every joint turned `share` of the way to `to`, the short way.
 NeutralPose between(const NeutralPose& from, const NeutralPose& to, double share);
 
+/// @return A pose that was drawn with one yaw as it has to be to look the same with another.
+NeutralPose facing(NeutralPose pose, double fromDeg, double toDeg);
+
 /// @return The centre of mass of a pose, with what she holds, from its pelvis' joint: forward, up and to the
 /// right, cm.
 math::Vec3 centreOfMassCm(const biped::Body& body, const NeutralPose& pose);

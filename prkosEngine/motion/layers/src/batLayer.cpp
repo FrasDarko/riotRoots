@@ -154,6 +154,10 @@ bool BatLayer::clearGround(const biped::Body& body, const Moment& now, const bip
 
 void BatLayer::apply(const biped::Body& body, const BatArcs& arcs, const StrikeRules& rules,
                      const Moment& now, NeutralPose& pose) {
+    if (drawn_) { // (she may have been turned since: the last pose is where it was in the world)
+        drawn_ = facing(*drawn_, drawnYawDeg_, now.at.yawDeg);
+    }
+    drawnYawDeg_ = now.at.yawDeg;
     const NeutralPose before = pose;
     biped::Solved solved = placed(body, pose, now.at);
     const Ways own = waysOf(solved);

@@ -127,6 +127,13 @@ NeutralPose between(const NeutralPose& from, const NeutralPose& to, double share
     return out;
 }
 
+NeutralPose facing(NeutralPose pose, double fromDeg, double toDeg) {
+    const math::Quat turn = math::rotY((fromDeg - toDeg) * d2r);
+    pose.local[biped::Pelvis] = turn * pose.local[biped::Pelvis];
+    pose.pelvisCm = math::rotate(turn, pose.pelvisCm);
+    return pose;
+}
+
 math::Vec3 centreOfMassCm(const biped::Body& body, const NeutralPose& pose) {
     NeutralPose atRoot = pose;
     atRoot.pelvisCm = {};

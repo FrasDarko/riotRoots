@@ -98,7 +98,8 @@ private:
     Ways off_{};        ///< Turns from the new ways to the last ones, as rotation vectors.
     double elapsed_ = 0, duration_ = 0;
     double toContact_ = 0;             ///< Seconds there were to the contact at the last change.
-    std::optional<NeutralPose> drawn_; ///< The last pose.
+    std::optional<NeutralPose> drawn_; ///< The last pose,
+    double drawnYawDeg_ = 0;           ///< and the yaw it was drawn with.
     bool acts_ = false;                ///< The layer has a part in it.
     Transition settles_; ///< What the ways do not say of a change: the arm's turn about itself, the hand.
     int batSide_ = -1;   ///< Of the strike, kept from its start.
