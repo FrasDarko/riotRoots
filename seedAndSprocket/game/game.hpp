@@ -266,10 +266,10 @@ private:
     std::vector<PlayMark> playMarks;
     std::function<void(SDL_Renderer*)> photograph; ///< Called with a finished picture before it is shown.
     enum class Alone { No, Silhouettes, Above } alone = Alone::No; ///< How a film shows the characters.
-    /// The frame rate shown in the corner while playing (F3 hides it): the frames since `since` and the work
-    /// in them, the text of the last period.
+    /// The frame rate and the keys in the corner while playing (F3 shows them): the frames since `since` and
+    /// the work in them, the text of the last period.
     struct FrameRate {
-        bool shown = true;
+        bool shown = false;
         Uint64 since{};
         int frames{};
         double workMs{}, worstMs{};

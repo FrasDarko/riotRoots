@@ -97,7 +97,7 @@ std::string usage() {
            "                enemy more, T one, five or full, H the aim's angles and distances, P sliders of "
            "the\n"
            "                strike, the flight and the division, Backspace everything back at once, G slow\n"
-           "                motion; the same as buttons in the corner\n"
+           "                motion; the same as buttons in the corner, which F3 shows\n"
            "  --built-in-movement  the build's own numbers instead of the default movement, "
            "assets/movement,\n"
            "                which Puppetworks writes with \"Export as default\"\n"
@@ -150,7 +150,7 @@ std::string usage() {
            "  R respawn, Tab switches batter and Crawler; a gamepad plays as well.\n"
            "  A click puts the character you drive there; R and a fall out of the level bring it back "
            "there.\n"
-           "  V free camera (arrows / WASD fly it), F frames the level, mouse wheel or Q / E zoom, F3 hides "
+           "  V free camera (arrows / WASD fly it), F frames the level, mouse wheel or Q / E zoom, F3 shows "
            "the frame rate, Esc quits\n";
 }
 

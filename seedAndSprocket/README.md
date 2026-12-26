@@ -64,7 +64,7 @@ corner with the frame rate what is lowered. `--without quality` fixes it.
 | mouse wheel, Q / E | zoom |
 | − / + or F1 / F2 | reduce or increase fog density by 0.02, from 0 to 3. The grass lab keeps F1 and F2 |
 | Home | reset fog to the level or the launch value of `--fog` |
-| F3 | hide or show the frame rate (top left: frames a second, the time a frame takes, rock tiles in view that are late) |
+| F3 | show or hide the frame rate and the keys, hidden at the start (top left: frames a second, the time a frame takes, rock tiles in view that are late) |
 | Esc | quit |
 
 Crawler J is the default skin. Press Tab to drive it and change direction with A and D. The two
@@ -180,8 +180,8 @@ given with `--tuning`; whichever was written last is in force. Start
 Puppetworks in the same folder, tick "save every change" under "Settings for the game" on its Course page, and its
 sliders of the wall jump, the swing and the flight act in the game at once (`play/tuningFile.hpp`). In the same way
 it follows `play-animation.json`, or the file given with `--animation`, which the page's "Layered animation" writes
-(`prkos/motion/layers/animation.hpp`). The corner of the picture has the keys as buttons to click; F3 hides it
-and the sliders.
+(`prkos/motion/layers/animation.hpp`). F3 shows the keys as buttons to click in the corner of the picture, with
+"as before" and "save" for the sliders; P puts the sliders away.
 
 While the aim is shown (H) a green ring marks the enemy a struck one would be sent at, a yellow one those that lie by a
 way without being the one, and a grey one the others.

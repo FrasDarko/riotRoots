@@ -1085,8 +1085,8 @@ bool Game::handleEvents() {
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             if (const prkos::Viewport viewport = window.viewport(); prkos::platform::drawable(viewport)) {
                 const auto pixel = viewport.toPixels(event.button.x, event.button.y);
-                if (event.button.button == SDL_BUTTON_LEFT && frameRate.shown &&
-                    (cornerPanel.press(pixel) || sliderPanel.press(pixel))) {
+                if (event.button.button == SDL_BUTTON_LEFT &&
+                    ((frameRate.shown && cornerPanel.press(pixel)) || sliderPanel.press(pixel))) {
                     break;
                 }
                 const auto point = shown.unproject(pixel, viewport);
@@ -1528,10 +1528,10 @@ bool Game::draw(double alpha) {
         notice.draw(renderer, viewport.pixelWidth, viewport.pixelHeight, session.simulatedSeconds());
         if (frameRate.shown) {
             drawFrameRate(renderer);
-            if (practice) {
-                sliderPanel.place(practice->sliders(), viewport.pixelWidth, viewport.pixelHeight);
-                drawSliders(renderer, sliderPanel);
-            }
+        }
+        if (practice) {
+            sliderPanel.place(practice->sliders(), viewport.pixelWidth, viewport.pixelHeight);
+            drawSliders(renderer, sliderPanel);
         }
     }
 
