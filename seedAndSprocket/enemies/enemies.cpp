@@ -50,7 +50,7 @@ bool Enemies::clear(Vec2 from, Vec2 to) const {
     return true;
 }
 
-void Enemies::launch(Enemy& enemy, Vec2 velocity, const play::FlightRules& rules) {
+void Enemies::launch(Enemy& enemy, Vec2 velocity, int hits, const play::FlightRules& rules) {
     const double radius = behaviourOf(enemy.kind).radius();
     // (one that brushes the rock is taken off it first, or it would meet it at once)
     if (const auto free = physics::freePlace(arena_->solid, enemy.position, radius, 2 * radius)) {
@@ -62,8 +62,9 @@ void Enemies::launch(Enemy& enemy, Vec2 velocity, const play::FlightRules& rules
     enemy.squash = rules.squashSeconds > 0 ? 1 : 0;
     enemy.flightLeft = rules.mostSeconds;
     enemy.bouncesLeft = rules.bounces;
+    enemy.hits = hits;
     enemy.enter(Enemy::State::Launched);
-    events_.push_back({EnemyEvent::Kind::Launched, enemy.id, enemy.kind, enemy.position});
+    events_.push_back({EnemyEvent::Kind::Launched, enemy.id, enemy.kind, enemy.position, hits});
 }
 
 void Enemies::fly(double seconds, const play::FlightRules& rules) {
@@ -153,7 +154,7 @@ void Enemies::collide(double seconds, const play::FlightRules& rules) {
         flight.ends = false;
         second.position =
             second.previousPosition + (second.position - second.previousPosition) * (met.at / seconds);
-        launch(second, after.second, rules);
+        launch(second, after.second, 0, rules);
         events_.push_back({EnemyEvent::Kind::Deflected, first.id, first.kind, place});
     }
 }
@@ -211,7 +212,8 @@ void Enemies::step(double seconds, play::Strikeables& things, std::span<const pl
         }
         const auto found = std::ranges::find(enemies_, hit.thing, &Enemy::thing);
         if (hit.thing != 0 && found != enemies_.end()) {
-            launch(*found, hit.velocity, flight);
+            launch(*found, hit.velocity,
+                   found->state == Enemy::State::Launched ? found->hits + 1 : 1, flight);
         }
     }
     for (Enemy& enemy : enemies_) {

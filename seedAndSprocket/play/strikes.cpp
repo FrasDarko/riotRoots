@@ -56,6 +56,7 @@ Launch launchOf(const Strikeable& t, const Strikeables& things, int side, int ai
     const SwingSettings& s = rules.swing;
     const double angle = aim * s.aimDeg * degrees;
     Launch launch{t.id, t.position, {side * std::cos(angle), -std::sin(angle)}};
+    launch.speed = rules.flight.speedOff(t.flying ? length(t.velocity) : 0);
     // (to the nearest that stands by this way, where it will be when the thing is there)
     Vec2 there{};
     const Strikeable* other = nearest(things, t.position, [&](const Strikeable& o) {
@@ -66,7 +67,7 @@ Launch launchOf(const Strikeable& t, const Strikeables& things, int side, int ai
             return false;
         }
         const auto at =
-            prkos::schrodinger::aimAt(t.position, rules.flight.launchSpeed, 0, o.position, o.velocity);
+            prkos::schrodinger::aimAt(t.position, launch.speed, 0, o.position, o.velocity);
         if (!at || prkos::schrodinger::sweepDisc(rules.solid, t.position, at->place - t.position, t.radius)) {
             return false;
         }

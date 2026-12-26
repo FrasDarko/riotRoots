@@ -95,6 +95,7 @@ struct Enemy {
     double squash = 0;       ///< How much it is pressed together: 1 at the hit, 0 as it leaves.
     double flightLeft = 0;   ///< Seconds until it bursts wherever it is.
     int bouncesLeft = 0;     ///< Surfaces it still comes back from.
+    int hits = 0;            ///< By a bat, one after another without an end of the flight between them.
     std::uint32_t thing = 0; ///< Its id among the session's strikeable things, from its first step on.
     bool present() const {
         return state != State::Gone;
@@ -119,6 +120,7 @@ struct EnemyEvent {
     std::uint32_t enemy = 0;
     EnemyKind what = EnemyKind::PollenOrb;
     prkos::math::Vec2 position{};
+    int hits = 0; ///< Launched: the bat's hits in a row, this one too; 0 when it was no bat.
 };
 
 /// @brief How one kind of enemy acts while it is not in flight. It keeps no state of its own: all of it is in
@@ -173,7 +175,8 @@ private:
         std::vector<prkos::schrodinger::Leg> legs; ///< Empty while it is pressed by the bat.
         bool ends = false;
     };
-    void launch(Enemy& enemy, prkos::math::Vec2 velocity, const play::FlightRules& rules);
+    /// @param hits The bat's in a row, this one too; 0: another enemy sends it off.
+    void launch(Enemy& enemy, prkos::math::Vec2 velocity, int hits, const play::FlightRules& rules);
     /// @brief Everyone in flight on its way through the step, and back from what it meets.
     void fly(double seconds, const play::FlightRules& rules);
     /// @brief Those in flight that run into standing ones, in the order of time.

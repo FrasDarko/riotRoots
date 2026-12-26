@@ -12,6 +12,8 @@
 //          after six seconds, and returns; the same way to the last bit at every frame rate
 //   thin   none gets through walls of one cell, out of corners or a narrow passage, at 3.5 times her speed
 //   floor  straight along a flat floor uses no bounce
+//   again  hit again and again on its way back from a wall it is faster by 12 % each time, up to 3.5 times her
+//          speed, has its bounces and its time anew, and the hits are counted
 //   collide  an orb in flight that runs into a standing one sends it off as fast as it came and keeps its
 //            speed; the angles are those of two equal masses; none is flown through, a row of them goes on;
 //            it is told once for both, and neither bursts or loses a bounce by it; two in flight ignore each
@@ -421,6 +423,56 @@ void floorway() {
     }
 }
 
+void again() {
+    play::Course course = hall(true);
+    const play::CourseMap map(course);
+    play::Arena arena = map.arena();
+    arena.spawns.batters = {{610, 559}}; // 3.6 m before the wall
+    const play::SeedBehaviours behaviours;
+    const play::SeedKinds kinds(behaviours);
+    const play::SessionTuning tuning;
+    const play::FlightRules flight = tuning.flight.rules(tuning.batter.model.params);
+    std::vector<double> before;
+    for (const int hz : {120, 60, 30}) {
+        play::Session session(arena, tuning, kinds, behaviours, {.crawlers = 0, .experiment = true});
+        Foes foes(session, arena);
+        foes.spawn(enemies::EnemyKind::PollenOrb, {650, 537});
+        const enemies::Enemy& orb = foes.all()[0];
+        // She strikes when the orb will be before her as the bat comes round, and stays where she is.
+        session.commandBy({play::CharacterKind::Batter, 0}, play::CommandSource::Test,
+                          [&](const play::CommandMoment& now) {
+                              const bool comes = orb.state == enemies::Enemy::State::Launched &&
+                                                 orb.velocity.x < 0 &&
+                                                 orb.position.x + orb.velocity.x * .07 < 610 + 55;
+                              return play::CharacterButtons{.swing = now.step == 30 || comes};
+                          });
+        std::vector<double> speeds;
+        for (int frame = 0; frame < 5 * hz; ++frame) {
+            foes.frame(1. / hz);
+            for (const auto& event : foes.events()) {
+                if (event.kind == enemies::EnemyEvent::Kind::Launched) {
+                    require(event.hits == int(speeds.size()) + 1 && orb.hits == event.hits,
+                            "the hits in a row are counted");
+                    require(orb.bouncesLeft >= flight.bounces - 1 && orb.flightLeft > flight.mostSeconds - .1,
+                            "it has its bounces and its time anew");
+                    speeds.push_back(length(orb.velocity));
+                }
+            }
+        }
+        require(speeds.size() >= 8, "it must be hit again and again");
+        double expected = flight.launchSpeed;
+        for (std::size_t i = 0; i < speeds.size(); ++i) {
+            require(std::abs(speeds[i] - expected) < 1e-6 ||
+                        (hz < 120 && std::abs(speeds[i] - expected * flight.keeps) < 1e-6),
+                    "each hit makes it faster by its share, up to the limit");
+            expected = std::min(flight.mostSpeed, std::max(flight.launchSpeed, expected * .95) * 1.12);
+        }
+        require(std::abs(expected - flight.mostSpeed) < 1e-6, "it must come to the limit");
+        require(hz == 120 || speeds.size() == before.size(), "the same number of hits at every frame rate");
+        before = speeds;
+    }
+}
+
 void collide() {
     using Kind = enemies::EnemyEvent::Kind;
     const play::CourseMap map(hall(true));
@@ -626,6 +678,8 @@ int main(int argc, char** argv) {
         thin();
     } else if (rule == "floor") {
         floorway();
+    } else if (rule == "again") {
+        again();
     } else if (rule == "collide") {
         collide();
     } else if (rule == "aim") {
@@ -634,7 +688,7 @@ int main(int argc, char** argv) {
         homes();
     } else {
         std::fprintf(stderr,
-                     "usage: enemies_tests drift|follow|rooms|hold|bat|wall|thin|floor|collide|aim|homes\n");
+                     "usage: enemies_tests drift|follow|rooms|hold|bat|wall|thin|floor|again|collide|aim|homes\n");
         return 2;
     }
     std::printf("game.enemies.%s: %d failed\n", argv[1], failed);

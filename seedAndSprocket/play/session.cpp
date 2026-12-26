@@ -350,7 +350,7 @@ void Session::swingStep(int index) {
                            .thing = launch->thing,
                            .point = launch->from,
                            .speed = batSpeed,
-                           .velocity = launch->direction * strikeRules().flight.launchSpeed,
+                           .velocity = launch->direction * launch->speed,
                            .swing = swing});
     }
 }

@@ -4,7 +4,7 @@
 /// looks at a zone about the middle of her box while its window is open (strikeClock.hpp); the zone belongs
 /// to the box and never follows her pose or the bat, so that a swing hits the same in every state. One swing
 /// sends off one thing, the nearest it finds with nothing solid between, at the step of the contact, or as it
-/// comes into the zone after that.
+/// comes into the zone after that. One that is flying already is hit by the same rules in a larger zone.
 ///
 /// The thing flies the way the up and the down key say in that step: straight ahead, or `aimDeg` up or down,
 /// always to the side the swing keeps. If another one stands near that way (`seekDeg`, `seekHeights`) and the
@@ -79,6 +79,7 @@ struct StrikeRules {
 struct Launch {
     std::uint32_t thing = 0;
     prkos::math::Vec2 from{}, direction{}; ///< Its centre; of length 1.
+    double speed = 0;                      ///< Units/s.
     std::uint32_t target = 0;              ///< The thing it is sent at; 0: none.
     prkos::math::Vec2 targetAt{};          ///< That one's centre.
 };
