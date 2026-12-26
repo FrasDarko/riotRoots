@@ -15,6 +15,7 @@
 ///   animation = layers::load("batter.animation.json");
 /// @endcode
 #pragma once
+#include "prkos/motion/layers/alive.hpp"
 #include "prkos/motion/layers/batArc.hpp"
 #include "prkos/motion/layers/batLayer.hpp"
 #include "prkos/motion/layers/contacts.hpp"
@@ -67,6 +68,7 @@ struct Animation {
     LimitRules limits;
     TransitionTimes transitions;
     InertiaRules inertia;
+    AliveRules alive;
     bool operator==(const Animation&) const = default;
 };
 

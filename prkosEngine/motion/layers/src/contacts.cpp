@@ -104,6 +104,24 @@ Quat heelUp(Vec3 hip, Vec3& ankle, Vec3 tip, Vec3 across, double longest, double
     return math::axisAngle(across, high);
 }
 
+/// A limb's end and its toes, moved off their place.
+template <class End>
+void shift(const biped::Body& body, const Contacts::Shift& by, const Chain& chain, End& end, Quat& toes) {
+    const double unit = body.unitsPerCm();
+    if (chain.last >= 0 && (by.heelDeg != 0 || by.rollDeg != 0 || by.toesDeg != 0)) {
+        const Vec3 toBall = body.bone(biped::Bone(chain.end)).to;
+        const Vec3 ball = end.at + math::rotate(end.turn, toBall) * unit;
+        const Quat roll = math::axisAngle(math::rotate(end.turn, math::normalized(toBall)), by.rollDeg * d2r);
+        const Quat edge = roll * end.turn;
+        end.turn = math::normalized(math::axisAngle(math::rotate(edge, {0, 0, -1}), by.heelDeg * d2r) * edge);
+        end.at = ball - math::rotate(end.turn, toBall) * unit;
+        // (the toes stay on the ground)
+        toes = math::normalized(math::conjugate(end.turn) * edge * toes *
+                                math::axisAngle({0, 0, 1}, by.toesDeg * d2r));
+    }
+    end.at = end.at + by.cm * unit;
+}
+
 double dot(const Quat& a, const Quat& b) {
     return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
 }
@@ -227,17 +245,16 @@ void Contacts::apply(const biped::Body& body, const ContactRules& rules, const M
             now.weight > 0 && (i == FreeArm ? now.state == State::Wall && now.hand : footHolds(now.state));
         if (holds) {
             const auto endAt = [](const rig::BoneState& bone) { return End{bone.start, bone.rotation}; };
-            const End place = endAt(placeOf(now, chain)[2]);
+            End place = endAt(placeOf(now, chain)[2]);
+            Quat flat = chain.last < 0 ? Quat{} : now.generated.bones[std::size_t(chain.last)].local;
+            shift(body, now.shifts[i], chain, place, flat);
             End end = endOf(held, now, rules, endAt(own.bones[std::size_t(chain.end)]), place, unit);
-            const auto& generated = now.generated.bones;
-            const Quat toes = chain.last < 0
-                                  ? Quat{}
-                                  : math::slerp(own.bones[std::size_t(chain.last)].local,
-                                                generated[std::size_t(chain.last)].local, 1 - held.left);
+            const Quat toes =
+                chain.last < 0 ? Quat{}
+                               : math::slerp(own.bones[std::size_t(chain.last)].local, flat, 1 - held.left);
             if (i != FreeArm && held.left > 0 && now.state != State::Wall) { // (over the ground, not through)
                 const Side side = i == RightLeg ? Side::Right : Side::Left;
-                const double usual = depthOf(body, side, place, generated[std::size_t(chain.last)].local,
-                                             now.ground, now.box.y);
+                const double usual = depthOf(body, side, place, flat, now.ground, now.box.y);
                 end.at.y -= std::max(0., depthOf(body, side, end, toes, now.ground, now.box.y) - usual);
             }
             turns = reached(body, rules, now, i, own, end, toes);

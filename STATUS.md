@@ -24,11 +24,12 @@ One page: what works, what is in progress, what is missing. Update it when that 
   the key is held. The swing leaves a glowing ribbon.
   `--practice` opens a room to practise moves in; its tunings follow Puppetworks while it runs.
   The batter is drawn by the engine's layered animation (`prkos::layers`): it has shapes of its own in the air,
-  one angle for cartwheel, salto and roll (an ordinary jump keeps her upright), no jump between any two poses, and strikes of the whole body round her,
-  with the bat at the same place in the plane of
-  play at every contact; feet and the free hand stay where they stand or hold, joints within their ranges. How she
-  moves and strikes does not depend on it. The earlier animation is still there: L in the game, or the checkbox on
-  Puppetworks' Layers page (`BatterTuning::layered`).
+  one angle for cartwheel, salto and roll (an ordinary jump keeps her upright), no jump and no jolt between any two
+  poses, no part of her that is ever still (down a wall she steadies herself), and strikes of the whole body round
+  her, with the bat at the same place in the plane of play at every contact; feet stand still, feet and the free
+  hand hold on to a wall and slip a little on it, joints stay within their ranges. How she moves and strikes does
+  not depend on it. The earlier animation is still there: L in the game, or the checkbox on Puppetworks' Layers page
+  (`BatterTuning::layered`).
   Rooms and tunnels under the ground without windows are lit as at night in the game (`prkos::daylightIn`);
   Foundry still shows them by day.
   A bar shows the stage, the share and the time left while a level loads.

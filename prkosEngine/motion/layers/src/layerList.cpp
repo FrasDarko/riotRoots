@@ -9,6 +9,7 @@ struct Name {
 };
 constexpr std::array<Name, layerCount> names{{{"base", "Base pose"},
                                               {"swingBody", "Swing body"},
+                                              {"alive", "Always moving"},
                                               {"transition", "Transition"},
                                               {"facing", "Facing"},
                                               {"spin", "Spin"},

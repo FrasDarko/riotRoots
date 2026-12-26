@@ -13,6 +13,7 @@
 ///   composer.reset();                                  // she is put somewhere else: nothing to go over from
 /// @endcode
 #pragma once
+#include "prkos/motion/layers/alive.hpp"
 #include "prkos/motion/layers/animation.hpp"
 #include "prkos/motion/layers/batLayer.hpp"
 #include "prkos/motion/layers/contacts.hpp"
@@ -81,6 +82,10 @@ public:
     bool settling() const {
         return contacts_.settles() || behind_;
     }
+    /// @return How far what holds is from where the generators have it in the last pose.
+    const std::array<Contacts::Shift, Contacts::limbCount>& shifts() const {
+        return shifts_;
+    }
     /// @return Where the bat's side of her body was in the last pose: -1 the viewer's, +1 away from it.
     int batSide() const {
         return batSide_;
@@ -131,6 +136,8 @@ private:
     double rests_ = 0;  ///< How far the lowest point of her body is held on the ground, 0..1,
     double stands_ = 0; ///< and how far it is only kept out of it.
     Transition change_;
+    Alive alive_;
+    std::array<Contacts::Shift, Contacts::limbCount> shifts_{};
     SwingBody swing_;
     BatLayer bat_;
     Contacts contacts_;

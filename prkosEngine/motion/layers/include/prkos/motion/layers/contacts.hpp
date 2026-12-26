@@ -39,6 +39,13 @@ class Contacts {
 public:
     enum Limb { RightLeg, LeftLeg, FreeArm };
     static constexpr std::size_t limbCount = 3;
+    /// @brief How far a limb is to be from where the generators have it.
+    struct Shift {
+        math::Vec3 cm{};    ///< Of its end, along the world's axes.
+        double heelDeg = 0; ///< Of a foot: the heel up over the ball,
+        double rollDeg = 0; ///< over its edge,
+        double toesDeg = 0; ///< and the toes up.
+    };
     struct Moment {
         const biped::Solved& generated;
         State state = State::Idle;
@@ -46,6 +53,7 @@ public:
         /// The free arm on a wall, if it is: upper arm, forearm and hand, world.
         const std::array<rig::BoneState, 3>* hand = nullptr;
         std::optional<biped::GroundQuery> ground{}; ///< A foot on its way to its place goes over it.
+        std::array<Shift, limbCount> shifts{};
         double weight = 1;
         double seconds = 0;
     };

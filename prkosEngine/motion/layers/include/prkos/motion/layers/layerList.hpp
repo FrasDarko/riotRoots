@@ -20,6 +20,7 @@ namespace prkos::layers {
 enum class Layer {
     Base,       ///< The shape of the body, by its state, speed and vertical speed.
     SwingBody,  ///< Torso, free arm and, in the air, legs of a strike.
+    Alive,      ///< No part of her is ever quite still.
     Transition, ///< Takes the jumps out between two shapes.
     Facing,     ///< The turn about her own up axis.
     Spin,       ///< The turn over in the plane of play.
@@ -28,7 +29,7 @@ enum class Layer {
     Secondary,  ///< What follows the body late: hair, jacket.
     Limits,     ///< Every joint within its range.
 };
-inline constexpr std::size_t layerCount = 9;
+inline constexpr std::size_t layerCount = 10;
 
 /// @return The layer's name for files and tests ("swingBody").
 std::string_view nameOf(Layer layer);

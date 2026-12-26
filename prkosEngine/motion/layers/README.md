@@ -10,6 +10,7 @@ how she moves and strikes cannot depend on it.
 | `prkos/motion/layers/neutralPose.hpp` | `NeutralPose`: a pose without place, facing and spin; `neutralOf` takes a solved pose apart, `placed` puts one where it belongs |
 | `prkos/motion/layers/state.hpp` | `State`: what she is doing, as the layers tell it apart; in the air by the vertical speed as a share of the jump's |
 | `prkos/motion/layers/shape.hpp` | `Shape`: a pose off her feet as directions of the parts in the plane of play; `Shapes`: the built-in ones; `posed` lays the bones along one |
+| `prkos/motion/layers/alive.hpp` | `Alive`: no part of her is ever still: a sway on her feet, balance in the air, steadying herself down a wall |
 | `prkos/motion/layers/transition.hpp` | `Transition`: what a new pose differs from the last picture by, faded away; one mechanism for every change |
 | `prkos/motion/layers/inertia.hpp` | `Inertia`: no joint and not her body starts, stops or turns back from one step to the next |
 | `prkos/motion/layers/flight.hpp` | `Flight`: how long until she touches something, by the engine's own movement on a copy of the body |
@@ -56,25 +57,29 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
    salto with its back to the contact opens. Turned over she bends toward where the contact will be from her, backward
    if it has to be. On top of that the trunk twists (`TwistRules`): the hips go round first, then the chest, then the
    bat's shoulder. Where her feet stand the hips sink a little into the strike.
-3. **Transition.** When the state or the shape of a strike changes, or a generator goes over to another pose by
+3. **Always moving.** Every joint goes slowly round a small way of its own (`AliveRules`): a sway and a breath on her
+   feet, arms and legs for balance in the air, and down a wall the trunk rocks, the arms work against it, and feet and
+   hand slip up to 12 cm and take hold again further down. What stands on the ground does not slide, only a heel lifts
+   a little. The clocks run all the time, so the same moment gives the same pose.
+4. **Transition.** When the state or the shape of a strike changes, or a generator goes over to another pose by
    itself, the turn of each joint from the new pose to the last one drawn is taken once and fades: the short way, or, when both are nearly as
    long, the one the joint can go. How
    long that takes is in `TransitionTimes`; a long way takes longer. After it comes the inertia: when the speed of a
    joint changes by more than a body can do (`InertiaRules`), the pose is left for as long as what is too much needs
    to die away, about a tenth of a second. A change of shape so goes on from the speed she had. A motion that runs
    steadily is not altered, a strike's wind-up hardly, and the bat and the feet that stand come after it.
-4. **Facing.** The turn about her own axis, by way of the viewer's side, and how far she is turned toward the viewer
+5. **Facing.** The turn about her own axis, by way of the viewer's side, and how far she is turned toward the viewer
    while she faces one way (`FacingRules`): a little on her feet, in the air and on a wall, so that no limb hides
    another, and all the way in a cartwheel. The limbs of a shape stay in the plane of play all the same, only the trunk
    turns (`Turn`); a generator's pose turns as a whole.
-5. **Spin.** The turn over about her centre of mass. The angle is the world's, clockwise as it is seen: a jump
+6. **Spin.** The turn over about her centre of mass. The angle is the world's, clockwise as it is seen: a jump
    off the ground does not turn her, one off a wall adds one turn the way she travels, one in the air another, and
    nothing ever sets it back. Its speed is what is left over the time she still flies. Steered the other way, or
    landing, she goes on to the next upright or back to the last one, whichever is nearer to being done; a landing with
    much left is rolled out, which the controller knows nothing of.
-6. **Placement.** The pose is put over the box. Rolling and landing her lowest point rests on the ground; near the
+7. **Placement.** The pose is put over the box. Rolling and landing her lowest point rests on the ground; near the
    ground and between two poses she is only kept out of it.
-7. **Bat and arm.** While she strikes the upper arm, the forearm and the bat point where the arc says, in the world:
+8. **Bat and arm.** While she strikes the upper arm, the forearm and the bat point where the arc says, in the world:
    the turn over has no part in it. The arc is turned out of the plane of play about the contact's own direction: the
    bat comes from her side and goes round her, and at the contact it lies exactly in the plane. Around the contact the
    arm no longer starts at her shoulder but at a point fixed against the box; the torso bends and turns, the body moves
@@ -87,14 +92,14 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
    her body, as far as her shoulder needs to be within its reach, on the side on which the arm passes in front of her.
    Upright that changes nothing but the end of a strike upwards. The further the arm is from where the arc was drawn to
    have it, the straighter it stays: folded, it would end up in her face.
-8. **Joint limits.** A joint that a layer took more than 30 degrees past the end of its range is brought back to there:
+9. **Joint limits.** A joint that a layer took more than 30 degrees past the end of its range is brought back to there:
    the shapes ask for a little more than a skeleton can, and what is seen is a shape. The spine's joints share what
    is too much for one of them. The bat, the feet and the hand keep their places.
-9. **Contacts.** Standing, running, on a slope and on a wall her feet are where the generators have them, however the
+10. **Contacts.** Standing, running, on a slope and on a wall her feet are where the generators have them, however the
    body was turned and bent since, and so is the free hand while it is planted on a wall. The knees go with the feet;
    hips that would be too high for both legs come down. The bat's hand never holds anything: where the generators
    have it on the wall, the body makes room for it instead.
-10. **Hair.** It trails the head as the head was drawn to go. (The clothes are part of the skin and follow nothing.)
+11. **Hair.** It trails the head as the head was drawn to go. (The clothes are part of the skin and follow nothing.)
 
 But for 50 ms before and after a contact no joint is ever drawn faster than 21.5 m/s against her centre: what the turn
 over leaves of that is shared by the pose and the facing, and head and limbs come after a trunk that goes that fast.

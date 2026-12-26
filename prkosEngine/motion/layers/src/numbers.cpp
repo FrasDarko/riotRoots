@@ -13,6 +13,7 @@ std::string_view sectionLabel(std::string_view section) {
            : section == "contacts"  ? "Feet and hands that hold"
            : section == "hair"      ? "Hair"
            : section == "limits"    ? "Joint limits"
+           : section == "alive"     ? "Always moving"
            : section == "inertia"   ? "Inertia"
                                     : "Changes of shape";
 }
@@ -141,6 +142,21 @@ std::vector<Number> numbersOf(Animation& a) {
     out.push_back({&a.hair.hertz, "hair", {}, {}, "hertz", "Swings", "/s", .5, 10, .5});
     share("hair", a.hair.damping, "damping", "Damped", .05, 1);
     angle("limits", a.limits.beyondDeg, "beyond", "A joint goes beyond its range by", "\u00b0", 90, 1);
+    AliveRules& l = a.alive;
+    out.push_back({&l.ground, "alive", {}, {}, "ground", "On her feet", "%", 0, 300, 5, 100});
+    out.push_back({&l.air, "alive", {}, {}, "air", "In the air", "%", 0, 300, 5, 100});
+    out.push_back({&l.wall, "alive", {}, {}, "wall", "Down a wall", "%", 0, 300, 5, 100});
+    out.push_back(
+        {&l.groundSeconds, "alive", {}, {}, "groundSeconds", "There and back on her feet", "s", .5, 10, .1});
+    out.push_back(
+        {&l.airSeconds, "alive", {}, {}, "airSeconds", "There and back in the air", "s", .2, 4, .05});
+    out.push_back(
+        {&l.wallSeconds, "alive", {}, {}, "wallSeconds", "There and back down a wall", "s", .2, 4, .05});
+    share("alive", l.running, "running", "Left while she runs", 0, 1);
+    share("alive", l.turning, "turning", "Left while she turns over", 0, 1);
+    share("alive", l.striking, "striking", "Left in a strike", 0, 1);
+    angle("alive", l.heelDeg, "heel", "A heel lifts by", "\u00b0", 15, .5);
+    out.push_back({&l.slipCm, "alive", {}, {}, "slip", "Feet and hand slip on a wall by", "cm", 0, 15, .5});
     out.push_back({&a.inertia.mostChange,
                    "inertia",
                    {},

@@ -31,6 +31,11 @@ std::array<math::Vec3, biped::boneCount> aboutCentre(const biped::Body& body, co
 const std::array<rig::BoneState, 3>* freeHand(const Moment& now) {
     return now.wallArm && now.wallArm->side == biped::Side::Left ? &now.wallArm->bones : nullptr;
 }
+/// The way off the wall she is on, in the level.
+double awayFromWall(const Moment& now) {
+    const double facing = now.turnsToDeg.value_or(now.yawDeg); // (it is behind her)
+    return std::cos(facing * std::numbers::pi / 180) > 0 ? 1 : -1;
+}
 double approach(double value, double target, double by) {
     return value < target ? std::min(target, value + by) : std::max(target, value - by);
 }
@@ -266,6 +271,7 @@ void Composer::holdContacts(const Moment& now, const Placement& at, Contacts& co
                     .box = now.box,
                     .hand = freeHand(now),
                     .ground = now.ground,
+                    .shifts = shifts_,
                     .weight = animation_->layers.weight(Layer::Contacts),
                     .seconds = now.seconds},
                    at, pose);
@@ -338,6 +344,11 @@ const biped::Solved& Composer::compose(const Moment& now) {
     time.went(Layer::Base);
     const bool strikes = layStrike(now, stance, shape, pose);
     time.went(Layer::SwingBody);
+    alive_.step(animation_->alive,
+                {.state = now.state, .strikes = now.strike.has_value(), .seconds = now.seconds});
+    alive_.apply(animation_->alive, layers.weight(Layer::Alive), pose);
+    shifts_ = alive_.shifts(animation_->alive, awayFromWall(now), layers.weight(Layer::Alive));
+    time.went(Layer::Alive);
     lowerHips(now, at, pose);
     time.went(Layer::Contacts);
     // (the wind-up and the contact cannot be late: the contact is when it is)
