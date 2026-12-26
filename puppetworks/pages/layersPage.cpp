@@ -18,6 +18,12 @@ constexpr SliderSpec riseSpec{.label = "Vertical speed",
                               .maximum = 1.5,
                               .step = .01,
                               .hint = "up is positive; 1 is the speed a jump starts with"};
+constexpr SliderSpec spinSpec{.label = "Turned over",
+                              .minimum = 0,
+                              .maximum = 360,
+                              .step = 1,
+                              .unit = "\u00b0",
+                              .hint = "forward, the way she faces"};
 constexpr SliderSpec phaseSpec{.label = "Phase of the stride", .minimum = 0, .maximum = 1, .step = .01};
 constexpr SliderSpec speedSpec{.label = "Speed", .minimum = .5, .maximum = 9.6, .step = .1, .unit = "m/s"};
 constexpr std::array<std::string_view, 3> rateLabels{"1×", "¼×", "1/10×"};
@@ -56,6 +62,7 @@ void LayersPage::drivers() {
         for (const State state : LayerBench::states()) {
             if (ImGui::Selectable(prkos::layers::labelOf(state).data(), state == c.state)) {
                 c.state = state;
+                c.spinDeg = 0;
             }
         }
         ImGui::EndCombo();
@@ -76,8 +83,11 @@ void LayersPage::drivers() {
         if (double phase = c.runPhase; toolkit::paramSlider(phaseSpec, phase, 0)) {
             bench_.setRunPhase(phase);
         }
-    } else if (inAir(c.state)) {
+    } else if (inAir(c.state) && !LayerBench::turnsOver(c.state)) {
         toolkit::paramSlider(riseSpec, c.risePerJump, .2);
+    }
+    if (toolkit::paramSlider(spinSpec, c.spinDeg, 0) && LayerBench::turnsOver(c.state)) {
+        c.playing = false;
     }
 }
 

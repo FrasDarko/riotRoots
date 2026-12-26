@@ -9,8 +9,12 @@ how she moves and strikes cannot depend on it.
 | --- | --- |
 | `prkos/motion/layers/neutralPose.hpp` | `NeutralPose`: a pose without place, facing and spin; `neutralOf` takes a solved pose apart, `placed` puts one where it belongs |
 | `prkos/motion/layers/state.hpp` | `State`: what she is doing, as the layers tell it apart; in the air by the vertical speed as a share of the jump's |
-| `prkos/motion/layers/shape.hpp` | `Shape`: a pose in the air as directions of the parts in the plane of play; `Shapes`: the built-in ones; `posed` lays the bones along one |
+| `prkos/motion/layers/shape.hpp` | `Shape`: a pose off her feet as directions of the parts in the plane of play; `Shapes`: the built-in ones; `posed` lays the bones along one |
 | `prkos/motion/layers/transition.hpp` | `Transition`: what a new pose differs from the last picture by, faded away; one mechanism for every change |
+| `prkos/motion/layers/flight.hpp` | `Flight`: how long until she touches something, by the engine's own movement on a copy of the body |
+| `prkos/motion/layers/spin.hpp` | `Spin`: the one angle of cartwheel, salto and roll, only ever added to |
+| `prkos/motion/layers/facing.hpp` | `Facing`: the turn about her own up axis |
+| `prkos/motion/layers/drivers.hpp` | `Drivers`: all of these, stepped with the body; `at` gives the composer its moment |
 | `prkos/motion/layers/layerList.hpp` | `Layer`: the layers in their order; `LayerSettings`: mute, solo and weight of each |
 | `prkos/motion/layers/animation.hpp` | `Animation`: all a designer sets, with its versioned file; `numbersOf` lists every number once for files and sliders |
 | `prkos/motion/layers/composer.hpp` | `Composer`: one character's layers, `compose(Moment)` every drawn frame |
@@ -21,21 +25,36 @@ right, in the neutral frame.
 
 ```cpp
 layers::Animation animation;                          // borrowed: a tool edits it live
+layers::Drivers drivers;
 layers::Composer composer(body, animation);
-const layers::State state = layers::stateOf(animation.air, {.move = frame.move, .risePerJump = up / jumpSpeed});
-const biped::Solved& her = composer.compose({.generated = frame.unswungSolved, .state = state, .box = drawnPlace,
-                                             .yawDeg = frame.yawDeg, .seconds = dt});
+// after every fixed step of the body:
+drivers.step(animation, {.before = before, .body = her, .intent = asked, .level = level, .model = model,
+                         .walkCycle = walkCycle, .frame = generatorsLastFrame});
+// every drawn frame:
+const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment));
 ```
 
 ## How a pose comes about
 
 1. **Base.** On the ground, on a slope and on a wall the generators' pose without the swing
-   (`animator::Overlay::unswungWanted`), taken apart into the neutral frame. In the air one of the shapes, going a
-   little toward the next one as the vertical speed changes, her centre of mass where it is when she stands.
+   (`animator::Overlay::unswungWanted`), taken apart into the neutral frame. In the air, landing and rolling one of
+   the shapes, her centre of mass where it is when she stands. Going up, at the top and coming down the shape goes a
+   little toward the next one as the vertical speed changes; while enough of a turn is left the open or the tucked
+   shape takes their place.
 2. **Transition.** When the state changes, or a generator goes over to another pose by itself, the turn of each joint
    from the new pose to the last one drawn is taken once, the short way, and fades. How long that takes is in
-   `TransitionTimes`; a long way takes longer. No joint is ever drawn faster than 23 m/s against her box.
-3. **Placement.** The pose is turned about her own axis and in the plane of play, and put over the box.
+   `TransitionTimes`; a long way takes longer.
+3. **Facing.** The turn about her own axis, by way of the viewer's side.
+4. **Spin.** The turn over about her centre of mass. The angle is the world's, clockwise as it is seen: a jump at a
+   run or off a wall adds one turn the way she travels, one in the air another, and nothing ever sets it back. Its
+   speed is what is left over the time she still flies. Steered the other way, or landing, she goes on to the next
+   upright or back to the last one, whichever is nearer to being done; a landing with much left is rolled out, which
+   the controller knows nothing of.
+5. **Placement.** The pose is put over the box. Rolling and landing her lowest point rests on the ground; near the
+   ground and between two poses she is only kept out of it.
+
+No joint is ever drawn faster than 23 m/s against her centre: what the turn over leaves of that is shared by the
+pose and the facing.
 
 Whoever draws both ways (the game's `BatterTuning::layered`) keeps the generators running either way: they tell
 the body about climbs, and the layers start from what they pose.

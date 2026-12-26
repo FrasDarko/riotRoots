@@ -7,9 +7,14 @@ namespace puppetworks {
 using prkos::layers::State;
 
 std::span<const State> LayerBench::states() {
-    static constexpr std::array<State, 6> all{State::Idle,   State::Run,   State::Rise,
-                                              State::Middle, State::Reach, State::PushOff};
+    static constexpr std::array<State, 10> all{State::Idle,  State::Run,     State::Rise,      State::Middle,
+                                               State::Reach, State::PushOff, State::Cartwheel, State::Tuck,
+                                               State::Roll,  State::Landing};
     return all;
+}
+
+bool LayerBench::turnsOver(State state) {
+    return state == State::Cartwheel || state == State::Tuck || state == State::Roll;
 }
 
 LayerBench::LayerBench(const prkos::layers::Animation& animation)
@@ -37,11 +42,18 @@ void LayerBench::compose(double seconds) {
                                   .risePerJump = controls.risePerJump,
                                   .box = {bench_.walkedX(), 0},
                                   .yawDeg = bench_.controls.facingDeg,
+                                  .spinDeg = controls.left ? -controls.spinDeg : controls.spinDeg,
+                                  .turning = controls.spinDeg != 0,
+                                  .landsIn = inAir(controls.state) ? std::nullopt : std::optional(0.),
                                   .seconds = seconds});
 }
 
 void LayerBench::frame(double seconds) {
     compose(controls.playing ? seconds * controls.rate : 0);
+    if (turnsOver(controls.state) && controls.playing) {
+        constexpr double degPerSecond = 540; // (a jump at a run)
+        controls.spinDeg = std::fmod(controls.spinDeg + degPerSecond * seconds * controls.rate, 360.);
+    }
     if (controls.state == State::Run && controls.playing) {
         const double cycles = std::abs(bench_.walkedX()) / cycleUnits();
         controls.runPhase = cycles - std::floor(cycles);

@@ -15,8 +15,10 @@
 ///   animation = layers::load("batter.animation.json");
 /// @endcode
 #pragma once
+#include "prkos/motion/layers/facing.hpp"
 #include "prkos/motion/layers/layerList.hpp"
 #include "prkos/motion/layers/shape.hpp"
+#include "prkos/motion/layers/spin.hpp"
 #include "prkos/motion/layers/state.hpp"
 
 #include <filesystem>
@@ -45,6 +47,8 @@ struct Animation {
     LayerSettings layers;
     Shapes shapes;
     AirRules air;
+    SpinRules spin;
+    FacingRules facing;
     TransitionTimes transitions;
     bool operator==(const Animation&) const = default;
 };

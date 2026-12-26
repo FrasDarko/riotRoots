@@ -1,6 +1,6 @@
 #include "play/batter.hpp"
 
-#include "prkos/motion/biped/air.hpp"
+#include "prkos/motion/animator/levelProbes.hpp"
 
 #include <cmath>
 
@@ -38,11 +38,11 @@ void Batter::place(const Arena& arena, Vec2 at) {
     playPose_.reset();
     layered_ = nullptr;
     composer_.reset();
-    sinceWallJump_ = 1e9;
     clock.reset();
     clockEvents = {};
     passing.clear();
     prkos::platformer::place(body, tuning_->model.params, levelOf(arena), at);
+    drivers_.reset(body);
     blend.previousPosition = body.position;
     blend.previousVelocity = body.velocity;
     blend.previousClimbPhase = body.climbPhase;
@@ -92,32 +92,30 @@ prkos::biped::SwingInput Batter::swingInput(double share) const {
     return in;
 }
 
-void Batter::composeLayers(const prkos::biped::SolveOptions& options) {
+void Batter::composeLayers(const Arena& arena, const prkos::biped::SolveOptions& options) {
     if (!tuning_->layered) {
         composer_.reset();
         layered_ = nullptr;
         return;
     }
-    using namespace prkos::layers;
-    constexpr double step = prkos::platformer::fixedStepSeconds;
+    if (layered_ == nullptr) { // (turned on just now)
+        drivers_.reset(body);
+    }
     layeredPass_ = poseForPass(frame->unswung, frame->unswungSolved, options);
-    // (the speed a throw to the jump's height takes: the curve itself starts with a kick far above it)
-    const auto& model = tuning_->model;
-    const double height =
-        model.jumpCurves.profiles().heightMetres(prkos::platformer::JumpKind::Jump) * unitsPerMetre;
-    const double rise = -body.velocity.y / std::sqrt(2 * model.params.gravity * height);
-    const State state = stateOf(tuning_->animation.air,
-                                {.move = frame->move,
-                                 .risePerJump = rise,
-                                 .sincePushOff = sinceWallJump_ - (1 - blend.alpha) * step,
-                                 .tucked = crossing || std::abs(prkos::biped::spinOf(frame->unswung)) > 1e-9,
-                                 .before = composer_.state().value_or(State::Idle)});
-    layered_ = &composer_.compose({.generated = layeredPass_ ? *layeredPass_ : frame->unswungSolved,
-                                   .state = state,
-                                   .risePerJump = rise,
+    constexpr double reachUnits = 24;
+    const prkos::animator::SurfaceProbe under{arena.solid, reachUnits, reachUnits};
+    prkos::layers::DrawnMoment now{.frame = *frame,
+                                   .body = body,
+                                   .model = tuning_->model,
+                                   .generated = layeredPass_ ? *layeredPass_ : frame->unswungSolved,
                                    .box = drawnPosition,
-                                   .yawDeg = frame->unswungSolved.yawDeg,
-                                   .seconds = frameSeconds});
+                                   .share = blend.alpha,
+                                   .seconds = frameSeconds,
+                                   .over = crossing.has_value()};
+    if (body.onGround) { // (off it a roll goes with the box)
+        now.ground = prkos::biped::GroundQuery(under);
+    }
+    layered_ = &composer_.compose(drivers_.at(tuning_->animation, now));
 }
 
 void Batter::fixedStep(const prkos::platformer::Intent& in, const prkos::platformer::Level& level,
@@ -136,23 +134,33 @@ void Batter::fixedStep(const prkos::platformer::Intent& in, const prkos::platfor
         once.move = 0;
     }
     once.holdFacing = clock.striking();
-    const int wallJumps = body.wallJumpCount;
+    const prkos::platformer::Body before = body;
     prkos::platformer::step(body, dt, once, level, tuning_->model, walkCycle);
     if (body.onGround) {
         crossing.reset();
     }
-    sinceWallJump_ = body.wallJumpCount != wallJumps ? 0 : sinceWallJump_ + dt;
     clockEvents = clock.step(tuning_->swingSettings,
                              {.pressed = pendingSwing,
                               .held = buttons.swing,
                               .up = buttons.up,
                               .down = buttons.down,
                               .facing = body.facingAfter.value_or(body.facing),
-                              .wallJumped = body.wallJumpCount != wallJumps},
+                              .wallJumped = body.wallJumpCount != before.wallJumpCount},
                              dt);
     if (clockEvents.started || clockEvents.ended) { // (she turns when a swing ends)
         body.facing = body.facingAfter.value_or(body.facing);
         body.facingAfter.reset();
+    }
+    if (tuning_->layered) {
+        drivers_.step(tuning_->animation, {.before = before,
+                                           .body = body,
+                                           .intent = once,
+                                           .level = level,
+                                           .model = tuning_->model,
+                                           .walkCycle = walkCycle,
+                                           .frame = frame,
+                                           .over = crossing.has_value(),
+                                           .seconds = dt});
     }
     pendingJump = pendingAerial = pendingSwing = false; // an edge counts once
     // (fell out of the level: back at its spawn)

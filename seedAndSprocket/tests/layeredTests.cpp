@@ -16,6 +16,7 @@
 using namespace seedAndSprocket;
 namespace biped = prkos::biped;
 using prkos::layers::Layer;
+using prkos::layers::State;
 using prkos::math::Vec2;
 using prkos::math::Vec3;
 
@@ -115,12 +116,15 @@ void through() {
     int seen = 0;
     for (const unsigned seed : {1u, 2u, 3u, 4u}) {
         Play play({700, 599});
-        play.tuning.batter.animation.layers[Layer::Transition].mute = true;
+        for (const Layer layer : {Layer::Transition, Layer::Facing, Layer::Spin}) {
+            play.tuning.batter.animation.layers[layer].mute = true;
+        }
         play.random(seed, 20);
         for (int i = 0; i < 20 * 120; ++i) {
             const play::Batter& her = play.step();
             require(&her.drawnPose() != &her.generatedPose(), "she is drawn by the layers");
-            if (!inAir(*her.layers().state())) {
+            const State state = *her.layers().state();
+            if (!inAir(state) && state != State::Landing && state != State::Roll) {
                 most = std::max(most, apart(her.drawnPose(), her.frame->unswungSolved));
                 ++seen;
             }
@@ -145,11 +149,9 @@ void pops() {
         int before = -1;
         for (int i = 0; i < 30 * 120; ++i) {
             const play::Batter& her = play.step();
-            // (as she is without her facing and her turn over)
-            const biped::Solved drawn = prkos::layers::placed(her.rig(), *her.layers().neutral(), {});
             const int state = int(*her.layers().state());
             for (std::size_t b = 0; b < last.size(); ++b) {
-                const Vec3 at = drawn.bones[b].end * 4;
+                const Vec3 at = (her.drawnPose().bones[b].end - her.layers().centre()) * 4;
                 Worst& w = worst[{before < 0 ? state : before, state}];
                 if (const double moved = before < 0 ? 0 : length(at - last[b]); moved > w.cm) {
                     w = {moved, int(b), i, seed};
@@ -172,6 +174,126 @@ void pops() {
     }
     std::printf("  the most a joint moves in a step: %.1f cm\n", most);
     require(most < .12 * 176, "a joint jumps");
+}
+
+/// Every step's turn over goes on from the last one's, no faster than it may.
+struct Turning {
+    double before = 0, most = 0;
+    void see(const play::Batter& her) {
+        const double now = her.drivers().spin().angleDeg();
+        most = std::max(most, std::abs(now - before) * 120);
+        before = now;
+    }
+};
+
+// A jump at a run, one in the air, a wall, off it, and in the air again, the direction held all along: the
+// turn over is one angle that is only ever added to.
+void chain() {
+    Play play({620, 599});
+    play.hold("right", 0, 3);
+    for (const double at : {.35, .75, 1.35, 1.55}) {
+        play.hold("jump", at, .3);
+    }
+    Turning turning;
+    int walls = 0, jumps = 0;
+    double least = 0, highest = 0;
+    bool rested = false;
+    for (int i = 0; i < 4 * 120; ++i) {
+        const bool wasSliding = play.her().body.wallSliding;
+        const int jumped = play.her().body.wallJumpCount;
+        const play::Batter& her = play.step();
+        turning.see(her);
+        walls += her.body.wallSliding && !wasSliding;
+        jumps += her.body.wallJumpCount - jumped;
+        least = std::min(least, turning.before);
+        highest = std::max(highest, turning.before);
+        rested = her.body.onGround && her.drivers().spin().leftDeg() == 0;
+    }
+    std::printf("  %d walls, %d jumps off them, from %.0f to %.0f degrees, at the end %.0f\n", walls, jumps,
+                least, highest, turning.before);
+    require(walls >= 1 && jumps >= 1, "she comes to the wall and off it");
+    require(turning.most <= 980.001, "the turn over jumps");
+    require(rested && std::abs(std::remainder(turning.before, 360)) < 1e-9, "she ends upright");
+    require(highest >= 720 - 1e-9, "a jump at a run and one in the air are two turns");
+}
+
+// The other way in the middle of a cartwheel and of a salto: the speed goes through zero, and she comes down
+// on her feet whether she turns back or finishes the turn.
+void steer() {
+    int back = 0, finished = 0, saltos = 0;
+    for (const bool salto : {false, true}) {
+        for (int delay = 6; delay <= 66; delay += 3) {
+            Play play({1250, 599});
+            const double off = .5, turned = off + delay * tick;
+            play.hold("right", 0, turned);
+            play.hold("left", turned, 2);
+            play.hold("jump", off, .35);
+            if (salto) {
+                play.hold("jump", off + .36, .3);
+            }
+            Turning turning;
+            double speed = 0, sharpest = 0, highest = 0;
+            for (int i = 0; i < 2 * 120; ++i) {
+                const play::Batter& her = play.step();
+                turning.see(her);
+                const double now = her.drivers().spin().speedDegPerSecond();
+                // (at the upright she stops: there is nothing left of the turn)
+                sharpest = std::max(sharpest, now == 0 ? 0 : std::abs(now - speed));
+                speed = now;
+                highest = std::max(highest, turning.before);
+                saltos += her.layers().state() == State::Tuck;
+            }
+            const std::string at = (salto ? "salto" : "cartwheel") + std::string(", turned after ") +
+                                   std::to_string(delay) + " steps";
+            require(turning.most <= 980.001, at + ": the turn over jumps");
+            require(sharpest < 2 * 980 * .2, at + ": the turn over jerks");
+            require(std::abs(std::remainder(turning.before, 360)) < 1e-9, at + ": she ends upright");
+            (turning.before < highest - 1 ? back : finished) += 1;
+        }
+    }
+    std::printf("  turned back %d times, finished %d times, %d steps tucked\n", back, finished, saltos);
+    require(back > 0 && finished > 0 && saltos > 0, "both ways are seen");
+}
+
+// Onto the ground in the middle of a turn: she rolls the rest of it out, and the body moves as it would.
+void rollsOut() {
+    double mostLeft = 0, deepest = 0;
+    int rolled = 0, landings = 0;
+    std::map<State, double> deep;
+    for (int delay = 12; delay <= 60; delay += 3) {
+        Play play({1250, 599});
+        play.hold("right", 0, 3);
+        play.hold("jump", .5, .02);
+        play.hold("jump", .5 + delay * tick, .02); // (low ones: too little time for two turns)
+        bool wasOn = true;
+        for (int i = 0; i < 2 * 120; ++i) {
+            const play::Batter& her = play.step();
+            const bool on = her.body.onGround;
+            const State state = *her.layers().state();
+            if (on && !wasOn) {
+                ++landings;
+                mostLeft = std::max(mostLeft, her.drivers().spin().leftDeg());
+            }
+            wasOn = on;
+            if (state == State::Roll) {
+                ++rolled;
+                require(on && her.body.velocity.x > 239, "she runs on under the roll");
+            }
+            if (on) {
+                const double in = 4 * biped::depthInGround(her.rig(), her.drawnPose(), std::nullopt, floorY);
+                deepest = std::max(deepest, in);
+                deep[state] = std::max(deep[state], in);
+            }
+        }
+        require(play.her().drivers().spin().leftDeg() == 0, "she ends upright");
+    }
+    for (const auto& [state, cm] : deep) {
+        std::printf("  %s: %.1f cm\n", std::string(labelOf(state)).c_str(), cm);
+    }
+    std::printf("  %d landings, with up to %.0f degrees left, rolled for %d steps, %.1f cm into the ground\n",
+                landings, mostLeft, rolled, deepest);
+    require(mostLeft > 60 && rolled > 5, "a landing in the middle of a turn is rolled out");
+    require(deepest < 3, "she sinks into the ground");
 }
 
 // She moves and strikes the same, step for step, with the layers and without them.
@@ -203,10 +325,16 @@ int main(int argc, char** argv) try {
         through();
     } else if (rule == "pops") {
         pops();
+    } else if (rule == "chain") {
+        chain();
+    } else if (rule == "steer") {
+        steer();
+    } else if (rule == "rolls-out") {
+        rollsOut();
     } else if (rule == "reads") {
         reads();
     } else {
-        std::fprintf(stderr, "usage: layered_tests through|pops|reads\n");
+        std::fprintf(stderr, "usage: layered_tests through|pops|chain|steer|rolls-out|reads\n");
         return 2;
     }
     std::printf("game.layered.%s: passed\n", argv[1]);

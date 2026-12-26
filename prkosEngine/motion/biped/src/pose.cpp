@@ -1,6 +1,7 @@
 #include "prkos/motion/biped/pose.hpp"
 
 #include "prkos/math/quaternion.hpp"
+#include "surface.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -192,6 +193,11 @@ Pose grounded(const Body& body, const Pose& pose, double x, double y, const Solv
     }
     p.root = {x, y - lowest, 0};
     return p;
+}
+
+double depthInGround(const Body& body, const Solved& solved, std::optional<GroundQuery> ground, double y) {
+    const double deep = detail::groundPen(body, solved, ground, y, false);
+    return std::isfinite(deep) ? deep : detail::groundPen(body, solved, std::nullopt, y, false);
 }
 
 } // namespace prkos::biped

@@ -1,5 +1,5 @@
 /// @file
-/// @brief The shapes of the body in the air, as directions in the plane of play, and the pose made of one.
+/// @brief The shapes of the body off its feet, as directions in the plane of play, and the pose made of one.
 /// @details A `Shape` says which way each part points for somebody upright and facing forward: 0 forward, 90
 /// up, 180 back, in degrees. It says nothing of where she is, which way she faces or how far she has turned
 /// over. `posed` lays the bones along the directions: every bend is the joint's own - the elbow's hinge is
@@ -31,17 +31,21 @@ struct Shape {
     double farThigh = -90, farShin = -90, farFoot = 0;
     double bat = 0;
     // How far the parts stand off the plane, outwards from the body. It does not change the outline.
-    double armSpread = 24, forearmSpread = 4, legSpread = 5;
+    double armSpread = 24, forearmSpread = 4, legSpread = 5, batSpread = 4;
     bool operator==(const Shape&) const = default;
 };
 
 enum class ShapeName {
-    Rise,    ///< Going up.
-    Middle,  ///< At the top.
-    Reach,   ///< Coming down: the legs reach for the ground.
-    PushOff, ///< Off a wall.
+    Rise,      ///< Going up.
+    Middle,    ///< At the top.
+    Reach,     ///< Coming down: the legs reach for the ground.
+    PushOff,   ///< Off a wall.
+    Cartwheel, ///< Turning over, open.
+    Tuck,      ///< Turning over, tucked: a salto.
+    Roll,      ///< Over the shoulder on the ground: as tucked, the bat laid across.
+    Landing,   ///< Caught by the legs.
 };
-inline constexpr std::size_t shapeCount = 4;
+inline constexpr std::size_t shapeCount = 8;
 
 /// @return The shape's name for files and tests ("pushOff").
 std::string_view nameOf(ShapeName shape);

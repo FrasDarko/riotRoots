@@ -368,6 +368,11 @@ const Frame& BipedAnimator::update(const Input& in) {
     out.solved = biped::solve(body_, out.pose, c.opts);
     out.move = S.mode;
     out.yawDeg = S.yaw;
+    out.yawTargetDeg = S.yawTarget;
+    out.roll.reset();
+    if (S.mode == Move::Roll) {
+        out.roll = {S.roll.u, S.roll.params.durationSeconds * (1 - S.roll.u)};
+    }
     out.exertion = S.exertion;
     out.moveChanged = S.mode != startMove;
     return out;

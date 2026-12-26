@@ -29,6 +29,7 @@
 #include "prkos/motion/biped/swingTuning.hpp"
 #include "prkos/motion/biped/tuning.hpp"
 #include "prkos/motion/layers/composer.hpp"
+#include "prkos/motion/layers/drivers.hpp"
 #include "prkos/motion/platformer/model.hpp"
 #include "prkos/motion/platformer/step.hpp"
 
@@ -111,13 +112,16 @@ public:
     /// Apply the steps under a carried bat and passing footfalls after locomotion.
     void poseForPlay(const prkos::biped::SolveOptions& options);
     /// @brief Put her pose together from its layers for this frame, when the tuning asks for it.
-    void composeLayers(const prkos::biped::SolveOptions& options);
+    void composeLayers(const Arena& arena, const prkos::biped::SolveOptions& options);
     const prkos::biped::Solved& drawnPose() const {
         return layered_ ? *layered_ : generatedPose();
     }
     /// @return The layered animation: what it drew last and in which state. Empty while it is off.
     const prkos::layers::Composer& layers() const {
         return composer_;
+    }
+    const prkos::layers::Drivers& drivers() const {
+        return drivers_;
     }
     /// The pose of the generators, with the steps under a carried bat and of passing another character.
     const prkos::biped::Solved& generatedPose() const {
@@ -157,7 +161,7 @@ private:
     prkos::layers::Composer composer_;
     const prkos::biped::Solved* layered_ = nullptr;   ///< The composer's, while the tuning asks for it.
     std::optional<prkos::biped::Solved> layeredPass_; ///< What it composed from while she passes somebody.
-    double sinceWallJump_ = 1e9;                      ///< Seconds, of the fixed steps.
+    prkos::layers::Drivers drivers_;
     /// @return `pose`, solved as `base`, with the steps aside of passing another character; none when she
     /// passes nobody.
     std::optional<prkos::biped::Solved> poseForPass(prkos::biped::Pose pose, const prkos::biped::Solved& base,

@@ -2,7 +2,11 @@
 
 namespace prkos::layers {
 std::string_view sectionLabel(std::string_view section) {
-    return section == "shapes" ? "Shapes in the air" : section == "air" ? "In the air" : "Changes of shape";
+    return section == "shapes"   ? "Shapes off her feet"
+           : section == "air"    ? "In the air"
+           : section == "spin"   ? "Turning over"
+           : section == "facing" ? "Facing"
+                                 : "Changes of shape";
 }
 
 std::vector<Number> numbersOf(Animation& a) {
@@ -14,18 +18,30 @@ std::vector<Number> numbersOf(Animation& a) {
                            part.label, "\u00b0", -360, 360, 1});
         }
     }
-    const auto share = [&](double& value, std::string_view key, std::string_view label, double least,
-                           double most) {
-        out.push_back({&value, "air", {}, {}, key, label, "", least, most, .01});
+    const auto share = [&](std::string_view section, double& value, std::string_view key,
+                           std::string_view label, double least, double most) {
+        out.push_back({&value, section, {}, {}, key, label, "", least, most, .01});
     };
-    share(a.air.riseAbove, "riseAbove", "Goes up above", 0, 1);
-    share(a.air.reachBelow, "reachBelow", "Comes down below", -1, 0);
-    share(a.air.drift, "drift", "Drifts to the next shape", 0, 1);
+    share("air", a.air.riseAbove, "riseAbove", "Goes up above", 0, 1);
+    share("air", a.air.reachBelow, "reachBelow", "Comes down below", -1, 0);
+    share("air", a.air.drift, "drift", "Drifts to the next shape", 0, 1);
     const auto time = [&](std::string_view section, double& value, std::string_view key,
                           std::string_view label) {
         out.push_back({&value, section, {}, {}, key, label, "ms", 0, 400, 5, 1000});
     };
     time("air", a.air.pushOffSeconds, "pushOffSeconds", "Pushing off a wall lasts");
+    const auto angle = [&](std::string_view section, double& value, std::string_view key,
+                           std::string_view label, std::string_view unit, double most, double step) {
+        out.push_back({&value, section, {}, {}, key, label, unit, 0, most, step});
+    };
+    share("spin", a.spin.runShare, "runShare", "A jump turns her above this share of the run", 0, 1);
+    share("spin", a.spin.inFlight, "inFlight", "Share of the flight a turn takes", .3, 1);
+    angle("spin", a.spin.fastestDegPerSecond, "fastest", "Fastest", "\u00b0/s", 1080, 10);
+    out.push_back({&a.spin.followPerSecond, "spin", {}, {}, "follow", "Follows", "/s", 1, 60, 1});
+    time("spin", a.spin.tuckBelowSeconds, "tuckBelowSeconds", "Only tucks with less flight left than");
+    angle("spin", a.spin.shapeUntilDeg, "shapeUntil", "Holds its shape until", "\u00b0 left", 180, 1);
+    angle("spin", a.spin.rollAboveDeg, "rollAbove", "Rolls out a landing with over", "\u00b0 left", 180, 1);
+    angle("facing", a.facing.fastestDegPerSecond, "fastest", "Fastest", "\u00b0/s", 2400, 50);
     TransitionTimes& t = a.transitions;
     time("transitions", t.landing, "landing", "Landing");
     time("transitions", t.roll, "roll", "Roll");

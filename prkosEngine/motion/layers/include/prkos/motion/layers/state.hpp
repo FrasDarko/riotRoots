@@ -16,15 +16,17 @@ enum class State {
     Run,     ///< Walk and run.
     Slope,   ///< Climbing up or sliding down steep ground.
     Wall,    ///< Sliding down a wall.
-    Roll,    ///< Over the shoulder on the ground.
+    Roll,    ///< Over the shoulder on the ground: the controller's, or what is left of a turn in the air.
+    Landing, ///< On the ground, before the generators stand or run again.
     PushOff, ///< Just off a wall.
     Cartwheel,
     Tuck, ///< A salto.
+    Over, ///< Hopping over somebody: the generators' pose.
     Rise,
     Middle,
     Reach,
 };
-inline constexpr std::size_t stateCount = 11;
+inline constexpr std::size_t stateCount = 13;
 /// @return What a tool calls it ("Sliding down a wall").
 std::string_view labelOf(State state);
 
@@ -44,7 +46,11 @@ struct StateInput {
     animator::Move move = animator::Move::Idle;
     double risePerJump = 0;    ///< The speed upwards as a share of the jump's speed.
     double sincePushOff = 1e9; ///< Seconds since the last jump off a wall.
-    bool tucked = false;       ///< The generator turns her over in the air.
+    bool onGround = false;
+    bool over = false;     ///< She hops over somebody.
+    bool turning = false;  ///< There is enough left of a turn to hold its shape.
+    bool tucked = false;   ///< The turn is a salto, or she tucks without one.
+    bool rollsOut = false; ///< She landed in the middle of a turn.
     State before = State::Idle;
 };
 State stateOf(const AirRules& rules, const StateInput& input);

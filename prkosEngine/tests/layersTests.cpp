@@ -1,6 +1,9 @@
 // engine.layers.<rule>: the parts a layered animation is made of, each by itself.
 #include "prkos/motion/layers/animation.hpp"
+#include "prkos/motion/layers/facing.hpp"
+#include "prkos/motion/layers/flight.hpp"
 #include "prkos/motion/layers/neutralPose.hpp"
+#include "prkos/motion/layers/spin.hpp"
 #include "prkos/motion/layers/transition.hpp"
 
 #include <algorithm>
@@ -188,6 +191,142 @@ void settings() {
     require(!layers::layerNamed("no such layer"), "and no other");
 }
 
+/// Flat ground at y = 100.
+struct Flat {
+    platformer::Model model;
+    struct Solid {
+        bool operator()(double, double y) const {
+            return y >= 100;
+        }
+    } ground;
+    struct Walk {
+        platformer::WalkCycle operator()(double) const {
+            return {1, 100, .6};
+        }
+    } walk;
+    platformer::Level level{ground, {0, -2000, 4000, 200}};
+    platformer::Body body;
+};
+
+// What a flight is said to last is what it lasts, whatever is asked of the body on the way.
+void flight() {
+    Flat world;
+    platformer::Body& body = world.body;
+    platformer::place(body, world.model.params, world.level, {1000, 99});
+    layers::Flight flight;
+    const auto step = [&](platformer::Intent asked) {
+        platformer::step(body, platformer::fixedStepSeconds, asked, world.level, world.model, world.walk);
+        flight.step(body, asked, world.level, world.model, world.walk);
+    };
+    for (int i = 0; i < 30; ++i) {
+        step({.move = 1});
+    }
+    require(flight.seconds() == 0 && flight.landsIn() == 0., "on the ground there is no flight");
+    step({.move = 1, .jumpHeld = true, .jumpPressed = true});
+    const double held = flight.seconds();
+    int steps = 0;
+    while (!body.onGround) {
+        const double before = flight.seconds();
+        step({.move = steps < 20 ? 1 : -1, .jumpHeld = steps < 12});
+        ++steps;
+        require(steps != 13 || flight.seconds() < before - .05, "let go, the jump is shorter at once");
+        if (steps > 13) {
+            require(std::abs(before - flight.seconds() - platformer::fixedStepSeconds) < 1e-9,
+                    "every step is a step less to the ground");
+        }
+    }
+    require(held > .5 && steps * platformer::fixedStepSeconds < held, "it was a whole jump");
+    // From high up the end is out of sight at first.
+    platformer::place(body, world.model.params, world.level, {1000, -1900});
+    step({});
+    require(flight.seconds() == layers::Flight::horizonSeconds && !flight.landsIn(), "out of sight");
+}
+
+// The turn over: added to, never set back, as fast as there is time, and at its end when she lands.
+void spin() {
+    using layers::TakeOff;
+    const layers::SpinRules rules;
+    constexpr double dt = 1. / 120;
+    // Flies for so long after a take-off, then stands. Returns the angle at the landing.
+    const auto fly = [&](layers::Spin& spin, TakeOff how, int way, double seconds) {
+        for (double left = seconds; left > 1e-9; left -= dt) {
+            const double before = spin.angleDeg();
+            spin.step(rules,
+                      {.takeOff = left == seconds ? how : TakeOff::None, .way = way, .flightSeconds = left},
+                      dt);
+            require(std::abs(spin.angleDeg() - before) <= rules.fastestDegPerSecond * dt + 1e-9, "too fast");
+            require(spin.angleDeg(0) == before, "between two steps she is between their angles");
+        }
+        return spin.angleDeg();
+    };
+    const auto stand = [&](layers::Spin& spin, int steps) {
+        for (int i = 0; i < steps; ++i) {
+            spin.step(rules, {}, dt);
+        }
+    };
+    layers::Spin spin;
+    require(fly(spin, TakeOff::Jump, 1, .6) == 0, "a jump on the spot does not turn her");
+    require(std::abs(fly(spin, TakeOff::Run, 1, .6) - 360) < 45, "one at a run turns her once");
+    require(!spin.tucked(), "open");
+    stand(spin, 30);
+    require(spin.angleDeg() == 360 && spin.leftDeg() == 0 && !spin.rollsOut(), "and she stands upright");
+    fly(spin, TakeOff::Run, -1, .6);
+    stand(spin, 30);
+    require(spin.angleDeg() == 0, "the other way it goes back");
+    // In the air one more turn on top of what is left, tucked.
+    fly(spin, TakeOff::Run, 1, .2);
+    require(std::abs(fly(spin, TakeOff::Double, 1, .7) - 720) < 60 && spin.tucked(), "two turns");
+    stand(spin, 30);
+    // Too little time for another: she tucks and opens, and what is under way ends in time.
+    fly(spin, TakeOff::Run, 1, .4);
+    fly(spin, TakeOff::Double, 1, .05);
+    spin.step(rules, {.takeOff = TakeOff::Double, .way = 1, .flightSeconds = .25}, dt);
+    require(spin.hopping(), "tucks without a turn");
+    fly(spin, TakeOff::None, 1, .24);
+    stand(spin, 60);
+    require(!spin.hopping() && std::remainder(spin.angleDeg(), 360) == 0, "and opens");
+    // Landed in the middle of a turn.
+    layers::Spin cut;
+    fly(cut, TakeOff::Run, 1, .8);
+    cut = {};
+    for (int i = 0; i < 40; ++i) {
+        cut.step(rules, {.takeOff = i == 0 ? TakeOff::Run : TakeOff::None, .way = 1, .flightSeconds = .5},
+                 dt);
+    }
+    const double landedAt = cut.angleDeg();
+    cut.step(rules, {}, dt);
+    require(landedAt > 60 && landedAt < 300 && cut.rollsOut(), "the rest is rolled out");
+    stand(cut, 60);
+    require(cut.angleDeg() == 360 && !cut.rollsOut(), "forward to the upright");
+    // Hardly begun it is taken back.
+    layers::Spin begun;
+    begun.step(rules, {.takeOff = TakeOff::Run, .way = 1, .flightSeconds = .6}, dt);
+    stand(begun, 60);
+    require(begun.angleDeg() == 0, "a turn that had hardly begun is taken back");
+    // The controller's roll is one turn over its time, each of a row of them.
+    layers::Spin roll;
+    for (int n = 1; n <= 3; ++n) {
+        for (double left = .5; left > 1e-9; left -= dt) {
+            roll.step(rules, {.way = -1, .roll = layers::SpinInput::Roll{1 - left / .5, left}}, dt);
+        }
+        require(std::abs(roll.angleDeg() + 360 * n) < 30, "a roll is a turn");
+    }
+}
+
+// Half a turn about her own axis takes about a tenth of a second, and it does not go too far.
+void facing() {
+    const layers::FacingRules rules;
+    layers::Facing facing;
+    int steps = 0;
+    while (facing.yawDeg() != -180 && steps < 100) {
+        facing.step(rules, -180, 1. / 120);
+        require(facing.yawDeg() <= 0 && facing.yawDeg() >= -180,
+                "she turns by the viewer's side, no further");
+        ++steps;
+    }
+    require(steps > 12 && steps < 48, "in time: " + std::to_string(steps));
+}
+
 void files() {
     layers::Animation animation;
     animation.layers[Layer::Spin].mute = true;
@@ -232,10 +371,17 @@ int main(int argc, char** argv) try {
         transition();
     } else if (rule == "settings") {
         settings();
+    } else if (rule == "flight") {
+        flight();
+    } else if (rule == "spin") {
+        spin();
+    } else if (rule == "facing") {
+        facing();
     } else if (rule == "files") {
         files();
     } else {
-        std::fprintf(stderr, "usage: layers_tests neutral|shapes|transition|settings|files\n");
+        std::fprintf(stderr,
+                     "usage: layers_tests neutral|shapes|transition|flight|spin|facing|settings|files\n");
         return 2;
     }
     std::printf("engine.layers.%s: passed\n", argv[1]);

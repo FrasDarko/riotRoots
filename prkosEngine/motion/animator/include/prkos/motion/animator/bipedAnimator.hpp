@@ -159,10 +159,17 @@ struct Frame {
     /// `pose` as it is without the swing, and solved: only when asked for (`Overlay::unswungWanted`).
     biped::Pose unswung{};
     biped::Solved unswungSolved{};
-    Move move = Move::Idle;           ///< The generator that posed it.
-    double yawDeg = 0;                ///< The yaw the character is drawn at (0 faces +x, -180 faces -x).
-    double exertion = 0;              ///< 0 rested ... 1 after a sprint (the idle's breathing).
-    biped::SwingEvents swingEvents{}; ///< The swing's events of this frame (strike, contact, end).
+    Move move = Move::Idle;  ///< The generator that posed it.
+    double yawDeg = 0;       ///< The yaw the character is drawn at (0 faces +x, -180 faces -x).
+    double yawTargetDeg = 0; ///< The yaw she is turning to: 0 or -180.
+    /// How far a roll is, while `move` is one.
+    struct Roll {
+        double share = 0; ///< 0..1.
+        double secondsLeft = 0;
+    };
+    std::optional<Roll> roll{};
+    double exertion = 0;                        ///< 0 rested ... 1 after a sprint (the idle's breathing).
+    biped::SwingEvents swingEvents{};           ///< The swing's events of this frame (strike, contact, end).
     std::optional<SwingContact> swingContact{}; ///< Set on the frame a contact happened.
     StrikerSweep sweep{};
     /// Set on the frame a fall ended in a landing (the legs absorb it, or `rolled`).

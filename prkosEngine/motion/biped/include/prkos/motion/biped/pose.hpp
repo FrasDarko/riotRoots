@@ -22,6 +22,7 @@
 #pragma once
 #include "prkos/math/vector.hpp"
 #include "prkos/motion/biped/body.hpp"
+#include "prkos/motion/biped/functionRef.hpp"
 #include "prkos/motion/rig/pose.hpp"
 
 #include <array>
@@ -73,6 +74,11 @@ Solved solve(const Body& body, const Pose& pose, const SolveOptions& options = {
 /// @brief The pose with its root moved so that the lowest sole point is at world height `y`, the root
 /// at `x` and depth 0.
 Pose grounded(const Body& body, const Pose& pose, double x, double y, const SolveOptions& options = {});
+
+/// @return How far the lowest point of her body - not of what she holds - is below the ground, world units;
+/// negative while all of her is above it. The ground is `ground`'s under each part, near the height `y`, or
+/// level at `y` without one and where it finds none.
+double depthInGround(const Body& body, const Solved& solved, std::optional<GroundQuery> ground, double y);
 
 /// @brief The bind pose a biped's skins are modelled in, solved: the A-pose (arms 45 degrees out to the
 /// sides, everything else straight) with the root at the origin, facing +x, on the plain rig - no shoulder

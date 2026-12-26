@@ -303,18 +303,34 @@ void layerBench() {
         for (const bool left : {false, true}) {
             bench.controls.state = state;
             bench.controls.left = left;
+            bench.controls.playing = !LayerBench::turnsOver(state);
             for (int i = 0; i < 60; ++i) {
                 bench.frame(1. / 60);
             }
-            require(headUp() > 25, "she is upright: " + std::string(prkos::layers::labelOf(state)));
+            require(headUp() > (inAir(state) || !LayerBench::turnsOver(state) ? 25 : 10),
+                    "she is upright: " + std::string(prkos::layers::labelOf(state)));
             const auto& bones = bench.solved().bones;
             const Vec3 forward = prkos::math::rotate(bones[biped::Pelvis].rotation, {1, 0, 0});
             require(left ? forward.x < -.5 : forward.x > .5, "and faces the way she is told to");
         }
     }
+    // Turned over she is on her head, whichever way she faces; played, she goes round.
+    for (const bool left : {false, true}) {
+        bench.controls = {
+            .state = prkos::layers::State::Cartwheel, .spinDeg = 90, .left = left, .playing = false};
+        bench.frame(.5);
+        const Vec3 up = bench.solved().points[biped::HeadCentre] - bench.solved().bones[biped::Pelvis].start;
+        require(left ? up.x < -10 : up.x > 10, "a quarter of a turn lays her forward");
+        bench.controls.spinDeg = 180;
+        bench.frame(.5);
+        require(headUp() < bench.solved().bones[biped::Pelvis].start.y * -1,
+                "half a turn puts her on her head");
+    }
+    bench.controls.playing = true;
+    bench.frame(.1);
+    require(bench.controls.spinDeg > 200, "a turn that plays goes on");
     // An edit shows at once, and the held shape follows the vertical speed.
-    bench.controls.state = prkos::layers::State::Rise;
-    bench.controls.risePerJump = 1;
+    bench.controls = {.state = prkos::layers::State::Rise, .risePerJump = 1};
     bench.frame(.5);
     bench.frame(.5);
     const Vec3 knee = bench.solved().bones[biped::ThighR].end;

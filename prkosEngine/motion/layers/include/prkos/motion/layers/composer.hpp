@@ -3,18 +3,19 @@
 /// @details It reads the controller and the generators of `prkos::animator` and writes to neither: how she
 /// moves cannot depend on it. Give it every drawn frame a `Moment`, the values of all that drives a layer;
 /// what it makes is valid until the next one. On the ground, on a slope and on a wall the shape of the body
-/// is the generators'; in the air it is one of `Shapes`.
+/// is the generators'; in the air, landing and rolling it is one of `Shapes`. The body turns about its centre
+/// of mass: over by the spin, about its own up axis by the facing.
 ///
 /// @code
 ///   layers::Animation animation;                       // borrowed: a tool edits it live
 ///   layers::Composer composer(body, animation);
-///   const biped::Solved& her = composer.compose({.generated = *frame.unswung, .state = state,
-///                                                .box = drawnPlace, .yawDeg = frame.yawDeg, .seconds = dt});
+///   const biped::Solved& her = composer.compose(drivers.at(animation, drawnMoment));   // see drivers.hpp
 ///   composer.reset();                                  // she is put somewhere else: nothing to go over from
 /// @endcode
 #pragma once
 #include "prkos/motion/layers/animation.hpp"
 #include "prkos/motion/layers/neutralPose.hpp"
+#include "prkos/motion/layers/state.hpp"
 #include "prkos/motion/layers/transition.hpp"
 
 #include <optional>
@@ -28,7 +29,12 @@ struct Moment {
     double risePerJump = 0; ///< The speed upwards as a share of the jump's speed.
     math::Vec2 box{};       ///< The middle of the bottom of her box.
     double yawDeg = 0;      ///< The way she faces: 0 the level's right, -180 its left, -90 the viewer.
-    double seconds = 0;     ///< Since the last moment; 0 changes nothing.
+    double spinDeg = 0;     ///< How far she is turned over, clockwise as it is seen; whole turns count too.
+    bool turning = false;   ///< Some of a turn is left.
+    std::optional<double> landsIn =
+        0; ///< Seconds until she stands on something, if she will; 0 while she does.
+    std::optional<biped::GroundQuery> ground{}; ///< The ground under her; level at the box without one.
+    double seconds = 0;                         ///< Since the last moment; 0 changes nothing.
 };
 
 class Composer {
@@ -48,10 +54,16 @@ public:
     const std::optional<NeutralPose>& neutral() const {
         return last_;
     }
+    /// @return The point she was turned over about in the last pose, world.
+    math::Vec3 centre() const {
+        return centre_;
+    }
 
 private:
     NeutralPose base(const Moment& moment) const;
     double secondsInto(State state) const;
+    void limitWay(NeutralPose& pose, Placement& at, double weight, double seconds);
+    double raisedUnits(const NeutralPose& pose, const Placement& at, const Moment& now);
 
     const biped::Body* body_;
     const Animation* animation_;
@@ -59,7 +71,11 @@ private:
     State state_ = State::Idle;
     std::optional<NeutralPose> last_;
     std::array<math::Vec3, biped::boneCount> baseWas_{}; ///< The joints of the last base pose, cm,
-    std::array<math::Vec3, biped::boneCount> lastWas_{}; ///< and of the last pose drawn.
+    std::array<math::Vec3, biped::boneCount> lastWas_{}; ///< and of the last one drawn, from her centre.
+    math::Vec3 centre_{};
+    double lastYawDeg_ = 0;
+    double rests_ = 0;  ///< How far the lowest point of her body is held on the ground, 0..1,
+    double stands_ = 0; ///< and how far it is only kept out of it.
     Transition change_;
     biped::Solved drawn_{};
 };

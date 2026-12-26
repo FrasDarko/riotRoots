@@ -20,8 +20,14 @@ constexpr double rad(double deg) {
 struct Name {
     std::string_view key, label;
 };
-constexpr std::array<Name, shapeCount> names{
-    {{"rise", "Going up"}, {"middle", "At the top"}, {"reach", "Coming down"}, {"pushOff", "Off a wall"}}};
+constexpr std::array<Name, shapeCount> names{{{"rise", "Going up"},
+                                              {"middle", "At the top"},
+                                              {"reach", "Coming down"},
+                                              {"pushOff", "Off a wall"},
+                                              {"cartwheel", "Cartwheel"},
+                                              {"tuck", "Salto"},
+                                              {"roll", "Roll"},
+                                              {"landing", "Landing"}}};
 
 /// A direction in the plane of play, turned out of it by `spread` toward the side's outside.
 Vec3 along(double deg, double spreadDeg, Side side) {
@@ -116,10 +122,15 @@ Shapes::Shapes() {
     (*this)[ShapeName::Middle] = {78, 62, 64, 212, 190, 20, 60, 20, -100, -50, -80, -150, -110, 160};
     (*this)[ShapeName::Reach] = {84, 76, 72, 195, 175, 20, 50, -48, -72, 0, -85, -118, -60, 150};
     (*this)[ShapeName::PushOff] = {56, 46, 42, 205, 185, 25, 50, -25, -120, -70, -142, -150, -115, 165};
+    (*this)[ShapeName::Cartwheel] = {90, 90, 90, 140, 135, 40, 45, -52, -58, -15, -128, -130, -165, 130};
+    (*this)[ShapeName::Tuck] = {62, 25, 0, 235, 205, -55, 15, 38, -112, -80, 28, -122, -90, 165};
+    (*this)[ShapeName::Roll] = (*this)[ShapeName::Tuck];
+    (*this)[ShapeName::Roll].batSpread = 70;
+    (*this)[ShapeName::Landing] = {58, 42, 48, 205, 190, -10, 30, -8, -108, 0, -62, -152, -45, 150};
 }
 
 std::span<const ShapePart> shapeParts() {
-    static constexpr std::array<ShapePart, 17> parts{
+    static constexpr std::array<ShapePart, 18> parts{
         {{&Shape::spineLow, "spineLow", "Spine, low"},
          {&Shape::spineUp, "spineUp", "Spine, up"},
          {&Shape::head, "head", "Head"},
@@ -136,7 +147,8 @@ std::span<const ShapePart> shapeParts() {
          {&Shape::bat, "bat", "Bat"},
          {&Shape::armSpread, "armSpread", "Arms aside"},
          {&Shape::forearmSpread, "forearmSpread", "Forearms aside"},
-         {&Shape::legSpread, "legSpread", "Legs aside"}}};
+         {&Shape::legSpread, "legSpread", "Legs aside"},
+         {&Shape::batSpread, "batSpread", "Bat aside"}}};
     return parts;
 }
 
@@ -175,7 +187,7 @@ NeutralPose posed(const biped::Body& body, const Shape& s, double centreCm) {
     }
     NeutralPose pose;
     if (const int held = body.heldIndex(Side::Right); held >= 0) {
-        pose.held[std::size_t(held)] = hold(body, out, along(s.bat, s.forearmSpread, Side::Right));
+        pose.held[std::size_t(held)] = hold(body, out, along(s.bat, s.batSpread, Side::Right));
     }
     pose.local = out.local;
     const math::Vec3 mass = centreOfMassCm(body, pose);

@@ -4,7 +4,7 @@
 /// @details The pose is put together by the game's own `prkos::layers::Composer`. Standing and running come
 /// from the generators through `RigBench`; the shapes in the air are the animation's. What the controller
 /// would give in the game - the state, the vertical speed, the way she faces - is set by hand here, and a run
-/// is scrubbed by the phase of its stride.
+/// is scrubbed by the phase of its stride, a turn over by its angle.
 ///
 /// @code
 ///   puppetworks::LayerBench bench(tuning.session.batter.animation);
@@ -24,6 +24,7 @@ struct LayerControls {
     double risePerJump = .2; ///< The vertical speed in the air, a share of the jump's.
     double speedMs = 9.6;
     double runPhase = 0; ///< Of a stride, 0..1; follows a run that plays.
+    double spinDeg = 0;  ///< How far she is turned over, 0..360; a turn that plays goes round.
     bool left = false;
     bool playing = true;
     double rate = 1;
@@ -36,6 +37,8 @@ public:
 
     /// The states that can be looked at here.
     static std::span<const prkos::layers::State> states();
+    /// @return Whether she turns over in a state while it plays.
+    static bool turnsOver(prkos::layers::State state);
 
     LayerControls controls;
     /// @brief A drawn frame: `seconds` of wall-clock time, times the rate while it plays.

@@ -6,13 +6,17 @@
 namespace prkos::layers {
 std::string_view labelOf(State state) {
     constexpr std::array<std::string_view, stateCount> names{
-        "Standing",  "Running", "On a slope", "Sliding down a wall", "Rolling",    "Off a wall",
-        "Cartwheel", "Tucked",  "Going up",   "At the top",          "Coming down"};
+        "Standing",   "Running",   "On a slope", "Sliding down a wall", "Rolling",  "Landing",
+        "Off a wall", "Cartwheel", "Salto",      "Hopping over",        "Going up", "At the top",
+        "Coming down"};
     return names[static_cast<std::size_t>(state)];
 }
 
 State stateOf(const AirRules& rules, const StateInput& in) {
     using animator::Move;
+    if (in.rollsOut && in.onGround) {
+        return State::Roll;
+    }
     switch (in.move) {
     case Move::Idle:
         return State::Idle;
@@ -26,15 +30,20 @@ State stateOf(const AirRules& rules, const StateInput& in) {
     case Move::Roll:
         return State::Roll;
     case Move::Cartwheel:
-        return State::Cartwheel;
     case Move::Air:
         break;
     }
-    if (in.tucked) {
-        return State::Tuck;
+    if (in.over) {
+        return State::Over;
+    }
+    if (in.onGround) {
+        return State::Landing;
     }
     if (in.sincePushOff < rules.pushOffSeconds) {
         return State::PushOff;
+    }
+    if (in.turning) {
+        return in.tucked ? State::Tuck : State::Cartwheel;
     }
     // (a little further to come back than to go: a speed that hovers there does not flicker)
     constexpr double margin = .03;
