@@ -2,6 +2,7 @@
 
 #include "pages/pageWidgets.hpp"
 #include "prkos/motion/layers/animation.hpp"
+#include "toolkit/paramPanel.hpp"
 
 #include <imgui.h>
 
@@ -25,8 +26,89 @@ void LayersPanel::draw() {
         ImGui::SetTooltip(
             "off: the earlier animation. She moves and strikes the same either way. In the game: L");
     }
+    list();
     file();
     ImGui::PopID();
+}
+
+void LayersPanel::list() {
+    prkos::layers::LayerSettings& layers = shared_.session.batter.animation.layers;
+    constexpr ImGuiTableFlags flags = ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg;
+    if (!ImGui::BeginTable("layers", 4, flags)) {
+        return;
+    }
+    ImGui::TableSetupColumn("layer", ImGuiTableColumnFlags_WidthStretch, 1.4f);
+    ImGui::TableSetupColumn("mute", ImGuiTableColumnFlags_WidthFixed);
+    ImGui::TableSetupColumn("solo", ImGuiTableColumnFlags_WidthFixed);
+    ImGui::TableSetupColumn("weight", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+    ImGui::TableHeadersRow();
+    for (const prkos::layers::Layer layer : prkos::layers::layersInUse()) {
+        prkos::layers::LayerSetting& s = layers[layer];
+        ImGui::PushID(int(layer));
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        const std::string_view label = prkos::layers::labelOf(layer);
+        const bool acts = layers.weight(layer) > 0;
+        ImGui::PushStyleColor(ImGuiCol_Text,
+                              ImGui::GetStyleColorVec4(acts ? ImGuiCol_Text : ImGuiCol_TextDisabled));
+        ImGui::TextUnformatted(label.data(), label.data() + label.size());
+        ImGui::PopStyleColor();
+        ImGui::BeginDisabled(layer == prkos::layers::Layer::Base); // (what the others are laid on)
+        ImGui::TableNextColumn();
+        ImGui::Checkbox("##mute", &s.mute);
+        ImGui::TableNextColumn();
+        ImGui::Checkbox("##solo", &s.solo);
+        ImGui::TableNextColumn();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        constexpr double none = 0, all = 1;
+        ImGui::SliderScalar("##weight", ImGuiDataType_Double, &s.weight, &none, &all, "%.2f");
+        ImGui::EndDisabled();
+        ImGui::PopID();
+    }
+    ImGui::EndTable();
+}
+
+void LayersPanel::numbers() {
+    prkos::layers::Animation& animation = shared_.session.batter.animation;
+    prkos::layers::Animation plain;
+    const auto own = prkos::layers::numbersOf(animation), builtIn = prkos::layers::numbersOf(plain);
+    const auto specOf = [](const prkos::layers::Number& n) {
+        return toolkit::SliderSpec{
+            .label = n.label, .minimum = n.minimum, .maximum = n.maximum, .step = n.step, .unit = n.unit};
+    };
+    std::string_view section;
+    bool open = false;
+    for (std::size_t first = 0; first < own.size();) {
+        std::size_t end = first;
+        int changed = 0;
+        for (;
+             end < own.size() && own[end].section == own[first].section && own[end].group == own[first].group;
+             ++end) {
+            changed += *own[end].value != *builtIn[end].value;
+        }
+        if (own[first].section != section) {
+            section = own[first].section;
+            open = ImGui::CollapsingHeader(prkos::layers::sectionLabel(section).data());
+        }
+        if (open) {
+            ImGui::PushID(int(first));
+            const std::string_view title = own[first].group.empty() ? "Numbers" : own[first].groupLabel;
+            if (toolkit::beginParamGroup(title, changed, own[first].group.empty())) {
+                const bool reset = toolkit::paramGroupDefaults(changed);
+                for (std::size_t i = first; i < end; ++i) {
+                    const double fallback = *builtIn[i].value * own[i].shownPer;
+                    double shown = reset ? fallback : *own[i].value * own[i].shownPer;
+                    if (toolkit::paramSlider(specOf(own[i]), shown, fallback) || reset) {
+                        *own[i].value = shown / own[i].shownPer;
+                    }
+                }
+                toolkit::endParamGroup();
+            }
+            ImGui::PopID();
+        }
+        first = end;
+    }
 }
 
 void LayersPanel::file() {

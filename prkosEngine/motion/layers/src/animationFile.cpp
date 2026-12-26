@@ -3,6 +3,8 @@
 #include <nlohmann/json.hpp>
 
 #include <fstream>
+#include <map>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 
@@ -87,6 +89,18 @@ void layersFrom(const Reader& read, const Json& value, LayerSettings& layers) {
         });
     });
 }
+
+/// A number's place in the file, as errors name it.
+std::string pathOf(const Number& n) {
+    std::string path(n.section);
+    for (const std::string_view part : {n.group, n.key}) {
+        if (!part.empty()) {
+            path += '.';
+            path += part;
+        }
+    }
+    return path;
+}
 } // namespace
 
 std::string toJson(const Animation& animation) {
@@ -95,6 +109,15 @@ std::string toJson(const Animation& animation) {
     doc["version"] = animationFileVersion;
     if (Json layers = layersToJson(animation.layers); !layers.empty()) {
         doc["layers"] = std::move(layers);
+    }
+    Animation own = animation, plain;
+    const std::vector<Number> numbers = numbersOf(own), builtIn = numbersOf(plain);
+    for (std::size_t i = 0; i < numbers.size(); ++i) {
+        const Number& n = numbers[i];
+        if (*n.value != *builtIn[i].value) {
+            Json& section = doc[std::string(n.section)];
+            (n.group.empty() ? section : section[std::string(n.group)])[std::string(n.key)] = *n.value;
+        }
     }
     return doc.dump(2) + "\n";
 }
@@ -117,11 +140,35 @@ Animation animationFromJson(std::string_view text, std::string_view origin) {
         read.fail("it is of a later version than this build knows");
     }
     Animation animation;
+    std::map<std::string, double*> numbers;
+    std::set<std::string_view> sections;
+    for (const Number& n : numbersOf(animation)) {
+        numbers[pathOf(n)] = n.value;
+        sections.insert(n.section);
+    }
+    const auto number = [&](const Json& value, const std::string& at) {
+        const auto found = numbers.find(at);
+        if (found == numbers.end()) {
+            read.fail(at + " is not known");
+        }
+        read.number(value, at, *found->second);
+    };
     for (const auto& [key, value] : doc.items()) {
         if (key == "layers") {
             layersFrom(read, value, animation.layers);
         } else if (key != "format" && key != "version") {
-            read.fail(key + " is not known");
+            if (!sections.contains(key)) {
+                read.fail(key + " is not known");
+            }
+            read.each(value, key, [&](const std::string&, const Json& one, const std::string& at) {
+                if (!one.is_object()) {
+                    number(one, at);
+                    return;
+                }
+                read.each(one, at, [&](const std::string&, const Json& v, const std::string& where) {
+                    number(v, where);
+                });
+            });
         }
     }
     return animation;

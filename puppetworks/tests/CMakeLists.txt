@@ -20,7 +20,8 @@ endforeach()
 add_test(NAME puppetworks.workbench.movement-export
     COMMAND puppetworks_play_tests movement-export "${CMAKE_BINARY_DIR}/movement-profile.json")
 set_tests_properties(puppetworks.workbench.movement-export PROPERTIES FIXTURES_SETUP movement-profile)
-foreach(case movement-tuning speed-chart jump-chart climb-chart rig-bench rig-checks viewing playground)
+foreach(case movement-tuning speed-chart jump-chart climb-chart rig-bench rig-checks layer-bench viewing
+        playground)
     add_test(NAME puppetworks.workbench.${case} COMMAND puppetworks_workbench_tests ${case})
 endforeach()
 
@@ -31,7 +32,7 @@ set_tests_properties(puppetworks.unknown-option PROPERTIES WILL_FAIL TRUE)
 
 # The pages in a hidden window. Skipped (exit code 77) where there is no desktop session. The desktop stack
 # keeps allocations until exit (see foundry/tests), so the sanitizer checks these for memory errors only.
-foreach(page course rig curves)
+foreach(page course layers rig curves)
     add_test(NAME puppetworks.gui.${page} COMMAND puppetworks --page ${page} --frames 30 --hidden)
     set_tests_properties(puppetworks.gui.${page} PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
         ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")

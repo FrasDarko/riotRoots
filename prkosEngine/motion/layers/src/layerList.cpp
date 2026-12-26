@@ -32,6 +32,11 @@ std::optional<Layer> layerNamed(std::string_view name) {
     return static_cast<Layer>(found - names.begin());
 }
 
+std::span<const Layer> layersInUse() {
+    static constexpr std::array<Layer, 2> all{Layer::Base, Layer::Transition};
+    return all;
+}
+
 double LayerSettings::weight(Layer layer) const {
     if (layer == Layer::Base) {
         return 1;

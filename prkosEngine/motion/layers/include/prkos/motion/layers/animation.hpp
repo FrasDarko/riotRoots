@@ -1,28 +1,70 @@
 /// @file
 /// @brief What a designer sets of a layered animation, as one plain value, and its file.
-/// @details The file is JSON with a version of its own and lists only what differs from the numbers built in,
-/// so that saving, loading and saving again gives the same text. A file of an earlier version is converted as
-/// it is read and is itself left as it was; one of a later version is refused.
+/// @details `numbersOf` lists every number with its name, its range and what a tool calls it: the file and
+/// the sliders are made from that list, so a new number is one line there.
+///
+/// The file is JSON with a version of its own and lists only what differs from the numbers built in, so that
+/// saving, loading and saving again gives the same text. A file of an earlier version is converted as it is
+/// read and is itself left as it was; one of a later version is refused.
 ///
 /// @code
 ///   layers::Animation animation;                                   // the built-in numbers
 ///   animation.layers[layers::Layer::Spin].weight = .5;
+///   animation.shapes[layers::ShapeName::Rise].head = 80;
 ///   layers::save(animation, "batter.animation.json");
 ///   animation = layers::load("batter.animation.json");
 /// @endcode
 #pragma once
 #include "prkos/motion/layers/layerList.hpp"
+#include "prkos/motion/layers/shape.hpp"
+#include "prkos/motion/layers/state.hpp"
 
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace prkos::layers {
 
+/// @brief How long each change of shape takes, seconds: by what is entered.
+struct TransitionTimes {
+    double landing = .07; ///< Out of the air to the ground.
+    double roll = .07;
+    double pushOff = .07;
+    double tuck = .1;
+    double rise = .12;
+    double run = .13;
+    double cartwheel = .14;
+    double wall = .15;
+    double idle = .16;
+    double fall = .18; ///< The top of a jump and the way down.
+    bool operator==(const TransitionTimes&) const = default;
+};
+
 struct Animation {
     LayerSettings layers;
+    Shapes shapes;
+    AirRules air;
+    TransitionTimes transitions;
     bool operator==(const Animation&) const = default;
 };
+
+/// @brief One number of an animation as a file names it and a slider shows it.
+struct Number {
+    double* value;
+    std::string_view section;    ///< "shapes": a panel of its own.
+    std::string_view group;      ///< "rise", or empty.
+    std::string_view groupLabel; ///< "Going up".
+    std::string_view key;        ///< "nearThigh".
+    std::string_view label;      ///< "Near thigh".
+    std::string_view unit;
+    double minimum, maximum, step; ///< In the unit shown.
+    double shownPer = 1;           ///< The shown value for each of the number's own unit.
+};
+/// @return Every number of the animation, by section and group, in a tool's order.
+std::vector<Number> numbersOf(Animation& animation);
+/// @return What a tool calls a section of the numbers ("Shapes in the air").
+std::string_view sectionLabel(std::string_view section);
 
 inline constexpr int animationFileVersion = 1;
 

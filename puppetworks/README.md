@@ -9,11 +9,12 @@ same engine code the game runs.
 build/release/bin/puppetworks                         # the Course page
 build/release/bin/puppetworks --page course --demo    # a scripted pitch, swing, run and two edits
 build/release/bin/puppetworks --page course --course crawler-level
+build/release/bin/puppetworks --page layers           # the Layers page: her layered animation
 build/release/bin/puppetworks --page curves --demo    # the Curves page, her scripted run
 build/release/bin/puppetworks --page rig --frames 90 --hidden --capture rig.png
 ```
 
-Options: `--page course|rig|curves`, `--course name|file.json` (a course of `assets/courses`, or a file),
+Options: `--page course|layers|rig|curves`, `--course name|file.json` (a course of `assets/courses`, or a file),
 `--frames N` (that many frames of 1/60 s, then quit), `--capture file.png`
 (the window after the last frame; 60 frames unless `--frames` says), `--hidden`, `--demo`, `--version`.
 
@@ -22,6 +23,7 @@ puppetworks/
   app/        main(), the command line (options), the window, its tabs and the frame loop (shell)
   workbench/  head-less, unit-tested, no SDL or ImGui: what the pages edit and run
                 rigBench       the Rig page's batter: generator, applyStyle, lookAt, solve
+                layerBench     the Layers page's batter: any state of the layered animation, held or scrubbed
                 rigChecks      its self tests: the body's checks, the gait's quality measures
                 movementTuning everything the Curves page edits, as one plain struct; the engine model of it
                 curveCharts    the speed, jump and climb charts as toolkit::Graph descriptions and their drags
@@ -40,8 +42,8 @@ puppetworks/
               the course and the overlays on one transform (playView, playOverlay). The skins on the GPU
               (wardrobe, machines) and a session's placement as models (cast) are the game's:
               `seedAndSprocket/stage`
-  pages/      one class per tab (coursePage, rigPage, curvesPage), the movement cards both the Course and
-              Curves pages show (movementCards), the page interface and the list of pages
+  pages/      one class per tab (coursePage, layersPage, rigPage, curvesPage), the movement cards both the Course
+              and Curves pages show (movementCards), the layered animation's panels (layersPanel), the page interface and the list of pages
   tests/      the workbench's unit tests and the window's smoke tests
 ```
 
@@ -56,6 +58,12 @@ slider) and the style, playback (pause, a frame, 1x, 1/4x, 1/10x) with the proto
 camera cheat and the joint limits and clavicle rhythm, a look-at point, the joint editor and the self
 tests. Keys: Space, `.`, Up / Down, T, 1 2 3. Its pipeline is `RigBench`'s: a generator
 (`biped::grounded`, `idle`, `gait`) -> `applyStyle` -> `lookAt` -> `solve`.
+
+**Layers.** The batter as the engine's layered animation (`prkos/motion/layers`) puts her together, by the game's own
+code: standing, running or one of the shapes in the air, facing either way. A run is scrubbed by the phase of its
+stride, the air by the vertical speed. The list of the layers has mute, solo and weight; below it are the numbers of
+the shapes, of when they change and how long a change takes. They are the Course page's and, through the file, a
+running game's. Keys: Space, `.`.
 
 **Curves.** The speed curve (Run / Walk), the jump curve (Jump / Double) and the climb rhythm as graph
 editors, each with its presets, "Defaults" and a live marker where she is on it now; the physics panel
@@ -150,5 +158,5 @@ Widgets to use:
 
 `puppetworks.workbench.*` (the workbench's units; `playTests.cpp` holds the Course page's: editor, camera,
 triangles, reaction test, texts, players, playfield, marks), `puppetworks.version`,
-`puppetworks.unknown-option`, and `puppetworks.gui.course` / `.rig` / `.curves` (each page for 30 frames in a hidden window; label `gui`, skipped
+`puppetworks.unknown-option`, and `puppetworks.gui.course` / `.layers` / `.rig` / `.curves` (each page for 30 frames in a hidden window; label `gui`, skipped
 with exit code 77 where there is no desktop session).

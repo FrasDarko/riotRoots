@@ -1,5 +1,9 @@
 #include "play/batter.hpp"
 
+#include "prkos/motion/biped/air.hpp"
+
+#include <cmath>
+
 namespace seedAndSprocket::play {
 namespace {
 using prkos::math::Vec2;
@@ -33,6 +37,8 @@ void Batter::place(const Arena& arena, Vec2 at) {
     crossing.reset();
     playPose_.reset();
     layered_ = nullptr;
+    composer_.reset();
+    sinceWallJump_ = 1e9;
     clock.reset();
     clockEvents = {};
     passing.clear();
@@ -86,9 +92,32 @@ prkos::biped::SwingInput Batter::swingInput(double share) const {
     return in;
 }
 
-void Batter::composeLayers() {
-    layered_ =
-        tuning_->layered ? &composer_.compose({.generated = generatedPose(), .box = drawnPosition}) : nullptr;
+void Batter::composeLayers(const prkos::biped::SolveOptions& options) {
+    if (!tuning_->layered) {
+        composer_.reset();
+        layered_ = nullptr;
+        return;
+    }
+    using namespace prkos::layers;
+    constexpr double step = prkos::platformer::fixedStepSeconds;
+    layeredPass_ = poseForPass(frame->unswung, frame->unswungSolved, options);
+    // (the speed a throw to the jump's height takes: the curve itself starts with a kick far above it)
+    const auto& model = tuning_->model;
+    const double height =
+        model.jumpCurves.profiles().heightMetres(prkos::platformer::JumpKind::Jump) * unitsPerMetre;
+    const double rise = -body.velocity.y / std::sqrt(2 * model.params.gravity * height);
+    const State state = stateOf(tuning_->animation.air,
+                                {.move = frame->move,
+                                 .risePerJump = rise,
+                                 .sincePushOff = sinceWallJump_ - (1 - blend.alpha) * step,
+                                 .tucked = crossing || std::abs(prkos::biped::spinOf(frame->unswung)) > 1e-9,
+                                 .before = composer_.state().value_or(State::Idle)});
+    layered_ = &composer_.compose({.generated = layeredPass_ ? *layeredPass_ : frame->unswungSolved,
+                                   .state = state,
+                                   .risePerJump = rise,
+                                   .box = drawnPosition,
+                                   .yawDeg = frame->unswungSolved.yawDeg,
+                                   .seconds = frameSeconds});
 }
 
 void Batter::fixedStep(const prkos::platformer::Intent& in, const prkos::platformer::Level& level,
@@ -112,6 +141,7 @@ void Batter::fixedStep(const prkos::platformer::Intent& in, const prkos::platfor
     if (body.onGround) {
         crossing.reset();
     }
+    sinceWallJump_ = body.wallJumpCount != wallJumps ? 0 : sinceWallJump_ + dt;
     clockEvents = clock.step(tuning_->swingSettings,
                              {.pressed = pendingSwing,
                               .held = buttons.swing,

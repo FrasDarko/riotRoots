@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace prkos::layers {
@@ -34,6 +35,9 @@ std::string_view nameOf(Layer layer);
 /// @return What a tool calls it ("Swing body").
 std::string_view labelOf(Layer layer);
 std::optional<Layer> layerNamed(std::string_view name);
+
+/// @return The layers that do something so far, in their order.
+std::span<const Layer> layersInUse();
 
 struct LayerSetting {
     bool mute = false;

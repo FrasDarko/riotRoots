@@ -108,6 +108,9 @@ struct Overlay {
     /// A game that works out the strike a tap would make (`biped::swingStrikePlan`) wants the body's
     /// frame computed while the swing is out (`SwingPoseInput::wantFrame`).
     bool strikeFrameWanted = false;
+    /// The pose without the swing is wanted as well (`Frame::unswung`), for a character whose swing is laid
+    /// on by other means.
+    bool unswungWanted = false;
     /// A point the head follows while a generator that can swing is running (world, depth 0 for the
     /// walk line); none lets the head go.
     std::optional<math::Vec3> lookTarget{};
@@ -151,8 +154,11 @@ struct StrikerSweep {
 
 /// @brief What `update` returns: valid until the next call.
 struct Frame {
-    biped::Pose pose{};               ///< What is drawn: generator, style, swing and look.
-    biped::Solved solved{};           ///< `pose` solved with the overlay's cheat.
+    biped::Pose pose{};     ///< What is drawn: generator, style, swing and look.
+    biped::Solved solved{}; ///< `pose` solved with the overlay's cheat.
+    /// `pose` as it is without the swing, and solved: only when asked for (`Overlay::unswungWanted`).
+    biped::Pose unswung{};
+    biped::Solved unswungSolved{};
     Move move = Move::Idle;           ///< The generator that posed it.
     double yawDeg = 0;                ///< The yaw the character is drawn at (0 faces +x, -180 faces -x).
     double exertion = 0;              ///< 0 rested ... 1 after a sprint (the idle's breathing).

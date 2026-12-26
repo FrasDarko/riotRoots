@@ -4,6 +4,7 @@
 ///     puppetworks_workbench_tests <case>      runs one case (see `cases` below); no argument runs them all
 #include "prkos/model/model.hpp"
 #include "workbench/curveCharts.hpp"
+#include "workbench/layerBench.hpp"
 #include "workbench/movementTuning.hpp"
 #include "workbench/playground.hpp"
 #include "workbench/rigBench.hpp"
@@ -292,6 +293,47 @@ void rigChecks() {
     }
 }
 
+// ---- the layers ---------------------------------------------------------------------------------
+
+void layerBench() {
+    prkos::layers::Animation animation;
+    LayerBench bench(animation);
+    const auto headUp = [&] { return -bench.solved().points[biped::HeadCentre].y; };
+    for (const prkos::layers::State state : LayerBench::states()) {
+        for (const bool left : {false, true}) {
+            bench.controls.state = state;
+            bench.controls.left = left;
+            for (int i = 0; i < 60; ++i) {
+                bench.frame(1. / 60);
+            }
+            require(headUp() > 25, "she is upright: " + std::string(prkos::layers::labelOf(state)));
+            const auto& bones = bench.solved().bones;
+            const Vec3 forward = prkos::math::rotate(bones[biped::Pelvis].rotation, {1, 0, 0});
+            require(left ? forward.x < -.5 : forward.x > .5, "and faces the way she is told to");
+        }
+    }
+    // An edit shows at once, and the held shape follows the vertical speed.
+    bench.controls.state = prkos::layers::State::Rise;
+    bench.controls.risePerJump = 1;
+    bench.frame(.5);
+    bench.frame(.5);
+    const Vec3 knee = bench.solved().bones[biped::ThighR].end;
+    bench.controls.risePerJump = .5;
+    bench.frame(.5);
+    require(length(knee - bench.solved().bones[biped::ThighR].end) > .05, "the vertical speed moves her");
+    bench.controls.risePerJump = 1;
+    animation.shapes[prkos::layers::ShapeName::Rise].nearThigh = 60;
+    bench.frame(.5);
+    require(bench.solved().bones[biped::ThighR].end.y < knee.y - 3, "a changed number moves her knee");
+    // The same phase of a run is the same pose, from wherever it is asked for.
+    bench.setRunPhase(.3);
+    const Vec3 toe = bench.solved().points[biped::TipR] - bench.solved().bones[biped::Pelvis].start;
+    bench.setRunPhase(.8);
+    bench.setRunPhase(.3);
+    const Vec3 again = bench.solved().points[biped::TipR] - bench.solved().bones[biped::Pelvis].start;
+    require(length(toe - again) < 1e-9, "a phase of the stride is a pose");
+}
+
 // ---- the view's geometry ------------------------------------------------------------------------
 
 void viewing() {
@@ -401,14 +443,9 @@ struct Case {
     std::function<void()> run;
 };
 const Case cases[] = {
-    {"movement-tuning", movementTuning},
-    {"speed-chart", speedChart},
-    {"jump-chart", jumpChart},
-    {"climb-chart", climbChart},
-    {"rig-bench", rigBench},
-    {"rig-checks", rigChecks},
-    {"viewing", viewing},
-    {"playground", playground},
+    {"movement-tuning", movementTuning}, {"speed-chart", speedChart}, {"jump-chart", jumpChart},
+    {"climb-chart", climbChart},         {"rig-bench", rigBench},     {"rig-checks", rigChecks},
+    {"layer-bench", layerBench},         {"viewing", viewing},        {"playground", playground},
 };
 
 } // namespace

@@ -352,6 +352,14 @@ biped::Pose overlays(Context& c, const biped::Pose& styled) {
     const biped::Pose shown = biped::lookAt(c.body, c.tn.look, swung, swingOk ? ov.lookTarget : std::nullopt,
                                             S.lookK, c.opts, S.lookSt, c.dt);
     const biped::Solved r = biped::solve(c.body, shown, c.opts);
+    if (ov.unswungWanted) {
+        biped::Pose plain = styled;
+        clearSlideTurn(c, plain);
+        biped::LookState followed = S.lookSt; // (the look's own memory is that of the pose drawn)
+        c.out.unswung = biped::lookAt(c.body, c.tn.look, plain, swingOk ? ov.lookTarget : std::nullopt,
+                                      S.lookK, c.opts, followed, 0);
+        c.out.unswungSolved = biped::solve(c.body, c.out.unswung, c.opts);
+    }
     swingTrack(c, r, c.out.swingEvents);
     StrikerSweep& sw = c.out.sweep;
     sw = {};

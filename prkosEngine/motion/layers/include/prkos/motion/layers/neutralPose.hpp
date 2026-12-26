@@ -6,8 +6,8 @@
 ///
 /// `world = box + T(c) * R(spin about the plane's normal) * R(yaw about her up axis) * T(-c) * pose`
 ///
-/// with `c`, her centre, a little above the pelvis on the axis of the box. So nothing in a pose has to know
-/// whether she stands on her head.
+/// with `c` the point she turns over about, on the axis of the box: in the air her centre of mass, elsewhere
+/// a little above the pelvis. So nothing in a pose has to know whether she stands on her head.
 ///
 /// @code
 ///   layers::NeutralPose pose = layers::neutralOf(body, solved, box);     // of any solved pose
@@ -22,7 +22,7 @@
 
 namespace prkos::layers {
 
-/// @brief How far above the pelvis' joint the body turns over, cm.
+/// @brief How far above the pelvis' joint a generator's pose turns over, cm.
 inline constexpr double centreAbovePelvisCm = 10;
 
 struct NeutralPose {
@@ -35,10 +35,8 @@ struct NeutralPose {
     std::array<double, 2> curl{1, 1};
     double breath = 0;
     double hairBend = 0;
-    /// Where the body turns over, on the axis of the box, cm.
-    math::Vec3 centreCm() const {
-        return {0, pelvisCm.y + centreAbovePelvisCm, 0};
-    }
+    /// The point the body turns over about, cm, in the same frame.
+    math::Vec3 centreCm{};
 };
 
 /// @brief Where a neutral pose is put.
@@ -58,5 +56,21 @@ NeutralPose neutralOf(const biped::Body& body, const biped::Solved& solved, math
 /// @brief Forward kinematics of a neutral pose at a place. No limits, no shoulder rhythm: the pose is as it
 /// is to be.
 biped::Solved placed(const biped::Body& body, const NeutralPose& pose, const Placement& placement);
+
+/// @return The end of every bone from the middle of the box's bottom, in the neutral frame, cm.
+std::array<math::Vec3, biped::boneCount> jointsCm(const biped::Body& body, const NeutralPose& pose);
+
+/// @return The longest way any joint has from one to the other, cm.
+double farthestCm(const std::array<math::Vec3, biped::boneCount>& from,
+                  const std::array<math::Vec3, biped::boneCount>& to);
+
+/// @return `from` with every joint turned `share` of the way to `to`, the short way.
+NeutralPose between(const NeutralPose& from, const NeutralPose& to, double share);
+
+/// @return The centre of mass of a pose, with what she holds, from its pelvis' joint: forward, up and to the
+/// right, cm.
+math::Vec3 centreOfMassCm(const biped::Body& body, const NeutralPose& pose);
+/// @return How high the centre of mass is over her soles when she stands, cm.
+double standingCentreCm(const biped::Body& body);
 
 } // namespace prkos::layers

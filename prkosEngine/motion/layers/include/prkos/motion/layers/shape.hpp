@@ -1,0 +1,80 @@
+/// @file
+/// @brief The shapes of the body in the air, as directions in the plane of play, and the pose made of one.
+/// @details A `Shape` says which way each part points for somebody upright and facing forward: 0 forward, 90
+/// up, 180 back, in degrees. It says nothing of where she is, which way she faces or how far she has turned
+/// over. `posed` lays the bones along the directions: every bend is the joint's own - the elbow's hinge is
+/// turned to where the two directions put it, the bat is turned by the forearm, then the wrist, then in the
+/// fingers - and the centre of mass stays over the middle of the box, as high as when she stands.
+///
+/// @code
+///   layers::Shapes shapes;                                              // the built-in ones
+///   shapes[layers::ShapeName::Rise].nearThigh = 20;
+///   layers::NeutralPose pose =
+///       layers::posed(body, shapes[layers::ShapeName::Rise], layers::standingCentreCm(body));
+/// @endcode
+#pragma once
+#include "prkos/motion/layers/neutralPose.hpp"
+
+#include <array>
+#include <cstddef>
+#include <span>
+#include <string_view>
+
+namespace prkos::layers {
+
+/// @brief Directions of the parts, degrees. The bat arm and the near leg are the right ones.
+struct Shape {
+    double spineLow = 90, spineUp = 90, head = 90;
+    double batArm = -90, batForearm = -90;
+    double freeArm = -90, freeForearm = -90;
+    double nearThigh = -90, nearShin = -90, nearFoot = 0;
+    double farThigh = -90, farShin = -90, farFoot = 0;
+    double bat = 0;
+    // How far the parts stand off the plane, outwards from the body. It does not change the outline.
+    double armSpread = 24, forearmSpread = 4, legSpread = 5;
+    bool operator==(const Shape&) const = default;
+};
+
+enum class ShapeName {
+    Rise,    ///< Going up.
+    Middle,  ///< At the top.
+    Reach,   ///< Coming down: the legs reach for the ground.
+    PushOff, ///< Off a wall.
+};
+inline constexpr std::size_t shapeCount = 4;
+
+/// @return The shape's name for files and tests ("pushOff").
+std::string_view nameOf(ShapeName shape);
+/// @return What a tool calls it ("Off a wall").
+std::string_view labelOf(ShapeName shape);
+
+class Shapes {
+public:
+    Shapes();
+    Shape& operator[](ShapeName name) {
+        return shapes_[static_cast<std::size_t>(name)];
+    }
+    const Shape& operator[](ShapeName name) const {
+        return shapes_[static_cast<std::size_t>(name)];
+    }
+    bool operator==(const Shapes&) const = default;
+
+private:
+    std::array<Shape, shapeCount> shapes_;
+};
+
+/// @return The shape `share` of the way from one to the other, direction by direction as plain numbers.
+Shape between(const Shape& from, const Shape& to, double share);
+
+/// @brief One number of a shape, for files and sliders.
+struct ShapePart {
+    double Shape::* member;
+    std::string_view key, label;
+};
+std::span<const ShapePart> shapeParts();
+
+/// @param centreCm How high over the bottom of the box her centre of mass is: she turns over about it.
+/// @return The pose of a shape, in the neutral frame.
+NeutralPose posed(const biped::Body& body, const Shape& shape, double centreCm);
+
+} // namespace prkos::layers

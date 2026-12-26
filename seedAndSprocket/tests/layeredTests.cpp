@@ -5,7 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <functional>
+#include <map>
+#include <memory>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -14,6 +15,7 @@
 
 using namespace seedAndSprocket;
 namespace biped = prkos::biped;
+using prkos::layers::Layer;
 using prkos::math::Vec2;
 using prkos::math::Vec3;
 
@@ -107,20 +109,69 @@ double apart(const biped::Solved& a, const biped::Solved& b) {
     return most * 4;
 }
 
-// The generators' pose goes through the layers unchanged.
+// Between two changes the ground, a slope and a wall show the generators' pose, without the swing.
 void through() {
     double most = 0;
+    int seen = 0;
     for (const unsigned seed : {1u, 2u, 3u, 4u}) {
         Play play({700, 599});
-        play.random(seed, 30);
-        for (int i = 0; i < 30 * 120; ++i) {
+        play.tuning.batter.animation.layers[Layer::Transition].mute = true;
+        play.random(seed, 20);
+        for (int i = 0; i < 20 * 120; ++i) {
             const play::Batter& her = play.step();
             require(&her.drawnPose() != &her.generatedPose(), "she is drawn by the layers");
-            most = std::max(most, apart(her.drawnPose(), her.generatedPose()));
+            if (!inAir(*her.layers().state())) {
+                most = std::max(most, apart(her.drawnPose(), her.frame->unswungSolved));
+                ++seen;
+            }
         }
     }
-    std::printf("  largest difference %.2e cm\n", most);
-    require(most < 1e-6, "the generators' pose comes out as it went in");
+    std::printf("  largest difference %.2e cm in %d steps\n", most, seen);
+    require(most < 1e-6 && seen > 1500, "the generators' pose comes out as it went in");
+}
+
+// No joint jumps from one step to the next, whatever she is doing.
+void pops() {
+    struct Worst {
+        double cm = 0;
+        int bone = 0, tick = 0;
+        unsigned seed = 0;
+    };
+    std::map<std::pair<int, int>, Worst> worst;
+    for (unsigned seed = 20; seed < 26; ++seed) {
+        Play play({700, 599});
+        play.random(seed, 30);
+        std::array<Vec3, biped::boneCount> last{};
+        int before = -1;
+        for (int i = 0; i < 30 * 120; ++i) {
+            const play::Batter& her = play.step();
+            // (as she is without her facing and her turn over)
+            const biped::Solved drawn = prkos::layers::placed(her.rig(), *her.layers().neutral(), {});
+            const int state = int(*her.layers().state());
+            for (std::size_t b = 0; b < last.size(); ++b) {
+                const Vec3 at = drawn.bones[b].end * 4;
+                Worst& w = worst[{before < 0 ? state : before, state}];
+                if (const double moved = before < 0 ? 0 : length(at - last[b]); moved > w.cm) {
+                    w = {moved, int(b), i, seed};
+                }
+                last[b] = at;
+            }
+            before = state;
+        }
+    }
+    double most = 0;
+    for (const auto& [states, w] : worst) {
+        most = std::max(most, w.cm);
+        if (w.cm > .115 * 176) {
+            std::printf("  %s -> %s: %.1f cm, %s, seed %u step %d\n",
+                        std::string(prkos::layers::labelOf(prkos::layers::State(states.first))).c_str(),
+                        std::string(prkos::layers::labelOf(prkos::layers::State(states.second))).c_str(),
+                        w.cm, biped::Body(biped::defaultBodySpec()).bone(biped::Bone(w.bone)).id.c_str(),
+                        w.seed, w.tick);
+        }
+    }
+    std::printf("  the most a joint moves in a step: %.1f cm\n", most);
+    require(most < .12 * 176, "a joint jumps");
 }
 
 // She moves and strikes the same, step for step, with the layers and without them.
@@ -150,10 +201,12 @@ int main(int argc, char** argv) try {
     const std::string_view rule = argc > 1 ? argv[1] : "";
     if (rule == "through") {
         through();
+    } else if (rule == "pops") {
+        pops();
     } else if (rule == "reads") {
         reads();
     } else {
-        std::fprintf(stderr, "usage: layered_tests through|reads\n");
+        std::fprintf(stderr, "usage: layered_tests through|pops|reads\n");
         return 2;
     }
     std::printf("game.layered.%s: passed\n", argv[1]);

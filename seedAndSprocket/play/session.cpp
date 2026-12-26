@@ -279,6 +279,7 @@ void Session::animateBatter(int index, double dt, double a) {
     ov.styleLevel = T.batter.styleLevel;
     ov.swing = si;
     ov.swingAimHelp.emplace(help);
+    ov.unswungWanted = T.batter.layered;
     ov.strikeFrameWanted = !seeds_.all().empty() || !things_.all().empty();
     // (her head on the seed in the air nearest her)
     double best = T.batter.lookRangeUnits;
@@ -297,7 +298,7 @@ void Session::animateBatter(int index, double dt, double a) {
         ov,     b.intent.walk};
     b.frame = &b.animator().update(in);
     b.poseForPlay({.cheat = ov.cheat});
-    b.composeLayers();
+    b.composeLayers({.cheat = ov.cheat});
     // (a strike's shot level: the meet's as it started, for the seed it met)
     for (const biped::SwingEvent& e : b.frame->swingEvents) {
         if (e.kind == biped::SwingEvent::Kind::Strike) {

@@ -49,18 +49,17 @@ PassingDepth::Foot PassingDepth::foot(std::size_t group, double alpha) const {
     return {math::lerp(a.depth, b.depth, alpha), math::lerp(a.lift, b.lift, alpha)};
 }
 
-void Batter::poseForPass(const biped::SolveOptions& options) {
+std::optional<biped::Solved> Batter::poseForPass(biped::Pose pose, const biped::Solved& base,
+                                                 const biped::SolveOptions& options) const {
     using prkos::animator::Move;
     const bool hop = crossing && frame->move == Move::Air;
     if (!hop && (!depth.stepping() || (frame->move != Move::Idle && frame->move != Move::Gait))) {
-        return;
+        return {};
     }
     const double a = blend.alpha;
     const auto right = depth.foot(0, a);
     const auto left = depth.foot(1, a);
     const double span = std::abs(right.depth - left.depth);
-    const auto& base = frame->solved;
-    auto pose = frame->pose;
     const auto forward = math::rotate(base.worldRotation, {1, 0, 0});
     const double speed =
         std::sqrt(2 * tuning_->model.params.gravity * PassingDepth::hopMetres * unitsPerMetre);
@@ -100,7 +99,7 @@ void Batter::poseForPass(const biped::SolveOptions& options) {
         const auto chain = hips.bones[biped::Pelvis].rotation * leg.upper * leg.lower;
         pose.setRotation(boot, math::conjugate(chain) * base.bones[boot].rotation);
     }
-    playPose_ = biped::solve(rig(), pose, options);
+    return biped::solve(rig(), pose, options);
 }
 
 void CrawlerBot::poseForPass(double alpha) {
