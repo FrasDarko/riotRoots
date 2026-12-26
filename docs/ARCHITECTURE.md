@@ -255,6 +255,8 @@ assets/
   items/        skins of things characters hold (the bat)
   seeds/        seed kinds (data)
   courses/      Puppetworks' test courses
+  movement/     the default movement: the batter's tuning, animation and measures, as Puppetworks exports them,
+                and the former ones in backups/
   effects/      Aether effects and their pictures
   michelsonMorley/  MichelsonMorley's preview scenes, quality profiles and templates
   licenses/     licence texts of bundled third-party material
@@ -262,4 +264,5 @@ assets/
 ```
 
 The build copies what the programs need into `build/<preset>/bin/assets/` with the same relative
-paths, so a packaged game is simply the `bin/` folder.
+paths, so a packaged game is simply the `bin/` folder. Only `movement/` is a link to the repository's folder (a copy in
+a Windows build): it is written too, so that an export outlives the build and every build plays by it.

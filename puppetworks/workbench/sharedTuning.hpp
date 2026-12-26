@@ -6,13 +6,15 @@
 /// timing, the meet, the batter's motion) with the seed kinds. The batter's physics model - the engine
 /// object the session steps her body with and the Curves page's charts read - is the one in
 /// `session.batter.model`: the Curves page's `refreshModel` and the Course page's cards act on it alike.
-/// Defaults are kept beside for the panels' "Defaults" and marks. What the play library's sliders set can be
-/// saved and opened again (play/tuningFile.hpp); a running game reads that file too.
+/// The build's own numbers are kept beside for the panels' "Defaults" and marks. What the pages set of her
+/// movement and play can be saved and opened again (play/tuningFile.hpp); a running game reads that file too.
+/// The workbench starts from the default movement (play/defaultMovement.hpp).
 ///
 /// It is not copyable or movable: the seed kinds borrow the behaviours and a session borrows all of it.
 ///
 /// @code
 ///   puppetworks::SharedTuning tuning(assets / "seeds/kinds.json");
+///   tuning.openMovement(seedAndSprocket::play::defaultMovement(assets));
 ///   puppetworks::refreshModel(tuning.model(), tuning.movement);      // after the movement was edited
 ///   tuning.session.timing.reactMs = 220;                              // the Course page's cards
 /// @endcode
@@ -44,11 +46,19 @@ struct SharedTuning {
     /// @brief Open a file of play tunings, on both pages.
     /// @throws std::runtime_error naming what is wrong with it; nothing has changed then.
     void open(const std::filesystem::path& path);
+    /// @brief Open a folder like the default movement's: the tunings and the layered animation, on every
+    /// page.
+    /// @throws std::runtime_error naming what is wrong with a file; nothing has changed then.
+    void openMovement(const std::filesystem::path& folder);
 
     /// @return The batter's physics model: the movement tuning's, as the session steps with it.
     prkos::platformer::Model& model() {
         return session.batter.model;
     }
+
+private:
+    /// The pages' movement as the model has it.
+    void takeModel();
 };
 
 } // namespace puppetworks

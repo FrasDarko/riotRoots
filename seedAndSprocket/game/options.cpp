@@ -41,7 +41,8 @@ std::string usage() {
            "[--target-fps F] [--least-detail D] [--least-shadow-detail D] [--spawn x y] "
            "[--crawler-spawn x y] [--batters N] [--crawlers N] [--enemies N] "
            "[--skin id] [--crawler-skin id] "
-           "[--practice] [--tuning file.json] [--animation file.json] [--film f.json --film-to f.png] "
+           "[--practice] [--built-in-movement] [--tuning file.json] [--animation file.json] "
+           "[--film f.json --film-to f.png] "
            "[--demo] [--day S] "
            "[--day-start F] [--no-lamps] [--sync] "
            "[--route name] [--report file.csv] "
@@ -94,12 +95,17 @@ std::string usage() {
            "                none elsewhere or with --frames or --route)\n"
            "  --practice    practise moves, in the mechanics room unless a level is given: T one enemy or\n"
            "                five, Backspace everything back at once, G slow motion\n"
-           "  --tuning F    play tunings from F (Puppetworks: Settings for the game), read again whenever "
-           "it\n"
-           "                changes (default with --practice: play-tuning.json in the current folder)\n"
-           "  --animation F the batter's layered animation from F (Puppetworks: Layered animation), read "
-           "again\n"
-           "                likewise (default with --practice: play-animation.json in the current folder)\n"
+           "  --built-in-movement  the build's own numbers instead of the default movement, "
+           "assets/movement,\n"
+           "                which Puppetworks writes with \"Export as default\"\n"
+           "  --tuning F    play tunings from F (Puppetworks: Settings for the game) over the default "
+           "movement's,\n"
+           "                read again whenever it changes (default with --practice: play-tuning.json in "
+           "the\n"
+           "                current folder, where it is newer than the default movement)\n"
+           "  --animation F the batter's layered animation from F (Puppetworks: Layered animation), "
+           "likewise\n"
+           "                (default with --practice: play-animation.json)\n"
            "  --skin ID     the batter's skin (default design-b)\n"
            "  --crawler-skin ID  the Crawlers' skin (default crawler-j)\n"
            "  --film f.json --film-to f.png  play a film (game/film.hpp) and save its pictures as one sheet\n"
@@ -440,6 +446,8 @@ Options parseOptions(int argc, char** argv) {
             options.report = textAfter("--report", "a file name", argc, argv, i);
         } else if (argument == "--practice") {
             options.practice = true;
+        } else if (argument == "--built-in-movement") {
+            options.builtInMovement = true;
         } else if (argument == "--tuning") {
             options.tuning = textAfter("--tuning", "a file name", argc, argv, i);
         } else if (argument == "--animation") {
@@ -524,12 +532,6 @@ Options parseOptions(int argc, char** argv) {
     if (options.practice) {
         if (options.grassLab || options.meadowLab || options.lanternHall) {
             throw std::invalid_argument("--practice goes with a level's file, not with a laboratory");
-        }
-        if (options.tuning.empty()) {
-            options.tuning = "play-tuning.json";
-        }
-        if (options.animation.empty()) {
-            options.animation = "play-animation.json";
         }
         if (options.level.empty() && !options.spawn) {
             options.spawn = prkos::WorldPoint{4, 0};

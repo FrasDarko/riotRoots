@@ -2,6 +2,7 @@
 /// triangles, the reaction test, the explanations' text, the players, the playfield and the marks.
 ///
 ///     puppetworks_play_tests <case>      runs one case (see `cases` below); no argument runs them all
+#include "play/defaultMovement.hpp"
 #include "play/tuningFile.hpp"
 #include "prkos/input/controls.hpp"
 #include "prkos/motion/layers/drivers.hpp"
@@ -9,6 +10,7 @@
 #include "workbench/courseView.hpp"
 #include "workbench/layerBench.hpp"
 #include "workbench/movementAnalysis.hpp"
+#include "workbench/movementExporter.hpp"
 #include "workbench/playInfo.hpp"
 #include "workbench/players.hpp"
 #include "workbench/playfield.hpp"
@@ -600,6 +602,42 @@ void movementExport() {
     analysis.save(tuning, exportTo);
 }
 
+/// "Export as default": what is tuned on any page is what the workbench starts with the next time.
+void exportDefault() {
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path() / "puppetworks-default-movement";
+    std::filesystem::remove_all(folder);
+    SharedTuning tuning;
+    tuning.session.flight.keeps = .8;
+    tuning.movement.jump.jump.heightStatures = 1.6; // (as the Curves page changes it)
+    refreshModel(tuning.model(), tuning.movement);
+    MovementExporter exporter(folder);
+    require(exporter.message().empty() && !exporter.running(), "nothing exported yet");
+    exporter.start(tuning);
+    tuning.session.flight.keeps = .1; // after the press: not in it
+    exporter.finish();
+    require(!exporter.failed() && exporter.message() == "Exported as default.", exporter.message().c_str());
+
+    SharedTuning next;
+    next.openMovement(folder);
+    require(next.session.flight.keeps == .8 && next.movement.jump.jump.heightStatures == 1.6 &&
+                next.model().jumpCurves.profiles().jump.heightStatures == 1.6 && next.movementRevision == 1,
+            "the next start has it on every page");
+    require(next.movementDefaults.jump.jump.heightStatures != 1.6, "the marks show the build's own numbers");
+    const auto measured = prkos::profile::load(sp::MovementFiles(folder).profile);
+    require(near(measured.at(prkos::profile::Measure::JH), 1.6 * 1.75, .03), "Foundry's measures are hers");
+
+    // She takes a minute to reach her speed: exported all the same, and it says what Foundry lacks.
+    next.movement.speed.run.riseSeconds = 60;
+    refreshModel(next.model(), next.movement);
+    exporter.start(next);
+    exporter.finish();
+    require(!exporter.failed() && exporter.message().find("The former one: backups/") != std::string::npos &&
+                exporter.message().find("Without measures for Foundry") != std::string::npos,
+            exporter.message().c_str());
+    std::filesystem::remove_all(folder);
+}
+
 /// The Layers page shows what the game shows: a strike standing and one falling, step beside step.
 void layersAsPlayed() {
     namespace biped = prkos::biped;
@@ -690,6 +728,7 @@ const Case cases[] = {
     {"swing-marks", swingMarks},
     {"movement-analysis", movementAnalysis},
     {"movement-export", movementExport},
+    {"export-default", exportDefault},
     {"layers-as-played", layersAsPlayed},
 };
 

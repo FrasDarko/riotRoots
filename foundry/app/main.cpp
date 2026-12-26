@@ -1,5 +1,7 @@
 #include "editor/levelEditor.hpp"
 #include "prkos/core/buildInfo.hpp"
+#include "prkos/motion/profile/movementProfile.hpp"
+#include "prkos/platform/graphicsDevice.hpp"
 #include "prkos/platform/window.hpp"
 #include <charconv>
 #include <cmath>
@@ -42,6 +44,7 @@ int run(const char* capturePath, bool trace, const char* filename, const Capture
     foundry::Graphics graphics(window.get());
     prkos::Camera camera;
     foundry::LevelEditor editor(filename, window.get(), graphics);
+    editor.startWithProfile(prkos::platform::assetRoot() / prkos::profile::defaultPlace);
     editor.showContacts(contacts);
     editor.showVegetation(captureView.vegetation);
     if (captureView.patches) {

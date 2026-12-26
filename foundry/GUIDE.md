@@ -445,9 +445,10 @@ Architecture (heights of the character), Character, Platforming (running jumps a
 Double Jump, Wall Jump and Precision; any other choice is Custom. Zooming out leaves lines and values out; it
 never changes the step.
 
-The character's lengths come from a file that Puppetworks writes: **Movement Analysis** on its Course page
-measures them and saves them. Enter its path and press **Load**, or pick it with **Browse**; press Load again
-after measuring anew. A file that is damaged is refused, by the name of what is wrong in it, and the last good
+The character's lengths come from a file that Puppetworks writes. Foundry starts with those of the character as
+the game has it, which **Export as default** in Puppetworks writes to `assets/movement`. For any other, **Movement
+Analysis** on its Course page measures and saves them: enter the path and press **Load**, or pick it with
+**Browse**; press Load again after measuring anew. A file that is damaged is refused, by the name of what is wrong in it, and the last good
 one stays in force. Units the character has no measure for are greyed out. Metres and centimetres work without
 any file, and a level never needs one.
 
@@ -466,8 +467,8 @@ and is not the line itself.
 **Tools → Generate Playground...** makes a whole new level for trying a character: gaps, steps, slopes, tunnels and
 buildings whose sizes are shares of what that character was measured to do.
 
-1. Load the character's movement profile (as for [the rulers](#rulers-and-grid)); its height, running jump, jump
-   height and double jump are shown.
+1. The character's movement profile is there from the start; load another if you like (as for
+   [the rulers](#rulers-and-grid)). Its height, running jump, jump height and double jump are shown.
 2. Choose the zones, one or several:
 
 | Zone | What it tries |

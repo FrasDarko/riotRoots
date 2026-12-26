@@ -94,13 +94,21 @@ bool LevelEditor::loadProfile() {
     return read;
 }
 
+void LevelEditor::startWithProfile(const std::filesystem::path& path) {
+    profileInput = path.string();
+    if (std::filesystem::exists(path) && !profile.load(path)) {
+        message = profile.problem();
+    }
+}
+
 bool LevelEditor::inspectProfile() {
     bool read = false;
     ImGui::PushID("movement profile");
     ImGui::SetNextItemWidth(-1);
     const bool enter = ImGui::InputText("##path", &profileInput, ImGuiInputTextFlags_EnterReturnsTrue);
     traceItem("Profile path");
-    tip("The JSON file Puppetworks exports (Course page, Movement Analysis). Enter reads it.");
+    tip("The JSON file Puppetworks exports: \"Export as default\" writes the one Foundry starts with, the "
+        "Course page's Movement Analysis any other. Enter reads it.");
     if (button("Load", "Read this file, also when it is the same one again.", !profileInput.empty(),
                "Enter a path first.") ||
         enter) {

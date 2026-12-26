@@ -1,6 +1,7 @@
 #include "game/game.hpp"
 
 #include "enemies/pollenOrb.hpp"
+#include "play/defaultMovement.hpp"
 #include "play/playState.hpp"
 #include "play/tuningFile.hpp"
 #include "prkos/motion/layers/animation.hpp"
@@ -379,17 +380,7 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
         }
     }
 
-    if (!options.tuning.empty()) {
-        watches.emplace_back(options.tuning, [this](const auto& path) { play::loadTuning(tuning, path); });
-    }
-    if (!options.animation.empty()) {
-        watches.emplace_back(options.animation, [this](const auto& path) {
-            tuning.batter.animation = prkos::layers::load(path);
-        });
-    }
-    for (FileWatch& watch : watches) {
-        watch.follow(SDL_GetTicksNS());
-    }
+    followMovement();
     placeEnemies();
 
     // One short step, so that the first picture already has the characters in their poses.
@@ -584,6 +575,35 @@ std::optional<enemies::Quarry> Game::quarry() const {
         return levelArena.toUnits(shown.unproject({x, y}, viewport));
     };
     return enemies::Quarry{at, corner(0, 0), corner(viewport.pixelWidth, viewport.pixelHeight)};
+}
+
+void Game::followMovement() {
+    const auto follow = [this](const std::filesystem::path& usual, const std::filesystem::path& given,
+                               const char* practised, const FileWatch::Read& read) {
+        std::vector<std::filesystem::path> files;
+        if (!options.builtInMovement) {
+            files.push_back(usual);
+        }
+        if (!given.empty()) {
+            files.push_back(given);
+        } else if (options.practice) {
+            // What was tried out before the last export is in it: whichever is newer goes on top.
+            const auto written = [](const std::filesystem::path& path) {
+                std::error_code missing; // (that is as old as can be)
+                return std::filesystem::last_write_time(path, missing);
+            };
+            const bool older = !files.empty() && written(practised) < written(usual);
+            files.insert(older ? files.begin() : files.end(), practised);
+        }
+        for (const auto& file : files) {
+            watches.emplace_back(file, read).follow(SDL_GetTicksNS());
+        }
+    };
+    const play::MovementFiles usual(play::defaultMovement(prkos::platform::assetRoot()));
+    follow(usual.tuning, options.tuning, "play-tuning.json",
+           [this](const auto& path) { play::loadTuning(tuning, path); });
+    follow(usual.animation, options.animation, "play-animation.json",
+           [this](const auto& path) { tuning.batter.animation = prkos::layers::load(path); });
 }
 
 void Game::placeEnemies() {

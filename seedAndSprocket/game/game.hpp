@@ -191,6 +191,9 @@ private:
     void playEffects();
     /// Mark the enemies in reach of the bat and those they would run into.
     void sketchLaunches();
+    /// @brief Read the default movement (play/defaultMovement.hpp) and over it what the options name, and
+    /// follow both: whatever is written last is in force.
+    void followMovement();
     /// @brief Put the enemies into the level (Options::enemies).
     void placeEnemies();
     /// @return Whom the enemies in the picture go for, and that picture; none before one was shown.
@@ -209,7 +212,7 @@ private:
     play::Session session;
     enemies::Enemies foes;            ///< Stepped within the session's fixed steps.
     std::optional<Practice> practice; ///< With Options::practice.
-    std::vector<FileWatch> watches;   ///< With Options::tuning and Options::animation.
+    std::vector<FileWatch> watches;   ///< The files of her movement (followMovement).
     EnemyEffects enemyEffects;
     stage::Wardrobe wardrobe; ///< The batter's skins on the GPU.
     stage::Machines machines; ///< The Crawler's.

@@ -115,7 +115,7 @@ bool FileWatch::follow(Uint64 now) {
         SDL_Log("Everything stays as it is. %s", error.what());
         return false;
     }
-    SDL_Log("Read again: %s", path_.string().c_str());
+    SDL_Log("Read: %s", path_.string().c_str());
     return true;
 }
 } // namespace seedAndSprocket

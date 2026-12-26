@@ -2,8 +2,10 @@
 
 #include "pages/page.hpp"
 #include "pages/playbackBar.hpp"
+#include "play/defaultMovement.hpp"
 #include "stage/machines.hpp"
 #include "stage/wardrobe.hpp"
+#include "workbench/movementExporter.hpp"
 #include "workbench/playback.hpp"
 #include "workbench/sharedTuning.hpp"
 
@@ -75,6 +77,12 @@ int runShell(const Options& options) {
     } catch (const std::exception& error) {
         std::fprintf(stderr, "puppetworks: the seed kinds are not read (%s); the pod alone\n", error.what());
         tuning = std::make_unique<SharedTuning>();
+    }
+    MovementExporter exporter(seedAndSprocket::play::defaultMovement(platform::assetRoot()));
+    try {
+        tuning->openMovement(exporter.folder());
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "puppetworks: starting from the build's own movement (%s)\n", error.what());
     }
     Playback playback;
     playback.setSpeed(options.speed);
@@ -158,7 +166,8 @@ int runShell(const Options& options) {
                 }
                 ImGui::EndTabBar();
             }
-            playbackBar(playback);
+            exporter.update();
+            playbackBar(playback, exporter, *tuning);
         }
         ImGui::End();
 

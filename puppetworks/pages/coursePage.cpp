@@ -843,7 +843,7 @@ void CoursePage::analysisPanel() {
     } else {
         hint("Measures the batter as tuned now, through her real controller on courses of its own; the "
              "course here is not touched. The exported profile is what Foundry's rulers and playgrounds "
-             "read.");
+             "read; \"Export as default\" below writes the one it starts with.");
     }
     infoLines(crawlerAbilities(seedAndSprocket::puppetMaster::capabilitiesOf(
         shared_.session, seedAndSprocket::play::CharacterKind::Crawler)));

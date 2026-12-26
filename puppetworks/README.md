@@ -15,6 +15,8 @@ build/release/bin/puppetworks --page curves --demo    # the Curves page, her scr
 build/release/bin/puppetworks --page rig --frames 90 --hidden --capture rig.png
 ```
 
+It starts with the default movement, `assets/movement`.
+
 Options: `--page course|layers|rig|curves`, `--course name|file.json` (a course of `assets/courses`, or a file),
 `--frames N` (that many frames of 1/60 s, then quit), `--capture file.png`
 (the window after the last frame; 60 frames unless `--frames` says), `--strip file.png` (the Layers page's strip,
@@ -42,6 +44,7 @@ puppetworks/
                 playInfo       the explanatory texts of the Crawler, swing, pod and timing cards
                 reactionTest   the "Measure my reaction" test
                 movementAnalysis PuppetMaster's measurement beside the page, its state and its export
+                movementExporter "Export as default": the tuning measured and written, the former one kept
                 viewing        the view's geometry: oblique picture and orbit, light, the overlay
   view/       the character view: her picture and overlay (characterView); the course view: lit models,
               the course and the overlays on one transform (playView, playOverlay). The skins on the GPU
@@ -49,7 +52,7 @@ puppetworks/
               `seedAndSprocket/stage`. stripSheet lays a strip out, shaded and as silhouettes
   pages/      one class per tab (coursePage, layersPage, rigPage, curvesPage), the movement cards both the Course
               and Curves pages show (movementCards), the layered animation's panels (layersPanel), the
-              bat's arc over the picture (arcEditor), the playback's bar under every page (playbackBar), the page
+              bat's arc over the picture (arcEditor), the bar under every page (playbackBar), the page
               interface and the list of pages
   tests/      the workbench's unit tests and the window's smoke tests
 ```
@@ -62,6 +65,14 @@ The generic widgets - the ImGui lifetime, the graph editor, the parameter panel 
 **Playback** is one setting for all of them, in the bar at the window's foot: Pause / Play, one frame, and the speed
 from 0.05x to 2x as a slider and as buttons. On every page P pauses, `.` plays one frame and Page Down / Page Up go
 through the speeds.
+
+**Export as default**, at the right end of that bar, makes the batter as she is tuned now, on whatever page, the one that the
+game, Foundry and Puppetworks start with. It measures what she can do (a few seconds; the pages go on) and writes the
+three files of `assets/movement`: `play-tuning.json`, `play-animation.json` and `movement-profile.json`
+(`play/defaultMovement.hpp`). The files that were there are copied to `assets/movement/backups/<date and time>` first and
+nothing is written if that fails; to go back, copy them into `assets/movement` again. A running game follows at once.
+The seed kinds and the sizes of the Crawler's body are not part of it. Marks and "Defaults" on the panels go by the
+build's own numbers: put everything back to them and export, and the default is the build's movement again.
 
 **Rig.** Everything of `tools/rig.html`: the animation (a named pose, the idle with its exertion, the walk
 and run with speed buttons, a speed, Accelerate and Brake), the facing (Right, Camera, Left, Turn, a
@@ -87,8 +98,8 @@ running game's. Key: Space (pause).
 **Curves.** The speed curve (Run / Walk), the jump curve (Jump / Double) and the climb rhythm as graph
 editors, each with its presets, "Defaults" and a live marker where she is on it now; the physics panel
 (`platformer::paramSliders()` in groups); the batter on a floor with a 2.5 m hill, driven by the keyboard
-or a gamepad (`prkos::input`; the keys are listed on the page) or by the demo. Edits stay in memory: the
-movement is one `MovementTuning` and nothing is written to disk.
+or a gamepad (`prkos::input`; the keys are listed on the page) or by the demo. The movement is one
+`MovementTuning`, the Course page's too, and is written by "Export as default" and with that page's settings.
 
 ## The character view
 
@@ -148,10 +159,11 @@ timing bar and the hit and bounce marks drawn over that, all on one view transfo
   game started with `--practice` or `--animation` follows.
 - *Settings for the game:* Save and Open write and read the numbers that differ from the build's
   (`play/tuningFile.hpp`, default `play-tuning.json` in the working folder). With "save every change" a game started
-  with `--practice` in the same folder, or with `--tuning` and that file, follows the sliders. The seed kinds, the
-  curves and the Crawler's sizes are not in it.
+  with `--practice` in the same folder, or with `--tuning` and that file, follows the sliders. The seed kinds and
+  the Crawler's sizes are not in it.
 
-Nothing else is saved to disk by the page except what its two Export JSON buttons and Layered animation write.
+Nothing else is saved to disk by the page except what its two Export JSON buttons, Layered animation and the bar's
+"Export as default" write.
 
 ## Adding a page
 

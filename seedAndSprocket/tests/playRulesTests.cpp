@@ -18,10 +18,12 @@
 //                none is carried over a change
 //   sliders      every tuning's slider table: keys, captions, ranges that hold the defaults, steps
 // Usage: play_rules_tests <rule> <assets folder>
+#include "play/defaultMovement.hpp"
 #include "play/playState.hpp"
 #include "play/session.hpp"
 #include "play/tuningFile.hpp"
 #include "prkos/input/controls.hpp"
+#include "prkos/motion/layers/animation.hpp"
 
 #include <algorithm>
 #include <array>
@@ -29,10 +31,13 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <numbers>
+#include <random>
 #include <set>
 #include <span>
 #include <string>
@@ -1115,9 +1120,38 @@ int filesRule() {
     for (const auto& t : flightToggles()) {
         tuning.flight.*t.member = !(tuning.flight.*t.member);
     }
+    // (the curves are built from their numbers)
+    auto speed = build.batter.model.speedCurves.profiles();
+    speed.run.riseSeconds = .31;
+    speed.walk.stop[2] = .61;
+    auto jump = build.batter.model.jumpCurves.profiles();
+    jump.jump.heightStatures = 1.7;
+    jump.doubleJump.fall[1] = .93;
+    auto climb = build.batter.model.climbRhythm.params();
+    climb.betweenShare = .7;
+    tuning.batter.model.speedCurves = prkos::platformer::SpeedCurves(speed);
+    tuning.batter.model.jumpCurves = prkos::platformer::JumpCurves(jump);
+    tuning.batter.model.climbRhythm = prkos::platformer::ClimbRhythm(climb);
     const std::string text = toJson(tuning);
     SessionTuning read;
     tuningFromJson(read, text);
+    const auto& found = read.batter.model;
+    r.require(found.speedCurves.profiles().run.riseSeconds == .31 &&
+                  found.speedCurves.profiles().walk.stop == speed.walk.stop &&
+                  found.jumpCurves.profiles().jump.heightStatures == 1.7 &&
+                  found.jumpCurves.profiles().doubleJump.fall == jump.doubleJump.fall &&
+                  found.climbRhythm.params().betweenShare == .7,
+              "the numbers of the curves");
+    bool alike = true;
+    for (int i = 0; i <= 40; ++i) {
+        using prkos::platformer::Gait;
+        const double u = i / 40.;
+        alike = alike &&
+                found.speedCurves.rise(Gait::Run).at(u) ==
+                    tuning.batter.model.speedCurves.rise(Gait::Run).at(u) &&
+                found.climbRhythm.speedShare(u) == tuning.batter.model.climbRhythm.speedShare(u);
+    }
+    r.require(alike, "and the curves themselves are the same to the last bit");
     r.require(toJson(read) == text, "a file read and written again is the same");
     bool same = true;
     for (const auto& s : prkos::platformer::paramSliders()) {
@@ -1147,6 +1181,109 @@ int filesRule() {
     r.require(refused(head + R"(1, "flight": {"keeps": "much"}})"), "a word for a number is refused");
     r.require(refused(head + R"(1, "flight": {"bounces": 1.5}})"), "half a bounce is refused");
     return r.finish("files");
+}
+
+// What Puppetworks exports as the default movement: three files that go together, the former ones kept.
+int defaultMovementRule() {
+    namespace fs = std::filesystem;
+    Rules r;
+    const fs::path folder =
+        fs::temp_directory_path() / ("play-default-movement-" + std::to_string(std::random_device{}()));
+    const MovementFiles files(folder);
+    const auto textOf = [](const fs::path& path) {
+        std::ifstream file(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+    const auto backups = [&] {
+        std::set<std::string> names;
+        if (fs::exists(folder / "backups")) {
+            for (const auto& entry : fs::directory_iterator(folder / "backups")) {
+                names.insert(entry.path().filename().string());
+            }
+        }
+        return names;
+    };
+    using Names = std::set<std::string>;
+    prkos::profile::MovementProfile measured;
+    for (const auto& m : prkos::profile::measures()) {
+        if (m.required) {
+            measured.set(m.measure, 2);
+        }
+    }
+
+    SessionTuning tuning;
+    tuning.flight.keeps = .8;
+    loadMovement(tuning, folder);
+    r.require(tuning.flight.keeps == .8, "without a folder nothing changes");
+
+    auto jump = tuning.batter.model.jumpCurves.profiles();
+    jump.jump.heightStatures = 1.6;
+    tuning.batter.model.jumpCurves = prkos::platformer::JumpCurves(jump);
+    tuning.batter.animation.contacts.staysCm += 1;
+    MovementExport done = exportMovement(tuning, &measured, folder, "first");
+    r.require(done.written && !done.backup && backups().empty(), "the first export has nothing to keep");
+    SessionTuning read;
+    loadMovement(read, folder);
+    r.require(toJson(read) == toJson(tuning) &&
+                  prkos::layers::toJson(read.batter.animation) ==
+                      prkos::layers::toJson(tuning.batter.animation) &&
+                  prkos::profile::load(files.profile) == measured,
+              "what was exported is what a program starts with");
+    done = exportMovement(tuning, &measured, folder, "again");
+    r.require(!done.written && !done.backup && backups().empty(), "the same once more writes nothing");
+
+    const std::string first = textOf(files.tuning), animation = textOf(files.animation),
+                      profile = textOf(files.profile);
+    tuning.flight.keeps = .7;
+    done = exportMovement(tuning, &measured, folder, "one");
+    r.require(done.written && done.backup == folder / "backups" / "one",
+              "a new one says where the former is");
+    const auto kept = [&](const char* name) { return MovementFiles(folder / "backups" / name); };
+    r.require(textOf(kept("one").tuning) == first && textOf(kept("one").animation) == animation &&
+                  textOf(kept("one").profile) == profile,
+              "all three files of it are kept as they were");
+    const std::string second = textOf(files.tuning);
+    r.require(second != first, "and the new one is in its place");
+    tuning.flight.keeps = .6;
+    done = exportMovement(tuning, &measured, folder, "one");
+    r.require(done.backup && backups() == Names{"one", "one 2"} && textOf(kept("one").tuning) == first &&
+                  textOf(kept("one 2").tuning) == second,
+              "no backup is ever written over");
+
+    // One she cannot be measured with: no measures of another movement stay beside it.
+    tuning.flight.keeps = .5;
+    exportMovement(tuning, nullptr, folder, "unmeasured");
+    r.require(!fs::exists(files.profile) && textOf(kept("unmeasured").profile) == profile,
+              "a profile that is not hers goes to the backup");
+
+    // What fails changes nothing.
+    const std::string before = textOf(files.tuning);
+    const Names there = backups();
+    const auto fails = [&](const prkos::profile::MovementProfile* with) {
+        try {
+            exportMovement(tuning, with, folder, "failed");
+        } catch (const std::exception&) {
+            return textOf(files.tuning) == before;
+        }
+        return false;
+    };
+    tuning.flight.keeps = .4;
+    const prkos::profile::MovementProfile empty;
+    r.require(fails(&empty) && backups() == there, "a profile that is none is refused");
+    fs::rename(folder / "backups", folder / "elsewhere");
+    std::ofstream(folder / "backups") << "a file where the folder should be";
+    r.require(fails(&measured), "nothing is written over that could not be kept");
+    std::ofstream(files.animation) << "{";
+    bool refused = false;
+    read = {};
+    try {
+        loadMovement(read, folder);
+    } catch (const std::runtime_error&) {
+        refused = toJson(read) == toJson(SessionTuning{});
+    }
+    r.require(refused, "half a file is refused, and the other is not taken in without it");
+    fs::remove_all(folder);
+    return r.finish("default-movement");
 }
 
 } // namespace
@@ -2156,6 +2293,9 @@ int main(int argc, char** argv) {
         }
         if (rule == "files") {
             return filesRule();
+        }
+        if (rule == "default-movement") {
+            return defaultMovementRule();
         }
         if (rule == "commands") {
             return commandsRule();

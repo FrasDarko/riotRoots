@@ -20,6 +20,7 @@ target_include_directories(seedAndSprocket_play PUBLIC "${CMAKE_CURRENT_SOURCE_D
 target_compile_features(seedAndSprocket_play PUBLIC cxx_std_20)
 target_link_libraries(seedAndSprocket_play
     PUBLIC prkos::animator prkos::layers prkos::crawler prkos::ballistics prkos::strike prkos::input prkos::collision
+        prkos::profile
     PRIVATE prkos::schrodinger nlohmann_json::nlohmann_json)
 prkos_warnings(seedAndSprocket_play)
 prkos_deterministic_math(seedAndSprocket_play)
@@ -114,32 +115,32 @@ if(BUILD_TESTING)
         PASS_REGULAR_EXPRESSION "Aether world method=rhrc .*lights=[1-9][0-9]* capsules="
         FAIL_REGULAR_EXPRESSION "Aether failed")
     add_test(NAME seed-and-sprocket.explosion
-             COMMAND seed-and-sprocket --lantern-hall --demo --hidden --no-lamps --fog 0 --no-fog-shadows
+             COMMAND seed-and-sprocket --lantern-hall --demo --built-in-movement --hidden --no-lamps --fog 0 --no-fog-shadows
                      --focus 24 -4 48 --explode 23 -.25 --size 320 180 --frames 240)
     set_tests_properties(seed-and-sprocket.explosion PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Aether particle contacts=[1-9][0-9]* particles=0 instances=0 manual=1"
         FAIL_REGULAR_EXPRESSION "Aether failed")
     # Orbs, their light and their effects among the lamps.
     add_test(NAME seed-and-sprocket.enemies
-             COMMAND seed-and-sprocket --lantern-hall --hidden --demo --enemies 12
+             COMMAND seed-and-sprocket --lantern-hall --hidden --demo --built-in-movement --enemies 12
                      --size 320 180 --frames 60)
     set_tests_properties(seed-and-sprocket.enemies PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Enemies: [1-9][0-9]* pollen orbs.*frames=60"
         FAIL_REGULAR_EXPRESSION "Aether failed")
     add_test(NAME seed-and-sprocket.explosion-light
-             COMMAND seed-and-sprocket --lantern-hall --demo --hidden --no-lamps --fog .2
+             COMMAND seed-and-sprocket --lantern-hall --demo --built-in-movement --hidden --no-lamps --fog .2
                      --explode 22 -1 --explode 26 -1 --size 640 360 --frames 4)
     set_tests_properties(seed-and-sprocket.explosion-light PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Aether world method=rhrc .*transfer=1 lights=2 "
         FAIL_REGULAR_EXPRESSION "Aether failed")
     add_test(NAME seed-and-sprocket.aether-world
-             COMMAND seed-and-sprocket --hidden --demo --meadow-lab --fog .19 --aether-shadows auto
+             COMMAND seed-and-sprocket --hidden --demo --built-in-movement --meadow-lab --fog .19 --aether-shadows auto
                 --day-start .06 --size 640 360 --frames 5)
     set_tests_properties(seed-and-sprocket.aether-world PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Aether world method=local requested=auto transfer=1 lights=2 capsules=[1-9][0-9]* plants=[1-9]"
         FAIL_REGULAR_EXPRESSION "Aether failed")
     add_test(NAME seed-and-sprocket.aether-rhrc
-             COMMAND seed-and-sprocket --hidden --demo --fog .22 --aether-shadows rhrc --size 640 360 --frames 3)
+             COMMAND seed-and-sprocket --hidden --demo --built-in-movement --fog .22 --aether-shadows rhrc --size 640 360 --frames 3)
     set_tests_properties(seed-and-sprocket.aether-rhrc PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Aether world method=rhrc requested=rhrc transfer=1 lights=[1-9][0-9]* capsules=[1-9]"
         FAIL_REGULAR_EXPRESSION "Aether failed")
@@ -152,7 +153,7 @@ if(BUILD_TESTING)
     # Every example level with characters in it, a few frames, no window. They need a GPU (label gui).
     file(GLOB example_levels "${PROJECT_SOURCE_DIR}/assets/levels/examples/*.json")
     add_test(NAME seed-and-sprocket.meadow-lab
-             COMMAND seed-and-sprocket --meadow-lab --hidden --demo --no-lamps --frames 45)
+             COMMAND seed-and-sprocket --meadow-lab --hidden --demo --built-in-movement --no-lamps --frames 45)
     set_tests_properties(seed-and-sprocket.meadow-lab PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Vegetation ready: .* [1-9][0-9]* flowers")
     foreach(level ${example_levels})
@@ -177,7 +178,7 @@ if(BUILD_TESTING)
     # A frame rate nothing holds: what is drawn gets coarser, as far as it may.
     add_test(NAME seed-and-sprocket.quality
              COMMAND seed-and-sprocket "${PROJECT_SOURCE_DIR}/assets/levels/examples/set-in-rock-2.json" --hidden
-                     --demo --sync --frames 400 --target-fps 1000 --least-detail half)
+                     --demo --built-in-movement --sync --frames 400 --target-fps 1000 --least-detail half)
     set_tests_properties(seed-and-sprocket.quality PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Quality, (shadows|rock) full -> half")
     # Play is the same however it is drawn and wherever the camera looks.
@@ -218,12 +219,12 @@ if(PRKOS_ATLAS AND BUILD_TESTING)
         set_tests_properties(atlas.scenario PROPERTIES LABELS gui)
     else()
         add_test(NAME atlas.scenario COMMAND seed-and-sprocket
-            --hidden --demo --atlas scenario --frames 78 --size 1280 720)
+            --hidden --demo --built-in-movement --atlas scenario --frames 78 --size 1280 720)
         set_tests_properties(atlas.scenario PROPERTIES LABELS gui
             PASS_REGULAR_EXPRESSION "request=34 granted=4 born=4 capacity=0 policy=30")
     endif()
     add_test(NAME atlas.stress COMMAND seed-and-sprocket
-        --hidden --demo --atlas stress --frames 400 --size 1280 720)
+        --hidden --demo --built-in-movement --atlas stress --frames 400 --size 1280 720)
     set_tests_properties(atlas.stress PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "ATLAS stress Complete stages=4")
 endif()

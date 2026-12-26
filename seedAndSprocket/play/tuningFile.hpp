@@ -2,8 +2,9 @@
 /// @brief A session's tunings as a file: what Puppetworks saves and the running game reads again whenever it
 /// changes.
 /// @details The file lists only what differs from the build's own numbers, by the sections and keys of the
-/// slider tables ("flight", "keeps"), in the library's own units, so that saving, loading and saving again
-/// gives the same text and the same numbers to the last bit. What it does not list is as the build has it.
+/// slider tables ("flight", "keeps") and by those of the movement's curves ("runCurve", "jumpCurve",
+/// "climbRhythm"), in the library's own units, so that saving, loading and saving again gives the same text
+/// and the same numbers to the last bit. What it does not list is as the build has it.
 /// `tuningFileVersion` goes up when a key changes its meaning; a file of a later version is refused.
 ///
 /// The sizes of the Crawler's body are not in it: they are read when a Crawler is made.
@@ -25,7 +26,7 @@ inline constexpr int tuningFileVersion = 1;
 /// @return The text of the file for a tuning.
 std::string toJson(const SessionTuning& tuning);
 
-/// @brief Set every number of the slider tables from a file's text; the rest of `tuning` stays.
+/// @brief Set every number of the slider tables and curves from a file's text; the rest of `tuning` stays.
 /// @param origin Names the text in an error.
 /// @throws std::runtime_error naming what is wrong; `tuning` is unchanged then.
 void tuningFromJson(SessionTuning& tuning, std::string_view text, std::string_view origin = "text");

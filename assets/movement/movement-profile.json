@@ -1,0 +1,47 @@
+{
+  "characterHeight": 1.75,
+  "characterWidth": 0.72,
+  "walkSpeed": 1.4,
+  "runSpeed": 9.6,
+  "accelerationDistance": 0.841155,
+  "brakingDistance": 0.399772,
+  "jumpHeight": 3.499796,
+  "minimumJumpHeight": 1.087486,
+  "jumpDistance": 6.336,
+  "jumpDuration": 0.66,
+  "standingJumpDistance": 5.531461,
+  "doubleJumpHeight": 5.196576,
+  "doubleJumpDistance": 12.055109,
+  "wallJumpHeight": 3.617222,
+  "wallJumpDistance": 5.501947,
+  "jumpReachByHeight": [
+    {
+      "dy": -1.749898,
+      "dx": 6.834129
+    },
+    {
+      "dy": -0.874949,
+      "dx": 6.593451
+    },
+    {
+      "dy": 0.0,
+      "dx": 6.336
+    },
+    {
+      "dy": 0.874949,
+      "dx": 6.041904
+    },
+    {
+      "dy": 1.749898,
+      "dx": 5.652006
+    },
+    {
+      "dy": 2.624847,
+      "dx": 5.056988
+    },
+    {
+      "dy": 3.149816,
+      "dx": 4.438446
+    }
+  ]
+}

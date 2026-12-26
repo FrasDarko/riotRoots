@@ -24,6 +24,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   The bat hits 70 ms after the press in every state and never moves her; a press is one strike, however long
   the key is held. The swing leaves a glowing ribbon.
   `--practice` opens a room to practise moves in; its tunings follow Puppetworks while it runs.
+  Game, Puppetworks and Foundry start with the default movement, `assets/movement`, which Puppetworks exports with one
+  button; the former one is kept there in `backups`.
   She runs over any slope up to 70 degrees without a stop: as fast as on the level up to 25 degrees, evenly slower
   to 7 m/s up the steepest, with feet and hands that do not slide on it; down one from 35 degrees on she slides or
   rolls. The slope is the average over 80 cm either way, so rough rock is no hindrance. "Movement level" on
@@ -247,8 +249,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   GPU particles, per-pass GPU attribution and physical residency counters remain unavailable.
 - Gameplay beyond batting: no enemies, pickups, progression, sound or scores. Levels have no spawn
   points yet.
-- Of what Puppetworks tunes, the curves, the seed kinds and the Crawler's sizes are not saved: those edits live
-  until it closes.
+- Of what Puppetworks tunes, the seed kinds and the Crawler's sizes are not saved: those edits live until it closes.
 - Not compared with the prototype, which has one batter: a Crawler steered by a player, hits in the
   air, two batters at once. The game's play smoke tests need a GPU.
 - Skins: `protagonistica-b` has about 120 000 triangles and one flat hair colour (the renderer has no

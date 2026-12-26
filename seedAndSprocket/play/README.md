@@ -30,6 +30,7 @@ Game units: 1 unit = 4 cm, x right, y down, 25 units a metre. The fixed step is 
 | `events.hpp` | What happened in a frame, for sound, effects and scores |
 | `sliders.hpp` | Slider and toggle metadata of the tunings, grouped like the prototype's panels |
 | `tuningFile.hpp` | What differs from the build's tunings, to and from a JSON file of a version of its own |
+| `defaultMovement.hpp` | The movement the programs start with, `assets/movement`: read, and exported with the former one kept |
 
 ## A session
 

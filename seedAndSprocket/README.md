@@ -142,6 +142,13 @@ them into any other level too. Runs with `--frames` or `--route` have none unles
 Rooms and tunnels under the ground without windows are lit as at night, whatever the hour outside; some
 daylight comes in through openings.
 
+## The default movement
+
+How the batter moves, swings and is animated is read from `assets/movement` as the game starts, in every level.
+Puppetworks writes it: "Export as default" at the foot of its window, from whatever page. The former one is copied to
+`assets/movement/backups` first, by date and time; a game that runs follows at once. The files say what differs from the
+build's own numbers, which `--built-in-movement` keeps to (the tests do). See `play/defaultMovement.hpp`.
+
 ## Practising moves
 
 ```sh
@@ -160,7 +167,8 @@ still somewhere in the room she starts in, at any height.
 | L | the batter drawn by the layered animation, as at the start, or by the earlier one (in every level); she plays the same |
 | click | she starts there, and the enemies hang in that room |
 
-The game follows the file `play-tuning.json` in the current folder, or the one given with `--tuning`: start
+Beside the default movement (below) the game follows the file `play-tuning.json` in the current folder, or the one
+given with `--tuning`; whichever was written last is in force. Start
 Puppetworks in the same folder, tick "save every change" under "Settings for the game" on its Course page, and its
 sliders of the wall jump, the swing and the flight act in the game at once (`play/tuningFile.hpp`). In the same way
 it follows `play-animation.json`, or the file given with `--animation`, which the page's "Layered animation" writes

@@ -7,7 +7,8 @@
 /// same fixed steps more slowly: it changes no result.
 ///
 /// `FileWatch` reads a file again whenever it changes: the play tunings (play/tuningFile.hpp) and the layered
-/// animation (prkos/motion/layers/animation.hpp), which Puppetworks writes from its sliders.
+/// animation (prkos/motion/layers/animation.hpp), which Puppetworks writes from its sliders. The game follows
+/// the default movement (play/defaultMovement.hpp) like that in every level.
 ///
 /// @code
 ///   Practice practice(session, foes, levelArena);

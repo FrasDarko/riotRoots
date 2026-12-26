@@ -111,8 +111,12 @@ struct Options {
     /// Practise a move (game/practice.hpp): enemies on a switch, everything back at once, slow motion. Opens
     /// the mechanics room unless a level is given.
     bool practice = false;
-    /// Play tunings read from this file, and again whenever it changes (play/tuningFile.hpp). With `practice`
-    /// "play-tuning.json" in the current folder unless another is given.
+    /// The build's own numbers instead of the default movement (play/defaultMovement.hpp): a test must not
+    /// depend on what somebody exported.
+    bool builtInMovement = false;
+    /// Play tunings read from this file over the default movement's (play/tuningFile.hpp), and again whenever
+    /// it changes. With `practice` "play-tuning.json" in the current folder unless another is given, where it
+    /// is newer than the default movement.
     std::filesystem::path tuning;
     /// What the batter's layered animation goes by, read like `tuning`. With `practice`
     /// "play-animation.json".

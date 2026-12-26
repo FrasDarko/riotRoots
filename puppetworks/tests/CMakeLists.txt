@@ -13,7 +13,7 @@ target_link_libraries(puppetworks_play_tests PRIVATE puppetworks_workbench)
 prkos_warnings(puppetworks_play_tests)
 prkos_windows_runtime(puppetworks_play_tests)
 foreach(case course-editing freehand course-view triangles reaction-test play-info players playfield
-        shared-tuning swing-marks movement-analysis layers-as-played)
+        shared-tuning swing-marks movement-analysis export-default layers-as-played)
     add_test(NAME puppetworks.workbench.${case} COMMAND puppetworks_play_tests ${case})
 endforeach()
 # What Puppetworks exports of the real batter: Foundry's and the game's playground tests read this file.
