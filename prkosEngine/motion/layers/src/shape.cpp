@@ -31,10 +31,8 @@ constexpr std::array<Name, shapeCount> names{{{"rise", "Going up"},
                                               {"tuck", "Salto"},
                                               {"roll", "Roll"},
                                               {"landing", "Landing"},
-                                              {"leapOff", "Leap: off the wall"},
-                                              {"leapStretch", "Leap: stretched out"},
-                                              {"leapReach", "Leap: for the next wall"},
-                                              {"leapFaced", "Leap: for a wall she faces"}}};
+                                              {"leapReach", "Onto a wall"},
+                                              {"leapFaced", "Onto a wall she faces"}}};
 } // namespace
 
 std::string_view nameOf(ShapeName shape) {
@@ -49,27 +47,30 @@ Shapes::Shapes() {
     (*this)[ShapeName::Rise] = {82, 72, 72, 205, 185, 45, 75, 12, -85, -25, -118, -138, -120, 155};
     (*this)[ShapeName::Middle] = {78, 62, 64, 212, 190, 20, 60, 20, -100, -50, -80, -150, -110, 160};
     (*this)[ShapeName::Reach] = {84, 76, 72, 195, 175, 20, 50, -48, -72, 0, -85, -118, -60, 150};
-    (*this)[ShapeName::PushOff] = {56, 46, 42, 205, 185, 25, 50, -25, -120, -70, -142, -150, -115, 165};
+    (*this)[ShapeName::PushOff] = {54, 44, 52, 212, 196, 42, 36, -126, -138, -98, -145, -153, -112, 152};
     // (her chest to the viewer: the right leg is the one behind)
     (*this)[ShapeName::Cartwheel] = {90, 90, 90, 140, 135, 40, 45, -128, -130, -165, -52, -58, -15, 130};
     (*this)[ShapeName::Tuck] = {62, 25, 0, 235, 205, -55, 15, 38, -112, -80, 28, -122, -90, 165};
     (*this)[ShapeName::Roll] = (*this)[ShapeName::Tuck];
     (*this)[ShapeName::Roll].batSpread = 70;
     (*this)[ShapeName::Landing] = {58, 42, 48, 205, 190, -10, 30, -8, -108, 0, -62, -152, -45, 150};
-    (*this)[ShapeName::LeapOff] = {54, 44, 52, 212, 196, 42, 36, -126, -138, -98, -145, -153, -112, 152};
-    (*this)[ShapeName::LeapStretch] = {84, 88, 84, 232, 226, 74, 80, -82, -94, -48, -106, -114, -72, 178};
-    (*this)[ShapeName::LeapReach] = {66, 50, 56, 200, 186, 14, 46, -30, -176, -92, -62, -180, -94, 142};
+    (*this)[ShapeName::LeapReach] = {66, 50, 56, 205, 130, 14, 46, -30, -176, -92, -62, -180, -94, 70};
     (*this)[ShapeName::LeapFaced] = {82, 78, 80, 222, 212, 50, 60, 25, -92, 20, -28, -98, 8, 165};
 }
 
-Shape otherSideFirst(const Shape& s) {
+Shape otherArmFirst(const Shape& s) {
     Shape out = s;
     std::swap(out.batArm, out.freeArm);
     std::swap(out.batForearm, out.freeForearm);
+    out.bat = out.batForearm - (s.bat - s.batForearm);
+    return out;
+}
+
+Shape otherLegFirst(const Shape& s) {
+    Shape out = s;
     std::swap(out.nearThigh, out.farThigh);
     std::swap(out.nearShin, out.farShin);
     std::swap(out.nearFoot, out.farFoot);
-    out.bat = out.batForearm - (s.bat - s.batForearm);
     return out;
 }
 

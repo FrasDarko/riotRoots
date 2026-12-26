@@ -81,7 +81,7 @@ public:
     }
 
 private:
-    void stepLeap(const Animation& animation, const DriverStep& step, TakeOff takeOff);
+    std::optional<LeapInput::Onto> ontoWall(const platformer::Body& body, int from) const;
 
     Flight flight_;
     Spin spin_;

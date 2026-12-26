@@ -984,55 +984,43 @@ play::Course shaft(double gap) {
     return c;
 }
 
-// From wall to wall she leaps without turning over: her legs to the wall she left, then all of her stretched
-// out and half round, then the knees up and the feet to the next wall. How far she is in it goes by the way,
-// in a narrow shaft as in a wide one, and from leap to leap the other arm goes first.
+// From wall to wall she does not turn over. Her legs go to the wall she leaves, then arms and legs work for
+// her balance most of the way, and only just before the next wall, however wide the shaft is, she turns round
+// and reaches for it with her feet. From leap to leap the other arm goes first.
 void leaps() {
     struct Way {
         const char* name;
         double gap;
         double fromY;
         int leaps;
-        bool quick; ///< So short that what is drawn cannot keep up with the way.
+        bool quick; ///< So short that there is time for nothing but the two walls.
     };
     const std::array shafts{Way{"narrow", 60, 1800, 9, true}, Way{"medium", 140, 1200, 6, false},
                             Way{"wide", 250, 300, 4, false}};
     for (const Way& way : shafts) {
         constexpr double half = 9;
         Play play({shaftLeft + half + 1, way.fromY}, shaft(way.gap));
-        const biped::Body& rig = play.her().rig();
-        const double leg =
-            4 * (length(rig.bone(biped::ThighR).to) + length(rig.bone(biped::ShankR).to)) * rig.unitsPerCm();
+        const auto& rules = play.tuning.batter.animation.leap;
+        constexpr std::array limbs{biped::HandR, biped::HandL, biped::FootR, biped::FootL};
         std::array<Vec3, biped::boneCount> last{}, speeds{};
         std::vector<bool> rightFirst;
-        // (the least of each of all leaps, but for the jolts, the progress and the walls)
-        double worst = 0, off = 0, behind = 1e9, straight = 1, tall = 1e9, inWall = 0;
+        double worst = 0, inWall = 0, behind = 1e9;
         double turned = 1, up = -1e9, reach = 1e9; // (at the wall)
-        int toward = -1, made = 0, rested = 0, jolts = 0, steps = 0;
-        // Of one leap: how far back the feet go, how straight a leg is, how tall she is, which hand is
-        // higher.
-        struct Leap {
-            double back = 1e9, straight = 0, tall = 0;
-            std::optional<bool> rightFirst;
-        } leap;
+        std::array<double, limbs.size()> ways{};   // (of hands and feet about the hips, balancing)
+        double balancing = 0, flying = 0;
+        int toward = -1, made = 0, rested = 0, jolts = 0, steps = 0, since = 0;
+        double back = 1e9; ///< How far her feet are behind her, off the wall.
         for (int i = 0; made <= way.leaps && i < 20 * 120; ++i) {
             // She holds on for a moment, then jumps; in the narrow shaft she never stops.
             const play::Batter& was = play.her();
             const bool there = was.body.wall == toward;
             rested = there ? rested + 1 : 0;
             if (rested > (way.quick && made > 0 ? 0 : 40)) {
-                if (made > 0) {
-                    behind = std::min(behind, -leap.back);
-                    straight = std::min(straight, leap.straight);
-                    tall = std::min(tall, leap.tall);
-                    if (leap.rightFirst) {
-                        rightFirst.push_back(*leap.rightFirst);
-                    }
-                }
+                behind = made > 0 ? std::min(behind, -back) : behind;
+                back = 1e9;
                 play.hold("jump", play.ticks * tick, .05);
                 toward = -toward;
-                rested = 0;
-                leap = {};
+                rested = since = 0;
                 ++made;
             }
             play.hold(toward > 0 ? "right" : "left", play.ticks * tick, tick);
@@ -1040,7 +1028,9 @@ void leaps() {
             require(her.drivers().spin().angleDeg() == 0, "a leap turns her over");
             const auto& bones = her.drawnPose().bones;
             const Vec3 box{her.drawnPosition.x, her.drawnPosition.y, 0};
+            const Vec3 hips = bones[biped::Pelvis].start - box;
             double change = 0;
+            const auto before = last;
             for (std::size_t b = 0; b < last.size(); ++b) {
                 const Vec3 at = bones[b].end - box, speed = (at - last[b]) * (.04 / tick);
                 change = i < 5 ? 0 : std::max(change, length(speed - speeds[b]));
@@ -1050,62 +1040,70 @@ void leaps() {
             worst = std::max(worst, change);
             jolts += change > 20;
             ++steps;
+            ++since;
+            const State state = *her.layers().state();
+            const double ahead = rotate(bones[biped::Pelvis].rotation, {1, 0, 0}).x * toward;
+            const auto footTo = [&](biped::Side side) {
+                return (bones[std::size_t(biped::sided(biped::FootR, side))].start.x - box.x - hips.x) * 4 *
+                       toward;
+            };
+            if (made > 0 && her.body.wall == toward && !there) { // (she is just there)
+                turned = std::min(turned, -ahead);
+                up = std::max(up, 4 * (std::min(bones[biped::ShankR].start.y, bones[biped::ShankL].start.y) -
+                                       box.y - hips.y));
+                reach = std::min(reach, std::max(footTo(biped::Side::Right), footTo(biped::Side::Left)));
+            }
+            if (made == 0 || !inAir(state)) {
+                continue;
+            }
+            flying += tick;
             const double right = shaftLeft + way.gap;
             for (const biped::Point point : {biped::HeelR, biped::TipR, biped::HeelL, biped::TipL}) {
                 const double x = her.drawnPose().points[std::size_t(point)].x;
-                if (*her.layers().state() == State::Leap) {
-                    inWall = std::max({inWall, 4 * (shaftLeft - x), 4 * (x - right)});
+                inWall = std::max({inWall, 4 * (shaftLeft - x), 4 * (x - right)});
+            }
+            const double to = toward > 0 ? right - half : shaftLeft + half;
+            const double secondsLeft =
+                std::abs(to - her.body.position.x) / play.tuning.batter.model.params.wallJumpAwaySpeed;
+            const bool leaps = state == State::Leap;
+            require(leaps || her.drivers().leap().progress() == 0, "she leaps onto the wall and does not");
+            require(!leaps || secondsLeft < rules.seconds + 2 * tick, "she leaps too early");
+            require(secondsLeft < rules.seconds + tick || ahead > .5, "she turns round before she is near");
+            if (state == State::PushOff) {
+                back = std::min(back, std::max(footTo(biped::Side::Right), footTo(biped::Side::Left)));
+            } else if (!leaps) {
+                balancing += tick;
+                for (std::size_t limb = 0; limb < limbs.size(); ++limb) {
+                    ways[limb] += 4 * length(last[limbs[limb]] - before[limbs[limb]]);
                 }
             }
-            if (*her.layers().state() != State::Leap) {
-                continue;
-            }
-            const double from = toward > 0 ? shaftLeft + half : right - half,
-                         to = toward > 0 ? right - half : shaftLeft + half;
-            const double progress = her.drivers().leap().progress();
-            off = std::max(off, std::abs(progress - (her.body.position.x - from) / (to - from)));
-            const Vec3 hips = bones[biped::Pelvis].start;
-            const double ahead = rotate(bones[biped::Pelvis].rotation, {1, 0, 0}).x * toward;
-            const auto footTo = [&](biped::Side side) {
-                return (bones[std::size_t(biped::sided(biped::FootR, side))].start.x - hips.x) * 4 * toward;
-            };
-            const double back = std::max(footTo(biped::Side::Right), footTo(biped::Side::Left));
-            if (progress < .4) {
-                leap.back = std::min(leap.back, back);
-                leap.straight = std::max(
-                    leap.straight, length(bones[biped::FootR].start - bones[biped::ThighR].start) * 4 / leg);
-            }
-            const Vec3 rightHand = bones[biped::HandR].end, leftHand = bones[biped::HandL].end;
-            if (progress > .3 && progress < .65) {
-                leap.tall =
-                    std::max(leap.tall, 4 * (std::max(bones[biped::FootR].end.y, bones[biped::FootL].end.y) -
-                                             std::min(rightHand.y, leftHand.y)));
-            }
-            if (progress > .45 && progress < .55 && !way.quick) {
-                leap.rightFirst = rightHand.y < leftHand.y;
-            }
-            require(progress > .2 || way.quick || ahead > .5, "she turns round before she is stretched out");
-            if (progress > (way.quick ? .99 : .85)) {
-                turned = std::min(turned, -ahead);
-                up = std::max(
-                    up, 4 * (std::min(bones[biped::ShankR].start.y, bones[biped::ShankL].start.y) - hips.y));
-                reach = std::min(reach, std::max(footTo(biped::Side::Right), footTo(biped::Side::Left)));
+            if (since == 12 && !way.quick) { // (at the end of the push)
+                rightFirst.push_back((bones[biped::HandR].end.x - bones[biped::HandL].end.x) * toward > 0);
             }
         }
         std::printf(
-            "  %s: %d leaps, the progress at most %.3f off\n    feet %.0f cm back, a leg %.2f straight, "
-            "%.0f cm from foot to hand; at the wall turned %.2f, a knee %.0f cm under the hips, a foot "
-            "%.0f cm to it\n    %.0f cm into a wall; %d jolts in %d steps, at most %.0f m/s\n",
-            way.name, made - 1, off, behind, straight, tall, turned, up, reach, inWall, jolts, steps, worst);
-        require(behind > (way.quick ? 25 : 50), "her legs are not stretched to the wall she left");
-        require(straight > .93, "her legs are not straight");
-        require(tall > (way.quick ? 140 : 185), "she is not stretched out");
+            "  %s: %d leaps, off the wall both feet %.0f cm behind her; %.0f %% of the way she balances",
+            way.name, made - 1, behind, 100 * balancing / flying);
+        for (double& cm : ways) {
+            cm /= std::max(balancing, tick);
+            std::printf(", %.0f", cm);
+        }
+        std::printf(
+            " cm/s\n    at the wall turned %.2f, a knee %.0f cm under the hips, a foot %.0f cm to it; "
+            "%.0f cm into a wall; %d jolts in %d steps, at most %.0f m/s\n",
+            turned, up, reach, inWall, jolts, steps, worst);
+        require(made > way.leaps, "she does not get from wall to wall");
+        require(behind > 25, "her legs are not stretched to the wall she left");
+        if (!way.quick) {
+            require(balancing > (way.gap > 200 ? .6 : .45) * flying, "most of the way is something else");
+            for (const double cm : ways) {
+                require(cm > 150, "a limb hardly moves on the way");
+            }
+        }
         require(turned > (way.quick ? .3 : .8), "she does not come to the wall with her back to it");
         require(way.quick || up < 32, "her knees are not up");
         require(reach > (way.quick ? 0 : 12), "her feet do not reach for the wall");
-        require(made > way.leaps, "she does not get from wall to wall");
         require(inWall < 22, "her feet go into a wall"); // (sliding down one a toe is 12 cm in it)
-        require(off < .01, "how far she is in a leap is not how far she is on the way");
         require(worst < 40, "a joint is jolted");
         for (std::size_t n = 1; n < rightFirst.size(); ++n) {
             require(rightFirst[n] != rightFirst[n - 1], "the same arm goes first twice");
@@ -1113,30 +1111,112 @@ void leaps() {
     }
 }
 
-// Steered back in the air, or with no wall across, she does not leap but flies as after any jump; and as soon
-// as she is steered on she leaps again.
+// Onto a wall out of a jump and out of one in the air, whenever it is made: she comes to it with her back to
+// it already, nothing is left to turn there, and no joint is jolted.
+void ontoWalls() {
+    // (a jump right beside the wall that is let go of has her on it before she could know)
+    constexpr int foreseen = 14; // steps
+    int caught = 0, saltos = 0, sudden = 0;
+    double least = 1, fastest = 0, worst = 0, turnsThere = 0;
+    for (const bool toLeft : {false, true}) {
+        for (int from = 0; from < 8; ++from) {
+            for (int second = 0; second < 12; ++second) { // (none in the air at first)
+                Play play({toLeft ? 60. + 30 * from : 3140. - 30 * from, 599});
+                play.hold(toLeft ? "left" : "right", .02, 4);
+                play.hold("jump", .1, .3);
+                if (second > 0) {
+                    play.hold("jump", .25 + .04 * second, .3);
+                }
+                std::array<Vec3, biped::boneCount> last{}, speeds{};
+                double yaw = 0;
+                bool over = false;
+                for (int i = 0, there = -1, leapt = 0; i < 2 * 120 && there < 24; ++i) {
+                    const play::Batter& her = play.step();
+                    const State state = *her.layers().state();
+                    const bool near = her.drivers().leap().on() || state == State::Wall;
+                    const auto& bones = her.drawnPose().bones;
+                    double change = 0, speed = 0;
+                    for (std::size_t b = 0; b < last.size(); ++b) {
+                        const Vec3 at = bones[b].end - Vec3{her.drawnPosition.x, her.drawnPosition.y, 0};
+                        const Vec3 goes = (at - last[b]) * (.04 / tick);
+                        change = std::max(change, length(goes - speeds[b]));
+                        speed = std::max(speed, length(goes));
+                        last[b] = at;
+                        speeds[b] = goes;
+                    }
+                    const Vec3 ahead = rotate(bones[biped::Pelvis].rotation, {1, 0, 0});
+                    const double away = std::hypot(ahead.x, ahead.z) > 0
+                                            ? ahead.x / std::hypot(ahead.x, ahead.z) * (toLeft ? 1 : -1)
+                                            : 0;
+                    over = over || (inAir(state) && her.drivers().spin().leftDeg() > 45);
+                    if (near) {
+                        worst = std::max(worst, change);
+                    }
+                    if (state == State::Wall && there < 0) {
+                        if (leapt < foreseen) {
+                            ++sudden;
+                            break;
+                        }
+                        there = 0;
+                        ++caught;
+                        saltos += over;
+                        least = std::min(least, away);
+                        yaw = std::acos(std::clamp(away, -1., 1.));
+                    }
+                    leapt = her.drivers().leap().on() ? leapt + 1 : 0;
+                    if (there >= 0) {
+                        ++there;
+                        fastest = std::max(fastest, speed);
+                        turnsThere =
+                            std::max(turnsThere, std::abs(std::acos(std::clamp(away, -1., 1.)) - yaw) * 180 /
+                                                     std::numbers::pi);
+                    }
+                    if (her.body.onGround && there >= 0) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    std::printf(
+        "  %d walls caught, %d of them after a salto, and %d all of a sudden: at least %.2f with her back "
+        "to it, %.0f degrees more to turn there; a joint goes %.1f m/s at most there and is changed by "
+        "%.1f\n",
+        caught, saltos, sudden, least, turnsThere, fastest, worst);
+    require(caught > 60 && saltos > 5 && sudden < 10, "too few walls were caught");
+    require(least > .8, "she comes to a wall and still has to turn round");
+    require(turnsThere < 40, "she turns round on the wall");
+    require(worst < 16, "she is jolted onto the wall"); // (a hand that is late there is held at once)
+}
+
+// Steered back in the air she forgets the wall across, flies as after any jump, and leaps onto the wall she
+// left. With no wall ahead at all she does not leap.
 void leapsBack() {
-    for (const double turnsAfter : {.1, .15, .2, .3}) {
-        Play play({shaftLeft + 10, 1800}, shaft(180));
+    for (const double turnsAfter : {.1, .2, .3, .56}) { // (the last one is just before the wall across)
+        Play play({shaftLeft + 10, 1200}, shaft(180));
         play.hold("left", 0, .5);
         play.hold("right", .5, turnsAfter);
         play.hold("left", .5 + turnsAfter, 2);
         play.hold("jump", .5, .3);
-        int leapt = 0, flew = 0;
+        int across = 0, flew = 0, back = 0;
         bool caught = false;
-        for (int i = 0; i < 2 * 120 && !caught; ++i) {
+        for (int i = 0; i < 3 * 120 && !caught; ++i) {
             const play::Batter& her = play.step();
             const State state = *her.layers().state();
             const double since = (i + 1) * tick - .5;
             require(her.drivers().spin().angleDeg() == 0, "she turns over");
-            leapt += state == State::Leap;
-            flew += state == State::Rise || state == State::Middle || state == State::Reach;
-            require(since < turnsAfter + .02 || state != State::Leap,
-                    "she leaps for a wall she will not reach");
+            if (since > 0 && state == State::Leap) {
+                const bool forAcross = her.drivers().leap().side() > 0;
+                (forAcross ? across : back) += 1;
+                require(since < turnsAfter + .02 || !forAcross, "she leaps for a wall she will not reach");
+            }
+            flew += since > turnsAfter && (state == State::Middle || state == State::Reach);
             caught = since > turnsAfter && state == State::Wall;
         }
-        std::printf("  back after %.2f s: %d steps of a leap, then %d of a jump\n", turnsAfter, leapt, flew);
-        require(leapt > 5 && flew > 5 && caught, "she leaps, turns back and catches the wall she left");
+        std::printf("  back after %.2f s: %d steps of a leap across, %d of a jump, %d of a leap back\n",
+                    turnsAfter, across, flew, back);
+        require((across > 0) == (turnsAfter > .5), "only near the wall across does she leap for it");
+        require(flew > 5 && back > 10 && caught, "she turns back and catches the wall she left");
     }
     Play open({880, 460});
     open.hold("right", 0, .6);
@@ -1146,8 +1226,11 @@ void leapsBack() {
     int off = 0;
     for (int i = 0; i < 2 * 120; ++i) {
         const State state = *open.step().layers().state();
+        if (i * tick < .6) { // (up the wall to the right, before she jumps off it to the left)
+            continue;
+        }
         off += state == State::PushOff;
-        require(state != State::Leap, "she leaps without a wall ahead");
+        require(off == 0 || state != State::Leap, "she leaps without a wall ahead");
     }
     require(off > 5, "she did not jump off the wall");
 }
@@ -1254,7 +1337,7 @@ void catches() {
 // over is one angle that is only ever added to.
 void chain() {
     for (const bool away : {false, true}) {
-        Play play({620, 599});
+        Play play({600, 599}); // (far enough from the wall for a salto before it)
         constexpr double off = 1.35;
         play.hold("right", 0, away ? off : 3);
         if (away) {
@@ -1532,6 +1615,8 @@ int main(int argc, char** argv) try {
         catches();
     } else if (rule == "leaps") {
         leaps();
+    } else if (rule == "onto-walls") {
+        ontoWalls();
     } else if (rule == "leaps-back") {
         leapsBack();
     } else if (rule == "ends-turns") {
@@ -1549,11 +1634,11 @@ int main(int argc, char** argv) try {
     } else if (rule == "reads") {
         reads();
     } else {
-        std::fprintf(stderr,
-                     "usage: layered_tests "
-                     "through|pops|smooth|slopes|alive|replay|holds|contact|jump|arms|turns|leaps|leaps-back|"
-                     "ends-turns|catches|chain|steer|rolls-out|rolls|ready|reads\n"
-                     "       layered_tests course|stands <course file>\n");
+        std::fprintf(stderr, "usage: layered_tests "
+                             "through|pops|smooth|slopes|alive|replay|holds|contact|jump|arms|turns|leaps|"
+                             "onto-walls|leaps-back|"
+                             "ends-turns|catches|chain|steer|rolls-out|rolls|ready|reads\n"
+                             "       layered_tests course|stands <course file>\n");
         return 2;
     }
     std::printf("game.layered.%s: passed\n", argv[1]);

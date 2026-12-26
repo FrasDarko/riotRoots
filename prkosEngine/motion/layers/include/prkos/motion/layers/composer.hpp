@@ -37,7 +37,7 @@ struct Moment {
     const biped::Solved& generated; ///< The generators' pose, without a swing.
     State state = State::Idle;
     double risePerJump = 0; ///< The speed upwards as a share of the jump's speed.
-    LeapMoment leap{};      ///< Where in a leap from wall to wall she is, if she is in one.
+    LeapMoment leap{};      ///< How she leaps off one wall and onto one.
     double alongPerRun = 0; ///< The speed to the level's right as a share of the run's.
     math::Vec2 box{};       ///< The middle of the bottom of her box.
     double yawDeg = 0;      ///< The way she faces: 0 the level's right, -180 its left, -90 the viewer.

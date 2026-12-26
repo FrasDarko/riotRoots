@@ -338,8 +338,8 @@ void layerBench() {
     bench.controls.playing = true;
     bench.frame(.1);
     require(bench.controls.spinDeg > 200, "a turn that plays goes on");
-    // A leap is made by its progress: half round from one wall to the next, and played to and fro, each time
-    // with the other arm first.
+    // A leap onto a wall is made by its progress: half round before it, and played onto one after the other,
+    // each time with the other arm first.
     for (const bool left : {false, true}) {
         const auto facing = [&](double progress) {
             bench.controls = {

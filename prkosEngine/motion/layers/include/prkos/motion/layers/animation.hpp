@@ -43,7 +43,7 @@ struct TransitionTimes {
     double landing = .07; ///< Out of the air to the ground.
     double roll = .07;
     double pushOff = .07;
-    double leap = .05; ///< Off one wall to the next.
+    double leap = .13; ///< Onto a wall.
     double tuck = .1;
     double rise = .12;
     double run = .13;

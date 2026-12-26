@@ -6,9 +6,9 @@
 namespace prkos::layers {
 std::string_view labelOf(State state) {
     constexpr std::array<std::string_view, stateCount> names{
-        "Standing",     "Running",    "On a slope", "Sliding down a wall", "Rolling",
-        "Landing",      "Off a wall", "Cat leap",   "Cartwheel",           "Salto",
-        "Hopping over", "Going up",   "At the top", "Coming down"};
+        "Standing",     "Running",    "On a slope",  "Sliding down a wall", "Rolling",
+        "Landing",      "Off a wall", "Onto a wall", "Cartwheel",           "Salto",
+        "Hopping over", "Going up",   "At the top",  "Coming down"};
     return names[static_cast<std::size_t>(state)];
 }
 

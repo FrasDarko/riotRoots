@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -396,7 +397,6 @@ void flightToWalls() {
     Flat world;
     const platformer::Level level{solid, {0, -2000, 4000, 1100}};
     platformer::Body& body = world.body;
-    const double half = world.model.params.width / 2;
     platformer::place(body, world.model.params, level, {200, 700});
     layers::Flight flight;
     const auto step = [&](int move) {
@@ -406,16 +406,13 @@ void flightToWalls() {
     };
     step(1);
     const auto wall = flight.meets(1);
-    require(wall && std::abs(wall->x - (300 - half)) <= 1 && !flight.meets(-1), "the wall she flies to");
-    require(flight.clearSeconds() <= wall->seconds && wall->seconds < flight.seconds() + .02,
-            "nothing touches her before");
+    require(wall && !flight.meets(-1) && flight.slidesOn() == 1, "the wall she flies to and slides down");
+    require(flight.clearSeconds() <= *wall && *wall < flight.seconds() + .02, "nothing touches her before");
     int steps = 0;
     for (; body.wall != 1 && steps < 200; ++steps) {
         step(1);
     }
-    require(std::abs(steps * platformer::fixedStepSeconds - wall->seconds) < .01 &&
-                body.position.x == wall->x,
-            "she is there when it was said, and where");
+    require(std::abs(steps * platformer::fixedStepSeconds - *wall) < .01, "she is there when it was said");
     platformer::place(body, world.model.params, level, {200, 700});
     flight.reset();
     step(1);
@@ -423,65 +420,82 @@ void flightToWalls() {
     for (int i = 0; i < 12; ++i) {
         step(-1);
     }
-    require(!flight.meets(1) && flight.meets(-1), "steered back it is the other one");
+    require(!flight.meets(1) && flight.meets(-1) && flight.slidesOn() == -1, "steered back it is the other");
     // Across a gap too wide for the height she comes to stand first.
     platformer::place(body, world.model.params, level, {200, 980});
     flight.reset();
     step(1);
-    require(!flight.meets(1) && !flight.meets(-1) && flight.landsIn(), "she lands before any wall");
+    require(!flight.meets(1) && !flight.meets(-1) && flight.slidesOn() == 0 && flight.landsIn(),
+            "she lands before any wall");
 }
 
-// From wall to wall: how far she is goes by the way, whatever wall is ahead at the moment.
+// Onto a wall: she turns and reaches for it when it is near, whatever wall is ahead at the moment.
 void leap() {
     constexpr double dt = 1. / 120;
     const layers::LeapRules rules;
     const layers::Shapes shapes;
+    using Onto = layers::LeapInput::Onto;
+    // Out of any jump: nothing of it until the wall is near, and all of it once she is there.
+    for (const int side : {-1, 1}) {
+        layers::Leap leap;
+        double yaw = side > 0 ? 0 : -180;
+        const double away = -180 - yaw;
+        for (double left = .5; left > -.05; left -= dt) {
+            leap.step(rules, {.onto = Onto{side, std::max(0., left), std::max(0., left)}}, dt);
+            const double before = yaw;
+            yaw = leap.on() ? leap.yawDeg(yaw) : yaw;
+            require(leap.on() == (left < rules.seconds - 1e-9), "she leaps when the wall is near");
+            require(std::abs(yaw - before) < 1900 * dt && std::abs(yaw - away) <= std::abs(before - away),
+                    "she turns her back to it, and never the other way");
+            require(leap.progress(0) <= leap.progress(), "between two steps she is between their places");
+            require(!leap.betweenWalls(), "she comes from no wall");
+        }
+        require(leap.progress() == 1 && yaw == away && leap.awayDeg() == away && leap.turned(yaw) == 1,
+                "she is there with her back to it");
+        require(leap.yawDeg(away) == away, "with her back to it before, she stays so");
+        leap.step(rules, {}, dt);
+        require(!leap.on(), "no wall, no leap");
+    }
+    // Between two walls: off the one first, however short the way is, and the other arm from leap to leap.
     layers::Leap leap;
-    leap.step(rules, {.x = 100, .wallX = 200}, dt);
-    require(!leap.on(), "without a wall behind there is no leap");
-    leap.step(rules, {.pushedOff = -1, .pushedX = 100, .x = 102, .wallX = 200}, dt);
-    require(leap.on() && std::abs(leap.progress() - .02) < 1e-9 && leap.yawDeg(rules) == 0,
-            "off the left wall she faces right");
-    const bool other = leap.other();
-    for (double x = 104; x <= 200; x += 2) {
-        leap.step(rules, {.x = x, .wallX = 200}, dt);
-        const double p = leap.progress();
-        require(std::abs(p - (x - 100) / 100) < 1e-9, "the progress is the way behind her");
-        require(p > rules.stretchFrom || leap.yawDeg(rules) == 0, "she pushes off before she turns");
-        require(p < rules.reachFrom || std::abs(leap.yawDeg(rules) + 180) < 1e-9,
-                "and has turned before her feet reach for the wall");
-        require(leap.progress(0) <= p, "between two steps she is between their places");
+    std::optional<bool> before;
+    for (const double way : {.12, .18, .6}) {
+        for (const int from : {-1, 1}) {
+            for (double left = way; left > 1e-9; left -= dt) {
+                leap.step(rules, {.pushedOff = left == way ? from : 0, .onto = Onto{-from, left, left}}, dt);
+                require(!leap.on() || way - left > .2 * way, "she leaves one wall before she is at the next");
+                require(leap.betweenWalls() && leap.from() == from, "she is between two walls");
+            }
+            require(leap.progress() > .8 && leap.other() != before, "and there, the other arm first");
+            before = leap.other();
+            leap.step(rules, {.onto = Onto{-from, 0, 0}, .holds = true}, dt);
+            require(!leap.betweenWalls() && !leap.other(), "she holds on: that was it");
+        }
     }
-    require(leap.progress() == 1 && leap.other() == other, "there");
-    leap.step(rules, {.pushedOff = 1, .pushedX = 200, .x = 198, .wallX = 100}, dt);
-    require(leap.other() != other && leap.progress() < .03 && leap.yawDeg(rules) == -180,
-            "and back with the other arm first, facing left");
-    // Another wall comes up: no jump of the progress. None at all: no leap, until there is one again.
-    for (double x = 196; x > 150; x -= 2) {
-        leap.step(rules, {.x = x, .wallX = 100}, dt);
+    // Suddenly a wall is near: in time for sliding down it when she cannot turn before she touches it.
+    leap = {};
+    leap.step(rules, {.onto = Onto{1, .02, .4}}, dt);
+    require(!leap.on(), "beside a wall she still goes up along she does not hurry");
+    leap.step(rules, {.onto = Onto{1, 0, .02}}, dt);
+    require(leap.on() && leap.progress() <= rules.fastestPerSecond * dt + 1e-9, "no jump of the progress");
+    // The way back to the wall she has her back to: she stays so if she is there soon.
+    leap = {};
+    leap.step(rules, {.onto = Onto{-1, .3, .3}}, dt);
+    require(leap.keepsBackTo(rules, 0) && !leap.keepsBackTo(rules, -180), "with her back to it she stays so");
+    leap.step(rules, {.onto = Onto{-1, .6, .6}}, dt);
+    require(!leap.keepsBackTo(rules, 0), "but not all the way");
+    require(leapShape(shapes, {.wall = -1}) == shapes[layers::ShapeName::LeapReach] &&
+                leapShape(shapes, {.turned = 0}) == shapes[layers::ShapeName::LeapFaced],
+            "her feet reach for it behind her, or before her while she faces it");
+    const layers::Shape one = leapShape(shapes, {}), two = leapShape(shapes, {.other = true});
+    require(one.nearThigh == two.farThigh && one.batArm == two.batArm && otherLegFirst(two) == one,
+            "the other leg does the same, the arms are where the wall is");
+    for (const int wall : {-1, 1}) { // (behind her the arm that is on the wall when she slides down it)
+        const layers::Shape there = leapShape(shapes, {.wall = wall});
+        const double free = std::cos(there.freeArm * std::numbers::pi / 180),
+                     bats = std::cos(there.batArm * std::numbers::pi / 180);
+        require(wall > 0 ? free < -.5 && bats > .5 : bats < -.5 && free > .5, "the one arm is by the wall");
     }
-    const double before = leap.progress();
-    leap.step(rules, {.x = 150, .wallX = 0}, dt);
-    require(leap.progress() < before && before - leap.progress() <= rules.fastestPerSecond * dt + 1e-9,
-            "a wall farther away takes her back a little at a time");
-    leap.step(rules, {.x = 148}, dt);
-    require(!leap.on(), "no wall, no leap");
-    leap.step(rules, {.x = 146, .wallX = 100}, dt);
-    require(leap.on() && std::abs(leap.progress() - .54) < 1e-9, "and there is one again");
-    leap.step(rules, {.x = 100, .wallX = 100, .holds = true}, dt);
-    require(!leap.on() && leap.from() == 0, "she holds on: that was it");
-    // The three shapes, each the only one in the middle of its part; and the other side first.
-    const auto at = [&](double progress) { return leapShape(rules, shapes, {.progress = progress}); };
-    require(at(.1) == shapes[layers::ShapeName::LeapOff] &&
-                at(.45) == shapes[layers::ShapeName::LeapStretch] &&
-                at(.9) == shapes[layers::ShapeName::LeapReach],
-            "off the wall, stretched out, for the next one");
-    require(leapShape(rules, shapes, {.progress = .9, .turned = 0}) == shapes[layers::ShapeName::LeapFaced],
-            "a wall she still faces her feet reach for before her");
-    const layers::Shape one = at(.3), two = leapShape(rules, shapes, {.progress = .3, .other = true});
-    require(one.nearThigh == two.farThigh && one.batArm == two.freeArm && one.spineLow == two.spineLow &&
-                otherSideFirst(two) == one,
-            "the other arm and leg do the same");
 }
 
 // The turn over: added to, never set back, as fast as there is time, and at its end when she lands.

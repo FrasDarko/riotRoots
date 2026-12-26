@@ -47,42 +47,55 @@ void Drivers::reset(const platformer::Body& body) {
     state_ = State::Idle;
 }
 
-void Drivers::stepLeap(const Animation& animation, const DriverStep& s, TakeOff takeOff) {
-    LeapInput input{.pushedOff = takeOff == TakeOff::Wall ? s.body.wallJumpSide : 0,
-                    .pushedX = s.before.position.x,
-                    .x = s.body.position.x,
-                    .holds = s.body.onGround || s.body.wallSliding};
-    if (const int from = input.pushedOff != 0 ? input.pushedOff : leap_.from(); from != 0) {
-        if (s.body.wall == -from) { // (there; if she does not hold on to it she falls as from any jump)
-            input.wallX = s.body.velocity.y < 0 ? std::optional(input.x) : std::nullopt;
-        } else if (const auto wall = flight_.meets(-from)) {
-            input.wallX = wall->x;
+/// The wall she comes to: the one she will slide down, and off a wall the one across as well.
+std::optional<LeapInput::Onto> Drivers::ontoWall(const platformer::Body& body, int from) const {
+    const auto until = [&](int side) -> std::optional<LeapInput::Onto> {
+        if (body.wall == side) {
+            return LeapInput::Onto{side, 0, flight_.seconds()};
         }
+        const auto seconds = flight_.meets(side);
+        return seconds ? std::optional(LeapInput::Onto{side, *seconds, flight_.seconds()}) : std::nullopt;
+    };
+    if (const int side = flight_.slidesOn(); side != 0) {
+        return until(side);
     }
-    leap_.step(animation.leap, input, s.seconds);
+    // (beside the one across and falling she does not hold on to it)
+    return from != 0 && (body.wall != -from || body.velocity.y < 0) ? until(-from) : std::nullopt;
 }
 
 void Drivers::step(const Animation& animation, const DriverStep& s) {
     flight_.step(s.body, s.intent, s.level, s.model, s.walkCycle);
     sincePushOff_ = s.body.wallJumpCount != s.before.wallJumpCount ? 0 : sincePushOff_ + s.seconds;
-    SpinInput input{.takeOff = takeOffOf(s),
+    const TakeOff takeOff = takeOffOf(s);
+    const int pushedOff = takeOff == TakeOff::Wall ? s.body.wallJumpSide : 0;
+    leap_.step(animation.leap,
+               {.pushedOff = pushedOff,
+                .onto = ontoWall(s.body, pushedOff != 0 ? pushedOff : leap_.from()),
+                .holds = s.body.onGround || s.body.wallSliding},
+               s.seconds);
+    // (a turn over is done before she turns round for the wall)
+    const auto turnsBy = [&] {
+        const double clear = flight_.clearSeconds() - (flight_.slidesOn() != 0 ? animation.leap.seconds : 0);
+        return s.body.wall != 0 || flight_.seconds() <= 0 ? 0 : std::max(s.seconds, clear);
+    };
+    SpinInput input{.takeOff = takeOff,
                     .way = wayOf(s.body, s.model),
                     .facesLeft = s.body.facing < 0,
-                    .flightSeconds = s.body.wall != 0 ? 0 : flight_.clearSeconds()};
+                    .flightSeconds = turnsBy()};
     if (s.frame && s.frame->roll) {
         input.roll = {s.frame->roll->share, s.frame->roll->secondsLeft, !s.frame->roll->downSlope};
     }
     spin_.step(animation.spin, input, s.seconds);
-    stepLeap(animation, s, input.takeOff);
     aside_.step(animation.facing.asideDegPerSecond, asideOf(animation.facing, state_), s.seconds);
     const bool turnsOver = spin_.leftDeg() > 0 && !spin_.endsQuickly();
+    const double fastest = animation.facing.fastestDegPerSecond, yaw = facing_.yawDeg();
     if (leap_.on() && !s.strikes && !turnsOver) {
-        facing_.follow(animation.facing.fastestDegPerSecond, leap_.yawDeg(animation.leap),
-                       leap_.turnsToDeg(animation.leap), s.seconds);
+        facing_.follow(fastest, leap_.yawDeg(yaw), leap_.awayDeg(), s.seconds);
+    } else if (leap_.keepsBackTo(animation.leap, yaw) && !s.strikes && !turnsOver) {
+        facing_.step(fastest, leap_.awayDeg(), s.seconds);
     } else if (!input.roll && !spin_.rollsOut()) { // (a roll goes on the way it began)
         const bool ownWay = s.frame == nullptr || !s.body.onGround;
-        facing_.step(animation.facing.fastestDegPerSecond,
-                     ownWay ? (s.body.facing < 0 ? -180 : 0) : s.frame->yawTargetDeg, s.seconds);
+        facing_.step(fastest, ownWay ? (s.body.facing < 0 ? -180 : 0) : s.frame->yawTargetDeg, s.seconds);
     }
 }
 
@@ -120,7 +133,10 @@ Moment Drivers::at(const Animation& animation, const DrawnMoment& m) {
     return {.generated = m.generated,
             .state = state_,
             .risePerJump = rise,
-            .leap = {leap_.progress(m.share), leap_.turned(facing_.yawDeg(m.share)), leap_.other()},
+            .leap = {.turned = leap_.turned(facing_.yawDeg(m.share)),
+                     .wall = leap_.side(),
+                     .other = leap_.other(),
+                     .betweenWalls = leap_.betweenWalls()},
             .alongPerRun = m.body.velocity.x / m.model.params.runSpeed,
             .box = m.box,
             .yawDeg = facing_.yawDeg(m.share),

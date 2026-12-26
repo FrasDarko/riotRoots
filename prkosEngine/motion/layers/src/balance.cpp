@@ -44,7 +44,7 @@ bool flies(State state) {
 void Balance::step(const BalanceRules& rules, const Moment& now) {
     if (!flies(state_) && flies(now.state)) {
         if (share_ <= 0) {
-            rounds_ = 0;
+            rounds_ = now.otherFirst ? .5 : 0;
             tilt_ = tiltSpeed_ = 0;
         }
         thrown_ = now.state == State::PushOff || now.state == State::Leap
@@ -60,6 +60,14 @@ void Balance::step(const BalanceRules& rules, const Moment& now) {
             rounds_ = .5;                  // (and so does their round)
         }
     }
+    if (flies(now.state)) {
+        // (off a wall while she still balances: from there on the arms go round as the push throws them)
+        const bool pushes = now.state == State::PushOff && state_ != State::PushOff;
+        if (share_ > 0 && (pushes || now.otherFirst != otherFirst_)) {
+            rounds_ = now.otherFirst ? .5 : 0;
+        }
+        otherFirst_ = now.otherFirst;
+    }
     state_ = now.state;
     along_ = now.alongPerRun;
     const double by = now.seconds / takesSeconds;
@@ -67,11 +75,16 @@ void Balance::step(const BalanceRules& rules, const Moment& now) {
                          : turnsOver(now.state)     ? rules.turning
                          : now.strikes              ? rules.striking
                          : now.state == State::Leap ? rules.leaping
+                         : now.betweenWalls         ? rules.betweenWalls
                                                     : 1;
-    share_ = approach(share_, share, by);
-    legs_ = approach(legs_, now.state == State::Reach ? reaching : 1, by);
+    share_ = approach(share_, share, by * std::max({1., share, share_}));
+    legs_ = approach(legs_,
+                     now.betweenWalls            ? rules.treadsMore
+                     : now.state == State::Reach ? reaching
+                                                 : 1,
+                     by);
     falls_ = std::clamp(-now.risePerJump, 0., 1.);
-    rounds_ += now.seconds / rules.roundSeconds;
+    rounds_ += now.seconds / rules.roundSeconds * (now.betweenWalls ? rules.roundsQuicker : 1);
     thrown_ += now.seconds;
     // (a spring let go, exactly: how it swings does not go by the frames)
     const double rate = damping * swings, sways = swings * std::sqrt(1 - damping * damping);

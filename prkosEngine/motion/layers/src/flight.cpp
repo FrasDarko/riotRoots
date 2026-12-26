@@ -27,10 +27,10 @@ double Flight::clearSeconds() const {
     return seconds();
 }
 
-std::optional<Flight::Meeting> Flight::meets(int side) const {
+std::optional<double> Flight::meets(int side) const {
     for (std::size_t i = next_; i < way_.size(); ++i) {
         if (way_[i].wall == side) {
-            return Meeting{way_[i].at.x, secondsTo(i)};
+            return secondsTo(i);
         }
     }
     return std::nullopt;

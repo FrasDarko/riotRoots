@@ -35,11 +35,11 @@ constexpr SliderSpec spinSpec{.label = "Turned over",
                               .step = 1,
                               .unit = "\u00b0",
                               .hint = "forward, the way she faces"};
-constexpr SliderSpec leapSpec{.label = "Of the way to the next wall",
+constexpr SliderSpec leapSpec{.label = "Onto the wall",
                               .minimum = 0,
                               .maximum = 1,
                               .step = .01,
-                              .hint = "0 at the wall she left, 1 at the next; what the leap is driven by"};
+                              .hint = "0 where she begins to turn and to reach for it, 1 at the wall"};
 constexpr SliderSpec phaseSpec{.label = "Phase of the stride", .minimum = 0, .maximum = 1, .step = .01};
 constexpr SliderSpec speedSpec{.label = "Speed", .minimum = .5, .maximum = 9.6, .step = .1, .unit = "m/s"};
 constexpr std::array<std::string_view, 2> facingLabels{"Right", "Left"};
@@ -96,12 +96,18 @@ void LayersPage::drivers() {
         if (toolkit::paramSlider(leapSpec, c.leap, 0)) {
             playback_.pause();
         }
-        if (toggleButton("Other arm and leg first", c.leapsOther)) {
-            c.leapsOther = !c.leapsOther;
-        }
     } else if (inAir(c.state) && !LayerBench::turnsOver(c.state)) {
         toolkit::paramSlider(riseSpec, c.risePerJump, .2);
         toolkit::paramSlider(alongSpec, c.alongPerRun, 0);
+        if (toggleButton("From wall to wall", c.betweenWalls)) {
+            c.betweenWalls = !c.betweenWalls;
+        }
+        ImGui::SameLine();
+    }
+    if (c.state == State::Leap || (inAir(c.state) && !LayerBench::turnsOver(c.state))) {
+        if (toggleButton("Other arm and leg first", c.leapsOther)) {
+            c.leapsOther = !c.leapsOther;
+        }
     }
     if (toolkit::paramSlider(spinSpec, c.spinDeg, 0) && LayerBench::turnsOver(c.state)) {
         playback_.pause();

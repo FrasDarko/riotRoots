@@ -5,7 +5,8 @@
 /// Four things add up: a throw of the arms at the take-off; a round of the arms, one up while the other goes
 /// down, wider the faster she falls; the arms opened and raised as she comes down; and what throws her off
 /// balance, a change of her way in the air or the end of a turn, which the arms swing out and back from.
-/// While she turns over or strikes little of it is left.
+/// While she turns over or strikes little of it is left; from one wall to the next there is more of it than
+/// anywhere else.
 ///
 /// @code
 ///   layers::Balance balance;                                       // one per character
@@ -25,7 +26,12 @@ struct BalanceRules {
     double opens = 1;                     ///< How far they open and rise as she comes down.
     double upsets = 1;   ///< How far a change of her way in the air or the end of a turn throws them.
     double falling = .5; ///< So much more of all of it at a jump's speed downwards.
-    double turning = .15, leaping = .3, striking = .3; ///< What is left turning over, in a leap, in a strike.
+    /// What is left turning over, just before a wall, and in a strike.
+    double turning = .15, leaping = .3, striking = .3;
+    // From one wall to the next she has nothing else to do:
+    double betweenWalls = 1.6;   ///< so much of it all there is there,
+    double treadsMore = 1.5;     ///< the legs tread so much more besides,
+    double roundsQuicker = 1.45; ///< and it all goes so much faster.
     bool operator==(const BalanceRules&) const = default;
 };
 
@@ -37,7 +43,9 @@ public:
         double alongPerRun = 0; ///< The speed to the level's right as a share of the run's.
         bool toLeft = false;    ///< The shape faces the level's left.
         bool strikes = false;
-        double seconds = 0; ///< Since the last moment.
+        bool betweenWalls = false; ///< She is on her way from one wall to the one across,
+        bool otherFirst = false;   ///< and the other arm and leg go first.
+        double seconds = 0;        ///< Since the last moment.
     };
     void step(const BalanceRules& rules, const Moment& moment);
     /// @param weight How much of it is laid on the shape, 0..1.
@@ -50,6 +58,7 @@ private:
     double falls_ = 0;                ///< 0 going up, 1 at a jump's speed downwards.
     double tilt_ = 0, tiltSpeed_ = 0; ///< What threw her off balance: a spring's way, 1 about a round's.
     double along_ = 0;
+    bool otherFirst_ = false;
     State state_ = State::Idle;
 };
 

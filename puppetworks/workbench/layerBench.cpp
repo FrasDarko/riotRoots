@@ -60,7 +60,7 @@ double LayerBench::cycleUnits() const {
 
 /// How much of a leap's half turn she has made: none in a strike, as in the game.
 double LayerBench::leapTurned() const {
-    return controls.state == State::Leap && !controls.strikes ? leapTurn(animation_->leap, controls.leap) : 0;
+    return controls.state == State::Leap && !controls.strikes ? prkos::layers::leapTurn(controls.leap) : 0;
 }
 
 void LayerBench::compose(double seconds) {
@@ -105,7 +105,10 @@ void LayerBench::compose(double seconds) {
         &composer_.compose({.generated = slides ? slide_.solved : bench_.solved(),
                             .state = controls.state,
                             .risePerJump = controls.risePerJump,
-                            .leap = {controls.leap, leapt, controls.leapsOther},
+                            .leap = {.turned = leapt,
+                                     .wall = controls.left ? -1 : 1,
+                                     .other = controls.leapsOther,
+                                     .betweenWalls = controls.betweenWalls},
                             .alongPerRun = controls.alongPerRun,
                             .box = {bench_.walkedX(), stands ? -restsAbove : 0},
                             .yawDeg = bench_.controls.facingDeg + (controls.left ? 180 : -180) * leapt,
@@ -150,7 +153,7 @@ void LayerBench::frame(double seconds) {
     }
     if (controls.state == State::Leap && !controls.strikes) {
         controls.leap += seconds / leapSeconds;
-        if (controls.leap >= 1) { // (and back: she faces that way already)
+        if (controls.leap >= 1) { // (and onto the one across: she faces it already)
             controls.leap = std::fmod(controls.leap, 1.);
             controls.leapsOther = !controls.leapsOther;
             controls.left = !controls.left;

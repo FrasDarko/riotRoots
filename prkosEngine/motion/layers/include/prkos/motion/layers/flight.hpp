@@ -10,7 +10,7 @@
 ///   layers::Flight flight;
 ///   flight.step(body, intent, level, model, walkCycle);        // after every fixed step
 ///   if (flight.seconds() < .3) { ... }                         // 0 on the ground and on a wall
-///   if (const auto wall = flight.meets(1)) { ... wall->x ... }   // the wall to the right she comes to
+///   if (flight.slidesOn() == 1) { ... *flight.meets(1) ... }   // seconds until the wall to the right
 /// @endcode
 #pragma once
 #include "prkos/motion/platformer/step.hpp"
@@ -37,14 +37,13 @@ public:
     }
     /// @return Seconds until anything touches her, a wall that she only comes beside as well.
     double clearSeconds() const;
-    /// @brief Where her way meets a wall.
-    struct Meeting {
-        double x = 0;       ///< The middle of her box there.
-        double seconds = 0; ///< Until then.
-    };
-    /// @param side 1 the right, -1 the left. @return Where a wall on that side first touches her box, if one
-    /// does before she stands.
-    std::optional<Meeting> meets(int side) const;
+    /// @param side 1 the right, -1 the left. @return Seconds until a wall on that side first touches her box,
+    /// if one does before she stands.
+    std::optional<double> meets(int side) const;
+    /// @return The side of the wall she slides down in the end; 0 when she comes to none.
+    int slidesOn() const {
+        return next_ < way_.size() && ahead_.wallSliding ? ahead_.wall : 0;
+    }
     void reset();
 
 private:

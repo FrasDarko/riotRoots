@@ -39,8 +39,8 @@ The fixed step is 1/120 s everywhere.
    `Batter::poseForPlay` (turn before a running strike, stepping round another character) → `stage::Cast` → skin palettes.
 2. **Drivers.** Idle: time. Run and walk: distance (`biped/gait.cpp`). Turn: a yaw spring on facing. Brake and landing:
    absorption curves by time. Crouch: a spring on the physics' crouch. Climb: the body's own phase. Slide: contact.
-   Wall slide: contact and time. Salto and cartwheel: their own clocks from predicted flight time. Wall to wall:
-   distance. Roll: distance and time. Swing: its own clock.
+   Wall slide: contact and time. Salto and cartwheel: their own clocks from predicted flight time. Onto a wall:
+   the time until she is there. Roll: distance and time. Swing: its own clock.
 3. **Rig.** `prkos::rig` / `biped::Body`: 22 bones (pelvis, three spine, neck, head, and on each side clavicle, upper arm,
    forearm, hand, thigh, shank, foot, toes), joints as `[a, b, t]` degrees or quaternions, bone frames with y up at rest. A
    skinned mesh. The bat is an attachment of the right hand; its axis may turn in the fingers

@@ -5,7 +5,7 @@ std::string_view sectionLabel(std::string_view section) {
     return section == "shapes"      ? "Shapes off her feet"
            : section == "air"       ? "In the air"
            : section == "spin"      ? "Turning over"
-           : section == "leap"      ? "From wall to wall"
+           : section == "leap"      ? "Onto a wall"
            : section == "facing"    ? "Facing"
            : section == "arcs"      ? "The bat's arcs"
            : section == "strike"    ? "The strike's reach"
@@ -71,9 +71,9 @@ std::vector<Number> numbersOf(Animation& a) {
     angle("spin", a.spin.shapeUntilDeg, "shapeUntil", "Holds its shape until", "\u00b0 left", 180, 1);
     angle("spin", a.spin.rollAboveDeg, "rollAbove", "Rolls out a landing with over", "\u00b0 left", 180, 1);
     time("spin", a.spin.rollSeconds, "roll", "A roll out of a fall takes");
-    share("leap", a.leap.stretchFrom, "stretchFrom", "Stretched out and turning round from", 0, 1);
-    share("leap", a.leap.reachFrom, "reachFrom", "Knees up, feet to the next wall from", 0, 1);
-    share("leap", a.leap.changes, "changes", "Goes over to each within", .02, .5);
+    time("leap", a.leap.seconds, "seconds", "Turns and reaches for it within the last");
+    time("leap", a.leap.doneBefore, "doneBefore", "And has turned before it by");
+    time("leap", a.leap.keepsSeconds, "keeps", "Keeps her back to it when there within");
     out.push_back({&a.leap.fastestPerSecond,
                    "leap",
                    {},
@@ -214,8 +214,11 @@ std::vector<Number> numbersOf(Animation& a) {
     much(b.upsets, "upsets", "A change of way throws them");
     much(b.falling, "falling", "More of it coming down, by");
     share("balance", b.turning, "turning", "Left while she turns over", 0, 1);
-    share("balance", b.leaping, "leaping", "Left from wall to wall", 0, 1);
+    share("balance", b.leaping, "leaping", "Left just before a wall", 0, 1);
     share("balance", b.striking, "striking", "Left in a strike", 0, 1);
+    much(b.betweenWalls, "betweenWalls", "From wall to wall there is of it all");
+    much(b.treadsMore, "treadsMore", "And the legs tread");
+    much(b.roundsQuicker, "roundsQuicker", "And as fast");
     out.push_back({&a.inertia.mostChange,
                    "inertia",
                    {},
@@ -231,7 +234,7 @@ std::vector<Number> numbersOf(Animation& a) {
     time("transitions", t.landing, "landing", "Landing");
     time("transitions", t.roll, "roll", "Roll");
     time("transitions", t.pushOff, "pushOff", "Off a wall");
-    time("transitions", t.leap, "leap", "From wall to wall");
+    time("transitions", t.leap, "leap", "Onto a wall");
     time("transitions", t.tuck, "tuck", "Salto");
     time("transitions", t.rise, "rise", "Going up");
     time("transitions", t.run, "run", "Run");

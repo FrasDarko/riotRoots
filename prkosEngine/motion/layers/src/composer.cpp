@@ -50,9 +50,10 @@ std::optional<Shape> Composer::shapeOf(const Moment& now) const {
     };
     switch (now.state) {
     case State::PushOff:
-        return shape(ShapeName::PushOff, ShapeName::Rise);
+        return now.leap.other ? otherArmFirst(otherLegFirst(shape(ShapeName::PushOff, ShapeName::Rise)))
+                              : shape(ShapeName::PushOff, ShapeName::Rise);
     case State::Leap:
-        return leapShape(animation_->leap, animation_->shapes, now.leap);
+        return leapShape(animation_->shapes, now.leap);
     case State::Rise:
         return shape(ShapeName::Rise, ShapeName::Middle);
     case State::Middle:
@@ -353,6 +354,8 @@ const biped::Solved& Composer::compose(const Moment& now) {
                                         .alongPerRun = now.alongPerRun,
                                         .toLeft = stance.toLeft,
                                         .strikes = now.strike.has_value(),
+                                        .betweenWalls = now.leap.betweenWalls,
+                                        .otherFirst = now.leap.other,
                                         .seconds = now.seconds});
     if (shape) {
         balance_.apply(animation_->balance, layers.weight(Layer::Alive), *shape);
@@ -377,7 +380,7 @@ const biped::Solved& Composer::compose(const Moment& now) {
     for (std::size_t i = 0; i < expected.size(); ++i) {
         expected[i] = expected[i] + baseSpeeds_[i] * seconds;
     }
-    // (nor is a leap over a short way, whose shapes come one right after the other: see `hold`)
+    // (nor is a leap, whose shape goes with her half turn: see `hold`)
     const bool leapsOn = now.state == State::Leap && state_ == State::Leap && now.leap.other == leapsOther_;
     const bool afresh = !leapsOn && farthestCm(joints, baseWas_) > changedCmPerSecond * seconds &&
                         farthestCm(joints, expected) > changedCmPerSecond * seconds;
