@@ -6,7 +6,7 @@ Headless: the game draws them (`game/enemyEffects`).
 | Header | Gives you |
 | --- | --- |
 | `enemies/enemies.hpp` | `Enemies`: owns and steps them, registers them with the bat, reports `EnemyEvent`s; `Behaviour`: how one kind acts |
-| `enemies/pollenOrb.hpp` | `PollenOrb` and its tuning; `pollenHomes()`: places for orbs along the walkable ground |
+| `enemies/pollenOrb.hpp` | `PollenOrb` and its tuning; `pollenHomes()`: places for orbs along the walkable ground; `pollenHomesIn()`: anywhere in a room |
 
 Depends on: `play`, `prkos::schrodinger` (the physics of flight and impacts). Target: `seedAndSprocket::enemies`.
 

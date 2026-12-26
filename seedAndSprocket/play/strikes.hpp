@@ -69,8 +69,7 @@ private:
 /// @brief What the hits of things go by.
 struct StrikeRules {
     const SwingSettings& swing;
-    double height = 44;   ///< Of her standing box: the measure of the zone.
-    double crouched = 26; ///< Of her crouched box.
+    double height = 44; ///< Of her box: the measure of the zone.
     FlightRules flight;
     prkos::collision::SolidQuery solid;
 };

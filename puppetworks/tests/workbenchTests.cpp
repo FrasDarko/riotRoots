@@ -70,7 +70,12 @@ void movementTuning() {
             ++count;
         }
     }
-    require(count == pl::paramSliders().size() && seen.size() == count, "every slider appears once");
+    const auto crouches = std::ranges::count_if(pl::paramSliders(), [](const pl::ParamSlider& s) {
+        return std::string_view(s.key).starts_with("crouch");
+    });
+    require(crouches > 0 && count + std::size_t(crouches) == pl::paramSliders().size() &&
+                seen.size() == count,
+            "every slider appears once, but the crouch's");
     require(paramGroups().front().title == "Ground and air" &&
                 paramGroups().front().sliders.front()->member == &pl::Params::runSpeed,
             "the groups keep the table's order");

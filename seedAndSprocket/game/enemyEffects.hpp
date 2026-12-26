@@ -16,6 +16,7 @@
 
 #include "prkos/aether/system.hpp"
 
+#include <cstdint>
 #include <vector>
 
 namespace seedAndSprocket {
@@ -33,6 +34,10 @@ public:
                 prkos::aether::EffectSystem& effects, const prkos::aether::PlaneRect& near);
 
 private:
-    std::vector<prkos::aether::Handle> shown; ///< By the enemy's index; empty while it has none.
+    struct Shown {
+        std::uint32_t enemy = 0;      ///< Whose it is (`Enemy::id`).
+        prkos::aether::Handle effect; ///< Empty while it has none.
+    };
+    std::vector<Shown> shown; ///< By the enemy's index.
 };
 } // namespace seedAndSprocket

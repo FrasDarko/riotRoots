@@ -113,4 +113,26 @@ std::vector<Vec2> pollenHomes(const play::Arena& arena, std::span<const std::vec
     }
     return homes;
 }
+
+std::vector<Vec2> pollenHomesIn(const play::Arena& arena, const Room& room, Vec2 start, std::uint32_t draw,
+                                const PollenPlacement& placement) {
+    // Steps by the plastic number's shares fill a rectangle evenly, without rows, however many are taken.
+    constexpr int tries = 400;
+    const Vec2 size = room.max - room.min;
+    std::vector<Vec2> homes;
+    for (int i = 0; i < tries && int(homes.size()) < placement.count; ++i) {
+        const double n = double(draw) * tries + i;
+        const auto share = [n](double step) { return .5 + n * step - std::floor(.5 + n * step); };
+        const Vec2 home =
+            room.min + Vec2{size.x * share(.7548776662466927), size.y * share(.5698402909980532)};
+        const auto near = [&](double limitM) {
+            return [=](Vec2 other) { return length(home - other) < limitM * unitsPerMetre; };
+        };
+        if (!physics::discTouches(arena.solid, home, placement.clearM * unitsPerMetre) &&
+            !near(placement.fromSpawnM)(start) && std::ranges::none_of(homes, near(placement.spacingM))) {
+            homes.push_back(home);
+        }
+    }
+    return homes;
+}
 } // namespace seedAndSprocket::enemies

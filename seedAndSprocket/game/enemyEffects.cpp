@@ -22,17 +22,27 @@ const char* EnemyEffects::endOf(enemies::EnemyKind kind) {
 bool EnemyEffects::follow(const enemies::Enemies& foes, const arena::LevelArena& level,
                           prkos::aether::EffectSystem& effects, const prkos::aether::PlaneRect& near) {
     bool made = false;
+    const auto takeAway = [&](prkos::aether::Handle& handle) {
+        if (handle) {
+            effects.kill(handle);
+            effects.release(handle);
+            handle = {};
+        }
+    };
+    // (`Enemies::clear` takes them all: what was shown of them must not stay behind)
+    for (std::size_t i = 0; i < shown.size(); ++i) {
+        if (i >= foes.all().size() || foes.all()[i].id != shown[i].enemy) {
+            takeAway(shown[i].effect);
+        }
+    }
     shown.resize(foes.all().size());
     for (std::size_t i = 0; i < shown.size(); ++i) {
         const enemies::Enemy& enemy = foes.all()[i];
-        auto& handle = shown[i];
+        shown[i].enemy = enemy.id;
+        auto& handle = shown[i].effect;
         const prkos::WorldPoint at = level.toMetres(enemy.drawnPosition);
         if (!enemy.present() || !near.contains(at.x, at.y)) {
-            if (handle) {
-                effects.kill(handle);
-                effects.release(handle);
-                handle = {};
-            }
+            takeAway(handle);
             continue;
         }
         const prkos::aether::Transform place{

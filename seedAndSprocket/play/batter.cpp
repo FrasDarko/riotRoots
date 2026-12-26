@@ -71,8 +71,6 @@ prkos::platformer::Intent Batter::intentFor(const CharacterButtons& b) {
     in.walk = b.walk;
     in.jumpHeld = b.jumpHeld;
     pendingSwing = pendingSwing || b.swingPressed;
-    // (down crouches; with a swing it aims, and she neither goes down for it nor gets up)
-    in.crouch = b.down && (body.crouching || !(pendingSwing || clock.striking()));
     pendingJump = pendingJump || b.jumpPressed;
     pendingAerial = pendingAerial || b.aerialPressed;
     in.jumpPressed = pendingJump;

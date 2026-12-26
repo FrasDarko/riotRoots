@@ -31,6 +31,7 @@ add_test(NAME game.movement.slopes
          COMMAND movement_baseline compare "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/movement/slopes"
                  fall-with-roll hill steep-slide strike-rolling)
 add_test(NAME game.movement.strikes-change-nothing COMMAND movement_baseline strikes)
+add_test(NAME game.movement.down-only-aims COMMAND movement_baseline aims)
 
 # game.strike.*: the swing in the fixed steps: when it hits, what, and where that goes.
 play_test_program(swing_clock_tests swingClockTests.cpp)
@@ -60,7 +61,7 @@ target_link_libraries(enemies_tests PRIVATE seedAndSprocket::enemies)
 prkos_warnings(enemies_tests)
 prkos_deterministic_math(enemies_tests)
 prkos_windows_runtime(enemies_tests)
-foreach(rule drift follow rooms hold bat wall thin floor again row collide aim homes clear)
+foreach(rule drift follow rooms hold bat wall thin floor again row collide aim homes anywhere clear)
     add_test(NAME game.enemies.${rule} COMMAND enemies_tests ${rule})
 endforeach()
 
@@ -94,6 +95,15 @@ if(PRKOS_BUILD_GAME)
     prkos_windows_runtime(launch_sketch_tests)
     add_test(NAME game.launch-sketch
              COMMAND launch_sketch_tests "${PROJECT_SOURCE_DIR}/assets/effects/pollen-burst.json")
+endif()
+
+# game.enemies.shown: no picture of an enemy without the enemy.
+if(PRKOS_BUILD_GAME)
+    add_executable(enemy_effects_tests enemyEffectsTests.cpp ../game/enemyEffects.cpp)
+    target_link_libraries(enemy_effects_tests PRIVATE seedAndSprocket::arena seedAndSprocket::enemies prkos::aether)
+    prkos_warnings(enemy_effects_tests)
+    prkos_windows_runtime(enemy_effects_tests)
+    add_test(NAME game.enemies.shown COMMAND enemy_effects_tests "${PROJECT_SOURCE_DIR}/assets")
 endif()
 
 # game.arena.*: a level's ground as the arena of a session (seedAndSprocket/arena). Needs the game's build.

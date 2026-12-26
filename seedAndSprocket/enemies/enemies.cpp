@@ -47,6 +47,11 @@ int Enemies::roomAt(Vec2 place) const {
     return found == rooms_.end() ? -1 : int(found - rooms_.begin());
 }
 
+std::optional<Room> Enemies::roomOf(Vec2 place) const {
+    const int room = roomAt(place);
+    return room < 0 ? std::nullopt : std::optional(rooms_[std::size_t(room)]);
+}
+
 bool Enemies::clear(Vec2 from, Vec2 to) const {
     const Vec2 way = to - from;
     const int parts = int(std::hypot(way.x, way.y)); // about every 4 cm

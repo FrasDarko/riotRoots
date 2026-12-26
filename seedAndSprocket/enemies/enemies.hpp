@@ -163,6 +163,8 @@ public:
     std::span<const Enemy> all() const {
         return enemies_;
     }
+    /// @return The room a place lies in, if it lies in one.
+    std::optional<Room> roomOf(prkos::math::Vec2 place) const;
     /// @return How many enemies a strike has sent off, by the bat and by one another (`Enemy::strike`).
     int launchedBy(std::uint32_t strike) const {
         return strike > 0 && strike <= launchedBy_.size() ? launchedBy_[strike - 1] : 0;

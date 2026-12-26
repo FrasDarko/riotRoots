@@ -130,10 +130,9 @@ const prkos::animator::Frame& Playground::advance(double frameSeconds, const in:
     pl::Intent intent;
     intent.move = axis > 0.3 ? 1 : axis < -0.3 ? -1 : 0;
     intent.walk = a.held(actions_.walk);
-    // In a swing up and down aim the bat instead of jumping and crouching.
+    // Up and down aim the bat in a swing; without one up jumps, and down does nothing.
     intent.jumpHeld = a.held(actions_.jump) || (!swinging && a.held(actions_.up));
     intent.jumpPressed = a.pressed(actions_.jump) || (!swinging && a.pressed(actions_.up));
-    intent.crouch = !swinging && a.held(actions_.down);
     intent.aerialPressed = a.pressed(actions_.aerial);
     intent_ = intent;
 

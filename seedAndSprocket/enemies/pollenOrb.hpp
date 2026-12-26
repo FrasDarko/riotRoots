@@ -53,4 +53,12 @@ struct PollenPlacement {
 std::vector<prkos::math::Vec2> pollenHomes(const play::Arena& arena,
                                            std::span<const std::vector<prkos::math::Vec2>> walks,
                                            const PollenPlacement& placement = {});
+
+/// @brief Homes anywhere in a room, at any height, spread over all of it.
+/// @param start None is closer to it than `fromSpawnM`.
+/// @param draw Another number gives other places; the same one the same.
+/// @param placement Its `heightM` says nothing here. A room too small for `count` gets fewer.
+std::vector<prkos::math::Vec2> pollenHomesIn(const play::Arena& arena, const Room& room,
+                                             prkos::math::Vec2 start, std::uint32_t draw,
+                                             const PollenPlacement& placement);
 } // namespace seedAndSprocket::enemies

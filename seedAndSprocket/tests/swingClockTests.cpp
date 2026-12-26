@@ -119,11 +119,11 @@ void window() {
          100,
          [](int) { return B{.right = true, .walk = true}; },
          [](const auto& b) { return b.onGround && b.velocity.x > 10; }},
-        {"crouching",
+        {"standing, aiming down",
          {300, 599},
          60,
          [](int) { return B{.down = true}; },
-         [](const auto& b) { return b.crouching; }},
+         [](const auto& b) { return b.onGround && !b.crouching && !b.crouchAsked; }},
         {"rising",
          {300, 599},
          40,
@@ -226,14 +226,14 @@ void presses() {
     require(strikesAt({{20, 1}, {53, 1}}) == Steps{28, 61}, "a press as it ends starts one too");
     require(strikesAt({{20, 100}}) == Steps{28}, "held on: no second strike, not as it is let go either");
     require(strikesAt({{20, 60}, {90, 1}}) == Steps{28, 98}, "the next press strikes as the first one did");
-    // The key still down after the swing: she stands as she would without it, and down has her crouch again.
+    // The key still down after the swing: she stands as she would without it, and down leaves her upright.
     const auto standsAfter = [&](bool held) {
         Play play({300, 599});
         play.run(200, [&](int i) {
             return CharacterButtons{.down = i >= 150, .swing = held ? i >= 20 : within(i, 20, 2)};
         });
         require(!play.session.batter(0).clock.striking(), "the swing is over");
-        require(play.body().crouching, "down crouches again");
+        require(!play.body().crouching && !play.body().crouchAsked, "down only aims");
         return play.session.batter(0).drawnPose();
     };
     const auto held = standsAfter(true), let = standsAfter(false);
@@ -390,7 +390,7 @@ void zone() {
     require(hits({still(50, 0), still(30, 0), still(40, 0)}) == Hit{1}, "one swing, the nearest");
     require(hits({still(30, 10), still(30, -10)}) == Hit{0}, "of two as near the lower id");
     require(hits({still(30, 0)}, [](int i) { return CharacterButtons{.down = i > -30}; }) == Hit{0},
-            "crouching too");
+            "aiming down too");
     require(hits({still(900 - 600 + 45, 0)}).empty(), "nothing far off");
     // Before a wall, and behind it.
     const auto atWall = [&](double x) {

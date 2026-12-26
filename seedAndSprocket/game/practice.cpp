@@ -1,19 +1,17 @@
 #include "game/practice.hpp"
 
-#include "prkos/schrodinger/disc.hpp"
+#include "enemies/pollenOrb.hpp"
 
 #include <array>
 #include <cmath>
 
 namespace seedAndSprocket {
 namespace {
-/// Where they hang from where she starts, metres: three in a row for a strike on the ground, two for one in
-/// a jump.
-constexpr std::array<prkos::WorldPoint, 5> places{{{3, -1.}, {4.6, -1.}, {6.2, -1.}, {4.4, -3.8}, {7, -4.6}}};
+constexpr int many = 5;
+/// Where she starts in no room they hang about her: so far to either side and up, metres.
+constexpr double asideM = 8, upM = 7;
 constexpr std::array<double, 4> rates{1, .5, .25, .1};
 constexpr std::array<const char*, 4> rateNames{"1", "1/2", "1/4", "1/10"};
-/// Free space round a place, metres.
-constexpr double clearM = .3;
 constexpr Uint64 betweenLooks = 250'000'000;
 } // namespace
 
@@ -21,6 +19,7 @@ bool Practice::key(SDL_Keycode key) {
     switch (key) {
     case SDLK_T:
         five_ = !five_;
+        ++draw_;
         placeEnemies();
         return true;
     case SDLK_G:
@@ -55,13 +54,14 @@ void Practice::placeEnemies() {
     if (session_->batterCount() == 0) {
         return;
     }
-    const prkos::math::Vec2 start = session_->batter(0).spawn;
-    for (std::size_t i = 0; i < (five_ ? places.size() : 1); ++i) {
-        const prkos::math::Vec2 at =
-            start + prkos::math::Vec2{places[i].x, places[i].y} * play::unitsPerMetre;
-        if (!prkos::schrodinger::discTouches(level_->arena().solid, at, clearM * play::unitsPerMetre)) {
-            foes_->spawn(enemies::EnemyKind::PollenOrb, at);
-        }
+    using prkos::math::Vec2;
+    const Vec2 her = session_->batter(0).spawn - Vec2{0, play::unitsPerMetre};
+    const enemies::Room room = foes_->roomOf(her).value_or(enemies::Room{
+        her - Vec2{asideM, upM} * play::unitsPerMetre, her + Vec2{asideM, 1} * play::unitsPerMetre});
+    for (const Vec2 home :
+         enemies::pollenHomesIn(level_->arena(), room, her, draw_,
+                                {.count = five_ ? many : 1, .spacingM = 1.5, .fromSpawnM = 1.5})) {
+        foes_->spawn(enemies::EnemyKind::PollenOrb, home);
     }
 }
 

@@ -149,15 +149,15 @@ build/release/bin/seed-and-sprocket --practice
 
 opens the mechanics room: a hall, a shaft four times as wide as she is tall, a narrow corridor, a slanted wall, a
 low ceiling and a ledge higher than she can jump. A level's file after it practises there instead. An orb hangs
-still ahead of her start.
+still somewhere in the room she starts in, at any height.
 
 | Key | What it does |
 | --- | --- |
-| T | one enemy or five |
+| T | one enemy or five, each time somewhere else in the room, high or low |
 | Backspace | everybody back at the start, the enemies whole |
 | G | full speed, a half, a quarter, a tenth: only for looking, the results stay the same |
 | L | the batter drawn by the layered animation, as at the start, or by the earlier one (in every level); she plays the same |
-| click | she starts there, and the enemies hang ahead of that place |
+| click | she starts there, and the enemies hang in that room |
 
 The game follows the file `play-tuning.json` in the current folder, or the one given with `--tuning`: start
 Puppetworks in the same folder, tick "save every change" under "Settings for the game" on its Course page, and its

@@ -11,8 +11,9 @@
 ///
 /// The controls are actions (`prkos::input`), never keys: left, right, jump, up, down, walk, aerial,
 /// swing and respawn, bound as the prototype's playground binds them (arrows or A/D, Space/W/Z/K to jump,
-/// Shift to walk, S/down to crouch, C the aerial, J/X the swing, R to start again). A press swings, at the
-/// game's times (`play::SwingSettings`); meanwhile up and down aim it instead of jumping and crouching.
+/// Shift to walk, C the aerial, J/X the swing, R to start again). A press swings, at the
+/// game's times (`play::SwingSettings`); meanwhile up and down aim it; without one up jumps and down does
+/// nothing.
 ///
 /// @code
 ///   puppetworks::Playground play;

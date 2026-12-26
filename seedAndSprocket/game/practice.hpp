@@ -2,8 +2,9 @@
 /// @brief Practising a move in the running game: enemies on a switch, everything back at once, slow motion,
 /// and tunings that follow a file while the game runs.
 /// @details `Practice` is on with `--practice`, which also opens the mechanics room unless a level is given.
-/// Its enemies hang still ahead of where the character starts, so that they are where a click has put her as
-/// well, and none comes to her. Slow motion shows the same fixed steps more slowly: it changes no result.
+/// Its enemies hang anywhere in the room she starts in, at any height, and none comes to her. T has them
+/// elsewhere each time; with everything back at the start they are where they were. Slow motion shows the
+/// same fixed steps more slowly: it changes no result.
 ///
 /// `FileWatch` reads a file again whenever it changes: the play tunings (play/tuningFile.hpp) and the layered
 /// animation (prkos/motion/layers/animation.hpp), which Puppetworks writes from its sliders.
@@ -24,6 +25,7 @@
 #include "prkos/motion/layers/layerCosts.hpp"
 #include "prkos/platform/sdl.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -54,6 +56,7 @@ private:
     enemies::Enemies* foes_;
     const arena::LevelArena* level_;
     bool five_ = false;
+    std::uint32_t draw_ = 1; ///< Which places the enemies have (`enemies::pollenHomesIn`).
     int rate_ = 0;
     prkos::layers::LayerCosts latest_, usual_;
 };

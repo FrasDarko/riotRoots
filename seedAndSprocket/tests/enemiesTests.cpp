@@ -25,6 +25,7 @@
 //   aim    a struck orb goes for the nearest other one that stands near the way the keys say, and hits it;
 //          not through a wall, not behind her, not far off that way
 //   homes  places along the ground: free, apart, within reach of a bat, away from the start
+//   anywhere  places in a room: free, apart, at any height, others at each draw
 // Usage: enemies_tests <rule>
 #include "enemies/pollenOrb.hpp"
 #include "play/session.hpp"
@@ -742,6 +743,46 @@ void homes() {
     require(places == enemies::pollenHomes(arena, walks, {.count = 12}), "homes differ from call to call");
     require(enemies::pollenHomes(arena, {}).empty(), "homes without ground");
 }
+
+/// Anywhere in a room: free, apart, in it, low and high, elsewhere at another draw.
+void anywhere() {
+    const play::CourseMap map(hall(true));
+    const play::Arena arena = map.arena();
+    const enemies::Room room{{20, 20}, {700, 560}};
+    const Vec2 start{400, 535};
+    const enemies::PollenPlacement five{.count = 5, .spacingM = 1.5, .fromSpawnM = 1.5};
+    std::vector<Vec2> all;
+    for (std::uint32_t draw = 0; draw < 40; ++draw) {
+        const auto places = enemies::pollenHomesIn(arena, room, start, draw, five);
+        require(places.size() == 5, "a large room has room for all");
+        for (std::size_t i = 0; i < places.size(); ++i) {
+            require(!prkos::schrodinger::discTouches(arena.solid, places[i], .45 * 25), "no room around it");
+            require(distance(places[i], start) >= 1.5 * 25, "one where she starts");
+            require(places[i].x > room.min.x && places[i].x < room.max.x && places[i].y > room.min.y &&
+                        places[i].y < room.max.y,
+                    "one outside the room");
+            for (std::size_t j = 0; j < i; ++j) {
+                require(distance(places[i], places[j]) >= 1.5 * 25, "two too close");
+            }
+        }
+        require(places == enemies::pollenHomesIn(arena, room, start, draw, five),
+                "they differ from call to call");
+        require(all.empty() || places.front() != all[all.size() - 5], "another draw gives the same places");
+        all.insert(all.end(), places.begin(), places.end());
+    }
+    // A third of the room's height has about a third of them, and so its width.
+    for (int third = 0; third < 3; ++third) {
+        const auto in = [third](double at, double from, double to) {
+            return at >= from + (to - from) * third / 3 && at < from + (to - from) * (third + 1) / 3;
+        };
+        const auto high = std::ranges::count_if(all, [&](Vec2 p) { return in(p.y, 20, 560); });
+        const auto along = std::ranges::count_if(all, [&](Vec2 p) { return in(p.x, 20, 700); });
+        require(high > 45 && along > 45, "they are not spread over all of the room");
+    }
+    require(enemies::pollenHomesIn(arena, {{0, 560}, {700, 700}}, start, 0, five).empty(), "one in the rock");
+    const enemies::Enemies foes(arena, {room});
+    require(foes.roomOf(start).has_value() && !foes.roomOf({900, 500}), "a place's room");
+}
 } // namespace
 
 void clear() {
@@ -792,6 +833,8 @@ int main(int argc, char** argv) {
         aim();
     } else if (rule == "homes") {
         homes();
+    } else if (rule == "anywhere") {
+        anywhere();
     } else if (rule == "clear") {
         clear();
     } else {

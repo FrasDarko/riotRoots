@@ -151,7 +151,7 @@ bool Session::overlap(const Batter& b, const CrawlerBot& c) const {
     const double halfWidth = rig.widthCm * unitsPerCm / 2;
     const double halfHeight = rig.heightCm * unitsPerCm / 2;
     const auto middle = centre + up * (halfHeight - rig.rideHeightCm * unitsPerCm);
-    const double height = b.body.crouching ? params.crouchHeight : params.height;
+    const double height = params.height;
     return std::abs(b.body.position.x - middle.x) <
                params.width / 2 + std::abs(up.y) * halfWidth + std::abs(up.x) * halfHeight &&
            std::abs(b.body.position.y - height / 2 - middle.y) <

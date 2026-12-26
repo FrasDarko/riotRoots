@@ -140,8 +140,7 @@ void CurvesPage::frame(const PageFrame& frame) {
     cards_.physics(play_.tuning().roll.v);
     view_.controls(play_.rig());
     if (ImGui::CollapsingHeader("Keys", ImGuiTreeNodeFlags_DefaultOpen)) {
-        hint("Left / right or A D: run; hold Shift: walk; Space, Z, K or up / W: jump; hold down or S: "
-             "crouch; "
+        hint("Left / right or A D: run; hold Shift: walk; Space, Z, K or up / W: jump; "
              "C: front aerial; J or X: the bat swing (aim with up / down); "
              "R: back to the start. A gamepad's stick and buttons work too.");
         hint("Falling at the hill's face, press toward it: she climbs it on all fours; over its top she "

@@ -83,7 +83,7 @@ Launch launchOf(const Strikeable& t, const Strikeables& things, int side, int ai
 } // namespace
 
 Vec2 middleOf(const Batter& batter, const StrikeRules& rules) {
-    return batter.body.position - Vec2{0, .5 * (batter.body.crouching ? rules.crouched : rules.height)};
+    return batter.body.position - Vec2{0, .5 * rules.height};
 }
 
 Vec2 shouldersOf(const Batter& batter) {

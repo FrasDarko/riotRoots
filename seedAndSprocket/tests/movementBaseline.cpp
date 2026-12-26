@@ -1,11 +1,14 @@
 // Movement baselines: fixed input sequences played by the real session, and how the character stood at every
 // fixed step. Two recordings of the same build are equal bit for bit; a recording kept in
 // fixtures/movement/<set> tells whether a change has moved anything it was not meant to move.
-// Usage: movement_baseline record|compare|to-slopes <folder> [scenario ...] | twice | strikes | list
+// Usage: movement_baseline record|compare|to-slopes <folder> [scenario ...] | twice | strikes | aims | list
 //   to-slopes  as compare, but up to where she comes to a slope: she goes over them by other rules than when
 //              fixtures/movement/before and mechanics were recorded (engine.platformer.hills has the rules,
 //              fixtures/movement/slopes the same scenarios since)
 //   strikes    the scenarios with swings move her as they do without them; only her facing is held by a swing
+//   aims       the down key moves her nowhere: she does not crouch. (She did when the recordings were made:
+//   they
+//              are compared up to there)
 #include "play/playState.hpp"
 #include "play/session.hpp"
 #include "prkos/input/controls.hpp"
@@ -229,6 +232,9 @@ std::vector<std::string> record(const Scenario& s, bool strikes = true) {
 const std::map<std::string, std::size_t> slopeFrom = {
     {"fall-with-roll", 212}, {"hill", 72}, {"steep-slide", 50}, {"strike-rolling", 212}};
 
+// The step in which she went down in the recordings: down only aims now.
+const std::map<std::string, std::size_t> crouchFrom = {{"hill", 660}};
+
 // The difference that matters first: where two recordings part, and by how much.
 bool same(const std::string& name, const std::vector<std::string>& was, const std::vector<std::string>& is) {
     for (std::size_t i = 0; i < std::max(was.size(), is.size()); ++i) {
@@ -274,6 +280,13 @@ int main(int argc, char** argv) {
                 parted += !same(s.name, record(s, false), with);
             }
         }
+    } else if (mode == "aims") {
+        for (Scenario s : scenarios()) {
+            const auto with = record(s, false);
+            if (std::erase_if(s.presses, [](const Press& p) { return p.key == std::string("down"); })) {
+                parted += !same(s.name, record(s, false), with);
+            }
+        }
     } else if (mode == "record" && argc >= 3) {
         std::filesystem::create_directories(argv[2]);
         for (const Scenario& s : chosen(argc, argv)) {
@@ -294,15 +307,21 @@ int main(int argc, char** argv) {
                 was.push_back(line);
             }
             auto is = record(s);
+            const auto compareTo = [&](std::size_t steps) {
+                was.resize(std::min(was.size(), steps));
+                is.resize(std::min(is.size(), steps));
+            };
             if (const auto slope = slopeFrom.find(s.name); mode == "to-slopes" && slope != slopeFrom.end()) {
-                was.resize(std::min(was.size(), slope->second));
-                is.resize(std::min(is.size(), slope->second));
+                compareTo(slope->second);
+            }
+            if (const auto low = crouchFrom.find(s.name); low != crouchFrom.end()) {
+                compareTo(low->second);
             }
             parted += !same(s.name, was, is);
         }
     } else {
         std::fprintf(stderr, "usage: movement_baseline record|compare|to-slopes <folder> [scenario ...] | "
-                             "twice | strikes | list\n");
+                             "twice | strikes | aims | list\n");
         return 2;
     }
     return parted ? 1 : 0;

@@ -8,7 +8,7 @@
 /// so no player ever controls another's character, and any number of sources and characters may play.
 /// `ControlReader` turns a source's frame into what a character is asked (`CharacterButtons`), with the
 /// prototype's key rules: a jump's press counts only when it was up before. Up jumps with the Crawler; with
-/// a batter up and down only aim the swing (and down crouches).
+/// a batter up and down only aim the swing: she does not crouch.
 ///
 /// The prototype's keys are the keyboard defaults (`keyboardBindings`): A / D or the arrows to move, W / S or
 /// the arrows to aim, Z, K, Space to jump (the Crawler: W and the up arrow too), Space also lets the Crawler
@@ -40,7 +40,7 @@ struct PlayActions {
     prkos::input::ActionId left;
     prkos::input::ActionId right;
     prkos::input::ActionId up;   ///< Aims the swing up; the Crawler's jump (see `ControlReader`).
-    prkos::input::ActionId down; ///< Crouches (or aims the swing down); the Crawler's down.
+    prkos::input::ActionId down; ///< Aims the swing down; the Crawler's down.
     prkos::input::ActionId jump;
     prkos::input::ActionId letGo; ///< The Crawler lets go of a wall or a ceiling.
     prkos::input::ActionId walk;

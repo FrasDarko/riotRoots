@@ -918,7 +918,7 @@ void CoursePage::frame(const PageFrame& frame) {
     cards_.physics(motion.roll.v);
     viewPanel();
     if (ImGui::CollapsingHeader("Keys", ImGuiTreeNodeFlags_DefaultOpen)) {
-        hint("Left / right or A D: run; hold Shift: walk; Space, Z or K: jump; hold down or S: crouch; "
+        hint("Left / right or A D: run; hold Shift: walk; Space, Z or K: jump; "
              "C: front aerial; J or X: the bat swing (aim with up / down); "
              "B: the Crawler pitches a pod; Tab: the keys drive the other character; R: back to the start. "
              "The Crawler jumps from a run. Space releases its grip on a wall or ceiling. "
