@@ -6,6 +6,8 @@
 //              key held on does nothing more, nor does letting it go
 //   aim        straight, up and down, on the ground and in the air, to both sides, read at the contact: a key
 //              let go 90 ms before it still aims, the later of two pressed wins, left and right never aim
+//   airaim     in a jump and a fall up and down are upright and lean to the line she moves on, upright at the
+//              top of a jump, and another is gone for within 5 degrees; on a wall as on the ground
 //   seek       a struck thing goes for the nearest standing one near its way, never one behind a wall, out of
 //              the way, too far or in flight
 //   zone       what is hit: about her box, not her pose; the nearest, the lower id of two as near, one a
@@ -327,12 +329,74 @@ void aim() {
                 const Vec2 way = launched(side, air, c.keys);
                 const std::string at = std::string(c.what) + (air ? ", in the air" : ", on the ground") +
                                        (side > 0 ? ", to the right" : ", to the left");
+                if (air && c.up != 0) { // (airAim has how far it leans)
+                    require(way.y * c.up < 0 && degreesUp(way) * c.up > 44 * 60, at + ": upright");
+                    continue;
+                }
                 require(way.x * side > 0, at + ": away from her, to the swing's side");
                 require(std::abs(degreesUp(way) - c.up) < 1e-6,
                         at + ": " + std::to_string(degreesUp(way)) + " degrees up");
             }
         }
     }
+}
+
+void airAim() {
+    Play play({600, 599});
+    play.run(12, [](int) { return CharacterButtons{}; }); // (she stands)
+    Batter& her = play.session.batter(0);
+    const SwingSettings settings;
+    const auto way = [&](Vec2 velocity, int aim, int side = 1) {
+        her.body.velocity = velocity;
+        return strikeWay(her, side, aim, settings);
+    };
+    const auto same = [](Vec2 a, Vec2 b) { return length(a - b * (1 / length(b))) < 1e-9; };
+    require(same(way({0, -300}, 1).direction,
+                 {std::cos(std::numbers::pi / 3), -std::sin(std::numbers::pi / 3)}) &&
+                way({0, 0}, -1).seekDeg == settings.seekDeg,
+            "on the ground 60 degrees, whatever her speed");
+
+    her.body.onGround = false;
+    require(same(way({0, -300}, 1).direction, {0, -1}) && same(way({0, 300}, 1).direction, {0, -1}) &&
+                same(way({0, 300}, -1).direction, {0, 1}) && same(way({0, 0}, -1).direction, {0, 1}),
+            "straight up or down when she moves so");
+    for (const int side : {1, -1}) {
+        require(same(way({120, -300}, 1, side).direction, {120, -300}), "up, on her way up");
+        require(same(way({-120, 300}, -1, side).direction, {-120, 300}), "down, on her way down");
+        require(same(way({120, -300}, -1, side).direction, {-120, 300}), "down, back along her way up");
+        require(same(way({120, 300}, 1, side).direction, {-120, -300}), "up, back along her fall");
+        require(same(way({120, 300}, 0, side).direction, {double(side), 0}),
+                "straight ahead as on the ground");
+    }
+    require(way({120, 300}, 1).seekDeg == 5 && way({120, 300}, 0).seekDeg == 15, "nearer to its way");
+
+    // Over the top of a jump: never further from upright than the lean, and without a leap.
+    Vec2 last{};
+    for (int i = -400; i <= 400; ++i) {
+        const Vec2 now = way({240, double(i)}, 1).direction;
+        require(-now.y > std::cos(45.001 * std::numbers::pi / 180), "45 degrees at most");
+        require(i == -400 || length(now - last) < .02, "a leap at the top");
+        require(i != 0 || same(now, {0, -1}), "upright at the top");
+        last = now;
+    }
+    her.body.wallSliding = true;
+    require(way({0, 90}, -1).seekDeg == 15, "on a wall as on the ground");
+
+    // Another one near the way: 4 degrees off, not 6.
+    her.body.wallSliding = false;
+    her.body.velocity = {0, 200};
+    const Vec2 orb = her.body.position - Vec2{0, height / 2};
+    const auto beside = [&](double degrees) {
+        const double a = degrees * std::numbers::pi / 180;
+        const auto one = play.session.strikeables().add({.position = orb, .radius = 3});
+        const auto other = play.session.strikeables().add(
+            {.position = orb - Vec2{std::sin(a), std::cos(a)} * 150, .radius = 3});
+        const bool goes = play.session.launchOf(0, 1)->target == other;
+        play.session.strikeables().remove(one);
+        play.session.strikeables().remove(other);
+        return goes;
+    };
+    require(beside(4) && beside(-4) && !beside(6) && !beside(-6), "within 5 degrees");
 }
 
 void seek() {
@@ -501,11 +565,11 @@ void pace() {
 int main(int argc, char** argv) {
     const std::string_view rule = argc > 1 ? argv[1] : "";
     const std::vector<std::pair<std::string_view, void (*)()>> rules{
-        {"window", window}, {"presses", presses}, {"aim", aim},  {"seek", seek},
-        {"zone", zone},     {"side", side},       {"pace", pace}};
+        {"window", window}, {"presses", presses}, {"aim", aim},   {"airaim", airAim},
+        {"seek", seek},     {"zone", zone},       {"side", side}, {"pace", pace}};
     const auto found = std::ranges::find(rules, rule, [](const auto& r) { return r.first; });
     if (found == rules.end()) {
-        std::fprintf(stderr, "usage: swing_clock_tests window|presses|aim|seek|zone|side|pace\n");
+        std::fprintf(stderr, "usage: swing_clock_tests window|presses|aim|airaim|seek|zone|side|pace\n");
         return 2;
     }
     found->second();

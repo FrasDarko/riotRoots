@@ -51,8 +51,10 @@ struct SwingSettings {
     double zoneInFlight = 1.4; ///< How much larger it all is for a thing already flying.
 
     // ---- the way out
-    double aimDeg = 60;     ///< Up or down.
+    double aimDeg = 60;     ///< Up or down, but for a jump and a fall:
+    double airLeanDeg = 45; ///< there straight up or down, leaning this far at most to the line she moves on.
     double seekDeg = 15;    ///< It goes for another standing thing this near its way, degrees,
+    double airSeekDeg = 5;  ///< or this near when it goes up or down in a jump or a fall,
     double seekHeights = 8; ///< and this near, heights.
 
     /// The bat's speed when it hits a seed (x the shot's, shot.hpp).

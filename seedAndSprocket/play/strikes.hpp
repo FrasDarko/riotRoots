@@ -6,9 +6,12 @@
 /// sends off one thing, the nearest it finds with nothing solid between, at the step of the contact, or as it
 /// comes into the zone after that. One that is flying already is hit by the same rules in a larger zone.
 ///
-/// The thing flies the way the up and the down key say in that step: straight ahead, or `aimDeg` up or down,
-/// always to the side the swing keeps. If another one stands near that way (`seekDeg`, `seekHeights`) and the
-/// way there is free, it goes for the nearest such.
+/// The thing flies the way the up and the down key say in that step (`strikeWay`): straight ahead, or
+/// `aimDeg` up or down, to the side the swing keeps. In a jump or a fall up and down are upright, and lean so
+/// that the thing flies along the line she moves on: up along it with the up key, down along it with the down
+/// key, whichever way she goes. They lean `airLeanDeg` at most; where her line is flatter than that they turn
+/// back, until they are upright at the top of a jump. If another one stands near the way (`seekDeg`, in the
+/// air `airSeekDeg`; `seekHeights`) and the way there is free, it goes for the nearest such.
 ///
 /// **Seeds** are met by the barrel itself: each drawn frame of a strike's hitting part the plan's barrel (the
 /// swing's `planBat`, which the drawn bat follows within a few cm from `ShotTuning::hitWeight` on) is swept
@@ -32,6 +35,8 @@
 #include "prkos/collision/solidQuery.hpp"
 #include "prkos/math/vector.hpp"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -83,6 +88,13 @@ struct Launch {
     prkos::math::Vec2 targetAt{};          ///< That one's centre.
 };
 
+/// @brief A way out: its direction, of length 1, and how far beside it another thing is still gone for.
+struct StrikeWay {
+    prkos::math::Vec2 direction{1, 0};
+    double seekDeg = 0;
+};
+/// @return Where a swing to `side`, aimed up (+1), down (-1) or straight ahead, sends a thing now.
+StrikeWay strikeWay(const Batter& batter, int side, int aim, const SwingSettings& swing);
 /// @return The middle of her box: the zone's.
 prkos::math::Vec2 middleOf(const Batter& batter, const StrikeRules& rules);
 /// @return About her shoulders, as drawn.
@@ -98,23 +110,32 @@ std::optional<Launch> launchNow(const Strikeables& things, const Batter& batter,
                                 std::optional<int> aim = {});
 
 /// @brief How a batter's swing aims now, for a tool that draws it: the zone, the three ways a thing can go
-/// and where the others stand from there. Places in units, angles in degrees up from straight ahead.
+/// and where the others stand from there. Places in units, angles in degrees up from straight ahead, over 90
+/// and under -90 behind her.
 struct AimPicture {
     int side = 1, aim = 0;                     ///< To the right (+1) or left; the way the keys say now.
     prkos::math::Vec2 zoneLeast{}, zoneMost{}; ///< Corners of the zone, but for a thing's radius.
     std::uint32_t thing = 0;                   ///< What a swing now would hit; 0: nothing.
     prkos::math::Vec2 from{};                  ///< Its centre, or the middle of her box.
-    double aimDeg = 0, seekDeg = 0, reach = 0; ///< `SwingSettings`, the reach in units.
+    double reach = 0;                          ///< `SwingSettings::seekHeights` in units.
+    struct Way {
+        double deg = 0, seekDeg = 0; ///< As `StrikeWay`.
+    };
+    std::array<Way, 3> ways{}; ///< Down, straight ahead, up: see `way`.
     struct Other {
         std::uint32_t thing = 0;
         prkos::math::Vec2 at{};
-        double deg = 0, far = 0;  ///< Seen from `from`; over 90 is behind her.
+        double deg = 0, far = 0;  ///< Seen from `from`.
         std::optional<int> way{}; ///< The way it lies in, up (+1), straight ahead or down (-1).
         bool sentAt = false;      ///< It is the one the thing would be sent at that way.
     };
     std::vector<Other> others{}; ///< Those standing within reach, the nearest first.
-    /// @return The way's direction, turned up by so much, of length 1.
-    prkos::math::Vec2 direction(int way, double upDeg = 0) const;
+    /// @param keys Up (+1), straight ahead or down (-1).
+    const Way& way(int keys) const {
+        return ways[std::size_t(keys + 1)];
+    }
+    /// @return The direction so many degrees up from straight ahead, of length 1.
+    prkos::math::Vec2 direction(double deg) const;
 };
 AimPicture aimPicture(const Strikeables& things, const Batter& batter, const StrikeRules& rules);
 

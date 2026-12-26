@@ -4,7 +4,7 @@
 #   puppetMaster/  what characters can do, measured on the play library or read off its tunings (headless)
 #   arena/  a level's ground as the arena they are played in, and where characters start (headless)
 #   enemies/  a level's enemies: how each kind moves, what a bat does to it and what it runs into (headless)
-#   practice/  what --practice adds: any number of enemies, slow motion, the aim's numbers (headless)
+#   practice/  what --practice adds: any number of enemies, slow motion, the strike's numbers (headless)
 #   view/   the camera: flown, following or on its way to another character; how far loading is (headless)
 #   stage/  a session shown with the renderer: skins on the GPU, characters and seeds as model instances
 #   app/    process entry point

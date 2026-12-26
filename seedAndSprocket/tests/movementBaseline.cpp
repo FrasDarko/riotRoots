@@ -253,6 +253,21 @@ bool same(const std::string& name, const std::vector<std::string>& was, const st
     return true;
 }
 
+// Up and down in the air send a thing another way than when the recordings were made (game.strike.airaim has
+// the rule): which one is struck, and when, is still compared.
+void forgetWaysInAir(std::vector<std::string>& lines) {
+    for (std::string& line : lines) {
+        const auto struck = line.find(",struck ");
+        int thing = 0;
+        double x = 0, y = 0;
+        if (struck != std::string::npos && line.find(",air,") < struck &&
+            std::sscanf(line.c_str() + struck, ",struck %d %lf %lf", &thing, &x, &y) == 3 && y != 0) {
+            line.resize(struck);
+            line += ",struck " + std::to_string(thing) + " up or down";
+        }
+    }
+}
+
 // The scenarios named after the folder; all without a name.
 std::vector<Scenario> chosen(int argc, char** argv) {
     const std::vector<std::string> only(argv + 3, argv + argc);
@@ -321,6 +336,8 @@ int main(int argc, char** argv) {
             if (const auto low = crouchFrom.find(s.name); low != crouchFrom.end()) {
                 compareTo(low->second);
             }
+            forgetWaysInAir(was);
+            forgetWaysInAir(is);
             parted += !same(s.name, was, is);
         }
     } else {

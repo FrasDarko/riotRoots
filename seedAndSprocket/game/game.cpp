@@ -3,6 +3,7 @@
 #include "enemies/pollenOrb.hpp"
 #include "game/aimDrawing.hpp"
 #include "game/cornerDrawing.hpp"
+#include "game/sliderDrawing.hpp"
 #include "play/defaultMovement.hpp"
 #include "play/playState.hpp"
 #include "play/tuningFile.hpp"
@@ -866,9 +867,6 @@ int Game::runWorld(LoadingScreen& loading) {
             running = false;
         }
         countFrame(done, static_cast<double>(done - now) * 1e-6);
-        if (practice) {
-            practice->measure();
-        }
         if (playing) { // (a bounded run waits for the rock without playing)
             followLoad(playSeconds, static_cast<double>(done - now) * 1e-6);
         }
@@ -1076,7 +1074,8 @@ bool Game::handleEvents() {
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             if (const prkos::Viewport viewport = window.viewport(); prkos::platform::drawable(viewport)) {
                 const auto pixel = viewport.toPixels(event.button.x, event.button.y);
-                if (event.button.button == SDL_BUTTON_LEFT && frameRate.shown && cornerPanel.press(pixel)) {
+                if (event.button.button == SDL_BUTTON_LEFT && frameRate.shown &&
+                    (cornerPanel.press(pixel) || sliderPanel.press(pixel))) {
                     break;
                 }
                 const auto point = shown.unproject(pixel, viewport);
@@ -1086,6 +1085,16 @@ bool Game::handleEvents() {
                            (options.demo || options.lanternHall)) {
                     explodeAt(point);
                 }
+            }
+            break;
+        case SDL_EVENT_MOUSE_MOTION:
+            if (const prkos::Viewport viewport = window.viewport(); prkos::platform::drawable(viewport)) {
+                sliderPanel.drag(viewport.toPixels(event.motion.x, event.motion.y));
+            }
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (event.button.button == SDL_BUTTON_LEFT) {
+                sliderPanel.release();
             }
             break;
         case SDL_EVENT_MOUSE_WHEEL:
@@ -1101,9 +1110,10 @@ bool Game::handleEvents() {
 /// @param repeat The key is held on: only the enemies go on.
 bool Game::practiceKey(SDL_Keycode key, bool repeat) {
     using Act = Practice::Act;
-    constexpr std::array<std::pair<SDL_Keycode, Act>, 5> keys{{{SDLK_N, Act::More},
+    constexpr std::array<std::pair<SDL_Keycode, Act>, 6> keys{{{SDLK_N, Act::More},
                                                                {SDLK_T, Act::Few},
                                                                {SDLK_H, Act::Aim},
+                                                               {SDLK_P, Act::Sliders},
                                                                {SDLK_G, Act::Slower},
                                                                {SDLK_BACKSPACE, Act::Reset}}};
     const auto found = std::ranges::find(keys, key, &std::pair<SDL_Keycode, Act>::first);
@@ -1502,6 +1512,10 @@ bool Game::draw(double alpha) {
         }
         if (frameRate.shown) {
             drawFrameRate(renderer);
+            if (practice) {
+                sliderPanel.place(practice->sliders(), viewport.pixelWidth, viewport.pixelHeight);
+                drawSliders(renderer, sliderPanel);
+            }
         }
     }
 

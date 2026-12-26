@@ -215,6 +215,7 @@ private:
     enemies::Enemies foes;            ///< Stepped within the session's fixed steps.
     std::optional<Practice> practice; ///< With Options::practice.
     CornerPanel cornerPanel;          ///< The text over the picture's corner.
+    SliderPanel sliderPanel;          ///< The practice's numbers along the bottom.
     std::vector<FileWatch> watches;   ///< The files of her movement (followMovement).
     EnemyEffects enemyEffects;
     stage::Wardrobe wardrobe; ///< The batter's skins on the GPU.

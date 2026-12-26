@@ -2,10 +2,11 @@
 //   enemies  one more and a hundred more join those that hang there, as many as asked for; each free; all
 //   back
 //            leaves their number; one or five
-//   aim      the picture's zone, angles and distances are those the strikes go by; its buttons change them
-//   for the
-//            next strike, undo that and write them to the file
+//   aim      the picture's zone, angles and distances are those the strikes go by, in the air too
+//   numbers  the sliders change the strike and the flight for the next strike; the corner's buttons undo that
+//            and write it to the file
 //   corner   a click does what its button says, and only on the panel
+//   sliders  a press sets a slider and holds it until it is let go; they lie along the bottom, their text cut
 // Usage: practice_tests <rule>
 #include "play/tuningFile.hpp"
 #include "practice/practice.hpp"
@@ -70,17 +71,14 @@ struct Room {
         }
         return {};
     }
-    /// A button of the row whose text begins so.
-    void press(std::string_view row, std::string_view text) {
-        for (CornerRow& one : practice.rows()) {
-            for (CornerButton& it : one.buttons) {
-                if (one.text.starts_with(row) && it.text == text) {
-                    it.press();
-                    return;
-                }
+    /// @return The slider whose label it is, before its number.
+    PanelSlider slider(std::string_view label) {
+        for (PanelSlider& one : practice.sliders()) {
+            if (one.text.starts_with(std::string(label) + " ")) {
+                return one;
             }
         }
-        throw std::runtime_error("no button " + std::string(text) + " at " + std::string(row));
+        throw std::runtime_error("no slider " + std::string(label));
     }
 };
 
@@ -114,9 +112,9 @@ void enemiesJoin() {
 }
 
 void aim() {
-    const std::filesystem::path file = std::filesystem::temp_directory_path() / "practice-aim-test.json";
-    Room room(file);
+    Room room;
     room.foes.clear(room.session.strikeables());
+    room.session.step(.1, {}); // (she stands)
     const double height = room.tuning.batter.model.params.height;
     const Vec2 middle = room.session.batter(0).body.position - Vec2{0, height / 2};
     const auto at = [&](Vec2 from, double deg, double far) {
@@ -150,26 +148,62 @@ void aim() {
     require(!look(aside).way && !look(aside).sentAt, "32 degrees lie by no way");
     require(room.session.launchOf(0, 1)->target == up, "as the strike has it");
 
-    require(!room.button("save"), "the numbers come with the picture");
     room.practice.act(Act::Aim);
     require(room.practice.showsAim(), "the picture is on");
-    room.press("Goes for another", "+5");
-    room.press("Up and down aim", "-5");
-    room.press("Up and down aim", "-5");
-    require(room.tuning.batter.swingSettings.seekDeg == 20 && room.tuning.batter.swingSettings.aimDeg == 50,
-            "the buttons change them");
-    require(look(aside).way == 1 && room.session.launchOf(0, 1)->target == aside, "and the strikes at once");
-    for (int i = 0; i < 40; ++i) {
-        room.press("Goes for another", "+5");
+    room.slider("Auto aim").set(20. / 45);
+    room.slider("Ground aim").set(50. / 90);
+    require(look(aside).way == 1 && room.session.launchOf(0, 1)->target == aside,
+            "the sliders change them for the strikes at once");
+
+    // In the air the ways up and down are others, here a fall to the right.
+    auto& body = room.session.batter(0).body;
+    body.onGround = false;
+    body.velocity = {100, 300};
+    const auto falling = room.session.aimPictureOf(0);
+    const double lean = std::atan2(100, 300) * 180 / std::numbers::pi;
+    require(std::abs(falling.way(-1).deg - (lean - 90)) < 1e-9 && falling.way(-1).seekDeg == 5,
+            "down her line");
+    require(std::abs(falling.way(1).deg - (lean + 90)) < 1e-9 && falling.way(0).deg == 0, "up along it");
+    for (const int way : {-1, 0, 1}) {
+        const Vec2 off = room.session.launchOf(0, way)->direction - falling.direction(falling.way(way).deg);
+        require(room.session.launchOf(0, way)->target != 0 || length(off) < 1e-9, "as the strike has it");
     }
-    require(room.tuning.batter.swingSettings.seekDeg == 45, "no further than they go");
+}
+
+void numbers() {
+    const std::filesystem::path file = std::filesystem::temp_directory_path() / "practice-numbers-test.json";
+    Room room(file);
+    const play::SwingSettings& swing = room.tuning.batter.swingSettings;
+    const auto shown = [&](std::string_view label) { return room.slider(label).text; };
+    require(shown("Orb speed") == "Orb speed 2.2x", shown("Orb speed"));
+    require(shown("Air auto aim") == "Air auto aim 5\u00b0", shown("Air auto aim"));
+    room.slider("Orb speed").set(1);
+    room.slider("Bounce speed").set(.5);
+    room.slider("Bounces").set(.26);
+    room.slider("Contact").set((90. - 20) / 280);
+    room.slider("Air auto aim").set(8.2 / 45);
+    require(room.tuning.flight.speed == 5 && room.tuning.flight.keeps == .75 &&
+                room.tuning.flight.bounces == 5,
+            "the flight's");
+    require(std::abs(swing.contactSeconds - .09) < 1e-9 && swing.airSeekDeg == 8, "the strike's, in steps");
+    for (const PanelSlider& one : room.practice.sliders()) {
+        require(one.share >= 0 && one.share <= 1, one.text);
+        const play::SwingSettings before = swing;
+        const play::FlightTuning flight = room.tuning.flight;
+        one.set(one.share);
+        const double off = std::abs(before.contactSeconds - swing.contactSeconds);
+        require(off < 1e-9 && flight.bounces == room.tuning.flight.bounces, "where it is it changes nothing");
+    }
     room.button("save")->press();
     play::SessionTuning read;
     play::loadTuning(read, file);
-    require(read.batter.swingSettings.seekDeg == 45 && read.batter.swingSettings.aimDeg == 50, "saved");
+    require(read.batter.swingSettings == swing && read.flight == room.tuning.flight, "saved");
     room.button("as before")->press();
-    require(room.tuning.batter.swingSettings == play::SwingSettings{}, "and undone");
+    require(swing == play::SwingSettings{} && room.tuning.flight == play::FlightTuning{}, "and undone");
     std::filesystem::remove(file);
+
+    room.button("P sliders on")->press();
+    require(room.practice.sliders().empty() && room.button("P sliders off"), "they can be put away");
 }
 
 void corner() {
@@ -188,6 +222,53 @@ void corner() {
     require(own > 150 && own < 260, "the panel ends where its text does: " + std::to_string(own));
     require(!panel.press({20, 200}), "below it is the game");
 }
+
+void sliders() {
+    SliderPanel panel;
+    require(!panel.press({5, 1075}), "nothing there without sliders");
+    std::vector<double> numbers(9, .5);
+    const auto place = [&](std::size_t count, double width) {
+        std::vector<PanelSlider> all;
+        for (std::size_t i = 0; i < count; ++i) {
+            all.push_back({"100\u00b0 " + std::string(60, 'x'), numbers[i],
+                           [&numbers, i](double share) { numbers[i] = share; }});
+        }
+        panel.place(std::move(all), width, 1080);
+    };
+    place(9, 1920);
+    const auto& back = panel.back();
+    require(back.x == 0 && back.width == 1920 && back.y + back.height == 1080, "along the bottom");
+    for (std::size_t i = 0; i < 9; ++i) {
+        const auto& one = panel.placed()[i];
+        require(one.box.x > 0 && one.box.x + one.box.width < 1920 && one.box.y >= back.y &&
+                    one.box.y + one.box.height <= 1080,
+                "all of them in the picture");
+        const double letters = double(one.slider.text.size()) - 1; // (the degree sign has two bytes)
+        require(letters >= 18 && one.textAt.x + 16 * letters <= one.box.x + one.box.width,
+                "the text on its bar");
+        for (std::size_t j = 0; j < i; ++j) {
+            const auto& other = panel.placed()[j].box;
+            require(one.box.x >= other.x + other.width || one.box.y >= other.y + other.height, "apart");
+        }
+    }
+    const auto box = panel.placed()[4].box;
+    const auto at = [&](double share) { return box.x + share * box.width; };
+    require(panel.press({at(.25), box.y + 3}) && std::abs(numbers[4] - .25) < 1e-9, "a press sets it");
+    place(9, 1920); // (the next frame)
+    panel.drag({at(.75), 20});
+    require(std::abs(numbers[4] - .75) < 1e-9, "held wherever the pointer goes");
+    panel.drag({at(3), 20});
+    require(numbers[4] == 1, "as far as it goes");
+    panel.release();
+    panel.drag({at(.1), box.y + 3});
+    require(numbers[4] == 1, "let go");
+    require(panel.press({1, 1079}) && !panel.press({at(.5), back.y - 1}), "beside the bars, and above them");
+    for (std::size_t i = 0; i < 9; ++i) {
+        require(numbers[i] == (i == 4 ? 1 : .5), "no other one");
+    }
+    place(0, 1920);
+    require(!panel.press({5, 1075}), "put away");
+}
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -196,10 +277,14 @@ int main(int argc, char** argv) try {
         enemiesJoin();
     } else if (rule == "aim") {
         aim();
+    } else if (rule == "numbers") {
+        numbers();
     } else if (rule == "corner") {
         corner();
+    } else if (rule == "sliders") {
+        sliders();
     } else {
-        std::fprintf(stderr, "usage: practice_tests enemies|aim|corner\n");
+        std::fprintf(stderr, "usage: practice_tests enemies|aim|numbers|corner|sliders\n");
         return 2;
     }
     std::printf("game.practice.%s: passed\n", argv[1]);

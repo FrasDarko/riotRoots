@@ -83,7 +83,10 @@ press counts: a key held on does nothing more.
 
 What it hits is decided in the fixed steps by a zone about the middle of her box (`strikes.hpp`), never by her pose or
 the bat. One swing sends off one thing, the nearest. Up and down only aim, and are read at the contact; a batter jumps
-with the jump's own keys.
+with the jump's own keys. On the ground and on a wall they send it 60 degrees up or down ahead of her. In a jump or a
+fall they send it upright, leaning so that it flies along the line she moves on: up along it with up, down along it
+with down. The lean ends at 45 degrees, and near the top of a jump, where her line is flatter, it goes back to none.
+Another thing is gone for within 15 degrees of the way, in the air upwards and downwards within 5.
 
 The running gait sets the footprints from distance travelled, from the first lift of the bat through recovery
 (`carriedSteps.cpp`). The supporting boot pivots about its toe until push-off. Braking finishes the last step before

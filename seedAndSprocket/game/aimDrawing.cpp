@@ -67,6 +67,7 @@ struct Pen {
 /// One of the ways: the fan in which another thing is gone for, as far as one is.
 void drawWay(const Pen& pen, const play::AimPicture& aim, int way) {
     const bool now = way == aim.aim;
+    const auto [deg, seekDeg] = aim.way(way);
     const SDL_FColor c = now ? bright : pale;
     constexpr int parts = 12;
     std::vector<Vec2> outline{aim.from};
@@ -75,7 +76,7 @@ void drawWay(const Pen& pen, const play::AimPicture& aim, int way) {
     const SDL_FColor fill{c.r, c.g, c.b, now ? .20f : .09f};
     fan.push_back({pen.onScreen(aim.from), fill, {}});
     for (int i = 0; i <= parts; ++i) {
-        const Vec2 edge = aim.from + aim.direction(way, aim.seekDeg * (2. * i / parts - 1)) * aim.reach;
+        const Vec2 edge = aim.from + aim.direction(deg + seekDeg * (2. * i / parts - 1)) * aim.reach;
         outline.push_back(edge);
         fan.push_back({pen.onScreen(edge), fill, {}});
         if (i > 0) {
@@ -88,13 +89,13 @@ void drawWay(const Pen& pen, const play::AimPicture& aim, int way) {
              "Fill a way");
     pen.colour(c, now ? 1 : .6f);
     pen.line(outline);
-    pen.line({aim.from, aim.from + aim.direction(way) * aim.reach});
+    pen.line({aim.from, aim.from + aim.direction(deg) * aim.reach});
     char text[64];
-    std::snprintf(text, sizeof text, "%g\u00b0 \u00b1%g\u00b0  %.1f m", way * aim.aimDeg, aim.seekDeg,
+    std::snprintf(text, sizeof text, "%.0f\u00b0 \u00b1%g\u00b0  %.1f m", deg, seekDeg,
                   aim.reach / play::unitsPerMetre);
     // (where it is in the picture however close the camera is)
     constexpr double writtenAt = 3 * play::unitsPerMetre;
-    const SDL_FPoint at = pen.onScreen(aim.from + aim.direction(way) * std::min(.6 * aim.reach, writtenAt));
+    const SDL_FPoint at = pen.onScreen(aim.from + aim.direction(deg) * std::min(.6 * aim.reach, writtenAt));
     pen.write({at.x + 6, at.y + 8}, text, c);
 }
 } // namespace

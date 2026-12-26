@@ -7,8 +7,9 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <span>
+#include <string>
 #include <string_view>
-#include <utility>
 
 namespace seedAndSprocket {
 namespace {
@@ -17,20 +18,24 @@ constexpr double asideM = 8, upM = 7;
 constexpr std::array<double, 4> rates{1, .5, .25, .1};
 constexpr std::array<const char*, 4> rateNames{"1", "1/2", "1/4", "1/10"};
 
-/// The aim's numbers that have buttons: a small step and a large one, as shown.
-struct Adjusted {
-    std::string_view key;
-    double play::SwingSettings::* member;
-    double little, much;
-    bool heights = false, eitherWay = false;
+/// A slider by its key in the tuning's table, and its text: short, for four columns in a small window, and in
+/// the letters SDL has. "x" and "H" stand for times and her height.
+struct Shown {
+    std::string_view key, label, unit;
 };
-constexpr std::array adjusted{
-    Adjusted{"aimDeg", &play::SwingSettings::aimDeg, 1, 5},
-    Adjusted{"seekDeg", &play::SwingSettings::seekDeg, 1, 5, false, true},
-    Adjusted{"seekHeights", &play::SwingSettings::seekHeights, .5, 2, true},
-    Adjusted{"zoneAhead", &play::SwingSettings::zoneAhead, .05, .2, true},
-    Adjusted{"zoneBehind", &play::SwingSettings::zoneBehind, .05, .2, true},
-    Adjusted{"zoneAside", &play::SwingSettings::zoneAside, .05, .2, true},
+constexpr std::array swings{
+    Shown{"aimDeg", "Ground aim", "\u00b0"},      Shown{"airLeanDeg", "Air lean", "\u00b0"},
+    Shown{"seekDeg", "Auto aim", "\u00b0"},       Shown{"airSeekDeg", "Air auto aim", "\u00b0"},
+    Shown{"seekHeights", "Aim reach", " H"},      Shown{"aimKeptSeconds", "Aim kept", " ms"},
+    Shown{"loadSeconds", "Get ready", " ms"},     Shown{"opensSeconds", "Hits from", " ms"},
+    Shown{"contactSeconds", "Contact", " ms"},    Shown{"closesSeconds", "Hits until", " ms"},
+    Shown{"remembersSeconds", "Remember", " ms"}, Shown{"endsSeconds", "Ends", " ms"},
+    Shown{"zoneAhead", "Zone ahead", " H"},       Shown{"zoneBehind", "Zone behind", " H"},
+    Shown{"zoneAside", "Zone height", " H"},      Shown{"zoneInFlight", "Zone flying", "x"}};
+constexpr std::array flights{
+    Shown{"speed", "Orb speed", "x"},       Shown{"keeps", "Bounce speed", "%"},
+    Shown{"bounces", "Bounces", ""},        Shown{"again", "Hit again", "x"},
+    Shown{"mostSpeed", "Orb fastest", "x"}, Shown{"squashSeconds", "Squash", " ms"},
 };
 } // namespace
 
@@ -44,6 +49,9 @@ void Practice::act(Act act) {
         break;
     case Act::Aim:
         aim_ = !aim_;
+        break;
+    case Act::Sliders:
+        sliders_ = !sliders_;
         break;
     case Act::Slower:
         slower();
@@ -103,76 +111,54 @@ void Practice::placeEnemies() {
     }
 }
 
-Practice::~Practice() {
-    if (session_->batterCount() > 0) {
-        session_->batter(0).measureLayers(nullptr);
-    }
-}
-
-void Practice::measure() {
-    if (session_->batterCount() > 0) {
-        usual_.follow(latest_, .05);
-        session_->batter(0).measureLayers(&latest_);
+void Practice::undo() {
+    if (before_) {
+        tuning_->batter.swingSettings = before_->swing;
+        tuning_->flight = before_->flight;
     }
 }
 
 void Practice::save() {
     try {
         play::saveTuning(*tuning_, file_);
-        saved_ = tuning_->batter.swingSettings;
+        saved_ = now();
         failed_.clear();
     } catch (const std::exception& error) {
         failed_ = error.what();
     }
 }
 
-void Practice::aimRows(std::vector<CornerRow>& rows) {
-    play::SwingSettings& now = tuning_->batter.swingSettings;
-    const double heightM = tuning_->batter.model.params.height / play::unitsPerMetre;
-    for (const Adjusted& one : adjusted) {
-        const auto& slider = *std::ranges::find(play::swingSettingsSliders(), one.key,
-                                                &play::Slider<play::SwingSettings>::key);
-        CornerRow row;
-        for (const double by : {-one.much, -one.little, one.little, one.much}) {
-            char text[16];
-            std::snprintf(text, sizeof text, "%+g", by);
-            row.buttons.push_back(
-                {text, [this, &slider, by] {
-                     play::SwingSettings& swing = tuning_->batter.swingSettings;
-                     before_ = before_.value_or(swing);
-                     slider.set(swing, std::clamp(slider.shown(swing) + by, slider.minimum, slider.maximum));
-                 }});
-        }
-        const double shown = slider.shown(now);
-        char text[96];
-        const std::string label(slider.label);
-        if (one.heights) {
-            std::snprintf(text, sizeof text, "%s %.2f x her height = %.2f m", label.c_str(), shown,
-                          shown * heightM);
-        } else {
-            std::snprintf(text, sizeof text, "%s %s%g\u00b0", label.c_str(), one.eitherWay ? "\u00b1" : "",
-                          shown);
-        }
-        row.text = text;
-        rows.push_back(std::move(row));
+std::vector<PanelSlider> Practice::sliders() {
+    std::vector<PanelSlider> out;
+    if (!sliders_) {
+        return out;
     }
-    const std::string saved = saved_ && *saved_ == now ? "saved: " + file_.string() : "";
-    rows.push_back({.buttons = {{"as before",
-                                 [this] {
-                                     if (before_) {
-                                         for (const Adjusted& one : adjusted) {
-                                             tuning_->batter.swingSettings.*one.member = *before_.*one.member;
-                                         }
-                                     }
-                                 }},
-                                {"save", [this] { save(); }}},
-                    .text = failed_.empty() ? saved : "not saved: " + failed_});
+    const auto add = [&]<typename T>(std::span<const Shown> those, std::span<const play::Slider<T>> table,
+                                     T& numbers) {
+        for (const Shown& one : those) {
+            const play::Slider<T>& slider = *std::ranges::find(table, one.key, &play::Slider<T>::key);
+            const double shown = slider.shown(numbers), range = slider.maximum - slider.minimum;
+            char number[32];
+            std::snprintf(number, sizeof number, " %.*f", slider.decimals(), shown);
+            out.push_back({.text = std::string(one.label) + number + std::string(one.unit),
+                           .share = (shown - slider.minimum) / range,
+                           .set = [this, &slider, &numbers, range](double share) {
+                               before_ = before_.value_or(now());
+                               const double steps = std::round(share * range / slider.step);
+                               slider.set(numbers,
+                                          std::min(slider.minimum + steps * slider.step, slider.maximum));
+                           }});
+        }
+    };
+    add(flights, play::flightSliders(), tuning_->flight);
+    add(swings, play::swingSettingsSliders(), tuning_->batter.swingSettings);
+    return out;
 }
 
 std::vector<CornerRow> Practice::rows() {
-    const bool layered = tuning_->batter.layered;
     std::vector<CornerRow> out;
     const auto more = [this](int count) { return [this, count] { add(count); }; };
+    const auto onOff = [](bool on) { return on ? "on" : "off"; };
     out.push_back({.buttons = {{"N +1", more(1)},
                                {"+10", more(10)},
                                {"+100", more(100)},
@@ -181,26 +167,15 @@ std::vector<CornerRow> Practice::rows() {
     out.push_back(
         {.buttons = {{std::string("G speed ") + rateNames[std::size_t(rate_)], [this] { act(Act::Slower); }},
                      {"Backspace all back", [this] { act(Act::Reset); }}},
-         .text = std::string("click: start here  L layers ") + (layered ? "on" : "off")});
-    out.push_back({.buttons = {{std::string("H aim ") + (aim_ ? "on" : "off"), [this] { act(Act::Aim); }}},
-                   .text = aim_ ? "" : "its angles and distances, to change"});
-    if (aim_) { // (and no costs: the picture needs the room)
-        aimRows(out);
-        return out;
-    }
-    if (!layered || session_->batterCount() == 0) {
-        return out;
-    }
-    const auto whole = [](double microseconds) { return std::to_string(std::lround(microseconds)); };
-    std::string text = "pose " + whole(usual_.microseconds()) + " us:";
-    const auto layers = prkos::layers::allLayers();
-    for (std::size_t i = 0; i < layers.size(); ++i) {
-        if (i == (layers.size() + 1) / 2) {
-            out.push_back({.text = std::exchange(text, " ")});
-        }
-        text += "  " + std::string(prkos::layers::labelOf(layers[i])) + " " + whole(usual_[layers[i]]);
-    }
-    out.push_back({.text = std::move(text)});
+         .text = "click: start here"});
+    const bool saved = failed_.empty() && saved_ && *saved_ == now();
+    out.push_back({.buttons = {{std::string("H aim ") + onOff(aim_), [this] { act(Act::Aim); }},
+                               {std::string("P sliders ") + onOff(sliders_), [this] { act(Act::Sliders); }},
+                               {"as before", [this] { undo(); }},
+                               {"save", [this] { save(); }}},
+                   .text = !failed_.empty() ? "not saved: " + failed_
+                           : saved          ? "saved: " + file_.string()
+                                            : ""});
     return out;
 }
 } // namespace seedAndSprocket

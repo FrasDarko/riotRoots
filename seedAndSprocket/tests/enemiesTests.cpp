@@ -742,6 +742,9 @@ void aim() {
     for (const Vec2 way : ways) {
         foes.spawn(enemies::EnemyKind::PollenOrb, high + way);
     }
+    for (int i = 0; i < 10; ++i) { // (she stands: in the air up and down are other ways)
+        foes.frame(1. / 60);
+    }
     int keys = 0;
     session.commandBy(
         {play::CharacterKind::Batter, 0}, play::CommandSource::Test,
