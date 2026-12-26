@@ -24,11 +24,20 @@ const Behaviour& behaviourOf(EnemyKind kind) {
 
 std::uint32_t Enemies::spawn(EnemyKind kind, Vec2 home) {
     Enemy enemy;
-    enemy.id = std::uint32_t(enemies_.size() + 1);
+    enemy.id = nextId_++;
     enemy.kind = kind;
     enemy.home = enemy.haunt = enemy.position = enemy.previousPosition = enemy.drawnPosition = home;
     enemies_.push_back(enemy);
     return enemy.id;
+}
+
+void Enemies::clear(play::Strikeables& things) {
+    for (const Enemy& enemy : enemies_) {
+        things.remove(enemy.thing);
+    }
+    enemies_.clear();
+    events_.clear();
+    flying_ = 0;
 }
 
 int Enemies::roomAt(Vec2 place) const {

@@ -29,6 +29,7 @@
 #include "game/launchTrail.hpp"
 #include "game/loadingScreen.hpp"
 #include "game/options.hpp"
+#include "game/practice.hpp"
 #include "game/quality.hpp"
 #include "game/route.hpp"
 #include "game/runReport.hpp"
@@ -206,7 +207,9 @@ private:
     play::SeedKinds seedKinds;
     play::SessionTuning tuning;
     play::Session session;
-    enemies::Enemies foes; ///< Stepped within the session's fixed steps.
+    enemies::Enemies foes;                  ///< Stepped within the session's fixed steps.
+    std::optional<Practice> practice;       ///< With Options::practice.
+    std::optional<TuningWatch> tuningWatch; ///< With Options::tuning.
     EnemyEffects enemyEffects;
     stage::Wardrobe wardrobe; ///< The batter's skins on the GPU.
     stage::Machines machines; ///< The Crawler's.

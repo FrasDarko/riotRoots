@@ -6,8 +6,8 @@
 /// timing, the meet, the batter's motion) with the seed kinds. The batter's physics model - the engine
 /// object the session steps her body with and the Curves page's charts read - is the one in
 /// `session.batter.model`: the Curves page's `refreshModel` and the Course page's cards act on it alike.
-/// Defaults are kept beside for the panels' "Defaults" and marks. Nothing here is saved to disk (the next
-/// step).
+/// Defaults are kept beside for the panels' "Defaults" and marks. What the play library's sliders set can be
+/// saved and opened again (play/tuningFile.hpp); a running game reads that file too.
 ///
 /// It is not copyable or movable: the seed kinds borrow the behaviours and a session borrows all of it.
 ///
@@ -40,6 +40,10 @@ struct SharedTuning {
     seedAndSprocket::play::SeedKinds kindsDefaults;
     /// Counts every edit of the movement tuning, on either page: what is derived from it is made again.
     std::uint64_t movementRevision = 0;
+
+    /// @brief Open a file of play tunings, on both pages.
+    /// @throws std::runtime_error naming what is wrong with it; nothing has changed then.
+    void open(const std::filesystem::path& path);
 
     /// @return The batter's physics model: the movement tuning's, as the session steps with it.
     prkos::platformer::Model& model() {

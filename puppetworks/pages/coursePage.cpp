@@ -1,6 +1,7 @@
 #include "pages/coursePage.hpp"
 
 #include "pages/pageWidgets.hpp"
+#include "play/tuningFile.hpp"
 #include "toolkit/paramPanel.hpp"
 #include "view/characterView.hpp"
 #include "view/playOverlay.hpp"
@@ -124,6 +125,8 @@ CoursePage::CoursePage(PageContext& context)
     std::snprintf(path_, sizeof path_, "%s", where.c_str());
     const std::string profile = (std::filesystem::current_path() / "movement-profile.json").string();
     std::snprintf(profilePath_, sizeof profilePath_, "%s", profile.c_str());
+    const std::string tuning = (std::filesystem::current_path() / "play-tuning.json").string();
+    std::snprintf(tuningPath_, sizeof tuningPath_, "%s", tuning.c_str());
     if (demoPlaying_) {
         analysis_.run(shared_);
     }
@@ -638,6 +641,43 @@ void CoursePage::swingPanel() {
     }
 }
 
+void CoursePage::settingsPanel() {
+    if (!ImGui::CollapsingHeader("Settings for the game", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    const auto attempt = [&](const auto& what, const char* done) {
+        try {
+            what();
+            tuningWritten_ = sp::toJson(shared_.session);
+            tuningMessage_ = std::string(done) + tuningPath_;
+        } catch (const std::exception& error) {
+            tuningMessage_ = error.what();
+            tuningFollows_ = false;
+        }
+    };
+    const auto save = [&] { sp::saveTuning(shared_.session, tuningPath_); };
+    if (ImGui::Button("Save##settings")) {
+        attempt(save, "wrote ");
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Open##settings")) {
+        attempt([&] { shared_.open(tuningPath_); }, "opened ");
+    }
+    ImGui::SameLine();
+    ImGui::Checkbox("save every change", &tuningFollows_);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+        ImGui::SetTooltip("a game started with --practice in this folder, or with --tuning and this file, "
+                          "follows");
+    }
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputText("##tuning path", tuningPath_, sizeof tuningPath_);
+    if (tuningFollows_ && !ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+        sp::toJson(shared_.session) != tuningWritten_) {
+        attempt(save, "wrote ");
+    }
+    hint(tuningMessage_);
+}
+
 void CoursePage::podPanel() {
     if (!ImGui::CollapsingHeader("Seed pod (the Crawler pitches)", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
@@ -859,6 +899,7 @@ void CoursePage::frame(const PageFrame& frame) {
     playersPanel();
     crawlerPanel();
     swingPanel();
+    settingsPanel();
     podPanel();
     timingPanel();
     ImGui::EndChild();

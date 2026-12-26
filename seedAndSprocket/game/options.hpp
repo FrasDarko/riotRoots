@@ -17,6 +17,7 @@
 ///   seed-and-sprocket --focus 290 -45 8 --route fall44 --report fall.csv    a measured trip of the camera
 ///   seed-and-sprocket --spawn 112 20 --crawler-spawn 290 20 --route switch    change characters far apart
 ///   seed-and-sprocket --without resident           play without one of the parts of SOKRAT, to compare
+///   seed-and-sprocket --practice                   the mechanics room, to practise moves in
 ///   seed-and-sprocket --version
 /// @endcode
 #pragma once
@@ -107,6 +108,12 @@ struct Options {
     /// Enemies in the level, at most. Unless given, only the lantern hall has them, and there an automated
     /// run (`frames`, `route`) has none, so that its pictures and counts stay comparable.
     int enemies = 160;
+    /// Practise a move (game/practice.hpp): enemies on a switch, everything back at once, slow motion. Opens
+    /// the mechanics room unless a level is given.
+    bool practice = false;
+    /// Play tunings read from this file, and again whenever it changes (play/tuningFile.hpp). With `practice`
+    /// "play-tuning.json" in the current folder unless another is given.
+    std::filesystem::path tuning;
     std::string skin = "design-b"; ///< The batter's skin (a folder of assets/characters/batter/skins).
     std::string crawlerSkin = "crawler-j"; ///< Folder under assets/characters/crawler/skins.
     bool demo = false; ///< A script plays the first source instead of the keys, at 60 frames a second.

@@ -2,7 +2,7 @@
 // fixed step. Two recordings of the same build are equal bit for bit; a recording kept in
 // fixtures/movement/<set> tells whether a change has moved anything it was not meant to move.
 // Usage: movement_baseline record <folder> | compare <folder> [scenario ...] | twice | strikes | list
-//   strikes  the scenarios with swings move her as they do without them
+//   strikes  the scenarios with swings move her as they do without them; only her facing is held by a swing
 #include "play/playState.hpp"
 #include "play/session.hpp"
 #include "prkos/input/controls.hpp"
@@ -86,6 +86,38 @@ const std::vector<Scenario>& scenarios() {
          2.6,
          {{"right", .1, 2.2}, {"jump", .5, .4}, {"jump", .95, .2}, {"swing", 1.5, .06}}},
         {"strike-rolling", {1560, 399}, 2.4, {{"right", .1, 2.1}, {"swing", .75, .06}, {"swing", 1.15, .06}}},
+        {"strike-stopping",
+         {60, 599},
+         2.6,
+         {{"right", .1, .8},
+          {"swing", .85, .06},
+          {"left", 1.3, .3},
+          {"swing", 1.55, .06},
+          {"swing", 2., .06}}},
+        {"strike-in-short-jumps",
+         {60, 599},
+         2.4,
+         {{"right", .1, 2.},
+          {"jump", .4, .05},
+          {"swing", .42, .06},
+          {"up", 1.1, .4},
+          {"jump", 1.1, .05},
+          {"swing", 1.3, .06}}},
+        {"strike-in-wall-jumps",
+         {960, 599},
+         3.4,
+         {{"left", .1, .5},
+          {"jump", .15, .3},
+          {"jump", .62, .3},
+          {"right", .75, .6},
+          {"swing", .7, .06},
+          {"jump", 1.15, .3},
+          {"left", 1.35, .6},
+          {"swing", 1.3, .06},
+          {"jump", 1.75, .3},
+          {"right", 1.95, .8},
+          {"swing", 1.9, .06},
+          {"down", 1.85, .3}}},
         {"crawler-runs",
          {130, 599},
          6.,
@@ -123,7 +155,8 @@ std::string number(double v) {
 }
 
 // A line per fixed step: place, speed, state and what happened. The Crawler's whole state is a digest.
-std::vector<std::string> record(const Scenario& s, bool contacts = true) {
+// Without `strikes` nothing is written that a swing is meant to change.
+std::vector<std::string> record(const Scenario& s, bool strikes = true) {
     const play::CourseMap map(ground());
     play::Arena arena = map.arena();
     arena.spawns.batters = {s.crawler ? Vec2{3000, 599} : s.start};
@@ -138,6 +171,12 @@ std::vector<std::string> record(const Scenario& s, bool contacts = true) {
     prkos::input::ActionScript script;
     for (const Press& p : s.presses) {
         script.hold(actionOf(session.actions(), p.key), p.at, p.seconds);
+    }
+    // Things in reach all along her way: a strike's hit is written down with the way it sends one.
+    for (double x = 100; x < 1500; x += 60) {
+        for (const double y : {575., 530., 480., 420., 360.}) {
+            session.strikeables().add({.position = {x, y}, .radius = 3});
+        }
     }
     prkos::input::Controls keys(session.actions().set);
     std::vector<std::string> lines;
@@ -160,16 +199,20 @@ std::vector<std::string> record(const Scenario& s, bool contacts = true) {
             line += "," + number(b.position.x) + "," + number(b.position.y) + "," + number(b.velocity.x) +
                     "," + number(b.velocity.y);
             line += b.onGround ? ",ground" : b.wallSliding ? ",slide" : ",air";
-            line += "," + std::to_string(b.facing) + "," + std::to_string(b.jumpsMade) + "," +
-                    std::to_string(b.wall) +
+            line += "," + (strikes ? std::to_string(b.facing) : "") + "," + std::to_string(b.jumpsMade) +
+                    "," + std::to_string(b.wall) +
                     (b.climb       ? ",climb"
                      : b.slide     ? ",steep"
                      : b.crouching ? ",low"
                                    : ",");
         }
         for (const play::PlayEvent& e : session.events()) {
-            if (contacts && e.kind == play::PlayEvent::Kind::SwingContact) {
+            if (strikes && e.kind == play::PlayEvent::Kind::SwingContact) {
                 line += ",contact";
+            }
+            if (strikes && e.kind == play::PlayEvent::Kind::ThingStruck) {
+                line += ",struck " + std::to_string(e.thing) + " " + number(e.velocity.x) + " " +
+                        number(e.velocity.y);
             }
         }
         lines.push_back(line);

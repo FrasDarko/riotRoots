@@ -23,6 +23,9 @@ std::filesystem::path levelToLoad(const Options& options) {
     if (options.meadowLab) {
         return prkos::platform::assetRoot() / "levels/examples/nursery_meadow_lab.json";
     }
+    if (options.practice && options.level.empty()) {
+        return prkos::platform::assetRoot() / "levels/demos/mechanics-room.json";
+    }
     if (options.grassLab && options.level.empty()) {
         return prkos::platform::assetRoot() / "levels" / "examples" /
                (options.fullGrass ? "nursery_grass_lab_100m.json" : "nursery_grass_lab.json");
@@ -290,7 +293,7 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
             };
             preload("furnace-burst");
             preload("spark-burst");
-            if (options.enemies > 0) {
+            if (options.enemies > 0 || options.practice) {
                 preload("pollen-orb");
                 preload("pollen-burst");
             }
@@ -374,6 +377,10 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
         }
     }
 
+    if (!options.tuning.empty()) {
+        tuningWatch.emplace(options.tuning);
+        tuningWatch->follow(tuning, SDL_GetTicksNS());
+    }
     placeEnemies();
 
     // One short step, so that the first picture already has the characters in their poses.
@@ -554,6 +561,9 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
 }
 
 std::optional<enemies::Quarry> Game::quarry() const {
+    if (options.practice) {
+        return {}; // they stay where one practises on them
+    }
     const auto who = session.controls().driven(0);
     const prkos::Viewport viewport = window.viewport();
     if (!who || !prkos::platform::drawable(viewport)) {
@@ -568,6 +578,11 @@ std::optional<enemies::Quarry> Game::quarry() const {
 }
 
 void Game::placeEnemies() {
+    if (options.practice && options.film.empty()) {
+        practice.emplace(session, foes, levelArena);
+        practice->reset();
+        return;
+    }
     if (options.enemies == 0) {
         return;
     }
@@ -957,6 +972,9 @@ bool Game::handleEvents() {
             if (event.key.key == SDLK_ESCAPE) {
                 return false;
             }
+            if (practice && !event.key.repeat && practice->key(event.key.key)) {
+                break;
+            }
             if (options.grassLab && !event.key.repeat && labKey(event.key.key)) {
                 if (lab.switchLevel) {
                     return false;
@@ -1046,10 +1064,16 @@ void Game::startAt(prkos::WorldPoint point) {
         return;
     }
     session.moveSpawn(*who, *at);
+    if (practice) {
+        practice->reset();
+    }
     camera.land();
 }
 
 void Game::runSession(double frameSeconds) {
+    if (tuningWatch) {
+        tuningWatch->follow(tuning, SDL_GetTicksNS());
+    }
     if (clicked) {
         startAt(*clicked);
         clicked.reset();
@@ -1502,19 +1526,26 @@ void Game::drawFrameRate(SDL_Renderer* renderer) const {
         return; // the first period has not ended yet
     }
     constexpr float scale = 2, margin = 4, glyph = SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE;
-    const char* lighting = frameRate.lighting.data();
-    const auto columns = std::max(std::strlen(text), std::strlen(lighting));
+    std::vector<std::string> lines{text};
+    if (*frameRate.lighting.data()) {
+        lines.emplace_back(frameRate.lighting.data());
+    }
+    if (practice) {
+        lines.push_back(practice->line());
+    }
+    const auto columns = std::ranges::max(lines, {}, &std::string::size).size();
+    const float lineHeight = glyph + margin;
     const SDL_FRect back{0, 0, glyph * static_cast<float>(columns) + 2 * margin,
-                         (*lighting ? 2 * glyph + margin : glyph) + 2 * margin};
+                         lineHeight * static_cast<float>(lines.size()) + margin};
     checkSdl(SDL_SetRenderScale(renderer, scale, scale), "Scale the frame rate");
     checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND), "Blend the frame rate");
     checkSdl(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 170), "Colour the frame rate's ground");
     checkSdl(SDL_RenderFillRect(renderer, &back), "Draw the frame rate's ground");
     checkSdl(SDL_SetRenderDrawColor(renderer, 235, 240, 235, 255), "Colour the frame rate");
-    checkSdl(SDL_RenderDebugText(renderer, margin, margin, text), "Write the frame rate");
-    if (*lighting) {
-        checkSdl(SDL_RenderDebugText(renderer, margin, 2 * margin + glyph, lighting),
-                 "Write the lighting controls");
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        checkSdl(SDL_RenderDebugText(renderer, margin, margin + lineHeight * static_cast<float>(i),
+                                     lines[i].c_str()),
+                 "Write the frame rate");
     }
     checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE), "Blend no more");
     checkSdl(SDL_SetRenderScale(renderer, 1, 1), "Scale back");

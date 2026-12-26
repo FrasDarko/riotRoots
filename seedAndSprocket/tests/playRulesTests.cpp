@@ -21,6 +21,7 @@
 // Usage: play_rules_tests <rule> <assets folder>
 #include "play/playState.hpp"
 #include "play/session.hpp"
+#include "play/tuningFile.hpp"
 #include "prkos/input/controls.hpp"
 
 #include <algorithm>
@@ -1095,6 +1096,70 @@ int slidersRule() {
     return r.finish("sliders");
 }
 
+// ---------------------------------------------------------------------------------------------- files
+// A file of tunings: saving, loading and saving again gives the same numbers to the last bit.
+int filesRule() {
+    Rules r;
+    const SessionTuning build;
+    r.require(toJson(build).find("movement") == std::string::npos, "the build's own numbers are not listed");
+    SessionTuning tuning;
+    double odd = 0;
+    const auto shift = [&](auto& part, const auto& table) {
+        for (const auto& s : table) {
+            if (s.member) {
+                part.*s.member = part.*s.member * 1.1 + (odd += .1) / 3;
+            } else {
+                part.*s.whole += 1;
+            }
+        }
+    };
+    shift(tuning.batter.swingSettings, swingSettingsSliders());
+    shift(tuning.flight, flightSliders());
+    shift(tuning.timing, timingSliders());
+    shift(tuning.meet, meetSliders());
+    shift(tuning.shot, shotSliders());
+    shift(tuning.throwing, throwSliders());
+    shift(tuning.crawler, crawlerSliders());
+    for (const auto& s : prkos::platformer::paramSliders()) {
+        tuning.batter.model.params.*s.member += (odd += .1) / 3;
+    }
+    for (const auto& t : flightToggles()) {
+        tuning.flight.*t.member = !(tuning.flight.*t.member);
+    }
+    const std::string text = toJson(tuning);
+    SessionTuning read;
+    tuningFromJson(read, text);
+    r.require(toJson(read) == text, "a file read and written again is the same");
+    bool same = true;
+    for (const auto& s : prkos::platformer::paramSliders()) {
+        same = same && read.batter.model.params.*s.member == tuning.batter.model.params.*s.member;
+    }
+    for (const auto& s : flightSliders()) {
+        same = same && s.shown(read.flight) == s.shown(tuning.flight);
+    }
+    r.require(same, "every number is the same to the last bit");
+    tuningFromJson(read, toJson(build));
+    r.require(toJson(read) == toJson(build), "what a file does not list is as the build has it");
+
+    const auto refused = [&](const std::string& what) {
+        SessionTuning kept = tuning;
+        try {
+            tuningFromJson(kept, what, "a file");
+        } catch (const std::runtime_error& error) {
+            return std::string(error.what()).starts_with("a file: ") && toJson(kept) == text;
+        }
+        return false;
+    };
+    const std::string head = R"({"format": "seed-and-sprocket.play-tuning", "version": )";
+    r.require(refused("{"), "half a file is refused");
+    r.require(refused(R"({"version": 1})"), "another kind of file is refused");
+    r.require(refused(head + "2}"), "a later version is refused");
+    r.require(refused(head + R"(1, "flight": {"kepes": 1}})"), "a key that is not known is named");
+    r.require(refused(head + R"(1, "flight": {"keeps": "much"}})"), "a word for a number is refused");
+    r.require(refused(head + R"(1, "flight": {"bounces": 1.5}})"), "half a bounce is refused");
+    return r.finish("files");
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------------------------- pace
@@ -2099,6 +2164,9 @@ int main(int argc, char** argv) {
         }
         if (rule == "handover") {
             return handoverRule();
+        }
+        if (rule == "files") {
+            return filesRule();
         }
         if (rule == "commands") {
             return commandsRule();

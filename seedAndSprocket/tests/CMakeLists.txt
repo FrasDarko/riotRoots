@@ -23,6 +23,9 @@ add_test(NAME game.movement.unchanged
          COMMAND movement_baseline compare "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/movement/before"
                  run-and-stop short-and-full-jump double-jump fall-with-roll hill steep-slide aerial
                  under-a-ceiling crawler-runs crawler-climbs)
+# The build the layered animation began on: it reads how she moves and strikes, and changes none of it.
+add_test(NAME game.movement.animation-only-reads
+         COMMAND movement_baseline compare "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/movement/mechanics")
 add_test(NAME game.movement.strikes-change-nothing COMMAND movement_baseline strikes)
 
 # game.strike.*: the swing in the fixed steps: when it hits, what, and where that goes.
@@ -35,7 +38,7 @@ foreach(part throw seeds shot hits session-pitch session-moves session-timing)
     add_test(NAME game.play.reference.${part}
              COMMAND play_reference_tests ${part} "${play_fixtures}/play-${part}.json")
 endforeach()
-foreach(rule players replay pace crawler kinds swinging strikeables courses presets controls handover commands sliders)
+foreach(rule players replay pace crawler kinds swinging strikeables courses presets controls handover commands sliders files)
     add_test(NAME game.play.${rule} COMMAND play_rules_tests ${rule} "${PROJECT_SOURCE_DIR}/assets")
 endforeach()
 
@@ -45,7 +48,7 @@ target_link_libraries(enemies_tests PRIVATE seedAndSprocket::enemies)
 prkos_warnings(enemies_tests)
 prkos_deterministic_math(enemies_tests)
 prkos_windows_runtime(enemies_tests)
-foreach(rule drift follow rooms hold bat wall thin floor again row collide aim homes)
+foreach(rule drift follow rooms hold bat wall thin floor again row collide aim homes clear)
     add_test(NAME game.enemies.${rule} COMMAND enemies_tests ${rule})
 endforeach()
 
@@ -88,7 +91,7 @@ if(PRKOS_BUILD_GAME)
     prkos_warnings(arena_tests)
     prkos_deterministic_math(arena_tests)
     prkos_windows_runtime(arena_tests)
-    foreach(rule holes edges outline spawns chosen built buildings round)
+    foreach(rule holes edges outline spawns chosen built buildings round practice)
         add_test(NAME game.arena.${rule} COMMAND arena_tests ${rule} "${PROJECT_SOURCE_DIR}/assets")
     endforeach()
     add_test(NAME game.arena.levels COMMAND arena_tests level "${PROJECT_SOURCE_DIR}/assets"

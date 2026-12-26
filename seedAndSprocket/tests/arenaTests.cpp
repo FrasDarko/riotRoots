@@ -472,6 +472,44 @@ void round(const fs::path& assets) {
     require(under < 0.05 && up < 0.45, "inside she stays on the floor, or stands up in the cove at the wall");
     std::printf("  round: %.2f m down along the roof's corner, %.2f m up at the wall inside\n", down, up);
 }
+
+/// The mechanics room is what its moves need: measured in the arena, with her standing height as the measure.
+void practiceRoom(const fs::path& assets) {
+    const LoadedLevel loaded(assets / "levels/demos/mechanics-room.json");
+    const arena::LevelArena level(*loaded.ground, loaded.bounds);
+    const play::Arena& ground = level.arena();
+    const double her = prkos::platformer::Params{}.height / play::unitsPerMetre;
+    /// Metres from a free place to the first solid one that way.
+    const auto way = [&](prkos::WorldPoint from, double dx, double dy) {
+        double far = 0;
+        for (; far < 60; far += .02) {
+            const auto at = level.toUnits({from.x + dx * far, from.y + dy * far});
+            if (ground.solid(at.x, at.y)) {
+                break;
+            }
+        }
+        return far;
+    };
+    for (const double y : {-5., -9., -14., -20.}) {
+        const double wide = way({30, y}, -1, 0) + way({30, y}, 1, 0);
+        std::printf("  shaft at %.0f m: %.2f m, %.2f of her\n", y, wide, wide / her);
+        require(std::abs(wide / her - 4) < .3, "the shaft is four of her wide");
+    }
+    const double corridor = way({42, -1}, 0, -1) + way({42, -1}, 0, 1);
+    std::printf("  corridor: %.2f m high, %.2f of her\n", corridor, corridor / her);
+    require(corridor / her > 1.2 && corridor / her < 1.9, "the corridor is narrow");
+    const double low = way({71, -1}, 0, -1) + way({71, -1}, 0, 1);
+    require(low / her > 1.05 && low / her < 1.5, "she fits under the low ceiling, standing");
+    std::printf("  low ceiling: %.2f m, %.2f of her\n", low, low / her);
+    const double ledge = 9 - way({70, -9}, 0, 1) + way({62, -1}, 0, 1) - 1;
+    std::printf("  ledge: %.2f m up, %.2f of her\n", ledge, ledge / her);
+    require(ledge / her > 4, "the ledge is higher than four of her");
+    // (its face to the right leans over the ground)
+    const double lean =
+        std::atan2(4., way({58.5, -1}, -1, 0) - way({58.5, -5}, -1, 0)) * 180 / std::numbers::pi;
+    std::printf("  slanted wall: %.0f degrees\n", lean);
+    require(lean > 55 && lean < 75, "one wall is slanted");
+}
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -502,6 +540,8 @@ int main(int argc, char** argv) try {
         buildingsAlone(assets);
     } else if (which == "round") {
         round(assets);
+    } else if (which == "practice") {
+        practiceRoom(assets);
     } else {
         std::fprintf(
             stderr,

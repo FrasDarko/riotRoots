@@ -22,6 +22,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   module's first enemy and do no harm yet.
   The bat hits 70 ms after the press in every state and never moves her; a key held on past the swing keeps the
   bat back for the next one. The swing leaves a glowing ribbon.
+  `--practice` opens a room to practise moves in; its tunings follow Puppetworks while it runs.
   Rooms and tunnels under the ground without windows are lit as at night in the game (`prkos::daylightIn`);
   Foundry still shows them by day.
   A bar shows the stage, the share and the time left while a level loads.

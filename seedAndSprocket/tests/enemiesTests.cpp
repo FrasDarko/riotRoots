@@ -743,6 +743,26 @@ void homes() {
 }
 } // namespace
 
+void clear() {
+    const play::CourseMap map(hall());
+    const play::Arena arena = map.arena();
+    Alone alone(arena);
+    const auto first = alone.foes.spawn(enemies::EnemyKind::PollenOrb, {300, 530});
+    alone.foes.spawn(enemies::EnemyKind::PollenOrb, {500, 530});
+    alone.frame(1. / 60);
+    // One of them in flight, both taken away: nothing goes on, and the bat finds nothing.
+    alone.hits.push_back(strike(alone.foes.all()[0], {400, 0}));
+    alone.frame(1. / 60);
+    require(alone.foes.all()[0].state == enemies::Enemy::State::Launched, "the first flies");
+    alone.foes.clear(alone.things);
+    require(alone.foes.all().empty() && alone.things.all().empty(), "none is left");
+    alone.frame(1. / 60);
+    require(alone.foes.events().empty(), "nothing happens without them");
+    const auto next = alone.foes.spawn(enemies::EnemyKind::PollenOrb, {300, 530});
+    alone.frame(1. / 60);
+    require(next > first + 1 && alone.things.all().size() == 1, "a new one has a number of its own");
+}
+
 int main(int argc, char** argv) {
     const std::string_view rule = argc > 1 ? argv[1] : "";
     if (rule == "drift") {
@@ -771,10 +791,12 @@ int main(int argc, char** argv) {
         aim();
     } else if (rule == "homes") {
         homes();
+    } else if (rule == "clear") {
+        clear();
     } else {
-        std::fprintf(
-            stderr,
-            "usage: enemies_tests drift|follow|rooms|hold|bat|wall|thin|floor|again|row|collide|aim|homes\n");
+        std::fprintf(stderr,
+                     "usage: enemies_tests "
+                     "drift|follow|rooms|hold|bat|wall|thin|floor|again|row|collide|aim|homes|clear\n");
         return 2;
     }
     std::printf("game.enemies.%s: %d failed\n", argv[1], failed);

@@ -2,6 +2,7 @@
 /// triangles, the reaction test, the explanations' text, the players, the playfield and the marks.
 ///
 ///     puppetworks_play_tests <case>      runs one case (see `cases` below); no argument runs them all
+#include "play/tuningFile.hpp"
 #include "workbench/courseEditing.hpp"
 #include "workbench/courseView.hpp"
 #include "workbench/movementAnalysis.hpp"
@@ -446,6 +447,26 @@ void sharedTuning() {
     require(&tuning.model() == &tuning.session.batter.model, "the movement cards' model is the batter's");
     require(tuning.kinds.find("pod") >= 0 && tuning.kindsDefaults.find("pod") >= 0, "the pod is there");
     require(tuning.movementRevision == 0, "nothing edited yet");
+
+    // What was saved is opened again on both pages, and a file that is wrong changes nothing.
+    const auto path = std::filesystem::temp_directory_path() / "puppetworks-shared-tuning.json";
+    tuning.session.flight.keeps = .8;
+    tuning.model().params.runSpeed = 200;
+    sp::saveTuning(tuning.session, path);
+    SharedTuning other;
+    other.open(path);
+    require(other.session.flight.keeps == .8 && other.model().params.runSpeed == 200 &&
+                other.movement.params.runSpeed == 200 && other.movementRevision == 1,
+            "an opened file reaches both pages");
+    std::filesystem::remove(path);
+    bool refused = false;
+    try {
+        other.open(path);
+    } catch (const std::runtime_error&) {
+        refused = true;
+    }
+    require(refused && other.session.flight.keeps == .8 && other.movementRevision == 1,
+            "a file that is not there changes nothing");
 }
 
 void swingMarks() {

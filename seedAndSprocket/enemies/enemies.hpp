@@ -147,6 +147,8 @@ public:
         : arena_(&arena), rooms_(std::move(rooms)) {}
     /// @return The new enemy's id.
     std::uint32_t spawn(EnemyKind kind, prkos::math::Vec2 home);
+    /// @brief None is left, and the bat finds none of them. Ids are not given out again.
+    void clear(play::Strikeables& things);
 
     /// @brief Before the steps of a drawn frame: its events start anew, and who sees the character is found.
     /// @param quarry The character in play and the picture; none: every enemy keeps to itself.
@@ -202,6 +204,7 @@ private:
     const play::Arena* arena_;
     std::vector<Room> rooms_;
     std::vector<Enemy> enemies_;
+    std::uint32_t nextId_ = 1;
     std::vector<EnemyEvent> events_;
     std::vector<int> launchedBy_; ///< By the strike's number - 1.
     std::vector<Flight> flights_; ///< Of the last step; the first `flying_` are used, the rest is memory.

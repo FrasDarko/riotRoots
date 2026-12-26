@@ -39,7 +39,7 @@
       {
         "id": "hall",
         "left": 0,
-        "right": 26,
+        "right": 26.62,
         "top": -8.5,
         "bottom": 0,
         "windows": [
@@ -55,13 +55,13 @@
       },
       {
         "id": "shaft",
-        "left": 26,
+        "left": 26.62,
         "right": 34,
         "top": -26,
         "bottom": 0,
         "windows": [
           {
-            "left": 27.2,
+            "left": 27.8,
             "right": 32.8,
             "top": -24.5,
             "bottom": -1.2,
@@ -97,6 +97,20 @@
     ],
     "tunnels": [],
     "platforms": [
+      {
+        "id": "low-ceiling",
+        "points": [
+          {
+            "x": 67.5,
+            "y": -2.55
+          },
+          {
+            "x": 75,
+            "y": -2.55
+          }
+        ],
+        "supports": "none"
+      },
       {
         "id": "ledge",
         "points": [

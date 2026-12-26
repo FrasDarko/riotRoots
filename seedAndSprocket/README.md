@@ -140,6 +140,27 @@ them into any other level too. Runs with `--frames` or `--route` have none unles
 Rooms and tunnels under the ground without windows are lit as at night, whatever the hour outside; some
 daylight comes in through openings.
 
+## Practising moves
+
+```sh
+build/release/bin/seed-and-sprocket --practice
+```
+
+opens the mechanics room: a hall, a shaft four times as wide as she is tall, a narrow corridor, a slanted wall, a
+low ceiling and a ledge higher than she can jump. A level's file after it practises there instead. An orb hangs
+still ahead of her start.
+
+| Key | What it does |
+| --- | --- |
+| T | one enemy or five |
+| Backspace | everybody back at the start, the enemies whole |
+| G | full speed, a half, a quarter, a tenth: only for looking, the results stay the same |
+| click | she starts there, and the enemies hang ahead of that place |
+
+The game follows the file `play-tuning.json` in the current folder, or the one given with `--tuning`: start
+Puppetworks in the same folder, tick "save every change" under "Settings for the game" on its Course page, and its
+sliders of the wall jump, the swing and the flight act in the game at once (`play/tuningFile.hpp`).
+
 Right-click to scatter about 175 glowing fragments in two sizes. Each draws its own fading
 trail through the bounce. Larger pieces light the fog and can shed smaller sparks on impact.
 The two bursts of rays stop at solid surfaces. The pressure front expands with the shockwave and
@@ -223,6 +244,7 @@ seedAndSprocket/
   game/batTrail.*     the glowing ribbon a swing leaves in the air, and its light
   game/launchTrail.*  the way a struck enemy has flown, given to its streak effect
   game/enemyEffects.* the effects that draw the enemies and their end
+  game/practice.*     practising: enemies on a switch, all back at once, slow motion, tunings read while it runs
   game/loadingScreen.* the bar while a level loads
   game/quality.*      how finely the rock and the shadows are drawn, by how long the frames take
   game/glow.*         a round patch of light drawn on the SDL renderer (the sun, the moon, a lamp's glow)

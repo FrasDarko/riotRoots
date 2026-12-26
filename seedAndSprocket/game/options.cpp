@@ -41,7 +41,8 @@ std::string usage() {
            "[--target-fps F] [--least-detail D] [--least-shadow-detail D] [--spawn x y] "
            "[--crawler-spawn x y] [--batters N] [--crawlers N] [--enemies N] "
            "[--skin id] [--crawler-skin id] "
-           "[--film f.json --film-to f.png] [--demo] [--day S] [--day-start F] [--no-lamps] [--sync] "
+           "[--practice] [--tuning file.json] [--film f.json --film-to f.png] [--demo] [--day S] "
+           "[--day-start F] [--no-lamps] [--sync] "
            "[--route name] [--report file.csv] "
            "[--require-cover] [--rock-memory M] "
            "[--shadow-step P] [--hand-over W] [--without part,...] [--play-log file.csv] [--version] "
@@ -90,6 +91,11 @@ std::string usage() {
            "  --crawlers N  Crawlers in the session (default 1)\n"
            "  --enemies N   at most N enemies in the level, 0 to 400 (default 160 with --lantern-hall,\n"
            "                none elsewhere or with --frames or --route)\n"
+           "  --practice    practise moves, in the mechanics room unless a level is given: T one enemy or\n"
+           "                five, Backspace everything back at once, G slow motion\n"
+           "  --tuning F    play tunings from F (Puppetworks: Settings for the game), read again whenever "
+           "it\n"
+           "                changes (default with --practice: play-tuning.json in the current folder)\n"
            "  --skin ID     the batter's skin (default design-b)\n"
            "  --crawler-skin ID  the Crawlers' skin (default crawler-j)\n"
            "  --film f.json --film-to f.png  play a film (game/film.hpp) and save its pictures as one sheet\n"
@@ -428,6 +434,10 @@ Options parseOptions(int argc, char** argv) {
             }
         } else if (argument == "--report") {
             options.report = textAfter("--report", "a file name", argc, argv, i);
+        } else if (argument == "--practice") {
+            options.practice = true;
+        } else if (argument == "--tuning") {
+            options.tuning = textAfter("--tuning", "a file name", argc, argv, i);
         } else if (argument == "--film") {
             options.film = textAfter("--film", "a file name", argc, argv, i);
         } else if (argument == "--film-to") {
@@ -503,6 +513,23 @@ Options parseOptions(int argc, char** argv) {
             if (options.crawlers > 0 && !options.crawlerSpawn) {
                 options.crawlerSpawn = prkos::WorldPoint{26, -.25};
             }
+        }
+    }
+    if (options.practice) {
+        if (options.grassLab || options.meadowLab || options.lanternHall) {
+            throw std::invalid_argument("--practice goes with a level's file, not with a laboratory");
+        }
+        if (options.tuning.empty()) {
+            options.tuning = "play-tuning.json";
+        }
+        if (options.level.empty() && !options.spawn) {
+            options.spawn = prkos::WorldPoint{4, 0};
+            if (options.crawlers > 0 && !options.crawlerSpawn) {
+                options.crawlerSpawn = prkos::WorldPoint{1.6, 0}; // out of the way
+            }
+        }
+        if (!explicitDay) {
+            options.dayStart = .2;
         }
     }
     if (options.meadowLab && (options.grassLab || !options.level.empty())) {

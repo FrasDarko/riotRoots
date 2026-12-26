@@ -28,6 +28,7 @@ Game units: 1 unit = 4 cm, x right, y down, 25 units a metre. The fixed step is 
 | `playState.hpp` | The state of play and its events as numbers, and a digest of them, to compare two runs bit for bit |
 | `events.hpp` | What happened in a frame, for sound, effects and scores |
 | `sliders.hpp` | Slider and toggle metadata of the tunings, grouped like the prototype's panels |
+| `tuningFile.hpp` | What differs from the build's tunings, to and from a JSON file of a version of its own |
 
 ## A session
 
