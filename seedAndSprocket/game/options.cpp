@@ -41,7 +41,8 @@ std::string usage() {
            "[--target-fps F] [--least-detail D] [--least-shadow-detail D] [--spawn x y] "
            "[--crawler-spawn x y] [--batters N] [--crawlers N] [--enemies N] "
            "[--skin id] [--crawler-skin id] "
-           "[--demo] [--day S] [--day-start F] [--no-lamps] [--sync] [--route name] [--report file.csv] "
+           "[--demo] [--day S] [--day-start F] [--no-lamps] [--lighting file.json] [--sync] [--route name] "
+           "[--report file.csv] "
            "[--require-cover] [--rock-memory M] "
            "[--shadow-step P] [--hand-over W] [--without part,...] [--play-log file.csv] [--version] "
            "[--help]\n"
@@ -102,6 +103,8 @@ std::string usage() {
            "                 In --demo or --lantern-hall right-click for one.\n"
            "  --no-aether   disable game atmosphere and gameplay effects\n"
            "  --no-lamps    no lanterns along the ground and none on the batter's head\n"
+           "  --lighting F  light the insides of the buildings by the plan F instead of the level's own\n"
+           "                (assets/lighting); F9 reads the plan again\n"
            "  --hidden      do not show the window\n"
            "  --sync        wait for the GPU every frame, so that --frames times its work too\n"
            "  --route NAME  move the camera from --focus on, at the speed of play and without waiting for\n"
@@ -416,6 +419,8 @@ Options parseOptions(int argc, char** argv) {
             options.shadowMethod = choice->method;
         } else if (argument == "--no-lamps") {
             options.lamps = false;
+        } else if (argument == "--lighting") {
+            options.lighting = textAfter("--lighting", "a plan's file", argc, argv, i);
         } else if (argument == "--sync") {
             options.synchronize = true;
         } else if (argument == "--route") {

@@ -97,9 +97,10 @@ the table below on every test run.
 | terrainPaint | `procgen/terrainPaint/` | turns a terrain into painted image tiles on the CPU | terrain | no |
 | buildings | `procgen/buildings/` | buildings cast in one piece from drawn rectangles, and drawn in depth | core, geometry | no |
 | terrainContact | `procgen/terrainContact/` | what buildings set into the rock leave on it and on themselves: traces, broken rock, heaps, stones | core, geometry, terrain, buildings | no |
+| interiors | `procgen/interiors/` | what stands inside finished buildings, by rules: so far their lights | core, geometry, buildings | no |
 | playground | `procgen/playground/` | test levels laid out in shares of what a character was measured to do | core, geometry, profile, buildings | no |
 | warren | `procgen/warren/` | levels of buildings grown room by room, over and under the ground, for one character's jumps | core, geometry, profile, buildings | no |
-| level | `level/` | the level document (load, save, validate) and what is generated from it | core, geometry, terrain, buildings, profile, playground, warren | no |
+| level | `level/` | the level document (load, save, validate) and what is generated from it | core, geometry, terrain, buildings, interiors, profile, playground, warren | no |
 | sokrat | `sokrat/` | decides what of a large scene is prepared when, and what stands in while it is late | core, geometry | no |
 | aether | `aether/` | particles, fog, world masks and light transfer (R-HRC and local rays), GPU plans and CPU reference | core, math, geometry, schrodinger | no |
 | render | `render/` | GPU renderer: terrain tiles, buildings, 3D models, shared atmosphere and Aether passes | vegetation, sokrat, aether, terrain, terrainPaint, buildings, terrainContact, model (and math), geometry, core | yes |
@@ -255,6 +256,7 @@ assets/
   seeds/        seed kinds (data)
   courses/      Puppetworks' test courses
   effects/      Aether effects and their pictures
+  lighting/     how the insides of buildings are lit, by rules (prkosEngine/procgen/interiors)
   michelsonMorley/  MichelsonMorley's preview scenes, quality profiles and templates
   licenses/     licence texts of bundled third-party material
   history/      screenshots and studies of earlier phases          (not shipped)

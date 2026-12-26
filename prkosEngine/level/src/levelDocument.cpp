@@ -1,5 +1,6 @@
 #include "prkos/level/levelDocument.hpp"
 #include "grassJson.hpp"
+#include "prkos/procgen/interiors/lightPlan.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -785,6 +786,10 @@ Json written(const LevelDocument& doc) {
             block["lamps"].back()["fogShare"] = lamp.fogShare;
         }
     }
+    auto& inside = saved["interiorsV1"] = {{"lighting", doc.interiors.lighting}, {"rooms", Json::array()}};
+    for (const auto& [room, use] : doc.interiors.uses) {
+        inside["rooms"].push_back({{"id", idText(room)}, {"use", interiors::nameOf(use)}});
+    }
     saved["vegetationV1"] = plantingJson(doc.vegetation);
     saved["buildingsV1"] = buildingsJson(doc.buildingRooms, doc.buildingStyle, doc.buildingOpenings,
                                          doc.buildingTunnels, doc.buildingPlatforms);
@@ -858,7 +863,13 @@ void tidy(Json& saved) {
             buildings.erase(part);
         }
     }
-    for (const auto* part : {"buildingsV1", "view"}) {
+    auto& inside = saved.at("interiorsV1");
+    for (const auto* part : {"lighting", "rooms"}) {
+        if (inside.at(part).empty() || inside.at(part) == "") {
+            inside.erase(part);
+        }
+    }
+    for (const auto* part : {"buildingsV1", "interiorsV1", "view"}) {
         if (blank(saved.at(part))) {
             saved.erase(part);
         }
@@ -960,6 +971,14 @@ void LevelDocument::validate() const {
                        cone->hoodM >= 0 && cone->hoodM <= 3,
                    "Invalid cone of a level lamp");
         }
+    }
+    ensure(interiors.lighting.size() <= 255 &&
+               interiors.lighting.find_first_of("/\\:.") == std::string::npos &&
+               interiors.lighting.find('\0') == std::string::npos,
+           "The lighting plan must be the name of a file in assets/lighting, without .json");
+    std::set<Id> used;
+    for (const auto& [room, use] : interiors.uses) {
+        ensure(!room.empty() && used.insert(room).second, "Two uses of one room");
     }
     const auto validateWindows = [](const std::vector<buildings::Window>& windows) {
         for (const auto& window : windows) {
@@ -1066,6 +1085,20 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                                         "atmosphereV1."),
                           std::back_inserter(doc.preservedFields));
     }
+    if (raw.contains("interiorsV1")) {
+        const auto& record = raw.at("interiorsV1");
+        ensure(record.is_object(), "interiorsV1 must be an object");
+        doc.interiors.lighting = record.value("lighting", std::string());
+        if (record.contains("rooms")) {
+            for (const auto& room : array(record, "rooms")) {
+                const auto use = interiors::useOfName(room.at("use").get<std::string>());
+                ensure(use.has_value(), "Unknown use of a room");
+                doc.interiors.uses.push_back({owner(room), *use});
+            }
+        }
+        std::ranges::move(unknownFields(record, {"lighting", "rooms"}, "interiorsV1."),
+                          std::back_inserter(doc.preservedFields));
+    }
     if (raw.contains("vegetationV1")) {
         const auto& record = raw.at("vegetationV1");
         ensure(record.is_object(), "vegetationV1 must be an object");
@@ -1119,7 +1152,7 @@ LevelDocument LevelDocument::parse(std::string_view json) {
     }
     // `generation` was the header of earlier files: names of generators, no objects.
     std::ranges::move(unknownFields(raw, {"version", "units", "generation", "nextObjectId", "view", "terrain",
-                                          "buildingsV1", "vegetationV1", "atmosphereV1"}),
+                                          "buildingsV1", "vegetationV1", "atmosphereV1", "interiorsV1"}),
                       std::back_inserter(doc.preservedFields));
     std::ranges::sort(doc.preservedFields);
     doc.validate();

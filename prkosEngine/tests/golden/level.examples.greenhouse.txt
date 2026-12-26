@@ -1,4 +1,4 @@
-document count=7 hash=1b8f4638860e7fcc
+document count=7 hash=09b40241adb97e5d
 terrain count=112 hash=0b212dc2a66fadb3
 terrain-ground count=4 hash=f0c3819eb831631e
 buildings count=3 hash=db125bbc7fafe1b4

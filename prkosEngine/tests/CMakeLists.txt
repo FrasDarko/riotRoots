@@ -51,6 +51,7 @@ prkos_engine_test_program(building_material_tests buildingMaterialTests.cpp LIBS
 prkos_engine_test_program(support_tests supportTests.cpp LIBS prkos::buildings)
 prkos_engine_test_program(platform_tests platformTests.cpp LIBS prkos::buildings)
 prkos_engine_test_program(window_tests windowTests.cpp LIBS prkos::buildings)
+prkos_engine_test_program(interiors_tests interiorsTests.cpp LIBS prkos::interiors)
 prkos_engine_test_program(terrain_cut_tests terrainCutTests.cpp LIBS prkos::level)
 prkos_engine_test_program(terrain_contact_tests terrainContactTests.cpp INTERNAL LIBS prkos::level prkos::render)
 prkos_engine_test_program(level_terrain_tests levelTerrainTests.cpp LIBS prkos::level Threads::Threads)
@@ -83,6 +84,9 @@ foreach(case rules terrain canyons caves tunnels single-building two-buildings b
 endforeach()
 add_test(NAME engine.warren.rules COMMAND warren_tests rules "${fixtures}/profile/leaper.json"
          "${fixtures}/profile/sample.json")
+foreach(part survey lights plan)
+    add_test(NAME engine.interiors.${part} COMMAND interiors_tests ${part} "${assets}/lighting/default.json")
+endforeach()
 add_test(NAME engine.model.gltf COMMAND model_tests "${assets}/characters/batter/skins/design-b/model.glb")
 add_test(NAME engine.character.skins COMMAND character_tests "${assets}")
 add_test(NAME engine.character.crawler-j COMMAND figure_skin_tests "${assets}" crawler-j)

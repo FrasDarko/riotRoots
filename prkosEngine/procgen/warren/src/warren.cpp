@@ -427,7 +427,7 @@ private:
         return best;
     }
 
-    /// Rooms, openings, platforms, windows and lamps of all houses as a designer would have drawn them.
+    /// Rooms, openings, platforms and windows of all houses as a designer would have drawn them.
     void write() {
         made.style.passageHeightM = m.doorM;
         made.style.passageWidthM = m.hatchWide;
@@ -458,7 +458,7 @@ private:
                     made.notes.push_back("no way up in " + idText(room.id));
                     stuck = true;
                 }
-                dress(cell, room, p.info.buried, dice, made.lamps);
+                dress(cell, room, p.info.buried, dice);
                 int count = 0;
                 for (auto& slab : cell.slabs) {
                     slab.id = idOf(idText(room.id) + "-deck-" + std::to_string(++count));
@@ -552,12 +552,6 @@ private:
         tunnel.clearWidthM = m.doorM;
         tunnel.cornerRadiusM = 1.5;
         tunnel.junctionRadiusM = .46;
-        for (std::size_t k = 1; k + 2 < line.size(); ++k) {
-            const WorldPoint a = line[k].at, b = line[k + 1].at;
-            const double clear =
-                std::min(line[k].widthM.value_or(m.doorM), line[k + 1].widthM.value_or(m.doorM));
-            made.lamps.push_back({{(a.x + b.x) / 2, (a.y + b.y) / 2 - .85 * clear}, 1, 1.5, 5.4});
-        }
         made.tunnels.push_back(std::move(tunnel));
     }
 
@@ -611,9 +605,6 @@ private:
             for (auto& p : platform.points) {
                 move(p);
             }
-        }
-        for (auto& lamp : made.lamps) {
-            move(lamp.at);
         }
         for (auto& hop : made.hops) {
             move(hop.from);

@@ -16,6 +16,7 @@
 #include "prkos/level/levelTerrain.hpp"
 #include "prkos/procgen/buildings/buildings.hpp"
 #include "prkos/procgen/buildings/material.hpp"
+#include "prkos/procgen/interiors/survey.hpp"
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -58,6 +59,14 @@ struct LevelAtmosphere {
     std::vector<LevelLamp> lamps;
     bool operator==(const LevelAtmosphere&) const = default;
 };
+/// @brief How the insides of the level's buildings are furnished, by rules (prkos/procgen/interiors). What
+/// the rules make of it is derived (prkos/level/levelInteriors.hpp).
+struct LevelInteriors {
+    /// The plan that lights them, `assets/lighting/<name>.json`; empty: only the level's own lamps.
+    std::string lighting;
+    std::vector<interiors::RoomUse> uses; ///< What rooms are for, where their shape does not tell it.
+    bool operator==(const LevelInteriors&) const = default;
+};
 /// @brief Authored planting policy. The editor's preview switch is always local to its window.
 /// A named Nursery assembly, garden or library lives next to the level or in the staged vegetation directory.
 struct LevelVegetation {
@@ -83,6 +92,7 @@ struct LevelDocument {
     /// `view` when it differs from the default.
     Perspective perspective{};
     LevelAtmosphere atmosphere{}; ///< Fog, wind and placed lights. No derived masks.
+    LevelInteriors interiors{};   ///< Saved as `interiorsV1` when it says something.
     LevelVegetation vegetation{}; ///< Omitted when unchanged. No derived plants or view state.
     /// Rooms of the buildings, each cast in one piece with what it touches (prkos/procgen/buildings), as
     /// drawn, with their windows; saved with `buildingStyle`, `buildingOpenings`, `buildingTunnels` and

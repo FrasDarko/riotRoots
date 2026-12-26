@@ -36,6 +36,7 @@ if __name__ == "__main__":
         # Recreate the lamp stress case in a small enclosed room. Keep the demo moonlit.
         scene = json.loads(pathlib.Path(sys.argv[2]).read_text())
         scene["terrain"]["curves"] = [dict(id="floor", points=[dict(x=-4, y=0), dict(x=52, y=0)])]
+        scene.pop("interiorsV1", None)  # only the lamps below
         scene["buildingsV1"] = dict(rooms=[dict(id="room", left=0, right=48, top=-9, bottom=0)])
         lamps = scene["atmosphereV1"]["lamps"] = [
             dict(id=f"test-{i}", x=1.5 + 3 * (i // 4), y=-1.5 - 2 * (i % 4),

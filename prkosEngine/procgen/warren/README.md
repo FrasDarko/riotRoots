@@ -2,14 +2,14 @@
 
 Grows whole levels of buildings: a chain of houses over a canyon and a second chain buried under it, their rooms
 grown one from another, for one character's measured jumps (`prkos/motion/profile`). It returns what a designer
-would have drawn (the ground line, rooms with windows, openings, tunnels, platforms, lamps);
+would have drawn (the ground line, rooms with windows, openings, tunnels, platforms);
 `prkos::warrenLevel` (level/) makes an ordinary level of it.
 
 | File | Holds |
 | --- | --- |
 | `include/.../warren.hpp` | options, the parts of a warren, `generate`, and what it is made of, step by step |
 | `src/growth.*` | the dice, the measures taken from the profile, a house growing room by room |
-| `src/furnishing.cpp` | what stands in a room: platforms, windows, lamps |
+| `src/furnishing.cpp` | what stands in a room: platforms, windows |
 | `src/warren.cpp` | the two chains, bridges and tunnels between them, the ground line, everything written out |
 
 ## Rules

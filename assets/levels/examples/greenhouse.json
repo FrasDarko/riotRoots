@@ -2,6 +2,8 @@
   "version": 3,
   "units": "m",
   "nextObjectId": 1,
+  "atmosphereV1": {"density": 0.12},
+  "interiorsV1": {"lighting": "default"},
   "terrain": {
     "seed": 19,
     "groundY": 0.0,

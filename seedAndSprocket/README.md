@@ -27,6 +27,7 @@ build/release/bin/seed-and-sprocket --batters 0 --crawlers 1                 # d
 build/release/bin/seed-and-sprocket --demo --frames 75 --hidden --capture a.png   # a scripted player: a pitch, a swing, a run, a jump
 build/release/bin/seed-and-sprocket --day 30 --day-start .75                 # a day and a night in 30 s, starting at midnight
 build/release/bin/seed-and-sprocket --day 0 --no-lamps                       # the level's own sun, standing still, and no lamps
+build/release/bin/seed-and-sprocket --lantern-hall --lighting assets/lighting/default.json   # light the rooms by this plan; F9 reads it again
 build/release/bin/seed-and-sprocket --demo --frames 300 --hidden --sync      # frame timings with the GPU's work in them
 build/release/bin/seed-and-sprocket --focus 60 10 8 --route pan20 --hidden   # a measured trip of the camera: holes, stand-ins, late tiles
 ```
@@ -37,9 +38,9 @@ the level moves the start of the one you drive (with F and a click you are anywh
 
 The game holds the light at summer dawn, around 05:30. The low sun on the left lights the horizon
 under a cooler sky. Use `--day-start F` to hold another hour, `--day S` for a moving day lasting S
-seconds or `--day 0` for the level's authored light. Six
-lanterns hang along the ground around where play starts, and the batter has a lamp on her head that
-shines where she looks (`--no-lamps` takes them all away). On a weak GPU both are expensive; see
+seconds or `--day 0` for the level's authored light. In a level without lamps six lanterns hang along the
+ground around where play starts. The batter has a lamp on her head that shines where she looks (`--no-lamps`
+takes them all away). On a weak GPU both are expensive; see
 `docs/PERFORMANCE.md`.
 
 When frames are late for two seconds on end (60 a second, `--target-fps`), the game draws coarser: the shadows
@@ -63,6 +64,7 @@ corner with the frame rate what is lowered. `--without quality` fixes it.
 | mouse wheel, Q / E | zoom |
 | − / + or F1 / F2 | reduce or increase fog density by 0.02, from 0 to 3. The grass lab keeps F1 and F2 |
 | Home | reset fog to the level or the launch value of `--fog` |
+| F9 | light the rooms by the plan's file as it is now (not in the grass lab) |
 | F3 | hide or show the frame rate (top left: frames a second, the time a frame takes, rock tiles in view that are late) |
 | Esc | quit |
 
@@ -93,7 +95,8 @@ build/release/bin/seed-and-sprocket --lantern-hall
 
 Both characters start in the hall of the fourth house. The moon stands behind the buildings at day phase
 0.72: it shines through the rear windows on floors, platforms and characters, and a smaller share of it
-falls from the front. Light strips hang under ceilings and platforms and on the walls of the halls.
+falls from the front. Above the ground light strips hang under ceilings and platforms and on the walls of the
+halls; the buried houses are dark but for dim lights at openings, in tunnels and under some platforms.
 
 The level is grown by [warren](../prkosEngine/procgen/warren/README.md) from one seed and the batter's
 measured movement: 270 rooms from 4 m cells to halls over 25 m wide. Six houses stand over the canyon,
@@ -136,6 +139,11 @@ and puts them into any other level too. Runs with `--frames` or `--route` have n
 
 Rooms and tunnels under the ground without windows are lit as at night, whatever the hour outside; some
 daylight comes in through openings.
+
+The rooms are lit by a plan of rules, `assets/lighting/default.json`: strips above the ground, and under it only
+dim lights in the openings, in tunnels and under some platforms, so that one finds the way by the lamp on her
+head. To change it, start with `--lighting assets/lighting/default.json`, edit the file and press **F9**
+([interiors](../prkosEngine/procgen/interiors/README.md)).
 
 Right-click to scatter about 175 glowing fragments in two sizes. Each draws its own fading
 trail through the bounce. Larger pieces light the fog and can shed smaller sparks on impact.

@@ -6,6 +6,7 @@
 #     assets/shaders/*.spv          compiled from prkosEngine/render/shaders
 #     assets/materials/...          the rock's tiles and the buildings' ceramic
 #     assets/levels/examples/...    levels offered in Foundry's File > Examples menu
+#     assets/lighting/*.json        how the insides of buildings are lit
 #     assets/characters/, items/, seeds/   the skins of characters and what they hold, the seed kinds
 #     assets/licenses/              licences of what is shipped
 #
@@ -39,6 +40,7 @@ prkos_stage_directory(materials materials)
 prkos_stage_directory(examples levels/examples)
 prkos_stage_directory(demos levels/demos)
 prkos_stage_directory(licenses licenses)
+prkos_stage_directory(lighting lighting)
 prkos_stage_directory(characters characters) # the batters' and Crawlers' skins (the game, Puppetworks)
 prkos_stage_directory(items items)
 prkos_stage_directory(seeds seeds)

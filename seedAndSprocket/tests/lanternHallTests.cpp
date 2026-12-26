@@ -1,11 +1,13 @@
 // game.lantern-hall: the level --lantern-hall plays (assets/levels/demos/lantern-hall.json).
 //   It is the warren its seed gives for the profile Puppetworks exports of the batter; no opening leads into
-//   rock, every platform is carried, every lamp hangs in the open; and the real batter, by the rules of play,
-//   makes every jump its platforms and openings ask for and walks every bridge and tunnel both ways.
+//   rock, every platform is carried, every light of its plan hangs in the open and no room is far from one;
+//   and the real batter, by the rules of play, makes every jump its platforms and openings ask for and walks
+//   every bridge and tunnel both ways.
 // Usage: lantern_hall_tests <exported profile.json> <assets folder> [another level.json] [its seed]
 #include "arena/levelArena.hpp"
 #include "play/session.hpp"
 #include "prkos/level/levelBuildings.hpp"
+#include "prkos/level/levelInteriors.hpp"
 #include "prkos/level/levelTerrain.hpp"
 #include "prkos/level/warrenLevel.hpp"
 
@@ -185,13 +187,28 @@ int main(int argc, char** argv) try {
         }
         carried += building.supports.size();
     }
-    for (const auto& lamp : document.atmosphere.lamps) {
+    const auto spaces = prkos::surveyInteriors(document, built, rock.get());
+    const auto lamps = prkos::placedLamps(
+        spaces,
+        prkos::interiors::LightPlan::load(assets / "lighting" / (document.interiors.lighting + ".json")));
+    for (const auto& lamp : lamps) {
         for (const double x : {-.5, 0., .5}) {
             const WorldPoint at{lamp.position.x + x * lamp.stripLengthM, lamp.position.y};
             if (arena.solidAt(at)) {
-                failures.push_back("a lamp in the wall at " + metres(at));
+                failures.push_back(prkos::idText(lamp.id) + " hangs in the wall at " + metres(at));
                 break;
             }
+        }
+    }
+    // Every way through can be found: some light shines into each room and each tunnel, however dimly.
+    for (const auto& space : spaces) {
+        const auto& b = space.bounds;
+        if (std::ranges::none_of(lamps, [&](const prkos::LevelLamp& lamp) {
+                const double x = lamp.position.x - std::clamp(lamp.position.x, b.left, b.right),
+                             y = lamp.position.y - std::clamp(lamp.position.y, b.top, b.bottom);
+                return std::hypot(x, y) < .5 * lamp.reachM;
+            })) {
+            failures.push_back("no light near " + prkos::idText(space.id));
         }
     }
 
@@ -248,8 +265,7 @@ int main(int argc, char** argv) try {
     failures.insert(failures.end(), stopped.begin(), stopped.end());
 
     std::printf("  %zu rooms, %zu jumps, %zu bridges and tunnels both ways, %zu supports, %zu lamps\n",
-                document.buildingRooms.size(), made.hops.size(), oneWay, carried,
-                document.atmosphere.lamps.size());
+                document.buildingRooms.size(), made.hops.size(), oneWay, carried, lamps.size());
     for (const auto& failure : failures) {
         std::fprintf(stderr, "FAILED %s\n", failure.c_str());
     }

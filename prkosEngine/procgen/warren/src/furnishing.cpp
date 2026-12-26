@@ -1,4 +1,4 @@
-// What stands in a room: platforms by what she can jump, windows and lamps by what the room is for.
+// What stands in a room: platforms by what she can jump, windows by what the room is for.
 #include "growth.hpp"
 
 #include <algorithm>
@@ -11,7 +11,7 @@ namespace {
 constexpr double seatM = .1;
 /// The ceiling lies this far under the line of its room, and comes down further towards the walls: a strip
 /// under it keeps this far from them.
-constexpr double vaultM = .35, underVaultM = 1.2;
+constexpr double vaultM = .35;
 /// The narrowest slab, and the room left beside one that does not hang on the wall.
 constexpr double narrowM = 1.6, besideM = 1.4;
 
@@ -433,7 +433,7 @@ bool furnishable(const Cell& cell, const Measures& m, std::uint64_t seed) {
     return Furnisher(copy, m, dice, 500).ways(hops);
 }
 
-void dress(Cell& cell, buildings::Room& room, bool buried, Dice& dice, std::vector<Lamp>& lamps) {
+void dress(const Cell& cell, buildings::Room& room, bool buried, Dice& dice) {
     using buildings::WindowKind;
     const Bounds b = cell.box;
     const double w = wide(b), h = tall(b);
@@ -508,58 +508,13 @@ void dress(Cell& cell, buildings::Room& room, bool buried, Dice& dice, std::vect
             break;
         }
     }
-    // Lamps: a strip under the ceiling, clear of the hatches in it, and under some platforms.
-    const auto strip = [&](double x, double y, double broad, double strength, double reach, double aside) {
-        const Bounds at{x - broad / 2 - .15, x + broad / 2 + .15, y - .2, y + .2};
-        if (at.left < b.left + aside || at.right > b.right - aside) {
-            return false;
-        }
-        for (const Bounds& f : cell.free) {
-            if (gapX(at, f) < 0 && gapY(at, f) < 0) {
-                return false;
-            }
-        }
-        for (const auto& slab : cell.slabs) {
-            const double top = std::min(slab.points.front().y, slab.points.back().y),
-                         bottom = std::max(slab.points.front().y, slab.points.back().y) + slab.thicknessM;
-            if (gapX(at, {slab.points.front().x, slab.points.back().x, top, bottom}) < 0 && at.bottom > top &&
-                at.top < bottom + .05) {
-                return false;
-            }
-        }
-        lamps.push_back({{x, y}, broad, strength, reach});
-        return true;
-    };
-    const bool lit = !room.windows.empty() && !buried;
-    if (cell.role == Role::Hall) {
-        for (int k = 0; k < 3; ++k) {
-            strip(b.left + w * (k + 1) / 4, b.top + 1, 2.4, 1.7, std::clamp(.85 * h, 7., 12.), underVaultM);
-        }
-        // the ceiling's light is thin at the floor of a hall: a strip on the wall over head height on either
-        // side of the middle
-        for (const int side : {-1, 1}) {
-            for (const double share : {.12, .2, .28, .36}) {
-                if (strip(b.left + (.5 + side * share) * w, b.bottom - 3, 1.6, 1.4, 5.5, underVaultM)) {
-                    break;
-                }
-            }
-        }
-    } else if (!lit || h > 6 || dice.chance(.4)) {
-        const double broad = std::min({2.2, .4 * w, w - 2 * underVaultM - .4});
-        for (const double share : {.5, .28, .72, .18, .82}) {
-            if (strip(b.left + share * w, b.top + (h > 6 ? .9 : .6), broad, buried ? 1.5 : 1.25,
-                      std::clamp(h, 4.4, 6.), underVaultM)) {
-                break;
-            }
-        }
+    // Two draws that chose lamps before rules hung them (prkos/procgen/interiors). They stay: without them
+    // all that is drawn later would come out otherwise, and no seed would give the warren it is known for.
+    if (cell.role != Role::Hall && !room.windows.empty() && !buried && h <= 6) {
+        dice.chance(.4);
     }
     if (h > 7) {
-        for (std::size_t k = dice.below(2); k < cell.slabs.size(); k += 2) {
-            const auto& p = cell.slabs[k];
-            const double x = (p.points.front().x + p.points.back().x) / 2;
-            const double under = std::max(p.points.front().y, p.points.back().y) + p.thicknessM + .35;
-            strip(x, under, std::min(1.6, .5 * (p.points.back().x - p.points.front().x)), 1.15, 4.6, .5);
-        }
+        dice.below(2);
     }
 }
 

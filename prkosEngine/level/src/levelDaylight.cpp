@@ -1,4 +1,5 @@
 #include "prkos/level/levelDaylight.hpp"
+#include "prkos/procgen/interiors/survey.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -55,21 +56,12 @@ private:
                    std::ranges::find(hollow.rooms, w.owner) != hollow.rooms.end();
         });
     }
-    static bool underGround(const LevelTerrain& terrain, const Bounds& room) {
-        constexpr int n = 7;
-        int inRock = 0;
-        for (int k = 0; k < n * n; ++k) {
-            const double x = (k % n + .5) / n, y = (k / n + .5) / n;
-            inRock += terrain.solid(
-                {room.left + x * (room.right - room.left), room.top + y * (room.bottom - room.top)});
-        }
-        return 2 * inRock > n * n;
-    }
     bool findDark(const LevelTerrain& terrain, std::span<const buildings::Building> built) {
+        const auto rock = [&](WorldPoint p) { return terrain.solid(p); };
         for (const auto& building : built) {
             for (const auto& hollow : building.hollows) {
                 const Bounds box = around(hollow.box);
-                const bool isDark = !windowed(building, hollow) && underGround(terrain, box);
+                const bool isDark = !windowed(building, hollow) && interiors::underGround(rock, box);
                 darkHollow.push_back(isDark);
                 if (isDark) {
                     dark.push_back(box);

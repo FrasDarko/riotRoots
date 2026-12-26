@@ -128,6 +128,7 @@ diff does not.
 | --- | --- |
 | something another game could use | a module of `prkosEngine/` |
 | anything that *generates* content (shapes, terrain, textures) | `prkosEngine/procgen/` — never Foundry |
+| how rooms are lit, or a new way to place lights | `assets/lighting/default.json`; [interiors](../prkosEngine/procgen/interiors/README.md) |
 | an editing operation on a level (testable without a window) | `foundry/editing/` |
 | an editor panel, tool or shortcut | `foundry/editor/`, `foundry/ui/`, `foundry/view/` |
 | rules of *this* game (players, seeds, strikes, progression), testable without a window | `seedAndSprocket/play/` |

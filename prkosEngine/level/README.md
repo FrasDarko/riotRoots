@@ -14,10 +14,11 @@ The results are immutable and take over what an edit did not touch from the ones
 | `vegetationV1.patches` | Optional version 1 beds. Each stores the final walk ID, plane, x extent, local depth keys, exclusion rectangles, grid choice, style filename and ordered local brush snapshots. A missing list gives an empty planting. Generated pages and meshes stay out of the level. |
 | `prkos/level/builtGround.hpp` | `prkos::BuiltGround`: what characters meet where buildings are set into the rock: the terrain's walk lines and solid less what the buildings take (`Building::cut`), the buildings' own floors, and their mass as it is cast and drawn (`Building::section`) |
 | `prkos/level/levelDaylight.hpp` | `prkos::LevelDaylight`: the daylight of a level (`prkos/geometry/daylight.hpp`): how much of the sky and the sun reaches its dark caves, worked out again only when the terrain changes |
+| `prkos/level/levelInteriors.hpp` | `prkos::surveyInteriors` and `prkos::placedLamps`: the insides of a level's buildings measured, and the lamps its lighting plan hangs in them (`prkos/procgen/interiors`) |
 | `prkos/level/playgroundLevel.hpp` | `prkos::playgroundLevel`: a playground (`prkos/procgen/playground`) as an ordinary level, which keeps nothing of the movement profile it was laid out to |
-| `prkos/level/warrenLevel.hpp` | `prkos::warrenLevel`: a warren (`prkos/procgen/warren`) as an ordinary level, with its rock, fog and lamps |
+| `prkos/level/warrenLevel.hpp` | `prkos::warrenLevel`: a warren (`prkos/procgen/warren`) as an ordinary level, with its rock and fog, lit by the default plan |
 
-Depends on: `prkos::buildings`, `prkos::playground`, `prkos::warren`, `prkos::terrain` (and through them `geometry`, `core`). No SDL. Target: `prkos::level`. All coordinates are metres, +X right, +Y down.
+Depends on: `prkos::buildings`, `prkos::interiors`, `prkos::playground`, `prkos::warren`, `prkos::terrain` (and through them `geometry`, `core`). No SDL. Target: `prkos::level`. All coordinates are metres, +X right, +Y down.
 
 ## Example
 
@@ -77,6 +78,18 @@ document.save("my-level.json");
   so the terrain is never saved cut. A window is saved as its rectangle, its kind and the values that differ from that
   kind's; one without a kind is a plain opening.
 - `generateTerrain` and `castBuildings` may run on any thread.
+
+## Insides
+
+```json
+{"interiorsV1": {"lighting": "default", "rooms": [{"id": "turbine-hall", "use": "powerPlant"}]}}
+```
+
+`LevelDocument::interiors` names the plan that lights the insides of the buildings, a file in
+`assets/lighting`, and says what a room is for where its shape does not tell it: `room`, `passage`,
+`greenhouse` or `powerPlant`. The lamps the plan hangs are derived and never saved; those of the level's own
+(`atmosphereV1`) shine besides them. Without a plan there are only those. See
+[interiors](../procgen/interiors/README.md).
 
 ## Atmosphere
 

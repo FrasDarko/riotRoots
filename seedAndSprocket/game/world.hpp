@@ -20,6 +20,7 @@
 
 #include "prkos/level/builtGround.hpp"
 #include "prkos/level/levelDaylight.hpp"
+#include "prkos/level/levelInteriors.hpp"
 #include "prkos/runtime/buildingScene.hpp"
 
 #include <filesystem>
@@ -53,6 +54,14 @@ public:
     }
     const prkos::LevelAtmosphere& atmosphere() const {
         return document.atmosphere;
+    }
+    /// @return The plan that lights the insides of the buildings (LevelInteriors::lighting); empty: none.
+    const std::string& lightingPlan() const {
+        return document.interiors.lighting;
+    }
+    /// @return The rooms and tunnels, measured, for a plan to hang its lights in.
+    const std::vector<prkos::interiors::Space>& spaces() const {
+        return measured;
     }
     /// @return The saved planting policy. Preview visibility never enters a level file.
     const prkos::LevelVegetation& vegetation() const {
@@ -96,6 +105,7 @@ private:
     std::optional<prkos::BuiltGround> builtGround;
     prkos::paint::BuildingScene buildingScene;
     std::shared_ptr<const prkos::geometry::Daylight> daylightMap;
+    std::vector<prkos::interiors::Space> measured;
     prkos::Bounds extent{};
     double loadMilliseconds{};
 };

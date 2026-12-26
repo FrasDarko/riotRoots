@@ -135,7 +135,7 @@ bool furnish(Cell& cell, const Measures& m, Dice& dice, std::vector<Hop>& hops);
 /// @return Whether ways up to all of a room's ports are readily found: asked while a house grows, so that a
 /// joint nobody could use is never made.
 bool furnishable(const Cell& cell, const Measures& m, std::uint64_t seed);
-/// @brief Windows and lamps, by the room's role and whether it lies under the ground.
-void dress(Cell& cell, buildings::Room& room, bool buried, Dice& dice, std::vector<Lamp>& lamps);
+/// @brief Windows, by the room's role and whether it lies under the ground.
+void dress(const Cell& cell, buildings::Room& room, bool buried, Dice& dice);
 
 } // namespace prkos::warren

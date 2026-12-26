@@ -2,8 +2,8 @@
 /// @brief A warren: a chain of buildings over a canyon and a second one buried under it, their rooms grown
 /// one from another instead of laid on a grid, with platforms placed by what a character can jump.
 /// @details `generate` takes a measured movement profile (prkos/motion/profile) and a seed and returns what a
-/// designer would have drawn: the ground line, rooms with their windows, openings, tunnels, platforms and
-/// lamps. `prkos::warrenLevel` (prkos/level/warrenLevel.hpp) makes an ordinary level of it.
+/// designer would have drawn: the ground line, rooms with their windows, openings, tunnels and
+/// platforms. `prkos::warrenLevel` (prkos/level/warrenLevel.hpp) makes an ordinary level of it.
 ///
 /// How it is made, in this order:
 /// 1. **Growth.** A house starts with its entrance. Each further room is tried in several sizes and places
@@ -68,10 +68,6 @@ struct Hop {
     bool hatch = false;    ///< Up through a hatch, from under it onto either lip.
     double halfWidthM = 0; ///< Of the hatch.
 };
-struct Lamp {
-    WorldPoint at;
-    double widthM = 1, strength = 1, reachM = 4;
-};
 struct House {
     std::string name;
     std::size_t first = 0, count = 0; ///< Its rooms in Warren::rooms.
@@ -88,7 +84,6 @@ struct Warren {
     std::vector<buildings::Platform> platforms;
     std::vector<buildings::Opening> openings;
     buildings::Style style{};
-    std::vector<Lamp> lamps;
     // ---- for whoever tries or checks it; no level keeps them
     std::vector<House> houses;
     std::vector<Joint> joints; ///< Between rooms of one house.

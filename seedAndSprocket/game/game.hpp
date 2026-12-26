@@ -94,6 +94,13 @@ private:
     /// session for `frameSeconds`, and the camera aims at the character the keyboard drives. Another
     /// character takes commands once the camera shows it (Session::handOver).
     void runSession(double frameSeconds);
+    /// @return The plan that lights the insides of the buildings; empty: none does.
+    std::filesystem::path lightingFile() const;
+    /// @return The level's own lamps, then those the plan hangs, read anew.
+    /// @throws std::runtime_error or std::invalid_argument when the plan cannot be read.
+    std::vector<prkos::paint::Lamp> levelLamps() const;
+    /// @brief Hang the lamps by the plan as its file is now; a file with a mistake changes nothing.
+    void rereadLighting();
     /// @brief The character the keyboard drives starts at this point of the level from now on, and stands
     /// there; the camera follows it again. Nothing happens over the pit.
     void startAt(prkos::WorldPoint point);

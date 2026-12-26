@@ -315,10 +315,14 @@ int main() {
          .depthM = 1.2,
          .cone = prkos::LampCone{.openingDeg = 40, .headingDeg = 120, .intoDepthDeg = 35, .hoodM = 1.2},
          .fogShare = .25});
+    withAir.interiors = {.lighting = "default", .uses = {{u"b", prkos::interiors::Use::PowerPlant}}};
+    expect(prkos::LevelDocument::parse(withAir.serialize()).interiors == withAir.interiors,
+           "how the insides are furnished survives a save");
     expect(prkos::LevelDocument::parse(withAir.serialize()).atmosphere == withAir.atmosphere,
            "placed lights and atmosphere survive a save");
-    expect(later.serialize().find("atmosphereV1") == std::string::npos,
-           "clear levels need no atmosphere block");
+    expect(later.serialize().find("atmosphereV1") == std::string::npos &&
+               later.serialize().find("interiorsV1") == std::string::npos,
+           "clear levels need no atmosphere block, plain ones none for their insides");
     const auto refused = [](const prkos::LevelDocument& level) {
         try {
             level.validate();
@@ -330,6 +334,9 @@ int main() {
     auto shaded = withAir;
     shaded.atmosphere.lamps[1].cone.emplace();
     expect(refused(shaded), "a strip has no cone");
+    auto elsewhere = withAir;
+    elsewhere.interiors.lighting = "../plan";
+    expect(refused(elsewhere), "a plan goes by its name, not by a path");
     withAir.atmosphere.lamps.front().id = u"a";
     expect(refused(withAir), "a lamp must not reuse a room id");
     auto changed = later;

@@ -66,12 +66,7 @@ void Lanterns::drawBeam(SDL_Renderer* renderer, const prkos::Camera& camera, con
     prkos::platform::checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE), "End the beam");
 }
 
-Lanterns::Lanterns(const arena::LevelArena& level, prkos::WorldPoint startM,
-                   std::vector<prkos::paint::Lamp> placed)
-    : hung(std::move(placed)) {
-    if (!hung.empty()) {
-        return;
-    }
+Lanterns::Lanterns(const arena::LevelArena& level, prkos::WorldPoint startM) {
     const double from = level.toUnits(startM).y - 3 * play::unitsPerMetre;
     for (int i = 0; i < count; ++i) {
         const double x = startM.x - behindStartM + spacingM * i;

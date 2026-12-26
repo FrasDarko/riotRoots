@@ -40,10 +40,10 @@ void report(const wr::Warren& w, std::uint32_t seed) {
         ++kinds[joint.kind];
     }
     std::printf("  seed %u: %zu houses, %zu rooms (doors %d, hatches %d, corners %d, ramps %d), %zu tunnels, "
-                "%zu platforms, %zu hops, %zu lamps\n",
+                "%zu platforms, %zu hops\n",
                 seed, w.houses.size(), w.rooms.size(), kinds[wr::JointKind::Door],
                 kinds[wr::JointKind::Hatch], kinds[wr::JointKind::Corner], kinds[wr::JointKind::Ramp],
-                w.tunnels.size(), w.platforms.size(), w.hops.size(), w.lamps.size());
+                w.tunnels.size(), w.platforms.size(), w.hops.size());
     for (const auto& house : w.houses) {
         std::printf("    %-12s %2zu rooms, x %.1f to %.1f, y %.1f to %.1f%s\n", house.name.c_str(),
                     house.count, house.bounds.left, house.bounds.right, house.bounds.top, house.bounds.bottom,

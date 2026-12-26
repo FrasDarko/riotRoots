@@ -31,6 +31,7 @@ World::World(const std::filesystem::path& levelFile, const std::function<void(Lo
         prkos::paint::prepareBuildingScene(document, built, generatedTerrain.get(), builtGround->walks);
     daylightMap =
         std::make_shared<const prkos::geometry::Daylight>(prkos::daylightIn(generatedTerrain.get(), built));
+    measured = prkos::surveyInteriors(document, built, generatedTerrain.get());
     extent = arena::levelExtent(document, built);
     loadMilliseconds =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();

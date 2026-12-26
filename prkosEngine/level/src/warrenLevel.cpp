@@ -30,16 +30,7 @@ LevelDocument warrenLevel(const warren::Warren& made, const warren::Options& opt
     level.atmosphere.referenceY = -3;
     level.atmosphere.colour = {.26f, .34f, .51f};
     level.atmosphere.wind = {.22, -.025};
-    int count = 0;
-    for (const warren::Lamp& lamp : made.lamps) {
-        level.atmosphere.lamps.push_back({.id = idFromText("strip-" + std::to_string(++count)),
-                                          .position = lamp.at,
-                                          .colour = {1, .81f, .56f},
-                                          .strength = lamp.strength,
-                                          .reachM = lamp.reachM,
-                                          .radiusM = .13,
-                                          .stripLengthM = lamp.widthM});
-    }
+    level.interiors.lighting = "default";
     level.validate();
     const Bounds extent = terrainExtent(*level.terrain, level.contentBounds());
     if (const double wide = extent.right - extent.left; wide > terrainMaximumWidthM) {

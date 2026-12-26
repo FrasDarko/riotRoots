@@ -1,9 +1,9 @@
 /// @file
 /// @brief The lamps of a level in play: lanterns hung along the ground around where play starts, and the lamp
 /// on the head of the batter the keyboard drives.
-/// @details A level with lamps of its own keeps them. Otherwise hang one every `spacingM` along the
-/// level from a little behind the start to well ahead of it, a post's height above the ground there
-/// (arena::LevelArena::dropOnto); none where there is no ground. The one on her head shines
+/// @details A level that has lamps, its own or by a lighting plan, shows those. Otherwise hang one every
+/// `spacingM` along the level from a little behind the start to well ahead of it, a post's height above the
+/// ground there (arena::LevelArena::dropOnto); none where there is no ground. The one on her head shines
 /// where her head points, a little into the depth so that its beam lies on the walls behind, and lights the
 /// level without her shadow (prkos::paint::Lamp::carrier). The renderer draws the lights themselves
 /// (prkos::paint::Lamp::seen); only the beam in the air is drawn here.
@@ -21,6 +21,7 @@
 #include "prkos/geometry/camera.hpp"
 #include "prkos/render/painterlyRenderer.hpp"
 
+#include <utility>
 #include <vector>
 
 struct SDL_Renderer;
@@ -33,10 +34,10 @@ public:
     static constexpr int count = 6;
     static constexpr double spacingM = 7, heightM = 1.7;
 
-    /// @param level The ground to hang them over. @param startM Where play starts, level metres.
-    /// @param placed The level's own lamps (prkos::paint::levelLamps); lanterns are hung when there are none.
-    Lanterns(const arena::LevelArena& level, prkos::WorldPoint startM,
-             std::vector<prkos::paint::Lamp> placed = {});
+    /// @param level The ground to hang lanterns over. @param startM Where play starts, level metres.
+    Lanterns(const arena::LevelArena& level, prkos::WorldPoint startM);
+    /// @param placed The level's lamps (prkos::paint::levelLamps); it hangs no lanterns.
+    explicit Lanterns(std::vector<prkos::paint::Lamp> placed) : hung(std::move(placed)) {}
 
     /// @brief This frame's lamps into `out` (replaced): the lamp on batter `carrier`'s head, as `cast`
     /// shows her, then all hanging lamps in stable level order.
@@ -44,6 +45,10 @@ public:
     /// @param rise The level's view (Perspective::rise): a head behind the gameplay plane is drawn higher.
     void gather(const play::Session& session, int carrier, const stage::Cast& cast, prkos::WorldPoint originM,
                 double rise, std::vector<prkos::paint::Lamp>& out, bool solo = false);
+    /// Hang these instead.
+    void rehang(std::vector<prkos::paint::Lamp> placed) {
+        hung = std::move(placed);
+    }
     /// Change the number of hanging lamps while keeping them distributed across the level.
     void cycleDensity() {
         stride = stride == 8 || stride >= hung.size() ? 1 : stride * 2;

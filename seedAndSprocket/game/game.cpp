@@ -11,6 +11,7 @@
 #include <cstring>
 #include <fstream>
 #include <future>
+#include <iterator>
 #include <span>
 #include <stdexcept>
 
@@ -495,13 +496,16 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
     if (!options.daySeconds || *options.daySeconds > 0) {
         day.emplace(options.daySeconds.value_or(0), options.dayStart, options.lanternHall);
     }
-    if (options.lamps && (!options.lanternHall || !world.atmosphere().lamps.empty())) {
-        lanterns.emplace(levelArena,
-                         session.batterCount() > 0
-                             ? levelArena.toMetres(session.batter(0).drawnPosition)
-                             : levelArena.toMetres({session.crawler(0).drawnPose().position.x,
-                                                    session.crawler(0).drawnPose().position.y}),
-                         prkos::paint::levelLamps(world.atmosphere().lamps, look.perspective));
+    if (options.lamps) {
+        if (auto lamps = levelLamps(); !lamps.empty() || !lightingFile().empty()) {
+            lanterns.emplace(std::move(lamps));
+        } else if (!options.lanternHall) {
+            lanterns.emplace(levelArena,
+                             session.batterCount() > 0
+                                 ? levelArena.toMetres(session.batter(0).drawnPosition)
+                                 : levelArena.toMetres({session.crawler(0).drawnPose().position.x,
+                                                        session.crawler(0).drawnPose().position.y}));
+        }
     }
     if (const auto& terrain = world.terrain()) {
         // the layer keeps the terrain alive through an aliasing pointer to its scene
@@ -983,6 +987,9 @@ bool Game::handleEvents() {
                 lanterns->cycleDensity();
                 frameRate.shown = true;
             }
+            if (event.key.key == SDLK_F9 && !event.key.repeat) {
+                rereadLighting();
+            }
             if (event.key.key == SDLK_F3 && !event.key.repeat) {
                 frameRate.shown = !frameRate.shown;
             }
@@ -1023,6 +1030,34 @@ bool Game::handleEvents() {
         }
     }
     return true;
+}
+
+std::filesystem::path Game::lightingFile() const {
+    if (!options.lighting.empty() || world.lightingPlan().empty()) {
+        return options.lighting;
+    }
+    return prkos::platform::assetRoot() / "lighting" / (world.lightingPlan() + ".json");
+}
+
+std::vector<prkos::paint::Lamp> Game::levelLamps() const {
+    auto lamps = world.atmosphere().lamps;
+    if (const auto file = lightingFile(); !file.empty()) {
+        auto placed = prkos::placedLamps(world.spaces(), prkos::interiors::LightPlan::load(file));
+        SDL_Log("%zu lights hung in the buildings by %s", placed.size(), file.string().c_str());
+        std::ranges::move(placed, std::back_inserter(lamps));
+    }
+    return prkos::paint::levelLamps(lamps, look.perspective);
+}
+
+void Game::rereadLighting() {
+    if (!lanterns || lightingFile().empty()) {
+        return;
+    }
+    try {
+        lanterns->rehang(levelLamps());
+    } catch (const std::exception& error) { // a slip in a file being edited: the lamps stay as they hang
+        SDL_Log("%s", error.what());
+    }
 }
 
 void Game::startAt(prkos::WorldPoint point) {

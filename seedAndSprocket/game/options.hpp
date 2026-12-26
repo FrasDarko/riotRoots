@@ -119,6 +119,9 @@ struct Options {
     prkos::aether::FogEdges fogEdges = prkos::aether::FogEdges::Adaptive;
     bool aether = true;
     bool lamps = true; ///< Lanterns hang along the ground and the batter has one on her head (Lanterns).
+    /// The plan that lights the insides of the buildings (prkos/procgen/interiors), instead of the one the
+    /// level names; empty: the level's. F9 reads it again.
+    std::filesystem::path lighting;
     /// Wait for the GPU to finish each frame, so that the frame timings hold its work (a measurement).
     bool synchronize = false;
     /// Follow this camera route (Route::named) from `focus` on, or the characters where the route leads no

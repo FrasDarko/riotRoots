@@ -10,7 +10,7 @@
 #include "prkos/procgen/warren/warren.hpp"
 
 namespace prkos {
-/// @return The level, valid: ochre rock, thin night fog, and the warren's lamps as light strips.
+/// @return The level, valid: ochre rock, thin night fog, its insides lit by the default plan.
 /// @throws std::invalid_argument when it would be wider than terrainMaximumWidthM.
 LevelDocument warrenLevel(const warren::Warren& made, const warren::Options& options);
 } // namespace prkos

@@ -1,0 +1,90 @@
+{
+  "lights": {
+    "guide": {
+      "shape": "point", "colour": [1, 0.56, 0.24], "strength": 1.7, "reachM": 4.5, "radiusM": 0.07
+    },
+    "deckGuide": {
+      "shape": "point", "colour": [1, 0.56, 0.24], "strength": 1, "reachM": 3.8, "radiusM": 0.06
+    },
+    "passageStrip": {
+      "shape": "strip", "lengthM": 0.8, "colour": [1, 0.78, 0.5], "strength": 1.1, "reachM": 4.6, "radiusM": 0.09
+    },
+    "roomStrip": {
+      "shape": "strip", "lengthM": 1.8, "colour": [1, 0.81, 0.56], "strength": 1.3, "reachM": 5.6, "radiusM": 0.13
+    },
+    "hallStrip": {
+      "shape": "strip", "lengthM": 2.4, "colour": [1, 0.81, 0.56], "strength": 1.8, "reachM": 10, "radiusM": 0.13
+    },
+    "wallStrip": {
+      "shape": "strip", "lengthM": 1.4, "colour": [1, 0.76, 0.48], "strength": 1.3, "reachM": 5.5, "radiusM": 0.11
+    },
+    "deckStrip": {
+      "shape": "strip", "lengthM": 1.0, "colour": [1, 0.78, 0.5], "strength": 1.0, "reachM": 4.4, "radiusM": 0.09
+    },
+    "workCone": {
+      "shape": "cone", "openingDeg": 58, "intoDepthDeg": 12, "colour": [0.92, 0.96, 1], "strength": 30, "reachM": 14,
+      "radiusM": 0.12, "fogShare": 0.35
+    },
+    "growCone": {
+      "shape": "cone", "openingDeg": 46, "colour": [1, 0.72, 0.36], "strength": 260, "reachM": 20,
+      "radiusM": 0.12, "hoodM": 1.2, "fogShare": 0.25
+    }
+  },
+  "rules": [
+    {
+      "name": "guide-openings", "light": "guide", "place": "openings",
+      "rooms": {"underGround": true, "uses": ["room", "passage"]},
+      "everyM": 7, "offsetM": 0.55, "depthM": 0.4
+    },
+    {
+      "name": "guide-shafts", "light": "guide", "place": "shafts",
+      "rooms": {"underGround": true}, "everyM": 7, "depthM": 1.5
+    },
+    {
+      "name": "guide-tunnels", "light": "guide", "place": "ceiling",
+      "rooms": {"underGround": true, "uses": ["passage"], "widthM": [9, 1000]},
+      "everyM": 11, "offsetM": 0.6, "depthM": 0.4
+    },
+    {
+      "name": "guide-decks", "light": "deckGuide", "place": "platforms",
+      "rooms": {"underGround": true, "heightM": [7, 100]}, "everyM": 9, "leastM": 2.5, "offsetM": 0.6, "depthM": 0.4
+    },
+    {
+      "name": "passage", "light": "passageStrip", "place": "ceiling",
+      "rooms": {"underGround": false, "uses": ["passage"]}, "everyM": 5, "offsetM": 0.6
+    },
+    {
+      "name": "room", "light": "roomStrip", "place": "ceiling",
+      "rooms": {"underGround": false, "uses": ["room"], "heightM": [0, 7]}, "everyM": 8, "offsetM": 0.7
+    },
+    {
+      "name": "hall", "light": "hallStrip", "place": "ceiling",
+      "rooms": {"underGround": false, "uses": ["room"], "heightM": [7, 100]}, "everyM": 7, "offsetM": 1
+    },
+    {
+      "name": "hall-wall", "light": "wallStrip", "place": "rearWall",
+      "rooms": {"underGround": false, "uses": ["room"], "heightM": [7, 100]}, "everyM": 9, "offsetM": 3, "depthM": 1.4
+    },
+    {
+      "name": "hall-decks", "light": "deckStrip", "place": "platforms",
+      "rooms": {"underGround": false, "uses": ["room"], "heightM": [9, 100]},
+      "everyM": 7, "leastM": 2.5, "offsetM": 0.6
+    },
+    {
+      "name": "greenhouse", "light": "growCone", "place": "roofWindows",
+      "rooms": {"uses": ["greenhouse"]}, "everyM": 6.5, "leastM": 2, "offsetM": 2.8
+    },
+    {
+      "name": "power-plant", "light": "workCone", "place": "ceiling",
+      "rooms": {"uses": ["powerPlant"]}, "everyM": 5, "offsetM": 0.9
+    },
+    {
+      "name": "power-plant-wall", "light": "wallStrip", "place": "rearWall",
+      "rooms": {"uses": ["powerPlant"]}, "everyM": 9, "offsetM": 2.6, "depthM": 1.4
+    },
+    {
+      "name": "last", "light": "guide", "place": "ceiling",
+      "rooms": {"unlit": true}, "everyM": 1000, "offsetM": 0.6, "depthM": 0.4
+    }
+  ]
+}

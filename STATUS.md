@@ -8,8 +8,11 @@ One page: what works, what is in progress, what is missing. Update it when that 
   Lantern Hall is generated (`prkosEngine/procgen/warren`): 270 rooms in six houses over a canyon and
   five buried under them, over 540 m, joined by doors, hatches, shared corners, ramps, bridges and
   tunnels. Moonlight shines through the rear windows on rooms and characters alike, a little of it from
-  the front; light strips and the lamp on the batter's head do the rest. A large arrow at an orb in
-  reach shows where a strike now would send it.
+  the front; the rest is the lamp on the batter's head and the lights that rules hang in the rooms
+  (`prkosEngine/procgen/interiors`, `assets/lighting/default.json`): strips above the ground, dim guides under
+  it, spotlights over the roof windows of greenhouses and in rooms marked as power plants. The lights have no
+  fixtures yet, no states and no editor in Foundry. A large arrow at an orb in reach shows where a strike now
+  would send it.
   Right-click in the hall or scripted demo for plasma. Use `--explode X Y` for repeatable placement. Its
   pressure front follows the characters’ collision bitmap. Plasma shards leave trails through bounces and shed sparks
   on impact. Optical flashes appear over the scenery.

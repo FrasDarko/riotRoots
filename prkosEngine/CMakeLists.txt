@@ -75,6 +75,7 @@ add_subdirectory(aether)
 add_subdirectory(procgen/terrain)
 add_subdirectory(procgen/terrainPaint)
 add_subdirectory(procgen/buildings)
+add_subdirectory(procgen/interiors)
 add_subdirectory(procgen/terrainContact)
 add_subdirectory(procgen/playground)
 add_subdirectory(procgen/warren)
@@ -88,7 +89,7 @@ add_library(prkos_engine INTERFACE)
 target_link_libraries(prkos_engine INTERFACE
     prkos::core prkos::math prkos::collision prkos::rig prkos::biped prkos::crawler prkos::platformer prkos::animator prkos::ballistics prkos::schrodinger prkos::profile prkos::strike
     prkos::input prkos::model prkos::construction prkos::vegetation prkos::figures prkos::character prkos::geometry prkos::sokrat prkos::terrain prkos::terrainPaint
-    prkos::buildings prkos::terrainContact prkos::level prkos::render prkos::runtime prkos::platform prkos::aether)
+    prkos::buildings prkos::interiors prkos::terrainContact prkos::level prkos::render prkos::runtime prkos::platform prkos::aether)
 add_library(prkos::engine ALIAS prkos_engine)
 
 if(BUILD_TESTING)
