@@ -1,4 +1,5 @@
 #include "panels/workbench.hpp"
+#include "prkos/buildInfo/buildInfo.hpp"
 #include "prkos/platform/graphicsDevice.hpp"
 #include "prkos/platform/window.hpp"
 #include "prkos/sokrat/samples.hpp"
@@ -354,6 +355,9 @@ int run(nursery::Studio& studio, const Options& options) {
 }
 } // namespace
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--version") {
+        return prkos::printBuildInfo("nursery");
+    }
     try {
         nursery::Studio studio;
         const auto options = parse(studio, argc, argv);

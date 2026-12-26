@@ -60,7 +60,7 @@ set_tests_properties(michelsonMorley.gui.aether-player-detail PROPERTIES
 add_test(NAME michelsonMorley.aether-player-invalid-resolution
     COMMAND aether-player --hidden --resolution 0x0 --frames 1)
 set_tests_properties(michelsonMorley.aether-player-invalid-resolution PROPERTIES WILL_FAIL TRUE)
-set_tests_properties(michelsonMorley.version PROPERTIES PASS_REGULAR_EXPRESSION "^michelson-morley ")
+set_tests_properties(michelsonMorley.version PROPERTIES PASS_REGULAR_EXPRESSION "^michelson-morley .*Prkos Engine ${PRKOS_ENGINE_VERSION}")
 add_test(NAME michelsonMorley.unknown-option COMMAND michelson-morley --no-such-option)
 set_tests_properties(michelsonMorley.unknown-option PROPERTIES WILL_FAIL TRUE)
 # The window for some frames in each workspace, hidden, with no session (nothing of the user's is read or

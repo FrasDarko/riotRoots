@@ -34,7 +34,7 @@ prkos_warnings(foundry_editor)
 
 file(GLOB foundry_sources CONFIGURE_DEPENDS app/*.cpp)
 add_executable(foundry ${foundry_sources})
-target_link_libraries(foundry PRIVATE foundry_editor)
+target_link_libraries(foundry PRIVATE prkos::buildInfo foundry_editor)
 prkos_warnings(foundry)
 prkos_windows_runtime(foundry)
 

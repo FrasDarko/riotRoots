@@ -21,6 +21,7 @@ from pathlib import Path
 
 # Engine module folder (relative to prkosEngine/) -> modules it may include, directly or not.
 ENGINE_MODULES: dict[str, set[str]] = {
+    "buildInfo": set(),
     "core": set(),
     "math": set(),
     "collision": {"math"},

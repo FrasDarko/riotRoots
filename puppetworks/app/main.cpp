@@ -2,7 +2,7 @@
 #include "app/options.hpp"
 #include "app/shell.hpp"
 
-#include "prkos/core/buildInfo.hpp"
+#include "prkos/buildInfo/buildInfo.hpp"
 
 #include <cstdio>
 #include <exception>

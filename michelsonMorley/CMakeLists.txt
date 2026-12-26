@@ -45,7 +45,7 @@ add_library(michelson_morley_editor STATIC ${michelson_morley_sources})
 target_link_libraries(michelson_morley_editor PUBLIC michelson_morley_playback)
 prkos_warnings(michelson_morley_editor)
 add_executable(michelson-morley app/main.cpp)
-target_link_libraries(michelson-morley PRIVATE michelson_morley_editor)
+target_link_libraries(michelson-morley PRIVATE prkos::buildInfo michelson_morley_editor)
 # The content the tool edits by default: this checkout's assets/ (a development tool works on the sources,
 # never on the staged copy beside the executable). `--content <folder>` and the session override it.
 target_compile_definitions(michelson_morley_editor PRIVATE

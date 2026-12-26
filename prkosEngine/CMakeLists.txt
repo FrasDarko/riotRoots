@@ -8,7 +8,8 @@
 #
 # Layers, lowest first. Each one may include only the layers listed after the arrow.
 #
-#     core           identity, deterministic seeds, build info      -> (nothing)
+#     buildInfo      version of the engine and every component     -> (nothing)
+#     core           identity, deterministic seeds                  -> (nothing)
 #     math           3D vectors, quaternions, easing, springs       -> (nothing)
 #     collision      a level's solid and its surface, by probing    -> math
 #     rig            skeletons, poses, forward and inverse kinematics -> math
@@ -39,18 +40,22 @@
 cmake_minimum_required(VERSION 3.25)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    project(prkosEngine VERSION 0.18.0 LANGUAGES CXX)
+    project(prkosEngine LANGUAGES CXX)
     set(CMAKE_CXX_STANDARD 20)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_CXX_EXTENSIONS OFF)
     include(CTest)
 endif()
-set(PRKOS_ENGINE_VERSION "0.18.0" CACHE INTERNAL "Prkos Engine semantic version")
+# The engine's version, raised by hand in version.txt; buildInfo/ adds what git knows.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS version.txt)
+file(STRINGS version.txt prkos_version LIMIT_COUNT 1)
+set(PRKOS_ENGINE_VERSION "${prkos_version}" CACHE INTERNAL "Prkos Engine version, major.minor")
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(PrkosEngineBuild)
 include(PrkosEngineDependencies)
 
+add_subdirectory(buildInfo) # first: the other modules register with it
 add_subdirectory(core)
 add_subdirectory(math)
 add_subdirectory(collision)
@@ -87,7 +92,7 @@ add_subdirectory(platform)
 # One name for games that want the whole engine.
 add_library(prkos_engine INTERFACE)
 target_link_libraries(prkos_engine INTERFACE
-    prkos::core prkos::math prkos::collision prkos::rig prkos::biped prkos::crawler prkos::platformer prkos::animator prkos::ballistics prkos::schrodinger prkos::profile prkos::strike
+    prkos::buildInfo prkos::core prkos::math prkos::collision prkos::rig prkos::biped prkos::crawler prkos::platformer prkos::animator prkos::ballistics prkos::schrodinger prkos::profile prkos::strike
     prkos::input prkos::model prkos::construction prkos::vegetation prkos::figures prkos::character prkos::geometry prkos::sokrat prkos::terrain prkos::terrainPaint
     prkos::buildings prkos::interiors prkos::terrainContact prkos::level prkos::render prkos::runtime prkos::platform prkos::aether)
 add_library(prkos::engine ALIAS prkos_engine)

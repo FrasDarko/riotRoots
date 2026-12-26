@@ -12,7 +12,7 @@
 # Quick start:   cmake --workflow --preset check      (configure + build + test, Release)
 # See docs/DEVELOPMENT.md for the full workflow.
 cmake_minimum_required(VERSION 3.25)
-project(seedAndSprocket VERSION 0.18.0 LANGUAGES CXX)
+project(seedAndSprocket LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -60,6 +60,16 @@ if(PRKOS_ATLAS)
     target_compile_definitions(prkos_sokrat PUBLIC PRKOS_INSPECT_VIEW)
 endif()
 include(PrkosAssets)
+
+# Numbers of the programs and shared libraries beside the engine, for --version.
+prkos_version_component(foundry "${CMAKE_CURRENT_SOURCE_DIR}/foundry")
+prkos_version_component(seed-and-sprocket "${CMAKE_CURRENT_SOURCE_DIR}/seedAndSprocket")
+prkos_version_component(puppetworks "${CMAKE_CURRENT_SOURCE_DIR}/puppetworks")
+prkos_version_component(michelson-morley "${CMAKE_CURRENT_SOURCE_DIR}/michelsonMorley")
+prkos_version_component(nursery "${CMAKE_CURRENT_SOURCE_DIR}/nursery")
+prkos_version_component(toolkit "${CMAKE_CURRENT_SOURCE_DIR}/toolkit")
+prkos_version_component(atlas "${CMAKE_CURRENT_SOURCE_DIR}/atlas")
+
 if(PRKOS_BUILD_FOUNDRY OR PRKOS_BUILD_PUPPETWORKS OR PRKOS_BUILD_MICHELSON_MORLEY OR PRKOS_BUILD_NURSERY OR PRKOS_ATLAS)
     add_subdirectory(toolkit)
 endif()

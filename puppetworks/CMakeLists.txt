@@ -20,7 +20,7 @@ prkos_warnings(puppetworks_workbench)
 
 file(GLOB puppetworks_sources CONFIGURE_DEPENDS app/*.cpp pages/*.cpp view/*.cpp)
 add_executable(puppetworks ${puppetworks_sources})
-target_link_libraries(puppetworks PRIVATE puppetworks_workbench prkos::toolkit seedAndSprocket::stage prkos::character prkos::render
+target_link_libraries(puppetworks PRIVATE prkos::buildInfo puppetworks_workbench prkos::toolkit seedAndSprocket::stage prkos::character prkos::render
     prkos::platform)
 prkos_warnings(puppetworks)
 prkos_windows_runtime(puppetworks)

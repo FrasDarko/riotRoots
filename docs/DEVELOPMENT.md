@@ -122,6 +122,13 @@ build/release/bin/seed-and-sprocket --frames 300 --capture /tmp/game.png  # prin
 Commit messages are written in English, in the imperative ("Add …", "Fix …"), and say *why* when the
 diff does not.
 
+## Versions
+
+`--version` of every program prints the engine's version, the number of every component and the commit it
+was built from. The numbers come from git on every build; commits need nothing for it. Only the first two
+parts of the engine's version are set by hand, in [version.txt](../prkosEngine/version.txt). How they grow:
+[buildInfo](../prkosEngine/buildInfo/README.md).
+
 ## Where things go
 
 | You are adding | Put it in |

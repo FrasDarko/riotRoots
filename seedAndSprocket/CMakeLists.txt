@@ -86,7 +86,7 @@ prkos_windows_runtime(seed-and-sprocket)
 if(BUILD_TESTING)
     add_test(NAME seed-and-sprocket.version COMMAND seed-and-sprocket --version)
     set_tests_properties(seed-and-sprocket.version PROPERTIES
-        PASS_REGULAR_EXPRESSION "^seed-and-sprocket ${PRKOS_ENGINE_VERSION}")
+        PASS_REGULAR_EXPRESSION "^seed-and-sprocket .*Prkos Engine ${PRKOS_ENGINE_VERSION}")
     add_test(NAME seed-and-sprocket.rejects-unknown-option COMMAND seed-and-sprocket --no-such-option)
     set_tests_properties(seed-and-sprocket.rejects-unknown-option PROPERTIES
         PASS_REGULAR_EXPRESSION "unknown option '--no-such-option'")

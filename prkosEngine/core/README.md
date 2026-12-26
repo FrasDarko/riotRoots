@@ -6,7 +6,6 @@ The bottom layer: small things every other layer needs and that depend on nothin
 | --- | --- |
 | `prkos/core/id.hpp` | `prkos::Id` — the stable identifier of an authored object, and its UTF-8 conversion |
 | `prkos/core/localSeed.hpp` | `prkos::localSeed` — a repeatable 32-bit seed from a list of keys |
-| `prkos/core/buildInfo.hpp` | `prkos::printBuildInfo` |
 
 Depends on: nothing. Target: `prkos::core`.
 

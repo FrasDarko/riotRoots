@@ -1,5 +1,5 @@
 #include "editor/levelEditor.hpp"
-#include "prkos/core/buildInfo.hpp"
+#include "prkos/buildInfo/buildInfo.hpp"
 #include "prkos/platform/window.hpp"
 #include <charconv>
 #include <cmath>

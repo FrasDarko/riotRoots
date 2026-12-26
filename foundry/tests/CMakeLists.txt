@@ -8,7 +8,7 @@ set(assets "${PRKOS_ASSETS_SOURCE}")
 set(level_fixtures "${PRKOS_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
 
 add_test(NAME foundry.version COMMAND foundry --version)
-set_tests_properties(foundry.version PROPERTIES PASS_REGULAR_EXPRESSION "^foundry ${PRKOS_ENGINE_VERSION}")
+set_tests_properties(foundry.version PROPERTIES PASS_REGULAR_EXPRESSION "^foundry .*Prkos Engine ${PRKOS_ENGINE_VERSION}")
 
 add_executable(level_tests levelEditorTests.cpp)
 target_link_libraries(level_tests PRIVATE foundry_editing nlohmann_json::nlohmann_json)

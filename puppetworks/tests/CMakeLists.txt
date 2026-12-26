@@ -25,7 +25,7 @@ foreach(case movement-tuning speed-chart jump-chart climb-chart rig-bench rig-ch
 endforeach()
 
 add_test(NAME puppetworks.version COMMAND puppetworks --version)
-set_tests_properties(puppetworks.version PROPERTIES PASS_REGULAR_EXPRESSION "^puppetworks ${PRKOS_ENGINE_VERSION}")
+set_tests_properties(puppetworks.version PROPERTIES PASS_REGULAR_EXPRESSION "^puppetworks .*Prkos Engine ${PRKOS_ENGINE_VERSION}")
 add_test(NAME puppetworks.unknown-option COMMAND puppetworks --no-such-option)
 set_tests_properties(puppetworks.unknown-option PROPERTIES WILL_FAIL TRUE)
 

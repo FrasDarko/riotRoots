@@ -4,12 +4,14 @@ target_link_libraries(nursery_studio PUBLIC prkos::vegetation prkos::geometry pr
 prkos_warnings(nursery_studio)
 
 add_executable(nursery app/main.cpp view/grassEditor.cpp view/garden.cpp view/meadow.cpp view/parts.cpp view/assembly.cpp view/assembly3d.cpp panels/workbench.cpp)
-target_link_libraries(nursery PRIVATE nursery_studio prkos::toolkit prkos::render prkos::platform)
+target_link_libraries(nursery PRIVATE prkos::buildInfo nursery_studio prkos::toolkit prkos::render prkos::platform)
 prkos_warnings(nursery)
 prkos_windows_runtime(nursery)
 add_dependencies(nursery prkos_assets prkos_toolkit_assets prkos_shaders prkos_vegetation_assets)
 
 if(BUILD_TESTING)
+    add_test(NAME nursery.version COMMAND nursery --version)
+    set_tests_properties(nursery.version PROPERTIES PASS_REGULAR_EXPRESSION "^nursery .*Prkos Engine ${PRKOS_ENGINE_VERSION}")
     add_executable(nursery_assembly_tests tests/assemblyTests.cpp)
     target_link_libraries(nursery_assembly_tests PRIVATE nursery_studio)
     prkos_warnings(nursery_assembly_tests)

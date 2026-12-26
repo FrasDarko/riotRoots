@@ -74,7 +74,8 @@ the table below on every test run.
 
 | Layer | Folder | What it is | May use | SDL |
 | --- | --- | --- | --- | --- |
-| core | `core/` | identifiers, deterministic seeds, build information | — | no |
+| buildInfo | `buildInfo/` | the engine's version and the number of every component, from git; linked by programs only | — | no |
+| core | `core/` | identifiers, deterministic seeds | — | no |
 | math | `math/` | vectors, quaternions, easing, springs, two-bone reach, unit curves, the oblique projection | — | no |
 | collision | `collision/` | where the world is solid: solid queries, surface probes, the occupancy map | math | no |
 | rig | `motion/rig/` | skeletons: bones, joint limits, forward kinematics, inverse kinematics | math | no |

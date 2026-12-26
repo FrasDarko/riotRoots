@@ -48,6 +48,16 @@ function(prkos_windows_runtime target)
     endif()
 endfunction()
 
+# prkos_version_component(<name> <folder> [<group>])
+#   Count the commits of a folder and show the number in `--version` (see prkosEngine/buildInfo).
+function(prkos_version_component name folder)
+    set(group workspace)
+    if(ARGC GREATER 2)
+        set(group "${ARGV2}")
+    endif()
+    set_property(TARGET prkos_buildInfo APPEND PROPERTY PRKOS_COMPONENTS "${group}|${name}|${folder}")
+endfunction()
+
 # prkos_engine_module(<name> [DETERMINISTIC] [DEPENDS <targets>...] [PRIVATE_DEPENDS <targets>...])
 #
 #   Declare one engine layer from the calling directory:
@@ -83,4 +93,5 @@ function(prkos_engine_module name)
         target_link_libraries(${target} INTERFACE ${arg_DEPENDS})
     endif()
     add_library(prkos::${name} ALIAS ${target})
+    prkos_version_component(${name} "${CMAKE_CURRENT_SOURCE_DIR}" engine)
 endfunction()

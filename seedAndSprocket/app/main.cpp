@@ -1,6 +1,6 @@
 // Seed & Sprocket: process entry point. Everything interesting is in game/.
 #include "game/game.hpp"
-#include "prkos/core/buildInfo.hpp"
+#include "prkos/buildInfo/buildInfo.hpp"
 
 #include <cstdio>
 #include <exception>
