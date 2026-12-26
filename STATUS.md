@@ -23,11 +23,12 @@ One page: what works, what is in progress, what is missing. Update it when that 
   The bat hits 70 ms after the press in every state and never moves her; a key held on past the swing keeps the
   bat back for the next one. The swing leaves a glowing ribbon.
   `--practice` opens a room to practise moves in; its tunings follow Puppetworks while it runs.
-  The batter can be drawn by the engine's layered animation (`prkos::layers`, key L); it is being built and off
-  at the start: so far it has shapes of its own in the air, one angle for cartwheel, salto and roll, no jump
-  between any two poses, and strikes of the whole body round her, with the bat at the same place in the plane of
+  The batter is drawn by the engine's layered animation (`prkos::layers`): it has shapes of its own in the air,
+  one angle for cartwheel, salto and roll, no jump between any two poses, and strikes of the whole body round her,
+  with the bat at the same place in the plane of
   play at every contact; feet and the free hand stay where they stand or hold, joints within their ranges. How she
-  moves and strikes does not depend on it.
+  moves and strikes does not depend on it. The earlier animation is still there: L in the game, or the checkbox on
+  Puppetworks' Layers page (`BatterTuning::layered`).
   Rooms and tunnels under the ground without windows are lit as at night in the game (`prkos::daylightIn`);
   Foundry still shows them by day.
   A bar shows the stage, the share and the time left while a level loads.

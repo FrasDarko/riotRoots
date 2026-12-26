@@ -155,7 +155,7 @@ still ahead of her start.
 | T | one enemy or five |
 | Backspace | everybody back at the start, the enemies whole |
 | G | full speed, a half, a quarter, a tenth: only for looking, the results stay the same |
-| L | the batter drawn by the layered animation or by the earlier one (in every level); she plays the same |
+| L | the batter drawn by the layered animation, as at the start, or by the earlier one (in every level); she plays the same |
 | click | she starts there, and the enemies hang ahead of that place |
 
 The game follows the file `play-tuning.json` in the current folder, or the one given with `--tuning`: start

@@ -56,7 +56,7 @@ struct BatterTuning {
     double styleLevel = 0.5; ///< The style layer's level, 0..1.
     /// She is drawn by the layered animation, not as the generators alone pose her. It changes nothing of how
     /// she moves and strikes, and may be switched at any moment.
-    bool layered = false;
+    bool layered = true;
     prkos::layers::Animation animation; ///< What the layers go by.
     /// Units: she watches the nearest seed in the air within this (the prototype: 1.5 x the Crawler's
     /// farthest throw, 30 m).

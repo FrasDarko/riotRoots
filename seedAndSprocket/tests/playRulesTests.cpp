@@ -645,6 +645,14 @@ void baseballCase(Rules& r, int hz) {
     r.require(rearStep && leadStep, "return to idle takes two steps");
 }
 
+/// The swing as the generators have it is the earlier animation's; the layered one's rules are
+/// game.layered.*.
+SessionTuning earlierAnimation() {
+    SessionTuning tuning;
+    tuning.batter.layered = false;
+    return tuning;
+}
+
 // A swing in a run or a walk takes nothing from the stride: no turn, no hop, the boots on their prints.
 void runningSwingCase(Rules& r, int hz, bool left) {
     namespace bp = prkos::biped;
@@ -652,7 +660,7 @@ void runningSwingCase(Rules& r, int hz, bool left) {
     course.spawns.batters = {{1600, 559}};
     const CourseMap map(course);
     const Arena arena = map.arena();
-    const SessionTuning tuning;
+    const SessionTuning tuning = earlierAnimation();
     const Kinds kinds;
     Session s(arena, tuning, kinds.kinds, kinds.behaviours);
     Inputs in(s.actions(), 1);
@@ -711,7 +719,7 @@ void swingRecoveryCase(Rules& r, int hz, bool brake, bool left) {
     course.spawns.batters = {{1600, 559}};
     const CourseMap map(course);
     const Arena arena = map.arena();
-    const SessionTuning tuning;
+    const SessionTuning tuning = earlierAnimation();
     const Kinds kinds;
     Session s(arena, tuning, kinds.kinds, kinds.behaviours);
     Inputs in(s.actions(), 1);
