@@ -51,8 +51,8 @@ struct SwingSettings {
     double zoneInFlight = 1.4; ///< How much larger it all is for a thing already flying.
 
     // ---- the way out
-    double aimDeg = 60;     ///< Up or down, but for a jump and a fall:
-    double airLeanDeg = 45; ///< there straight up or down, leaning this far at most to the line she moves on.
+    double aimDeg = 60;     ///< Up or down while she stands or walks. Running and in the air it goes upright,
+    double carry = 1;       ///< and sideways this many times as fast as she does.
     double seekDeg = 15;    ///< It goes for another standing thing this near its way, degrees,
     double airSeekDeg = 5;  ///< or this near when it goes up or down in a jump or a fall,
     double seekHeights = 8; ///< and this near, heights.

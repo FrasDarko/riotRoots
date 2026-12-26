@@ -7,11 +7,10 @@
 /// comes into the zone after that. One that is flying already is hit by the same rules in a larger zone.
 ///
 /// The thing flies the way the up and the down key say in that step (`strikeWay`): straight ahead, or
-/// `aimDeg` up or down, to the side the swing keeps. In a jump or a fall up and down are upright, and lean so
-/// that the thing flies along the line she moves on: up along it with the up key, down along it with the down
-/// key, whichever way she goes. They lean `airLeanDeg` at most; where her line is flatter than that they turn
-/// back, until they are upright at the top of a jump. If another one stands near the way (`seekDeg`, in the
-/// air `airSeekDeg`; `seekHeights`) and the way there is free, it goes for the nearest such.
+/// `aimDeg` up or down, to the side the swing keeps. While she runs, jumps or falls, up and down are upright
+/// and the thing takes her own speed sideways (`carry`), so that it stays above or below her as she goes on
+/// and comes back to her. If another one stands near the way (`seekDeg`, up and down in the air
+/// `airSeekDeg`; `seekHeights`) and the way there is free, it goes for the nearest such.
 ///
 /// **Seeds** are met by the barrel itself: each drawn frame of a strike's hitting part the plan's barrel (the
 /// swing's `planBat`, which the drawn bat follows within a few cm from `ShotTuning::hitWeight` on) is swept
@@ -74,7 +73,8 @@ private:
 /// @brief What the hits of things go by.
 struct StrikeRules {
     const SwingSettings& swing;
-    double height = 44; ///< Of her box: the measure of the zone.
+    double height = 44;    ///< Of her box: the measure of the zone.
+    double walkSpeed = 35; ///< Units/s: faster than that she runs.
     FlightRules flight;
     prkos::collision::SolidQuery solid;
 };
@@ -93,8 +93,9 @@ struct StrikeWay {
     prkos::math::Vec2 direction{1, 0};
     double seekDeg = 0;
 };
-/// @return Where a swing to `side`, aimed up (+1), down (-1) or straight ahead, sends a thing now.
-StrikeWay strikeWay(const Batter& batter, int side, int aim, const SwingSettings& swing);
+/// @param aim Up (+1), down (-1) or straight ahead (0). @param speed The thing's off the bat, units/s.
+/// @return Where a swing to `side` sends a thing now.
+StrikeWay strikeWay(const Batter& batter, int side, int aim, double speed, const StrikeRules& rules);
 /// @return The middle of her box: the zone's.
 prkos::math::Vec2 middleOf(const Batter& batter, const StrikeRules& rules);
 /// @return About her shoulders, as drawn.

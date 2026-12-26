@@ -71,8 +71,8 @@ std::string swingInfo(const sp::SwingSettings& s) {
            "enemy in the zone from " +
            ms(s.opensSeconds) + " to " + ms(s.closesSeconds) +
            " flies off. Up or down, read as it hits, send it " + plainNumber(s.aimDeg) +
-           "° up or down, in a jump or a fall upright, leaning to the line she moves on by " +
-           plainNumber(s.airLeanDeg) + "° at most. Held on, the key does nothing more.";
+           "° up or down, running or in the air upright with " + plainNumber(s.carry * 100) +
+           " % of her speed sideways. Held on, the key does nothing more.";
 }
 
 std::string podInfo(const sp::ThrowTuning& pitch, const sp::ShotTuning& shot,

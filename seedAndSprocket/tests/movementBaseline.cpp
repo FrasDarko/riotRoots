@@ -253,7 +253,7 @@ bool same(const std::string& name, const std::vector<std::string>& was, const st
     return true;
 }
 
-// Up and down in the air send a thing another way than when the recordings were made (game.strike.airaim has
+// Up and down in the air send a thing another way than when the recordings were made (game.strike.upright has
 // the rule): which one is struck, and when, is still compared.
 void forgetWaysInAir(std::vector<std::string>& lines) {
     for (std::string& line : lines) {

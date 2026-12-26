@@ -182,10 +182,12 @@ While the aim is shown (H) a green ring marks the enemy a struck one would be se
 way without being the one, and a grey one the others.
 
 The sliders act at once, under the pointer as it drags them. "Orb speed" is how fast a struck enemy flies off, times
-her running speed, "Bounce speed" what it keeps of that at a wall. In a jump or a fall up and down send it upright;
-"Air lean" is how far that leans at most to the line she moves on, "Air auto aim" how many degrees beside it another is
-gone for. "H" is her height, and the times count from the press ("Get ready") or from when she is ready. "as before" in the corner undoes what they did, and "save"
-writes it with all other play tunings to `play-tuning.json`, or the file given with `--tuning`.
+her running speed, "Bounce speed" what it keeps of that at a wall. While she runs, jumps or falls, up and down send it
+upright and it takes her own speed sideways, so that it stays above or below her: "Her speed" is how much of it.
+"Standing aim" is the angle while she stands or walks, "Auto aim" how many degrees beside its way another is gone for,
+"Air auto aim" the same for up and down in the air. "H" is her height, and the times count from the press ("Get
+ready") or from when she is ready. "as before" in the corner undoes what they did, and "save" writes it with all other
+play tunings to `play-tuning.json`, or the file given with `--tuning`.
 
 Right-click to scatter about 175 glowing fragments in two sizes. Each draws its own fading
 trail through the bounce. Larger pieces light the fog and can shed smaller sparks on impact.

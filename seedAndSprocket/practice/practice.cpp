@@ -24,7 +24,7 @@ struct Shown {
     std::string_view key, label, unit;
 };
 constexpr std::array swings{
-    Shown{"aimDeg", "Ground aim", "\u00b0"},      Shown{"airLeanDeg", "Air lean", "\u00b0"},
+    Shown{"aimDeg", "Standing aim", "\u00b0"},    Shown{"carry", "Her speed", "%"},
     Shown{"seekDeg", "Auto aim", "\u00b0"},       Shown{"airSeekDeg", "Air auto aim", "\u00b0"},
     Shown{"seekHeights", "Aim reach", " H"},      Shown{"aimKeptSeconds", "Aim kept", " ms"},
     Shown{"loadSeconds", "Get ready", " ms"},     Shown{"opensSeconds", "Hits from", " ms"},

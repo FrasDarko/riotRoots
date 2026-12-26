@@ -52,12 +52,15 @@ template <typename Fits> const Strikeable* nearest(const Strikeables& things, Ve
     return best;
 }
 
+double speedOff(const Strikeable& t, const StrikeRules& rules) {
+    return rules.flight.speedOff(t.flying ? length(t.velocity) : 0);
+}
+
 /// Where a thing goes that is sent this way.
 Launch launchOf(const Strikeable& t, const Strikeables& things, const StrikeWay& way,
                 const StrikeRules& rules) {
     const SwingSettings& s = rules.swing;
-    Launch launch{t.id, t.position, way.direction};
-    launch.speed = rules.flight.speedOff(t.flying ? length(t.velocity) : 0);
+    Launch launch{t.id, t.position, way.direction, speedOff(t, rules)};
     // (to the nearest that stands by this way, where it will be when the thing is there)
     Vec2 meets{};
     const Strikeable* other = nearest(things, t.position, [&](const Strikeable& o) {
@@ -83,21 +86,19 @@ Launch launchOf(const Strikeable& t, const Strikeables& things, const StrikeWay&
 }
 } // namespace
 
-StrikeWay strikeWay(const Batter& batter, int side, int aim, const SwingSettings& s) {
+StrikeWay strikeWay(const Batter& batter, int side, int aim, double speed, const StrikeRules& rules) {
+    const SwingSettings& s = rules.swing;
     const auto& body = batter.body;
     const bool flies = !body.onGround && !body.wallSliding && !body.climb && !body.slide;
-    if (aim == 0 || !flies) {
+    const bool runs = !body.wallSliding && std::abs(body.velocity.x) > rules.walkSpeed;
+    if (aim == 0 || !(flies || runs)) {
         const double angle = aim * s.aimDeg * degrees;
         return {{side * std::cos(angle), -std::sin(angle)}, s.seekDeg};
     }
-    // How far her line is from upright, as its upper end leans: to the right above 0, at most 90.
-    const Vec2 v = body.velocity;
-    const double line = length(v) < 1e-6 ? 0 : std::atan2(v.y > 0 ? -v.x : v.x, std::abs(v.y)) / degrees;
-    // (as she goes over the top of a jump the upper end changes sides: by then the way is upright)
-    const double flat = std::abs(line), most = s.airLeanDeg;
-    const double lean = flat <= most ? flat : most * (90 - flat) / (90 - most);
-    const double angle = std::copysign(lean, line) * degrees;
-    return {Vec2{std::sin(angle), -std::cos(angle)} * aim, s.airSeekDeg};
+    // Of its whole speed so much is sideways as she has; a slow thing still goes more up or down than aside.
+    constexpr double most = std::numbers::sqrt2 / 2;
+    const double aside = std::clamp(s.carry * body.velocity.x / speed, -most, most);
+    return {{aside, -aim * std::sqrt(1 - aside * aside)}, flies ? s.airSeekDeg : s.seekDeg};
 }
 
 Vec2 middleOf(const Batter& batter, const StrikeRules& rules) {
@@ -136,7 +137,8 @@ std::optional<Launch> strikeThing(Batter& batter, const Strikeables& things, con
     }
     batter.launchedIn = clock.number();
     batter.passing.clear();
-    return launchOf(*hit, things, strikeWay(batter, clock.side(), clock.aim(), rules.swing), rules);
+    return launchOf(*hit, things, strikeWay(batter, clock.side(), clock.aim(), speedOff(*hit, rules), rules),
+                    rules);
 }
 
 Vec2 AimPicture::direction(double deg) const {
@@ -155,18 +157,20 @@ AimPicture aimPicture(const Strikeables& things, const Batter& batter, const Str
     const double left = out.side > 0 ? behind : ahead, right = out.side > 0 ? ahead : behind;
     out.zoneLeast = out.from - Vec2{left, s.zoneAside * rules.height};
     out.zoneMost = out.from + Vec2{right, s.zoneAside * rules.height};
+    const Strikeable* struck = thingInZone(things, batter, out.side, rules);
+    const double speed = struck ? speedOff(*struck, rules) : rules.flight.launchSpeed;
     const auto degreesUp = [&](Vec2 way) { return std::atan2(-way.y, way.x * out.side) / degrees; };
     std::array<StrikeWay, 3> ways;
     for (const int aim : {-1, 0, 1}) {
-        const StrikeWay& way = ways[std::size_t(aim + 1)] = strikeWay(batter, out.side, aim, s);
+        const StrikeWay& way = ways[std::size_t(aim + 1)] = strikeWay(batter, out.side, aim, speed, rules);
         out.ways[std::size_t(aim + 1)] = {degreesUp(way.direction), way.seekDeg};
     }
     std::array<std::uint32_t, 3> sentAt{};
-    if (const Strikeable* t = thingInZone(things, batter, out.side, rules)) {
-        out.thing = t->id;
-        out.from = t->position;
+    if (struck) {
+        out.thing = struck->id;
+        out.from = struck->position;
         for (std::size_t i = 0; i < ways.size(); ++i) {
-            sentAt[i] = launchOf(*t, things, ways[i], rules).target;
+            sentAt[i] = launchOf(*struck, things, ways[i], rules).target;
         }
     }
     for (const Strikeable& o : things.all()) {
@@ -201,7 +205,8 @@ std::optional<Launch> launchNow(const Strikeables& things, const Batter& batter,
     if (!t) {
         return {};
     }
-    return launchOf(*t, things, strikeWay(batter, side, aim.value_or(clock.aim()), rules.swing), rules);
+    return launchOf(*t, things,
+                    strikeWay(batter, side, aim.value_or(clock.aim()), speedOff(*t, rules), rules), rules);
 }
 
 std::uint32_t Strikeables::add(Strikeable thing) {

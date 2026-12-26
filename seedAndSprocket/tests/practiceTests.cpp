@@ -151,7 +151,7 @@ void aim() {
     room.practice.act(Act::Aim);
     require(room.practice.showsAim(), "the picture is on");
     room.slider("Auto aim").set(20. / 45);
-    room.slider("Ground aim").set(50. / 90);
+    room.slider("Standing aim").set(50. / 90);
     require(look(aside).way == 1 && room.session.launchOf(0, 1)->target == aside,
             "the sliders change them for the strikes at once");
 
@@ -160,10 +160,12 @@ void aim() {
     body.onGround = false;
     body.velocity = {100, 300};
     const auto falling = room.session.aimPictureOf(0);
-    const double lean = std::atan2(100, 300) * 180 / std::numbers::pi;
+    const double lean =
+        std::asin(100 / room.tuning.flight.rules(room.tuning.batter.model.params).launchSpeed) * 180 /
+        std::numbers::pi;
     require(std::abs(falling.way(-1).deg - (lean - 90)) < 1e-9 && falling.way(-1).seekDeg == 5,
-            "down her line");
-    require(std::abs(falling.way(1).deg - (lean + 90)) < 1e-9 && falling.way(0).deg == 0, "up along it");
+            "down, with her speed sideways");
+    require(std::abs(falling.way(1).deg - (90 - lean)) < 1e-9 && falling.way(0).deg == 0, "up the same");
     for (const int way : {-1, 0, 1}) {
         const Vec2 off = room.session.launchOf(0, way)->direction - falling.direction(falling.way(way).deg);
         require(room.session.launchOf(0, way)->target != 0 || length(off) < 1e-9, "as the strike has it");

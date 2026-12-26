@@ -6,8 +6,8 @@
 //              key held on does nothing more, nor does letting it go
 //   aim        straight, up and down, on the ground and in the air, to both sides, read at the contact: a key
 //              let go 90 ms before it still aims, the later of two pressed wins, left and right never aim
-//   airaim     in a jump and a fall up and down are upright and lean to the line she moves on, upright at the
-//              top of a jump, and another is gone for within 5 degrees; on a wall as on the ground
+//   upright    running, jumping and falling, up and down send a thing upright with her own speed sideways; in
+//              the air another is gone for within 5 degrees; walking and on a wall as standing
 //   seek       a struck thing goes for the nearest standing one near its way, never one behind a wall, out of
 //              the way, too far or in flight
 //   zone       what is hit: about her box, not her pose; the nearest, the lower id of two as near, one a
@@ -321,7 +321,6 @@ void aim() {
         {"down, then up as well", [](int i) { return B{.up = i >= 3, .down = i >= 0}; }, 60},
         {"right", [](int i) { return B{.right = i > 0}; }, 0},
         {"left", [](int i) { return B{.left = i > 0}; }, 0},
-        {"right and up", [](int i) { return B{.right = i > 0, .up = true}; }, 60},
     };
     for (const int side : {1, -1}) {
         for (const bool air : {false, true}) {
@@ -329,7 +328,7 @@ void aim() {
                 const Vec2 way = launched(side, air, c.keys);
                 const std::string at = std::string(c.what) + (air ? ", in the air" : ", on the ground") +
                                        (side > 0 ? ", to the right" : ", to the left");
-                if (air && c.up != 0) { // (airAim has how far it leans)
+                if (air && c.up != 0) { // (`upright` has how far it leans)
                     require(way.y * c.up < 0 && degreesUp(way) * c.up > 44 * 60, at + ": upright");
                     continue;
                 }
@@ -341,46 +340,88 @@ void aim() {
     }
 }
 
-void airAim() {
+void upright() {
+    // In play: struck on the run, on the way up and in a fall, to both sides.
+    struct Case {
+        const char* what;
+        int jump, press; ///< Steps; no jump: 0.
+        double high;     ///< Where the things hang, above the middle of her box as she stands.
+        bool ground;
+    };
+    for (const Case& c : {Case{"running", 0, 60, 0, true}, Case{"rising", 70, 62, 45, false},
+                          Case{"falling", 40, 70, 0, false}}) {
+        for (const int side : {1, -1}) {
+            for (const int aim : {1, -1}) {
+                Play play({side > 0 ? 400. : 800., 599});
+                Vec2 hers{};
+                bool ground = false;
+                play.then = [&](int step) {
+                    if (step == c.press) {
+                        for (int i = 0; i < 12; ++i) { // (one is in reach at the hit)
+                            play.session.strikeables().add(
+                                {.position = play.body().position + Vec2{side * (20. + 12 * i), -22 - c.high},
+                                 .radius = 3});
+                        }
+                    }
+                    if (step == c.press + contact) {
+                        hers = play.body().velocity;
+                        ground = play.body().onGround;
+                    }
+                };
+                play.run(c.press + 40, [&](int i) {
+                    return CharacterButtons{.left = side < 0,
+                                            .right = side > 0,
+                                            .up = aim > 0,
+                                            .down = aim < 0,
+                                            .jumpHeld = c.jump > 0 && i >= c.jump,
+                                            .jumpPressed = c.jump > 0 && i == c.jump,
+                                            .swing = i == c.press};
+                });
+                const std::string at = std::string(c.what) + (aim > 0 ? ", up" : ", down");
+                const auto struck =
+                    std::ranges::find(play.events, PlayEvent::Kind::ThingStruck, &PlayEvent::kind);
+                require(struck != play.events.end(), at + ": hit");
+                if (struck == play.events.end()) {
+                    continue;
+                }
+                require(ground == c.ground && hers.x * side > 200 &&
+                            (c.ground || (hers.y < 0) == (c.jump > c.press)),
+                        at + ": as it says");
+                require(std::abs(struck->velocity.x - hers.x) < 1e-6, at + ": her speed sideways");
+                require(struck->velocity.y * aim < -400, at + ": the rest of it upright");
+            }
+        }
+    }
+
     Play play({600, 599});
     play.run(12, [](int) { return CharacterButtons{}; }); // (she stands)
     Batter& her = play.session.batter(0);
-    const SwingSettings settings;
-    const auto way = [&](Vec2 velocity, int aim, int side = 1) {
+    SwingSettings settings;
+    const StrikeRules rules{settings, height, 35, {}, play.session.arena().solid};
+    constexpr double speed = 500;
+    const auto way = [&](Vec2 velocity, int aim) {
         her.body.velocity = velocity;
-        return strikeWay(her, side, aim, settings);
+        return strikeWay(her, 1, aim, speed, rules);
     };
-    const auto same = [](Vec2 a, Vec2 b) { return length(a - b * (1 / length(b))) < 1e-9; };
-    require(same(way({0, -300}, 1).direction,
-                 {std::cos(std::numbers::pi / 3), -std::sin(std::numbers::pi / 3)}) &&
-                way({0, 0}, -1).seekDeg == settings.seekDeg,
-            "on the ground 60 degrees, whatever her speed");
+    const auto same = [](Vec2 a, Vec2 b) { return length(a - b) < 1e-9; };
+    const Vec2 aimed{.5, -std::sqrt(.75)};
+    require(same(way({0, 0}, 1).direction, aimed) && same(way({-35, 0}, 1).direction, aimed),
+            "standing and walking 60 degrees");
+    require(same(way({300, 0}, 1).direction, {.6, -.8}) && way({300, 0}, 1).seekDeg == 15, "running");
+    require(same(way({300, 0}, 0).direction, {1, 0}), "straight ahead whatever she does");
+    settings.carry = .5;
+    require(same(way({560, 0}, -1).direction, {.56, std::sqrt(1 - .56 * .56)}), "half of her speed");
+    settings.carry = 1;
+    require(way({900, 0}, 1).direction.y < -.7, "a slow thing still goes up");
 
     her.body.onGround = false;
-    require(same(way({0, -300}, 1).direction, {0, -1}) && same(way({0, 300}, 1).direction, {0, -1}) &&
-                same(way({0, 300}, -1).direction, {0, 1}) && same(way({0, 0}, -1).direction, {0, 1}),
+    require(same(way({0, 300}, 1).direction, {0, -1}) && same(way({0, -300}, -1).direction, {0, 1}),
             "straight up or down when she moves so");
-    for (const int side : {1, -1}) {
-        require(same(way({120, -300}, 1, side).direction, {120, -300}), "up, on her way up");
-        require(same(way({-120, 300}, -1, side).direction, {-120, 300}), "down, on her way down");
-        require(same(way({120, -300}, -1, side).direction, {-120, 300}), "down, back along her way up");
-        require(same(way({120, 300}, 1, side).direction, {-120, -300}), "up, back along her fall");
-        require(same(way({120, 300}, 0, side).direction, {double(side), 0}),
-                "straight ahead as on the ground");
-    }
-    require(way({120, 300}, 1).seekDeg == 5 && way({120, 300}, 0).seekDeg == 15, "nearer to its way");
-
-    // Over the top of a jump: never further from upright than the lean, and without a leap.
-    Vec2 last{};
-    for (int i = -400; i <= 400; ++i) {
-        const Vec2 now = way({240, double(i)}, 1).direction;
-        require(-now.y > std::cos(45.001 * std::numbers::pi / 180), "45 degrees at most");
-        require(i == -400 || length(now - last) < .02, "a leap at the top");
-        require(i != 0 || same(now, {0, -1}), "upright at the top");
-        last = now;
-    }
+    require(same(way({-300, 200}, 1).direction, {-.6, -.8}) && way({0, 0}, 1).seekDeg == 5 &&
+                way({0, 0}, 0).seekDeg == 15,
+            "in the air");
     her.body.wallSliding = true;
-    require(way({0, 90}, -1).seekDeg == 15, "on a wall as on the ground");
+    require(same(way({0, 90}, 1).direction, aimed) && way({0, 90}, 1).seekDeg == 15, "on a wall as standing");
 
     // Another one near the way: 4 degrees off, not 6.
     her.body.wallSliding = false;
@@ -565,11 +606,11 @@ void pace() {
 int main(int argc, char** argv) {
     const std::string_view rule = argc > 1 ? argv[1] : "";
     const std::vector<std::pair<std::string_view, void (*)()>> rules{
-        {"window", window}, {"presses", presses}, {"aim", aim},   {"airaim", airAim},
+        {"window", window}, {"presses", presses}, {"aim", aim},   {"upright", upright},
         {"seek", seek},     {"zone", zone},       {"side", side}, {"pace", pace}};
     const auto found = std::ranges::find(rules, rule, [](const auto& r) { return r.first; });
     if (found == rules.end()) {
-        std::fprintf(stderr, "usage: swing_clock_tests window|presses|aim|airaim|seek|zone|side|pace\n");
+        std::fprintf(stderr, "usage: swing_clock_tests window|presses|aim|upright|seek|zone|side|pace\n");
         return 2;
     }
     found->second();

@@ -35,7 +35,7 @@ add_test(NAME game.movement.down-only-aims COMMAND movement_baseline aims)
 
 # game.strike.*: the swing in the fixed steps: when it hits, what, and where that goes.
 play_test_program(swing_clock_tests swingClockTests.cpp)
-foreach(rule window presses aim airaim seek zone side pace)
+foreach(rule window presses aim upright seek zone side pace)
     add_test(NAME game.strike.${rule} COMMAND swing_clock_tests ${rule})
 endforeach()
 

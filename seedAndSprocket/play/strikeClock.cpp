@@ -22,7 +22,7 @@ const std::array<Slider<SwingSettings>, 17> table = {{
     slider(&SwingSettings::zoneAside, "zoneAside", "Zone up and down", .1, 2, .01, 1, "× height"),
     slider(&SwingSettings::zoneInFlight, "zoneInFlight", "Zone for one in flight", 1, 3, .05, 1, "×"),
     slider(&SwingSettings::aimDeg, "aimDeg", "Up and down aim", 0, 90, 1, 1, "°"),
-    slider(&SwingSettings::airLeanDeg, "airLeanDeg", "In the air leans up to", 0, 80, 1, 1, "°"),
+    slider(&SwingSettings::carry, "carry", "Takes of her speed", 0, 150, 5, .01, "%"),
     slider(&SwingSettings::seekDeg, "seekDeg", "Goes for another within", 0, 45, 1, 1, "°"),
     slider(&SwingSettings::airSeekDeg, "airSeekDeg", "In the air within", 0, 45, 1, 1, "°"),
     slider(&SwingSettings::seekHeights, "seekHeights", "And as near as", 0, 30, .5, 1, "× height"),

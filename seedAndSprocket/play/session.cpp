@@ -323,7 +323,8 @@ void Session::animateBatter(int index, double dt, double a) {
 
 StrikeRules Session::strikeRules() const {
     const auto& her = tuning_->batter.model.params;
-    return {tuning_->batter.swingSettings, her.height, tuning_->flight.rules(her), arena_->solid};
+    return {tuning_->batter.swingSettings, her.height, her.walkSpeed, tuning_->flight.rules(her),
+            arena_->solid};
 }
 
 void Session::swingStep(int index) {
