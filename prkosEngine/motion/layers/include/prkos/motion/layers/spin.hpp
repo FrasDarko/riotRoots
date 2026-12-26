@@ -3,11 +3,11 @@
 /// @details The angle is counted in the world, clockwise as it is seen, and only ever added to: whole turns
 /// stay in it, nothing sets it back, and which way she faces is no part of it. A jump in the air asks for one
 /// more turn the way she travels, if she flies long enough for it. One off the ground or a wall does not turn
-/// her, and ends what is left of a turn: to the nearest upright, whichever way that is, and quickly. A turn is
-/// short: it takes the time it has in the rules, speeds up and slows down evenly, and the rest of the flight
-/// she is upright. Where she flies no longer than that it is as much faster, so she lands on her feet; a
-/// landing in the middle of a turn is rolled out on the ground. Steering the other way sends her back, or lets
-/// her finish what is nearly done: the speed goes through zero, the angle never jumps.
+/// her, and ends what is left of a turn: to the nearest upright, whichever way that is, and quickly. A turn
+/// is short: it takes the time it has in the rules, speeds up and slows down evenly, and the rest of the
+/// flight she is upright. Where she flies no longer than that it is as much faster, so she lands on her feet;
+/// a landing in the middle of a turn is rolled out on the ground. Steering the other way sends her back, or
+/// lets her finish what is nearly done: the speed goes through zero, the angle never jumps.
 ///
 /// @code
 ///   layers::Spin spin;
