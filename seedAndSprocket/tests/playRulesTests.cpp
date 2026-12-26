@@ -885,7 +885,7 @@ int coursesRule() {
 int presetsRule(const std::filesystem::path& assets) {
     Rules r;
     const char* files[] = {"default-course.json", "test-level.json", "obstacle-level.json",
-                           "crawler-level.json"};
+                           "crawler-level.json", "movement-level.json"};
     const SessionTuning tuning;
     const Kinds k;
     const prkos::biped::Body rig(prkos::biped::defaultBodySpec());

@@ -38,7 +38,11 @@ struct LevelFile {
     const char* file;
     const char* tip;
 };
-constexpr std::array<LevelFile, 3> levels{{
+constexpr std::array<LevelFile, 4> levels{{
+    {"Movement level", "movement-level.json",
+     "for movement and its animation, 375 m from left to right: a run-up with seeds, hills of 10 to 68 "
+     "degrees up and down, rough hills, waves, bends with a valley, low steps, a cliff over a slope, a face "
+     "too steep to climb, two walls, ledges, a low roof, another run-up with seeds"},
     {"Test level", "test-level.json",
      "every feature in a row: steps, a gap, ledges, a drop, a wall-jump chimney, a double-jump platform, "
      "steep ground, a big hill, stairs, a pit"},

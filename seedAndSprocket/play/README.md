@@ -115,4 +115,5 @@ After a standing hit the rear boot steps back into place first, followed by the 
 `ctest -R game.play` — `game.play.reference.*` replay runs recorded from the prototype
 (`tests/fixtures/play-*.json`); the other `game.play.*` check the library's own rules (players
 driving only their own characters, replay, seed kinds, strikeable things, courses, the presets,
-controls). The preset courses in `assets/courses` are the prototype's four levels.
+controls). The preset courses in `assets/courses` are the prototype's four levels and `movement-level`, drawn
+for slopes.
