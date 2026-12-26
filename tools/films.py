@@ -81,6 +81,11 @@ MOVES = {
     "bounces-rock": ([40, 16], [key("up", .3, .6), key("swing", .6, .05)], (3.4, 3.4),
                      {"level": "examples/rock-gallery.json", "enemies": [[41.1, 15.2]], "ways": True, "widthM": 21,
                       "focus": [41.5, 12.2], **ONE}),
+    # Up and down a slope of the open ground, at a run and at a walk.
+    "slope-up": ([60, 15], [key("left", .1, 3)], (.55, 1.25), {"level": "examples/rock-gallery.json"}),
+    "slope-down": ([42, 7], [key("right", .1, 3)], (.75, 1.45), {"level": "examples/rock-gallery.json"}),
+    "slope-walk": ([56.5, 15], [key("left", .1, 6), key("walk", .1, 6)], (1.2, 3.2),
+                   {"level": "examples/rock-gallery.json"}),
     # Hit again as it comes back from the wall, this time up; and a row of orbs sent off by one strike.
     "again": ([22.4, 0], [key("right", .05, .05), key("jump", .1, .5), key("swing", .35, .05), key("swing", .55, .05),
                           key("up", .5, .3)],
