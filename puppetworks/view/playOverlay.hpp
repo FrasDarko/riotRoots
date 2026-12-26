@@ -32,7 +32,7 @@ public:
 
     /// @brief The seeds' paths ahead (when `shot.showPaths`) and then the seeds.
     void seeds(const seedAndSprocket::play::Session& session);
-    /// @brief One batter's release (or tap) now: continuous aiming's arrow, discrete aiming's way, ghosts and
+    /// @brief One batter's press now: continuous aiming's arrow, discrete aiming's way, ghosts and
     /// bar.
     void prediction(const seedAndSprocket::play::Batter& batter,
                     const seedAndSprocket::play::TimingTuning& timing,

@@ -1,5 +1,7 @@
 #include "workbench/playground.hpp"
 
+#include "play/strikeClock.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -113,12 +115,22 @@ const prkos::animator::Frame& Playground::advance(double frameSeconds, const in:
     if (a.pressed(actions_.respawn)) {
         respawn(model);
     }
-    const bool swinging = a.held(actions_.swing);
+    const double seconds = std::clamp(frameSeconds, 0.0, 0.05);
+    strike_.seconds += seconds;
+    strike_.striking = strike_.striking && strike_.seconds < strike_.endSeconds;
+    if (a.pressed(actions_.swing) && !strike_.striking) {
+        const seedAndSprocket::play::SwingSettings times;
+        strike_ = {.number = strike_.number + 1,
+                   .striking = true,
+                   .contactSeconds = times.contactSeconds,
+                   .endSeconds = times.endsSeconds};
+    }
+    const bool swinging = strike_.striking;
     const double axis = a.axis(actions_.left, actions_.right);
     pl::Intent intent;
     intent.move = axis > 0.3 ? 1 : axis < -0.3 ? -1 : 0;
     intent.walk = a.held(actions_.walk);
-    // While the swing is held, up and down aim the bat instead of jumping and crouching.
+    // In a swing up and down aim the bat instead of jumping and crouching.
     intent.jumpHeld = a.held(actions_.jump) || (!swinging && a.held(actions_.up));
     intent.jumpPressed = a.pressed(actions_.jump) || (!swinging && a.pressed(actions_.up));
     intent.crouch = !swinging && a.held(actions_.down);
@@ -127,7 +139,7 @@ const prkos::animator::Frame& Playground::advance(double frameSeconds, const in:
 
     prkos::animator::Overlay overlay;
     overlay.styleLevel = styleLevel;
-    overlay.swing.held = swinging;
+    overlay.swing.cue = strike_;
     const auto& aim = swing_.aim;
     const int vertical = (a.held(actions_.down) ? 1 : 0) - (a.held(actions_.up) ? 1 : 0);
     const bool sideways = intent.move != 0;
@@ -136,8 +148,7 @@ const prkos::animator::Frame& Playground::advance(double frameSeconds, const in:
                                           : body_.onGround ? aim.groundDown
                                                            : aim.down)
                                        : aim.fwd;
-    frame_ =
-        &loop_.advance(body_, animator_, level_, model, std::clamp(frameSeconds, 0.0, 0.05), intent, overlay);
+    frame_ = &loop_.advance(body_, animator_, level_, model, seconds, intent, overlay);
     return *frame_;
 }
 

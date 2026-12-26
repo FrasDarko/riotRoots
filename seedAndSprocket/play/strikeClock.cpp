@@ -48,15 +48,8 @@ void StrikeClock::reset() {
     number_ = number;
 }
 
-void StrikeClock::forgetPresses() {
-    remembered_ = false;
-    if (phase_ == Phase::Ready) {
-        phase_ = Phase::Off;
-    }
-}
-
 void StrikeClock::start(int facing) {
-    phase_ = Phase::Strike;
+    striking_ = true;
     ++number_;
     side_ = facing < 0 ? -1 : 1;
     steps_ = 0;
@@ -91,25 +84,22 @@ StrikeClock::Events StrikeClock::step(const SwingSettings& s, const Keys& keys, 
     follow(down_, keys.down);
 
     Events events;
-    if (phase_ == Phase::Strike) {
+    if (striking_) {
         ++steps_;
         const bool struck = steps_ >= stepFrom(s.remembersSeconds, seconds);
         remembered_ |= keys.pressed && struck;
         events.contact = steps_ == nearestStep(s.contactSeconds, seconds);
         if (steps_ >= stepFrom(s.endsSeconds, seconds) || (keys.wallJumped && struck)) {
             events.ended = true;
-            phase_ = Phase::Off;
+            striking_ = false;
             if (remembered_) {
                 start(keys.facing);
                 events.started = true;
             }
         }
-    } else if (keys.pressed || (phase_ == Phase::Ready && !keys.held)) {
+    } else if (keys.pressed) {
         start(keys.facing);
         events.started = true;
-    }
-    if (phase_ == Phase::Off && keys.held && events.ended) {
-        phase_ = Phase::Ready;
     }
     open_ = striking() && steps_ >= stepFrom(s.opensSeconds, seconds) &&
             steps_ <= stepUntil(s.closesSeconds, seconds);

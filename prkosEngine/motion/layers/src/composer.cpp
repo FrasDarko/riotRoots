@@ -134,7 +134,7 @@ bool Composer::layStrike(const Moment& now, const Stance& stance, const std::opt
     const auto before = swing_.shown();
     constexpr double d2r = std::numbers::pi / 180;
     const bool faces = now.strike && stance.toLeft == (now.strike->side < 0);
-    const double left = now.strike && !now.strike->ready ? -now.strike->seconds : 0;
+    const double left = now.strike ? -now.strike->seconds : 0;
     const double turned =
         (now.spinDeg + left * now.spinDegPerSecond) * d2r * animation_->layers.weight(Layer::Spin);
     swing_.follow(animation_->swingBody, weight > 0 ? now.strike : std::nullopt,

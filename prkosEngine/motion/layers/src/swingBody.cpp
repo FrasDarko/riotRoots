@@ -73,9 +73,8 @@ void SwingBody::follow(const SwingBodyRules& rules, const std::optional<Strike>&
         shoulderTo(0);
         return;
     }
-    const double t = strike->ready ? -1 : strike->seconds;
+    const double t = strike->seconds;
     const Shown shown{.number = strike->number,
-                      .ready = strike->ready,
                       .aim = strike->aim,
                       .phase = t < rules.contactFrom  ? SwingPhase::WindUp
                                : t < rules.followFrom ? SwingPhase::Contact

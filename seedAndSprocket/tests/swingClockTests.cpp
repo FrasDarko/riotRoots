@@ -1,8 +1,8 @@
 // game.strike.<rule>: a batter's swing in the fixed steps (play/strikeClock.hpp, play/strikes.hpp).
 //   window     opens, hits and closes on the same steps in every state she can be in, and no change of state
 //              stops it; a jump off a wall may end it once it has struck
-//   presses    one press is remembered from 160 ms on and starts the next swing at once; a key held on holds
-//              the bat back, and the strike comes as it is let go
+//   presses    one press is remembered from 160 ms on and starts the next swing at once; a key held on does
+//              nothing more, nor does letting it go
 //   aim        straight, up and down, on the ground and in the air, to both sides, read at the contact: a key
 //              let go 90 ms before it still aims, the later of two pressed wins, left and right never aim
 //   seek       a struck thing goes for the nearest standing one near its way, never one behind a wall, out of
@@ -224,8 +224,22 @@ void presses() {
     require(strikesAt({{20, 1}, {40, 1}}) == Steps{28, 61}, "one from then on starts the next at the end");
     require(strikesAt({{20, 1}, {40, 1}, {44, 1}, {48, 1}}) == Steps{28, 61}, "one at the most");
     require(strikesAt({{20, 1}, {53, 1}}) == Steps{28, 61}, "a press as it ends starts one too");
-    require(strikesAt({{20, 100}}) == Steps{28, 128}, "held on: the next strike 70 ms after the release");
-    require(strikesAt({{20, 32}}) == Steps{28}, "let go before the end: no second one");
+    require(strikesAt({{20, 100}}) == Steps{28}, "held on: no second strike, not as it is let go either");
+    require(strikesAt({{20, 60}, {90, 1}}) == Steps{28, 98}, "the next press strikes as the first one did");
+    // The key still down after the swing: she stands as she would without it, and down has her crouch again.
+    const auto standsAfter = [&](bool held) {
+        Play play({300, 599});
+        play.run(200, [&](int i) {
+            return CharacterButtons{.down = i >= 150, .swing = held ? i >= 20 : within(i, 20, 2)};
+        });
+        require(!play.session.batter(0).clock.striking(), "the swing is over");
+        require(play.body().crouching, "down crouches again");
+        return play.session.batter(0).drawnPose();
+    };
+    const auto held = standsAfter(true), let = standsAfter(false);
+    for (std::size_t i = 0; i < held.bones.size(); ++i) {
+        require(prkos::math::length(held.bones[i].end - let.bones[i].end) == 0, "a held key is seen on her");
+    }
 }
 
 /// Where a swing sends a thing one height before her. @param extra The keys besides the swing's.

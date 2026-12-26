@@ -6,9 +6,8 @@
 //   pace         the same commands on the same steps at 30, 60 and 120 frames a second; a long frame; a pause
 //   crawler      pace, running jumps, contacts, turning, interpolation, grades, stairs and walls
 //   kinds        a second seed kind defined only by data flies, lands and is thrown differently
-//   swinging     how a swing looks at game speed: the bat held back, both hands on it, the steps of a run
-//   under
-//                it, the way back to idle
+//   swinging     how a swing looks at game speed: nothing of a key held on, both hands on the bat, the steps
+//                of a run under it, the way back to idle
 //   strikeables  a thing that is not a seed is struck and reported, once a swing; the seeds are not touched
 //   courses      a course survives JSON and a file unchanged; bad documents are refused with a reason
 //   presets      every course in assets/courses loads and a batter at its spawn stands on ground
@@ -546,8 +545,8 @@ int kindsRule(const std::filesystem::path& assets) {
 }
 
 // ------------------------------------------------------------------------------------------- strikeables
-// Check the actual rig and the hitting part of the predicted barrel at game speed: a swing by the press, the
-// bat held back as long as the key is down, and the swing of the release.
+// Check the actual rig and the hitting part of the predicted barrel at game speed: a swing by the press,
+// nothing more as long as the key is down, and the swing of the next press.
 void baseballCase(Rules& r, int hz) {
     namespace biped = prkos::biped;
     Course course = flatCourse();
@@ -561,31 +560,32 @@ void baseballCase(Rules& r, int hz) {
     const Batter& b = s.batter(0);
     const auto& swing = tuning.batter.swing;
     const double scale = b.rig().unitsPerCm();
-    const int release = hz * 3 + hz / 5;
-    double lowTip = 1000;
-    double highTip = 0;
-    double rear = 1000;
-    double front = 0;
+    const int again = hz * 3 + hz / 5, release = again - hz / 10;
     bool rearStep = false;
     bool leadStep = false;
-    prkos::math::Vec3 lastTip;
     double back = 0;
     int contacts = 0;
-    for (int i = 0; i < release + hz; ++i) {
+    for (int i = 0; i < again + hz; ++i) {
         s.step(1.0 / hz, in.frame(i, [&](int frame, int, auto& v) {
-            value(v, s.actions().swing) = frame >= hz / 2 && frame < release ? 1 : 0;
+            value(v, s.actions().swing) = (frame >= hz / 2 && frame < release) || frame >= again ? 1 : 0;
         }));
         const auto& state = b.animator().swingState();
         const auto& pose = b.frame->solved;
-        if (i == release) {
-            back = b.frame->pose.root.x;
-        }
-        const bool released = i >= release;
-        if (released && contacts == 2 && state.phase == biped::SwingPhase::Off) {
+        const bool pressed = i >= again;
+        // (she draws her weight back before she strikes)
+        back = i > again ? std::min(back, b.frame->pose.root.x) : b.frame->pose.root.x;
+        r.require(state.phase == biped::SwingPhase::Off || state.phase == biped::SwingPhase::Strike,
+                  "a key held on draws the bat back");
+        if (pressed && contacts == 2 && state.phase == biped::SwingPhase::Off) {
             const double right = (560 - pose.points[biped::TipR].y) / scale;
             const double left = (560 - pose.points[biped::TipL].y) / scale;
-            r.require(std::min(right, left) > -3 && std::min(right, left) < 3,
-                      "recovery keeps one foot on the floor");
+            for (const auto side : biped::sides) { // (as she is drawn)
+                const auto y = [&](biped::Point at) {
+                    return b.drawnPose().points[biped::sided(at, side)].y;
+                };
+                const double lowest = std::max({y(biped::HeelR), y(biped::BallR), y(biped::TipR)});
+                r.require(std::abs(560 - lowest) < .5 * scale, "her feet stay on the floor");
+            }
             rearStep |= right > 4;
             leadStep |= rearStep && left > 4;
         }
@@ -594,28 +594,12 @@ void baseballCase(Rules& r, int hz) {
             continue;
         }
         const auto bat = *biped::swingBat(b.rig(), swing, pose);
-        if (state.phase == biped::SwingPhase::Wind && state.k == 1) {
-            const double tip = (560 - bat.tip.y) / scale;
-            lowTip = std::min(lowTip, tip);
-            highTip = std::max(highTip, tip);
-            rear = std::min(rear, b.frame->pose.root.x);
-            front = std::max(front, b.frame->pose.root.x);
-            r.require(!state.active && !b.frame->swingContact, "loaded bat stays out of play");
-            for (const auto toe : {biped::TipL, biped::TipR}) {
-                r.require(std::abs(560 - pose.points[toe].y) < 3 * scale, "ready stance stays grounded");
-            }
-        }
-        if (i == release && hz >= 60) { // (at 30 Hz a frame is half the way to the contact)
-            r.require(prkos::math::length(bat.tip - lastTip) * hz < 650 * scale,
-                      "release continues from the current waggle");
-        }
-        lastTip = bat.tip;
         const auto& hand = pose.bones[biped::HandL];
         const auto local = biped::mirrored(b.rig().held(biped::Side::Right)->grip, biped::Side::Left);
         const auto grip = hand.start + prkos::math::rotate(hand.rotation, local) * scale;
-        if (state.active || (state.phase == biped::SwingPhase::Wind && state.k == 1)) {
+        if (state.active) {
             r.require(prkos::math::length(grip - (bat.grip - bat.dir * (swing.gap * scale))) < 1.5 * scale,
-                      "both hands stay on the bat held back and through the hit");
+                      "both hands stay on the bat through the hit");
         }
         if (state.active) {
             const auto plan = biped::swingPlanBat(b.rig(), swing, state.strike, state.t, *state.bodyFrame);
@@ -623,7 +607,7 @@ void baseballCase(Rules& r, int hz) {
         }
         if (b.frame->swingContact) {
             // (at 30 Hz the frame can come well after the contact)
-            if (!released || state.t > state.strike.Tc + .008) {
+            if (!pressed || state.t > state.strike.Tc + .008) {
                 continue;
             }
             const auto hips = b.frame->pose.root;
@@ -639,9 +623,7 @@ void baseballCase(Rules& r, int hz) {
                       "forward swing stays level above the belt");
         }
     }
-    r.require(contacts == 2, "a strike by the press and one by the release, " + std::to_string(contacts));
-    r.require(lowTip > 170 && highTip - lowTip > 20, "raised barrel moves while waiting");
-    r.require(front - rear > 2 * scale, "weight shifts with the ready motion");
+    r.require(contacts == 2, "a strike by each press, " + std::to_string(contacts));
     r.require(rearStep && leadStep, "return to idle takes two steps");
 }
 
@@ -710,8 +692,8 @@ void runningSwingCase(Rules& r, int hz, bool left) {
     r.require(supports > 3, "sample the supporting steps");
 }
 
-// Hold across several strides, then either brake at contact or buffer another
-// swing. Sample the rendered boots, including the first frame back in gait.
+// Hold a key across several strides and press it again, braking at the contact or running on. Sample the
+// rendered boots, including the first frame back in gait.
 void swingRecoveryCase(Rules& r, int hz, bool brake, bool left) {
     namespace bp = prkos::biped;
     using prkos::math::Vec3;
@@ -728,20 +710,23 @@ void swingRecoveryCase(Rules& r, int hz, bool brake, bool left) {
     const double scale = b.rig().unitsPerCm();
     std::array<Vec3, 2> toes{};
     Vec3 barrel{};
-    int held = 0;
-    int recovering = 0;
+    int recovering = 0, recovered = 0;
     int contacts = 0;
     bool swinging = false;
     for (int i = 0; i < 5.3 * hz; ++i) {
         const double t = double(i) / hz;
         s.step(1.0 / hz, in.frame(i, [&](int, int, auto& v) {
             value(v, left ? a.left : a.right) = !brake || (t > 1 && t < 2.6) ? 1 : 0;
-            value(v, a.swing) =
-                (t > .3 && t < (brake ? 2.53 : 2.1)) || (t > (brake ? 3.26 : 2.68) && t < 4.2) ? 1 : 0;
+            const double second = brake ? 2.53 : 2.1, third = brake ? 3.26 : 2.68, fourth = 4.2;
+            const auto from = [&](double press, double let) { return t > press && t < let; };
+            constexpr double apart = .1; // (the key is up this long before it is pressed again)
+            value(v, a.swing) = from(.3, second - apart) || from(second, second + apart) ||
+                                        from(third, fourth - apart) || from(fourth, fourth + apart)
+                                    ? 1
+                                    : 0;
         }));
         const auto& swing = b.animator().swingState();
         const auto& pose = b.drawnPose();
-        const bool winding = swing.phase == bp::SwingPhase::Wind;
         const bool recovery = swing.phase == bp::SwingPhase::Off && swinging;
         const auto& plan = swing.strike;
         const bool finishing =
@@ -756,34 +741,30 @@ void swingRecoveryCase(Rules& r, int hz, bool brake, bool left) {
                           "boot jumps at the end of the swing");
             }
             previous = toe - origin;
-            if (!(winding || recovery) || swing.w == 0 || !b.body.onGround) {
+            if (!recovery || swing.w == 0 || !b.body.onGround) {
                 continue;
             }
-            r.require(std::max(toe.y, heel.y) < 560 + 2 * scale, "boot sinks during wind-up or recovery");
+            ++recovered;
+            r.require(std::max(toe.y, heel.y) < 560 + 2 * scale, "boot sinks during the recovery");
             const auto* step = b.animator().gaitFoot(side);
             if (step && step->stance && toe.y > 560 - 2 * scale) {
                 const Vec3 print = step->footprint + Vec3{b.body.facing * 26.3 * scale, 0, 0};
                 r.require(std::hypot(toe.x - print.x, toe.z - print.z) < scale,
-                          "support slides while carrying or lowering the bat");
-                if (winding) {
-                    ++held;
-                } else {
-                    ++recovering;
-                }
+                          "support slides while lowering the bat");
+                ++recovering;
             }
         }
         const auto tip = bp::swingBat(b.rig(), tuning.batter.swing, pose)->tip - origin;
-        if (recovery || (!brake && winding && contacts == 1)) {
+        if (recovery) {
             const double speed = prkos::math::length(tip - barrel) * hz / scale;
-            r.require(speed < (recovery ? 1700 : 3200), "barrel snaps between swings");
+            r.require(speed < 1700, "barrel snaps after a swing");
         }
         barrel = tip;
         swinging = swing.w > 0;
         contacts += b.frame->swingContact ? 1 : 0;
     }
-    r.require((brake ? held > hz / 6 : held * 12 >= hz && recovering > 0),
-              "sample the loaded and recovering steps");
-    r.require(contacts == 4, "one hit on each press and each release");
+    r.require(recovered > 0 && (brake || recovering > 0), "sample the recovery, and in a run its steps");
+    r.require(contacts == 4, "one hit on each press, " + std::to_string(contacts));
 }
 
 int swingingRule() {

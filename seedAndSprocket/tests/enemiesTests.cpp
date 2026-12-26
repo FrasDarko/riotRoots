@@ -4,7 +4,7 @@
 //   way, not on top
 //          of the others; out of it, it stays where it has come to
 //   rooms  not from another room, from outside into one or, outside, from behind a wall
-//   hold   a held key keeps the bat back after the swing of its press and strikes again as it is let go
+//   hold   a key held on strikes once, at its press, and not as it is let go
 //   bat    a swing, however short the press, sends off the nearest orb of those in the zone before her, once,
 //          none behind her, and it flies where launchOf() showed
 //   wall   a struck orb is pressed for 45 ms, then flies straight and comes back from walls, floors and
@@ -202,7 +202,8 @@ void hold() {
         const play::SeedKinds kinds(behaviours);
         const play::SessionTuning tuning;
         play::Session session(arena, tuning, kinds, behaviours, {.crawlers = 0, .experiment = true});
-        // One is before her at the press and while she holds the bat back, the other as she lets go.
+        // One is before her at the press; the other comes while the key is held on, and is there as it is let
+        // go.
         const auto early = session.strikeables().add({.position = {425, 527}, .radius = 3});
         const auto late = session.strikeables().add({.position = {600, 527}, .radius = 3});
         int frame = 0;
@@ -222,13 +223,13 @@ void hold() {
             for (const auto& event : session.events()) {
                 if (event.kind == play::PlayEvent::Kind::ThingStruck) {
                     ++hits;
-                    const int since = frame - (event.thing == early ? hz / 4 : 2 * hz);
-                    require(since >= 0 && since <= .1 * hz + 1,
-                            "it must strike at the press and as it is let go");
+                    const int since = frame - hz / 4;
+                    require(event.thing == early && since >= 0 && since <= .1 * hz + 1,
+                            "it must strike at the press");
                 }
             }
         }
-        require(hits == 2, "a held key must hit twice");
+        require(hits == 1, "a held key must hit once");
     }
 }
 

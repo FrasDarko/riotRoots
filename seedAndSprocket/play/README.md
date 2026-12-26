@@ -76,8 +76,8 @@ hands and the seed collision test all use those keys, including during assisted 
 
 A swing runs on a clock of fixed steps (`strikeClock.hpp`): contact 70 ms after the press in every state, on the
 ground, in the air, on a wall or in a roll. It takes nothing from her movement and gives nothing to it; only the way
-she faces waits for its end. The bat follows the clock, not the other way round, and never waits for a seed. Held on,
-she draws the bat back once the swing is over and strikes, with the same times, when the key is let go.
+she faces waits for its end. The bat follows the clock, not the other way round, and never waits for a seed. Only the
+press counts: a key held on does nothing more.
 
 What it hits is decided in the fixed steps by a zone about the middle of her box (`strikes.hpp`), never by her pose or
 the bat. One swing sends off one thing, the nearest. Up and down only aim, and are read at the contact; a batter jumps

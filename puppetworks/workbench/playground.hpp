@@ -11,8 +11,8 @@
 ///
 /// The controls are actions (`prkos::input`), never keys: left, right, jump, up, down, walk, aerial,
 /// swing and respawn, bound as the prototype's playground binds them (arrows or A/D, Space/W/Z/K to jump,
-/// Shift to walk, S/down to crouch, C the aerial, J/X the swing, R to start again). While the swing is held
-/// up and down aim it instead of jumping and crouching.
+/// Shift to walk, S/down to crouch, C the aerial, J/X the swing, R to start again). A press swings, at the
+/// game's times (`play::SwingSettings`); meanwhile up and down aim it instead of jumping and crouching.
 ///
 /// @code
 ///   puppetworks::Playground play;
@@ -26,6 +26,7 @@
 #pragma once
 #include "prkos/input/controls.hpp"
 #include "prkos/motion/animator/fixedStep.hpp"
+#include "prkos/motion/biped/swing.hpp"
 #include "prkos/motion/biped/swingTuning.hpp"
 #include "prkos/motion/platformer/model.hpp"
 
@@ -110,6 +111,7 @@ private:
     prkos::animator::BipedAnimator animator_;
     prkos::animator::FixedStepLoop loop_{};
     prkos::platformer::Intent intent_{};
+    prkos::biped::SwingCue strike_{}; ///< The last swing.
     const prkos::animator::Frame* frame_ = nullptr;
 };
 

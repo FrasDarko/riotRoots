@@ -13,8 +13,7 @@
 /// | `remembersSeconds` | from here on one more press is remembered and starts the next swing at once |
 /// | `endsSeconds` | the swing is over |
 ///
-/// A key still down at the end draws the bat back again: she waits with it (`ready`) and strikes when the key
-/// is let go, with the same times.
+/// Only the press counts: a key held on does nothing more.
 ///
 /// Up and down aim and do nothing else. They are read at the hit: one let go within `aimKeptSeconds` still
 /// counts, and of the two the one pressed later.
@@ -22,8 +21,7 @@
 /// @code
 ///   StrikeClock clock;
 ///   // every fixed step, after the body moved:
-///   clock.step(settings, {.pressed = keyWentDown, .held = keyIsDown, .up = up, .down = down,
-///                         .facing = body.facing}, seconds);
+///   clock.step(settings, {.pressed = keyWentDown, .up = up, .down = down, .facing = body.facing}, seconds);
 ///   if (clock.open() && clock.arrived()) { /* the nearest thing in the zone is hit, sent by clock.aim() */ }
 /// @endcode
 #pragma once
@@ -67,15 +65,9 @@ public:
     /// @brief What a step reads.
     struct Keys {
         bool pressed = false; ///< The swing's key went down since the last step.
-        bool held = false;
         bool up = false, down = false;
         int facing = 1;
         bool wallJumped = false; ///< A jump off a wall in this step: it may end a swing that has struck.
-    };
-    enum class Phase {
-        Off,
-        Ready,  ///< The bat is held back; the strike comes when the key is let go.
-        Strike, ///< From a press to the swing's end.
     };
     /// @brief What a step brought.
     struct Events {
@@ -85,19 +77,18 @@ public:
     Events step(const SwingSettings& settings, const Keys& keys, double seconds);
     /// @brief Forget everything: she was put somewhere else.
     void reset();
-    /// @brief Forget the press that waits and the bat held back: another commands her now. A swing under way
-    /// goes on.
-    void forgetPresses();
+    /// @brief Forget the press that waits: another commands her now. A swing under way goes on.
+    void forgetPresses() {
+        remembered_ = false;
+    }
 
     /// @return Seconds from a press to the step of the contact, and to that of the end.
     static double contactAt(const SwingSettings& settings, double stepSeconds);
     static double endAt(const SwingSettings& settings, double stepSeconds);
 
-    [[nodiscard]] Phase phase() const {
-        return phase_;
-    }
+    /// @return Whether she strikes: from a press to the swing's end.
     [[nodiscard]] bool striking() const {
-        return phase_ == Phase::Strike;
+        return striking_;
     }
     /// @return Swings started so far: which one this is.
     [[nodiscard]] int number() const {
@@ -133,7 +124,7 @@ private:
         double left = 0;  ///< Seconds it still counts.
         bool held = false;
     };
-    Phase phase_ = Phase::Off;
+    bool striking_ = false;
     int number_ = 0;
     int side_ = 1;
     int steps_ = 0;

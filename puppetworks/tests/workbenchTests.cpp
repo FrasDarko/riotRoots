@@ -548,6 +548,18 @@ void playground() {
     require(play.course().topAt(26 * 25) < 0 && play.course().topAt(0) == 0,
             "the hill is up, the floor at 0");
 
+    // A key held for a second swings once.
+    std::array<double, prkos::input::maxActions> values{};
+    values[std::size_t(play.actions().swing.index)] = 1;
+    int contacts = 0;
+    for (int i = 0; i < 90; ++i) {
+        if (i == 60) {
+            values = {};
+        }
+        contacts += play.advance(1.0 / 60, scripted.update(values), model).swingContact ? 1 : 0;
+    }
+    require(contacts == 1, "a held key swings once, not again as it is let go");
+
     // Respawn, from the keyboard's action.
     values[std::size_t(play.actions().respawn.index)] = 1;
     play.advance(1.0 / 60, scripted.update(values), model);

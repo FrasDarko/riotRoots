@@ -214,7 +214,7 @@ struct PredictedGhost {
     prkos::ballistics::BallPath path;
 };
 
-/// @brief Where a release now would send a seed. Prototype: `PRED`.
+/// @brief Where a press now would send a seed. Prototype: `PRED`.
 struct Prediction {
     std::uint32_t seed = 0;
     prkos::math::Vec2 at{};   ///< Where the bat would meet it.
@@ -230,7 +230,6 @@ struct Prediction {
     double charge = 0;
     double herMps = 0;
     double seedMps = 0;
-    bool tap = false;                                ///< Not from a bat held back: by a press.
     double leadSeconds = 0;                          ///< The frames before the strike starts, s.
     std::optional<prkos::ballistics::BallPath> path; ///< Discrete aiming: the path that way.
     std::vector<PredictedGhost> ghosts;
@@ -271,7 +270,6 @@ private:
     struct Mono { // discrete aiming's way lit within a window (PMONO)
         std::uint32_t seed = 0;
         int levels = 0;
-        bool tap = false;
         int index = 0;
     };
     std::optional<Mono> mono_;

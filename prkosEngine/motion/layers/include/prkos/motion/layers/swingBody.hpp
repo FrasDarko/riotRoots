@@ -76,13 +76,12 @@ class SwingBody {
 public:
     struct Shown { ///< A change of any of it is a change of shape.
         int number = 0;
-        bool ready = false;
         Aim aim = Aim::Flat;
         SwingPhase phase = SwingPhase::WindUp;
         bool operator==(const Shown&) const = default;
     };
     /// @param turnedRad How far she will be turned over at the contact, clockwise for somebody who strikes to
-    /// the right and mirrored for the other side; now, for a bat that is held back.
+    /// the right and mirrored for the other side.
     /// @param faces Whether she faces what she strikes at.
     void follow(const SwingBodyRules& rules, const std::optional<Strike>& strike, double turnedRad,
                 bool faces, double seconds);

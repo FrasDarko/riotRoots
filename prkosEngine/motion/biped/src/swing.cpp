@@ -276,19 +276,15 @@ SwingEvents followCue(const SwingTuning& P, SwingState& st, const SwingInput& in
         endStrike(P, st, ev);
     }
     if (striking && cue.number != st.cued) {
-        // (a bat held or drawn back strikes from where it is, its ready motion carried on)
-        const bool drawn = st.phase == SwingPhase::Wind && st.Q;
         st.cued = cue.number;
-        st.windSeconds = drawn ? st.t : 0;
+        st.windSeconds = 0;
         st.phase = SwingPhase::Wind;
         st.runningStrike = false;
         st.returnSeconds = 0;
         st.c = st.k = 1;
         st.frame = st.aim = inp.aim;
         st.aimV = 0;
-        if (!drawn) {
-            st.Q = loadNow(P, st);
-        }
+        st.Q = loadNow(P, st);
         st.strike = *swingStrikePlan(P, st, 1);
         st.strike.Tc = cue.contactSeconds;
         st.strike.Tf0 = std::max(0.0, cue.endSeconds - cue.contactSeconds);
@@ -308,28 +304,7 @@ SwingEvents followCue(const SwingTuning& P, SwingState& st, const SwingInput& in
         const double t0 = st.t;
         st.t = std::max(t0, cue.seconds);
         advanceStrike(P, st, t0, dt, ev);
-    } else if (cue.ready && inp.allowed) {
-        if (st.phase == SwingPhase::Off) {
-            const bool fromFinish = st.w > 1e-3 && st.Q;
-            st.Q0 = fromFinish ? *st.Q : loadNow(P, st);
-            st.phase = SwingPhase::Wind;
-            st.t = st.k = 0;
-            // (it comes back the way it went, and nothing hurries it)
-            st.returnSeconds = fromFinish ? 1.8 * P.coil : P.coil;
-        }
-        followAim(P, st, inp.aim, dt);
-        st.t += dt;
-        st.windSeconds = st.t;
-        st.c = 1;
-        st.k = std::min(1.0, st.k + dt / st.returnSeconds);
-        st.tw += clamp(1 - st.tw, 0.0, dt / P.twoT);
-        st.frame = st.aim;
-        st.Q = windQuantities(P, st);
     } else {
-        if (st.phase == SwingPhase::Wind) {
-            st.phase = SwingPhase::Off;
-            st.tOut = P.cancel;
-        }
         followAim(P, st, inp.aim, dt);
     }
     if (st.phase != SwingPhase::Strike) {

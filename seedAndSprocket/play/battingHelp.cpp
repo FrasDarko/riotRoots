@@ -641,8 +641,7 @@ const Prediction* BattingHelp::predict(const MeetWorld& W, const biped::SwingSta
             const bool dis = T.discrete;
             const std::optional<double> uS =
                 met ? std::optional(*mtS.u - (dis && T.mid ? 0.5 / mtS.levels : 0)) : std::nullopt;
-            const bool same = met && M0 && M0->seed == b0.id && M0->levels == mtS.levels &&
-                              M0->tap == (st.phase == biped::SwingPhase::Off);
+            const bool same = met && M0 && M0->seed == b0.id && M0->levels == mtS.levels;
             std::optional<int> j;
             if (met && dis) {
                 j = std::max(
@@ -679,7 +678,6 @@ const Prediction* BattingHelp::predict(const MeetWorld& W, const biped::SwingSta
             pr.charge = plan.strike.cS;
             pr.herMps = vHer;
             pr.seedMps = vPod;
-            pr.tap = st.phase == biped::SwingPhase::Off;
             pr.leadSeconds = n0 * h;
             if (dis) {
                 const auto nb = prkos::ballistics::makeBall(
@@ -706,7 +704,7 @@ const Prediction* BattingHelp::predict(const MeetWorld& W, const biped::SwingSta
                 break;
             }
         }
-        mono_ = Mono{pr->seed, *pr->levels, pr->tap, index};
+        mono_ = Mono{pr->seed, *pr->levels, index};
     }
     if (pr && pr->levels && *pr->levels > 1 && T.ghosts) {
         const Seed* b = nullptr;

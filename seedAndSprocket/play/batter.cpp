@@ -70,9 +70,9 @@ prkos::platformer::Intent Batter::intentFor(const CharacterButtons& b) {
     in.move = (b.right ? 1 : 0) - (b.left ? 1 : 0);
     in.walk = b.walk;
     in.jumpHeld = b.jumpHeld;
-    // (down crouches; with a swing it aims, and she neither goes down for it nor gets up)
-    in.crouch = b.down && (body.crouching || !(b.swing || clock.striking()));
     pendingSwing = pendingSwing || b.swingPressed;
+    // (down crouches; with a swing it aims, and she neither goes down for it nor gets up)
+    in.crouch = b.down && (body.crouching || !(pendingSwing || clock.striking()));
     pendingJump = pendingJump || b.jumpPressed;
     pendingAerial = pendingAerial || b.aerialPressed;
     in.jumpPressed = pendingJump;
@@ -90,7 +90,6 @@ prkos::biped::SwingInput Batter::swingInput(double share) const {
     // (as late as the body is drawn)
     in.cue = prkos::biped::SwingCue{.number = clock.number(),
                                     .striking = clock.striking(),
-                                    .ready = clock.phase() == StrikeClock::Phase::Ready,
                                     .seconds = clock.sincePress() - (1 - share) * step,
                                     .contactSeconds = StrikeClock::contactAt(settings, step),
                                     .endSeconds = StrikeClock::endAt(settings, step)};
@@ -118,11 +117,10 @@ void Batter::composeLayers(const Arena& arena, const prkos::biped::SolveOptions&
                                    .seconds = frameSeconds,
                                    .over = crossing.has_value()};
     now.ground = prkos::biped::GroundQuery(under);
-    if (clock.phase() != StrikeClock::Phase::Off) {
+    if (clock.striking()) {
         constexpr double step = prkos::platformer::fixedStepSeconds;
         const double contact = StrikeClock::contactAt(tuning_->swingSettings, step);
         now.strike = {.number = clock.number(),
-                      .ready = clock.phase() == StrikeClock::Phase::Ready,
                       .seconds = clock.sincePress() - (1 - blend.alpha) * step - contact,
                       .aim = drawnAim_,
                       .side = clock.side()};
@@ -154,7 +152,6 @@ void Batter::fixedStep(const prkos::platformer::Intent& in, const prkos::platfor
     const bool hadArrived = clock.arrived();
     clockEvents = clock.step(tuning_->swingSettings,
                              {.pressed = pendingSwing,
-                              .held = buttons.swing,
                               .up = buttons.up,
                               .down = buttons.down,
                               .facing = body.facingAfter.value_or(body.facing),

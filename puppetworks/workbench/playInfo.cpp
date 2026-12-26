@@ -70,7 +70,7 @@ std::string swingInfo(const sp::SwingSettings& s) {
            "enemy in the zone from " +
            ms(s.opensSeconds) + " to " + ms(s.closesSeconds) +
            " flies off. Up or down, read as it hits, send it " + plainNumber(s.aimDeg) +
-           "° up or down. Held on: she draws the bat back and strikes when the key is let go.";
+           "° up or down. Held on, the key does nothing more.";
 }
 
 std::string podInfo(const sp::ThrowTuning& pitch, const sp::ShotTuning& shot,
@@ -93,8 +93,8 @@ std::string podInfo(const sp::ThrowTuning& pitch, const sp::ShotTuning& shot,
                "° steps above the ideal shot to one below; the range: Hit timing). The yellow arrow is the "
                "way it goes";
     }
-    out += " if you press J or X now - or let it go, with the bat held back - reacting with the lead set "
-           "there. Off the bat at (1 + q) x the charge's bat speed + q x the pod's.";
+    out += " if you press J or X now, reacting with the lead set there. "
+           "Off the bat at (1 + q) x the charge's bat speed + q x the pod's.";
     return out;
 }
 
