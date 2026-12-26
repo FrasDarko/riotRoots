@@ -15,8 +15,10 @@
 /// @endcode
 ///
 /// `keys` name the actions of play (`play::PlayActions`), times are seconds. Without `focus` the camera
-/// follows the character. `ways` draws how the enemies flew. `silhouette` paints the characters black on a
-/// plain ground.
+/// follows the character. `ways` draws how the enemies flew, `path` how she went. `silhouette` paints the
+/// characters black on a plain ground. `"climb": {"from": 0.2, "to": 3, "walls": 2}` has her jump up between
+/// two walls by herself in that time (or up one wall, holding toward it): presses that no list of times would
+/// hit.
 #pragma once
 #include "prkos/geometry/shapes.hpp"
 #include "prkos/platform/sdl.hpp"
@@ -32,7 +34,13 @@ struct Film {
         std::string key;
         double at = 0, seconds = .05;
     };
+    struct Climb {
+        double from = 0, to = 0; ///< Seconds; nothing while they are equal.
+        int walls = 2;
+        int first = 1; ///< The side of the first wall she goes for.
+    };
     std::vector<Press> keys;
+    Climb climb;
     std::optional<prkos::WorldPoint> spawn, focus;
     double widthM = 8;      ///< How much of the level a picture shows, across.
     std::vector<int> steps; ///< The fixed steps photographed, in order.
@@ -41,6 +49,7 @@ struct Film {
     int crawlers = 0;
     std::vector<prkos::WorldPoint> enemies; ///< They stay where they are put.
     bool ways = false;
+    bool path = false;
     bool silhouette = false;
     bool drivesCrawler = false;
     std::string look = "layered"; ///< Which animation is shown: "layered" or "earlier".

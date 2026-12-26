@@ -8,7 +8,7 @@ constexpr double perMetre = unitsPerMetre;
 constexpr double perCm = 0.25;
 
 // The tuning tool's sliders, in its order: metres and seconds for people, units inside.
-constexpr std::array<ParamSlider, 26> sliders = {{
+constexpr std::array<ParamSlider, 32> sliders = {{
     {&Params::runSpeed, "runSpeed", "Run speed", 1, 12, 0.1, perMetre, "m/s"},
     {&Params::walkSpeed, "walkSpeed", "Walk", 0.3, 3, 0.05, perMetre, "m/s"},
     {&Params::slopeAcceleration, "slopeAcceleration", "Accel. slopes", 5, 150, 1, perMetre, "m/s²"},
@@ -22,7 +22,6 @@ constexpr std::array<ParamSlider, 26> sliders = {{
     {&Params::wallSlideSpeed, "wallSlideSpeed", "Wall slide", 0.5, 15, 0.1, perMetre, "m/s"},
     {&Params::wallJumpAwaySpeed, "wallJumpAwaySpeed", "Wall jump out", 2, 20, 0.1, perMetre, "m/s"},
     {&Params::wallJumpUpSpeed, "wallJumpUpSpeed", "Wall jump up", 2, 45, 0.1, perMetre, "m/s"},
-    {&Params::wallJumpLockSeconds, "wallJumpLockSeconds", "Wall jump lock", 0, 0.4, 0.01, 1, "s"},
     {&Params::rollFromDropMetres, "rollFromDropMetres", "Roll from drop", 0.2, 2, 0.05, 1, "m"},
     {&Params::climbSpeed, "climbSpeed", "Climb speed (avg)", 0.5, 9, 0.1, perMetre, "m/s"},
     {&Params::climbMinDeg, "climbMinDeg", "Climb from", 20, 60, 1, 1, "°"},
@@ -35,6 +34,13 @@ constexpr std::array<ParamSlider, 26> sliders = {{
     {&Params::aerialMinSpeed, "aerialMinSpeed", "Aerial speed (min)", 0, 9, 0.1, perMetre, "m/s"},
     {&Params::crouchDeceleration, "crouchDeceleration", "Crouch slow-down", 2, 80, 0.5, perMetre, "m/s²"},
     {&Params::crouchHeight, "crouchHeight", "Crouch height", 1.22, 1.65, 0.01, perMetre, "m"},
+    {&Params::wallReachShare, "wallReachShare", "Wall jump reach", 0, 0.5, 0.01, 1, "× height"},
+    {&Params::wallLeanMaxDeg, "wallLeanMaxDeg", "Wall leans up to", 5, 45, 1, 1, "°"},
+    {&Params::wallCoyoteSeconds, "wallCoyoteSeconds", "Wall jump late", 0, 0.3, 0.01, 1, "s"},
+    {&Params::contactAheadSeconds, "contactAheadSeconds", "Jump waits for contact", 0, 0.2, 0.01, 1, "s"},
+    {&Params::wallBackSeconds, "wallBackSeconds", "Back to the wall after", 0, 0.4, 0.01, 1, "s"},
+    {&Params::wallJumpSecondKeeps, "wallJumpSecondKeeps", "Second jump on a wall", 0, 1, 0.01, 1, "× v"},
+    {&Params::wallJumpLaterKeeps, "wallJumpLaterKeeps", "Further jumps on it", 0, 1, 0.01, 1, "× v"},
 }};
 
 // The crouch's depth against the top of the head, cm, the highest of a crouched walk cycle [M]. 1.2 is

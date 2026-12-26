@@ -33,12 +33,17 @@ Film loadFilm(const std::filesystem::path& path) {
         for (const auto& enemy : j.value("enemies", nlohmann::json::array())) {
             film.enemies.push_back(point(enemy));
         }
+        if (j.contains("climb")) {
+            const auto& climb = j["climb"];
+            film.climb = {climb.at("from"), climb.at("to"), climb.value("walls", 2), climb.value("first", 1)};
+        }
         film.widthM = j.value("widthM", film.widthM);
         film.columns = std::max(1, j.value("columns", film.columns));
         film.cellWidth = j.value("cellWidth", film.cellWidth);
         film.cellHeight = j.value("cellHeight", film.cellHeight);
         film.crawlers = j.value("crawlers", film.crawlers);
         film.ways = j.value("ways", film.ways);
+        film.path = j.value("path", film.path);
         film.silhouette = j.value("silhouette", film.silhouette);
         film.drivesCrawler = j.value("drivesCrawler", film.drivesCrawler);
         film.look = j.value("look", film.look);

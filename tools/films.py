@@ -20,7 +20,9 @@ def key(name, at, seconds=.05):
     return {"key": name, "at": at, "for": seconds}
 
 
-# name: (where she starts, keys, first and last picture)
+# One large picture instead of a sheet of twelve.
+ONE = {"pictures": 1, "columns": 1, "cellWidth": 1600, "cellHeight": 900}
+# name: (where she starts, keys, first and last picture, more of the film's own settings)
 MOVES = {
     "idle": ([6, 0], [], (.6, 2.6)),
     "run": ([4, 0], [key("right", .1, 3)], (.75, 1.3)),
@@ -39,6 +41,12 @@ MOVES = {
     "strike-wall": ([29, 0], [key("right", .1, 3), key("jump", .3, .4), key("jump", .75, .4),
                               key("swing", 1.35, .05)], (1.35, 1.65)),
     "strike-rolling": ([68, -7.8], [key("left", .1, 3), key("swing", 1.0, .05)], (1.0, 1.3)),
+    # Up between the shaft's two walls, and three jumps in a row off one of them: she presses jump by herself.
+    "climb-shaft": ([30, 0], [], (.3, 2.6), {"climb": {"from": .1, "to": 2.7}, "path": True}),
+    "one-wall": ([31.5, 0], [], (.55, 1.72), {"climb": {"from": .1, "to": 1.6, "walls": 1}, "path": True,
+                                               "widthM": 13, "focus": [30.5, -6.5]}),
+    "climb-shaft-way": ([30, 0], [], (3.4, 3.4), {"climb": {"from": .1, "to": 3.5}, "path": True, "widthM": 40,
+                                                  "focus": [30, -11], **ONE}),
 }
 
 
@@ -54,9 +62,10 @@ def main():
     options = parser.parse_args()
     options.out.mkdir(parents=True, exist_ok=True)
     for name in options.moves or MOVES:
-        spawn, keys, (first, last) = MOVES[name]
+        spawn, keys, (first, last), *more = MOVES[name]
         film = {"spawn": spawn, "widthM": options.width, "keys": keys, "from": first, "to": last,
-                "pictures": 12, "silhouette": options.silhouette, "look": options.look}
+                "pictures": 12, "silhouette": options.silhouette, "look": options.look,
+                **(more[0] if more else {})}
         with tempfile.NamedTemporaryFile("w", suffix=".json") as file:
             json.dump(film, file)
             file.flush()

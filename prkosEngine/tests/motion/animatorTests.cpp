@@ -157,7 +157,12 @@ constexpr Parted parted[] = {
     // A double jump does not start the first take-off's carry again (engine.biped.air.double).
     {"coyote", 41, toTheEnd, true},
     {"double-jump", 70, toTheEnd, true},
-    {"wall-open-jump", 207, toTheEnd, true},
+    // She faces the room as she slides down a wall, and jumps off it by the rules of
+    // engine.platformer.wall-jump: from her first turn on it is another movement.
+    {"wall-slide-jump", 25, toTheEnd, false},
+    {"wall-open-jump", 42, toTheEnd, false},
+    {"wall-aerial-back", 25, toTheEnd, false},
+    {"swing-cut-wall", 25, toTheEnd, false},
     // Set on a slope, and down on one: the prototype's pelvis sinks by 30 cm and more in one frame.
     {"slide-against", 5, 33, true},
     {"slide-against", 215, toTheEnd, true},

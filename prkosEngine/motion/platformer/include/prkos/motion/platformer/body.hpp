@@ -71,16 +71,25 @@ struct Body {
     std::optional<JumpState> jump;
 
     // ---- the wall
-    /// The side a wall stands beside the box in the air (0: none), the side pressed tried first.
+    /// The side a wall touches the box in the air (0: none), the side pressed tried first: it can be slid
+    /// down.
     int wall = 0;
+    /// The side a wall stands within a jump's reach in the air (0: none), the nearer one: it can be jumped
+    /// off, touched or not.
+    int wallInReach = 0;
     /// The side of the last wall beside it: a wall jump pushes off away from this.
     int lastWallSide = 0;
     /// Time left in which a jump still pushes off the last wall, s.
     double wallCoyoteSeconds = 0;
-    /// Sliding down the wall: beside it, pressing toward it, moving down. For the animation.
+    /// Sliding down the wall: beside it, pressing toward it, moving down; it faces away from the wall. For
+    /// the animation.
     bool wallSliding = false;
-    /// Time left in which the move input is ignored (after a wall jump), s.
-    double inputLockSeconds = 0;
+    /// The side of the wall the last wall jump pushed off (0: none since the ground or the wall across).
+    int wallJumpSide = 0;
+    /// Jumps made off that wall in a row: each reaches less high (`Params::wallJumpSecondKeeps`).
+    int wallJumpsInRow = 0;
+    /// Time left until the input has its whole hold again after a wall jump, s.
+    double wallBackSeconds = 0;
     /// Wall jumps made so far: a change is the wall jump's cue for the animation.
     int wallJumpCount = 0;
 

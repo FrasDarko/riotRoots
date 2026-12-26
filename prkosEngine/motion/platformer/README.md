@@ -61,6 +61,24 @@ for (int i = 0; i < 30; ++i) { step(ahead, fixedStepSeconds, intent, level, mode
   switch from the run to the walk) and `Params::wallAheadSeconds` (the longest turn of the aerial off a
   wall).
 
+## Which jump a press is
+
+The first of these that is there; one press is one jump:
+
+1. **From the ground**, or `Params::coyoteSeconds` after walking off it: the jump's curve.
+2. **Off a wall** in reach, or `wallCoyoteSeconds` after leaving its reach. A wall is rock within
+   `wallReachShare` of the box beside the middle of the body, leaning at most `wallLeanMaxDeg` when its
+   roughness is evened out. It gives the side to go to and nothing else.
+3. **None yet**: in a fall, with ground or a wall coming within `contactAheadSeconds`, the press waits for it.
+   The body finds that out by stepping a copy of itself.
+4. **The double jump**, which the ground and every wall in reach give back.
+5. **None yet**: the press is remembered for `jumpBufferSeconds`.
+
+Off a wall she faces away from it, and input back to it (or none) takes hold evenly over `wallBackSeconds`.
+Jumps in a row off one wall reach 100, 75 and then 50 % of the height; the ground or the wall across makes the
+next one whole again. She slides down a wall only in a fall and pressed toward it, facing the room; rising, a
+chip in the rock pushes her aside instead of stopping her. `engine.platformer.wall-jump` has these rules.
+
 ## Steep ground
 
 | The ground's angle | What the body does |

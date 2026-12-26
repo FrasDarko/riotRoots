@@ -18,6 +18,11 @@ play_test_program(play_rules_tests playRulesTests.cpp)
 # game.movement.*: fixed input sequences against the recordings kept in fixtures/movement.
 play_test_program(movement_baseline movementBaseline.cpp)
 add_test(NAME game.movement.repeats COMMAND movement_baseline twice)
+# What the new wall jump and strike were not meant to change: step for step as before them.
+add_test(NAME game.movement.unchanged
+         COMMAND movement_baseline compare "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/movement/before"
+                 run-and-stop short-and-full-jump double-jump fall-with-roll hill steep-slide aerial
+                 under-a-ceiling strike-running strike-jumping strike-rolling crawler-runs crawler-climbs)
 
 foreach(part throw seeds shot hits session-pitch session-moves session-timing)
     add_test(NAME game.play.reference.${part}

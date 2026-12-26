@@ -9,3 +9,5 @@ motion_test(platformer_body_tests platformerBodyTests.cpp engine.platformer.grou
     platformer-ground-reference.json LIBS prkos::platformer)
 add_test(NAME engine.platformer.slopes
     COMMAND platformer_body_tests "${motion_fixtures}/platformer-slopes-reference.json")
+# Which jump a press is, and the jump off a wall: rules of our own.
+motion_test(wall_jump_tests wallJumpTests.cpp engine.platformer.wall-jump "" LIBS prkos::platformer)

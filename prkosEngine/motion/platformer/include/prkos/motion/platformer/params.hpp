@@ -70,10 +70,27 @@ struct Params {
     double wallJumpAwaySpeed = 230;
     /// A wall jump's speed upwards, units/s (25.6 m/s). Tool: 2 to 45 m/s.
     double wallJumpUpSpeed = 640;
-    /// How long after a wall jump the move input is ignored, s. Tool: 0 to 0.4 s.
-    double wallJumpLockSeconds = 0.14;
-    /// How long after leaving a wall a jump still pushes off it, s.
-    double wallCoyoteSeconds = 0.08;
+    /// What the second and every further jump off the same wall keeps of that speed: the heights are
+    /// 75 % and 50 % of the first. The ground or the wall across makes the next one whole again.
+    /// Tool: 0 to 1.
+    double wallJumpSecondKeeps = 0.866;
+    double wallJumpLaterKeeps = 0.707; ///< See `wallJumpSecondKeeps`. Tool: 0 to 1.
+    /// How long after a wall jump the input takes to get its hold back, s: away from the wall it has all of
+    /// it at once, back to the wall and let go it returns evenly from none. Tool: 0 to 0.4 s.
+    double wallBackSeconds = 0.15;
+    /// How far from the box a wall can be jumped off, share of the standing height. Tool: 0 to 0.5.
+    double wallReachShare = 0.2;
+    /// A wall has to stand beside this part of the body, shares of the standing height above the feet.
+    double wallFromShare = 0.3;
+    double wallToShare = 0.7; ///< See `wallFromShare`.
+    /// A wall leans no more than this, degrees off upright, taken over all of that part (rock is rough).
+    /// Tool: 5 to 45.
+    double wallLeanMaxDeg = 25;
+    /// How long after leaving a wall's reach a jump still pushes off it, s. Tool: 0 to 0.3 s.
+    double wallCoyoteSeconds = 0.1;
+    /// A jump asked for in a fall waits for ground or a wall that comes within this time, instead of being
+    /// spent on the double jump, s. Tool: 0 to 0.2 s.
+    double contactAheadSeconds = 0.08;
     /// How far ahead a wall jump looks for a wall across (the time its flight takes to get beside one is
     /// reported to the animation, which must have turned by then), s. The animation's longest turn of the
     /// aerial off a wall.

@@ -102,8 +102,7 @@ void compareSample(reference::Check& check, const Body& p, const Json& s, const 
     check.near(p.velocity.y, s[4], at + " vy");
     check.near(p.coyoteSeconds, s[5], at + " coyote");
     check.near(p.jumpBufferSeconds, s[6], at + " jump buffer");
-    check.near(p.inputLockSeconds, s[7], at + " input lock");
-    check.near(p.wallCoyoteSeconds, s[8], at + " wall coyote");
+    // (the lock after a wall jump and the wall's coyote time, s[7] and s[8], are the prototype's alone)
     check.near(p.aerialBufferSeconds, s[9], at + " aerial buffer");
     check.near(p.groundDescentSpeed, s[10], at + " ground descent speed");
     check.near(p.slideEntrySpeed, s[11], at + " slide entry speed");
@@ -139,8 +138,13 @@ void compareSample(reference::Check& check, const Body& p, const Json& s, const 
 // stand on (engine.platformer.faces has the rules). The step from which a run is no longer compared; the
 // box's own rules go on. steep-wall: at the top of a slope of 72 degrees the prototype stands on it;
 // too-steep: it runs up 78 degrees at full speed; hill: over the far, upright end of a half circle it is set
-// down step by step, up to 8 units in each.
-const std::map<std::string, int> partsFrom = {{"steep-wall", 108}, {"too-steep", 47}, {"hill", 203}};
+// down step by step, up to 8 units in each. And a wall need not be touched to be jumped off
+// (engine.platformer.wall-jump): ceiling-double: a press beside a box is a wall jump, no double jump;
+// steep-wall: from step 106 on the wall is the last one she was beside; wall-slide-jump, wall-open-jump: so
+// it is there, she faces away from the wall she slides down, and no lock follows the jump.
+const std::map<std::string, int> partsFrom = {{"steep-wall", 106},     {"too-steep", 47},
+                                              {"hill", 203},           {"ceiling-double", 21},
+                                              {"wall-slide-jump", 37}, {"wall-open-jump", 42}};
 
 void replay(reference::Check& check, const Json& run, const Model& model, const Json& walkCycles) {
     const std::string name = run["name"].get<std::string>();
@@ -285,8 +289,6 @@ void checkParams(reference::Check& check, const Json& doc) {
         {"wallFric", &Params::wallFriction},
         {"wallJumpX", &Params::wallJumpAwaySpeed},
         {"wallJumpY", &Params::wallJumpUpSpeed},
-        {"wallLock", &Params::wallJumpLockSeconds},
-        {"wallCoyote", &Params::wallCoyoteSeconds},
         {"climb", &Params::climbSpeed},
         {"climbMin", &Params::climbMinDeg},
         {"climbMax", &Params::climbMaxDeg},
@@ -308,8 +310,10 @@ void checkParams(reference::Check& check, const Json& doc) {
     for (const auto& [key, value] : doc["PL"].items()) {
         const auto member = members.find(key);
         if (member == members.end()) {
-            // jump2, the old double jump's take-off speed, is read by nothing in the prototype.
-            check.require(key == "jump2", "parameter " + key + " has a member");
+            // jump2, the old double jump's take-off speed, is read by nothing in the prototype. The wall jump
+            // has rules of its own (engine.platformer.wall-jump): no lock, another coyote time.
+            check.require(key == "jump2" || key == "wallLock" || key == "wallCoyote",
+                          "parameter " + key + " has a member");
             continue;
         }
         check.near(defaults.*member->second, value, "default of " + key);
@@ -323,11 +327,15 @@ void checkParams(reference::Check& check, const Json& doc) {
         check.require(!slider.key.empty() && keys.insert(slider.key).second,
                       "slider " + std::string(slider.label) + " has a key of its own");
     }
-    check.equal(sliders.size() == doc["PHYS"].size(), true, "as many sliders as the prototype");
-    for (std::size_t i = 0; i < sliders.size() && i < doc["PHYS"].size(); ++i) {
-        const Json& s = doc["PHYS"][i];
+    // The prototype's sliders in its order, but the wall jump's lock; after them those of our own rules.
+    std::size_t next = 0;
+    for (const Json& s : doc["PHYS"]) {
         const std::string key = s[0].get<std::string>();
-        const ParamSlider& slider = sliders[i];
+        if (key == "wallLock") {
+            continue;
+        }
+        check.require(next < sliders.size(), "a slider for " + key);
+        const ParamSlider& slider = sliders[next++];
         check.require(members.count(key) == 1 && members.at(key) == slider.member,
                       "slider " + key + " member");
         // "Walk (Shift)" in the prototype names its key; the engine's label does not.

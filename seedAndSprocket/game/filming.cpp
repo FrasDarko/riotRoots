@@ -16,7 +16,8 @@ struct FlownWay {
     std::vector<prkos::math::Vec2> bounces;
 };
 
-/// The ways enemies have flown, over the picture: a line each, a ring where it came back from the level.
+/// The ways enemies have flown, or hers, over the picture: a line each, a ring where it came back from the
+/// level.
 void drawWays(SDL_Renderer* renderer, const prkos::Camera& view, const prkos::Viewport& viewport,
               const arena::LevelArena& level, const std::map<std::uint32_t, std::vector<FlownWay>>& ways) {
     constexpr std::array<SDL_Color, 5> colours{{{255, 122, 31, 255},
@@ -58,6 +59,35 @@ void drawWays(SDL_Renderer* renderer, const prkos::Camera& view, const prkos::Vi
         }
     }
 }
+
+/// Jumps up between walls: goes for one, jumps off it as soon as it is in reach, and jumps again in the air
+/// when she no longer rises.
+class Climber {
+public:
+    explicit Climber(const Film::Climb& climb) : climb_(climb), side_(climb.first) {}
+
+    void press(prkos::input::ActionScript& script, const play::PlayActions& keys,
+               const prkos::platformer::Body& body, double now) {
+        if (now < climb_.from || now >= climb_.to) {
+            return;
+        }
+        constexpr double held = .26;
+        const bool ready = now >= nextPress_;
+        const bool atWall = body.wallInReach == side_ && (climb_.walls > 1 || body.velocity.y > 0);
+        const bool inAir = !body.onGround && body.wallInReach == 0 && body.jumpsMade < 2 && climb_.walls > 1;
+        if (ready && (body.onGround || atWall || (inAir && body.velocity.y > 0))) {
+            script.hold(keys.jump, now, held);
+            nextPress_ = now + held + .02;
+            side_ = atWall && climb_.walls > 1 ? -side_ : side_;
+        }
+        script.hold(side_ < 0 ? keys.left : keys.right, now, 1. / 120);
+    }
+
+private:
+    Film::Climb climb_;
+    int side_;
+    double nextPress_ = 0;
+};
 } // namespace
 
 bool Game::drawSilhouettes(double alpha) {
@@ -94,11 +124,16 @@ int Game::shoot(const Film& film) {
     }
     silhouettes = film.silhouette;
     std::map<std::uint32_t, std::vector<FlownWay>> ways;
+    std::map<std::uint32_t, std::vector<FlownWay>> path{{0, {FlownWay{}}}};
+    Climber climber(film.climb);
     FilmSheet sheet(film);
     prkos::platform::SdlOwner<SDL_Surface, SDL_DestroySurface> picture;
     photograph = [&](SDL_Renderer* renderer) {
         if (film.ways) {
             drawWays(renderer, shown, window.viewport(), levelArena, ways);
+        }
+        if (film.path) {
+            drawWays(renderer, shown, window.viewport(), levelArena, path);
         }
         picture.reset(SDL_RenderReadPixels(renderer, nullptr));
         checkSdl(picture != nullptr, "Read a film's picture");
@@ -106,7 +141,14 @@ int Game::shoot(const Film& film) {
     camera.fly(); // (it is led from here, not by the character in play)
     std::size_t next = 0;
     for (int step = 0; step <= film.steps.back(); ++step) {
+        climber.press(demoScript, session.actions(), session.batter(0).body, demoSeconds);
+        const int wallJumps = session.batter(0).body.wallJumpCount;
         runSession(stepSeconds);
+        const auto& body = session.batter(0).body;
+        path[0].back().places.push_back(body.position);
+        if (body.wallJumpCount != wallJumps) {
+            path[0].back().bounces.push_back(body.position);
+        }
         simulatedSeconds += stepSeconds;
         for (const enemies::Enemy& enemy : foes.all()) {
             auto& flights = ways[enemy.id];

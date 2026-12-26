@@ -31,6 +31,12 @@ bool hit(collision::SolidQuery solid, const Params& params, double x, double y, 
 // climb does.
 bool wallAt(collision::SolidQuery solid, const Params& params, math::Vec2 position, int s);
 
+// How far from the box a wall that can be jumped off stands on side s: rock within `Params::wallReachShare`
+// beside the middle of the body, which leans no more than `Params::wallLeanMaxDeg` when its roughness is
+// evened out; nothing where there is none.
+std::optional<double> wallInReach(collision::SolidQuery solid, const Params& params, math::Vec2 position,
+                                  int s);
+
 // Nothing under the box on its side s for as far as ground too steep to climb falls there.
 bool fallsAway(collision::SolidQuery solid, const Params& params, math::Vec2 position, int s, double height);
 

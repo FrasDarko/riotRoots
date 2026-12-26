@@ -79,6 +79,45 @@ bool wallAt(collision::SolidQuery solid, const Params& params, math::Vec2 positi
     return touches && (along(lean, 0, rough) || along(0, lean, rough));
 }
 
+std::optional<double> wallInReach(collision::SolidQuery solid, const Params& params, math::Vec2 position,
+                                  int s) {
+    constexpr int points = 9;
+    const double reach = params.wallReachShare * params.height;
+    const double tall = (params.wallToShare - params.wallFromShare) * params.height;
+    const double steepest = std::tan(params.wallLeanMaxDeg * pi / 180);
+    // The far end of the most leaning wall, and one of its cracks.
+    const double farthest = reach + tall * steepest + rough;
+    const double edge = position.x + s * params.width / 2;
+    double nearest = farthest + 1;
+    int found = 0;
+    double sumUp = 0, sumOff = 0, sumUpUp = 0, sumUpOff = 0;
+    // (from the middle out: most places have nothing there)
+    for (int i = 0; i < points; ++i) {
+        const int k = points / 2 + (i % 2 == 0 ? i / 2 : -(i + 1) / 2);
+        const double up = params.wallFromShare * params.height + tall * k / (points - 1);
+        double off = 0.5;
+        while (off <= farthest && !solid(edge + s * off, position.y - up)) {
+            off += 1;
+        }
+        if (off > farthest) {
+            // One crack is no gap in the wall.
+            if (i - found >= 1) {
+                return std::nullopt;
+            }
+            continue;
+        }
+        ++found;
+        nearest = std::min(nearest, off - 0.5);
+        sumUp += up;
+        sumOff += off;
+        sumUpUp += up * up;
+        sumUpOff += up * off;
+    }
+    // The straight line through the points: its lean is the wall's.
+    const double lean = (found * sumUpOff - sumUp * sumOff) / (found * sumUpUp - sumUp * sumUp);
+    return nearest <= reach && std::abs(lean) <= steepest ? std::optional<double>(nearest) : std::nullopt;
+}
+
 bool fallsAway(collision::SolidQuery solid, const Params& params, math::Vec2 position, int s, double height) {
     const auto free = [&](double off, double slack) {
         return !hit(solid, params, position.x + s * (off + slack),
