@@ -121,7 +121,8 @@ std::optional<Launch> strikeThing(Batter& batter, const Strikeables& things, con
     return launchOf(*hit, things, clock.side(), clock.aim(), rules);
 }
 
-std::optional<Launch> launchNow(const Strikeables& things, const Batter& batter, const StrikeRules& rules) {
+std::optional<Launch> launchNow(const Strikeables& things, const Batter& batter, const StrikeRules& rules,
+                                std::optional<int> aim) {
     const StrikeClock& clock = batter.clock;
     const bool under = clock.striking();
     if (under && batter.launchedIn == clock.number()) {
@@ -129,7 +130,7 @@ std::optional<Launch> launchNow(const Strikeables& things, const Batter& batter,
     }
     const int side = under ? clock.side() : batter.body.facing;
     const Strikeable* t = thingInZone(things, batter, side, rules);
-    return t ? std::optional(launchOf(*t, things, side, clock.aim(), rules)) : std::nullopt;
+    return t ? std::optional(launchOf(*t, things, side, aim.value_or(clock.aim()), rules)) : std::nullopt;
 }
 
 std::uint32_t Strikeables::add(Strikeable thing) {

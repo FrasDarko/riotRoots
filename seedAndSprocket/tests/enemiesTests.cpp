@@ -23,7 +23,8 @@
 //            it is told once for both, and neither bursts or loses a bounce by it; two in flight ignore each
 //            other
 //   aim    a struck orb goes for the nearest other one that stands near the way the keys say, and hits it;
-//          not through a wall, not behind her, not far off that way
+//          not through a wall, not behind her, not far off that way; each of the three ways is told
+//          beforehand
 //   homes  places along the ground: free, apart, within reach of a bat, away from the start
 //   anywhere  places in a room: free, apart, at any height, others at each draw
 // Usage: enemies_tests <rule>
@@ -722,6 +723,37 @@ void aim() {
             require(foretold == test.aimedAt, "and the arrow must show it");
         }
     }
+
+    // One for each aim: all three are told beforehand, whatever the keys say, and the keys choose among them.
+    const play::CourseMap map(hall(true));
+    const play::Arena arena = map.arena();
+    const play::SeedBehaviours behaviours;
+    const play::SeedKinds kinds(behaviours);
+    const play::SessionTuning tuning;
+    play::Session session(arena, tuning, kinds, behaviours, {.crawlers = 0, .experiment = true});
+    Foes foes(session, arena);
+    const Vec2 high = struck + Vec2{0, -22};
+    foes.spawn(enemies::EnemyKind::PollenOrb, high);
+    const Vec2 ways[]{{180, 0}, {120, -101}, {40, 34}}; // ahead, up, down
+    for (const Vec2 way : ways) {
+        foes.spawn(enemies::EnemyKind::PollenOrb, high + way);
+    }
+    int keys = 0;
+    session.commandBy(
+        {play::CharacterKind::Batter, 0}, play::CommandSource::Test,
+        [&](const play::CommandMoment&) { return play::CharacterButtons{.up = keys > 0, .down = keys < 0}; });
+    for (const int held : {0, 1, -1}) {
+        keys = held;
+        foes.frame(1. / 60);
+        const auto thingOf = [&](int aim) { return foes.all()[aim == 0 ? 1 : aim > 0 ? 2 : 3].thing; };
+        for (const int aim : {0, 1, -1}) {
+            const auto launch = session.launchOf(0, aim);
+            require(launch && launch->thing == foes.all()[0].thing && launch->target == thingOf(aim),
+                    "each aim has its own orb");
+        }
+        const auto now = session.launchOf(0);
+        require(now && now->target == thingOf(held), "the keys choose");
+    }
 }
 
 void homes() {
@@ -838,9 +870,10 @@ int main(int argc, char** argv) {
     } else if (rule == "clear") {
         clear();
     } else {
-        std::fprintf(stderr,
-                     "usage: enemies_tests "
-                     "drift|follow|rooms|hold|bat|wall|thin|floor|again|row|collide|aim|homes|clear\n");
+        std::fprintf(
+            stderr,
+            "usage: enemies_tests "
+            "drift|follow|rooms|hold|bat|wall|thin|floor|again|row|collide|aim|homes|anywhere|clear\n");
         return 2;
     }
     std::printf("game.enemies.%s: %d failed\n", argv[1], failed);

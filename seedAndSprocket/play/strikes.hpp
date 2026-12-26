@@ -92,8 +92,10 @@ const Strikeable* thingInZone(const Strikeables& things, const Batter& batter, i
                               const StrikeRules& rules);
 /// @brief The hit of one fixed step, if there is one (call after the batter's step).
 std::optional<Launch> strikeThing(Batter& batter, const Strikeables& things, const StrikeRules& rules);
+/// @param aim Up (+1), down (-1) or straight ahead (0); none: as the keys are now.
 /// @return What a swing now would hit, or the one under way still will, and the way it would go.
-std::optional<Launch> launchNow(const Strikeables& things, const Batter& batter, const StrikeRules& rules);
+std::optional<Launch> launchNow(const Strikeables& things, const Batter& batter, const StrikeRules& rules,
+                                std::optional<int> aim = {});
 
 /// @brief The world a frame's seed hits happen in.
 struct SeedStrikeWorld {

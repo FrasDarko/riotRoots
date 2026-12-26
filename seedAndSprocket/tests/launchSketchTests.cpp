@@ -3,6 +3,7 @@
 //   The shards are the explosion's: its colours, sizes and kinds, and another explosion gives others. The way
 //   reaches the other enemy, rings turn about both, it stays in motion, stands still with the clock and
 //   crumbles.
+//   Of the ways of three aims the aimed one stands out, and that goes over with the aim.
 //   Where two enemies collide the explosion plays without its fire: the same shards and nothing else.
 // Usage: launch_sketch_tests <pollen-burst.json>
 #include "view/launchSketch.hpp"
@@ -14,6 +15,7 @@
 #include <iterator>
 #include <set>
 #include <string>
+#include <vector>
 
 using namespace seedAndSprocket;
 namespace fx = prkos::aether;
@@ -140,6 +142,60 @@ int main(int argc, char** argv) {
                                                       return far > .15 && far < .5;
                                                   }),
             "a ring and no way");
+    // Three aims: the one that is aimed at stands out, and another one when the aim changes.
+    const auto three = [&](std::uint32_t aimed) {
+        std::vector<SketchedLaunch> ways;
+        for (const auto& [target, at] :
+             {std::pair{2u, prkos::WorldPoint{5, 0}}, {3u, {4, -3.4}}, {4u, {4, 3.4}}}) {
+            ways.push_back(launchWith(burst, target));
+            ways.back().targetAt = at;
+            ways.back().aimed = target == aimed;
+        }
+        return ways;
+    };
+    struct Seen {
+        std::size_t shards = 0;
+        double size = 0, alpha = 0;
+    };
+    /// Of the shards about half way to a target.
+    const auto halfWay = [](const LaunchSketch& of, prkos::WorldPoint target) {
+        Seen seen;
+        for (const auto& s : of.products().sprites) {
+            if (std::hypot(s.position.x - target.x / 2, s.position.y - target.y / 2) < 1) {
+                ++seen.shards;
+                seen.size = std::max(seen.size, s.size.x);
+                seen.alpha = std::max(seen.alpha, double(s.colour.a));
+            }
+        }
+        return seen;
+    };
+    LaunchSketch all;
+    for (int i = 0; i <= 60; ++i) {
+        all.show(three(2), i / 60.);
+    }
+    const Seen ahead = halfWay(all, {5, 0}), up = halfWay(all, {4, -3.4}), down = halfWay(all, {4, 3.4});
+    require(up.shards > 0 && down.shards > 0, "the ways of the other aims are drawn too");
+    for (const Seen& aside : {up, down}) {
+        require(ahead.shards >= 2 * aside.shards && ahead.size > 1.1 * aside.size &&
+                    ahead.alpha > 1.3 * aside.alpha,
+                "the aimed one stands out");
+    }
+    for (int i = 61; i <= 90; ++i) {
+        all.show(three(3), i / 60.);
+    }
+    require(halfWay(all, {4, -3.4}).shards >= 2 * halfWay(all, {5, 0}).shards &&
+                halfWay(all, {5, 0}).shards > 0,
+            "it goes over to the way that is aimed at now");
+    // Two aims that lead to the same one are one way, the aimed one's.
+    LaunchSketch once, twice;
+    auto faint = launch;
+    faint.aimed = false;
+    for (int i = 0; i <= 60; ++i) {
+        once.show({&launch, 1}, i / 60.);
+        twice.show(std::vector{faint, launch, faint}, i / 60.);
+    }
+    require(std::ranges::equal(once.products().sprites, twice.products().sprites, same), "drawn once");
+
     // The explosion, and the same without its fire (EnemyEffects::fire).
     const auto thrown = [&](double power) {
         fx::EffectLibrary library;

@@ -356,8 +356,8 @@ void Session::swingStep(int index) {
     }
 }
 
-std::optional<Launch> Session::launchOf(int index) const {
-    return launchNow(things_, batter(index), strikeRules());
+std::optional<Launch> Session::launchOf(int index, std::optional<int> aim) const {
+    return launchNow(things_, batter(index), strikeRules(), aim);
 }
 
 bool Session::waiting(int source) const {

@@ -74,13 +74,19 @@ void Game::playEffects() {
 void Game::sketchLaunches() {
     std::vector<SketchedLaunch> launches;
     for (int i = 0; i < session.batterCount(); ++i) {
-        if (const auto launch = session.launchOf(i)) {
+        const int aimed = session.batter(i).clock.aim();
+        for (const int aim : {0, 1, -1}) { // where each of the keys would send it
+            const auto launch = session.launchOf(i, aim);
+            if (!launch || (aim != aimed && launch->target == 0)) {
+                continue;
+            }
             const auto enemy = std::ranges::find(foes.all(), launch->thing, &enemies::Enemy::thing);
             if (enemy != foes.all().end()) {
                 launches.push_back({.enemy = launch->thing,
                                     .from = levelArena.toMetres(launch->from),
                                     .target = launch->target,
                                     .targetAt = levelArena.toMetres(launch->targetAt),
+                                    .aimed = aim == aimed,
                                     .explosion = effects.find(EnemyEffects::endOf(enemy->kind))});
             }
         }

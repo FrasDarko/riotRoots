@@ -9,7 +9,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   five buried under them, over 540 m, joined by doors, hatches, shared corners, ramps, bridges and
   tunnels. Moonlight shines through the rear windows on rooms and characters alike, a little of it from
   the front; light strips and the lamp on the batter's head do the rest. A ring of the
-  explosion's shards marks an orb in reach, and a way of them leads to the orb it would run into, ringed too.
+  explosion's shards marks an orb in reach, and ways of them lead to the orbs it would run into, ringed too: one for
+  each aim (ahead, up, down), the one held now standing out.
   Right-click in the hall or scripted demo for plasma. Use `--explode X Y` for repeatable placement. Its
   pressure front follows the characters’ collision bitmap. Plasma shards leave trails through bounces and shed sparks
   on impact. Optical flashes appear over the scenery.

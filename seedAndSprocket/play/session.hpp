@@ -209,8 +209,9 @@ public:
     Strikeables& strikeables() {
         return things_;
     }
+    /// @param aim Up (+1), down (-1) or straight ahead (0); none: as the keys are now.
     /// @return The thing batter `index` hits if she swings now, and where it would fly.
-    std::optional<Launch> launchOf(int index) const;
+    std::optional<Launch> launchOf(int index, std::optional<int> aim = {}) const;
     /// @brief A Crawler throws a seed to a batter (the throw action does this for the source's Crawlers,
     /// to the nearest batter). @return The seed's id, or 0 when the batter is too far.
     std::uint32_t throwSeed(int crawler, int batter);

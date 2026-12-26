@@ -36,8 +36,9 @@ A glowing ball 25 cm across. It floats slowly within a metre of its home and tur
 picture and in the same room (`Quarry`, `Room`) it comes at 0.8 m/s to the character in play, slides along what is in its way and stops about
 a metre beside her; out of the picture it stays where it has come to. A swing sends off the nearest orb in the
 zone before the batter, at the speed and in the direction of `play/strikes.hpp`. `play::Session::launchOf()` tells
-beforehand which way that is (the game marks the orb, and the way to the one it would run into, in shards of the
-explosion, `view/launchSketch.hpp`).
+beforehand which way that is, as the keys are now or for any of the three aims (the game marks the orb, and the way of
+each aim to the one it would run into, in shards of the explosion, `view/launchSketch.hpp`; the one aimed at stands
+out).
 After a burst it returns to its home in 8 s. It does no harm yet.
 
 ## In flight

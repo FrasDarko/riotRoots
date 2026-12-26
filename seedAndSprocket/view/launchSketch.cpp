@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 namespace seedAndSprocket {
 namespace fx = prkos::aether;
@@ -34,6 +35,13 @@ constexpr Strand strands[]{{.17, 1.1, .85, 0, 0, 1}, {.23, 1.9, .4, .14, .15, 2}
 double smooth(double x) {
     const double t = std::clamp(x, 0., 1.);
     return t * t * (3 - 2 * t);
+}
+
+/// How large and how clear the shards are of a way that is not the one aimed at.
+constexpr double otherScale = .8, otherStrength = .6;
+
+double between(double other, double aimed, double share) {
+    return other + (aimed - other) * share;
 }
 
 /// The size of a shard so long after its birth: it jumps out larger and settles.
@@ -72,9 +80,10 @@ public:
     /// @param share Which kind: 0 to 1 runs through all of them, in the file's order.
     /// @param birth The same shard has the same number in every frame.
     /// @param flash 0 to 1: as bright as at its birth.
+    /// @param strength 0 to 1: how much of it is seen.
     /// @param falling Seconds since the sketch began to crumble, or 0.
     void add(double share, std::uint32_t seed, std::uint32_t birth, WorldPoint at, double scale, double flash,
-             double seconds, double falling) {
+             double strength, double seconds, double falling) {
         const double wanted = (share - std::floor(share)) * total_;
         const auto kind =
             std::ranges::find_if(kinds_, [&](const Kind& candidate) { return wanted < candidate.upTo; });
@@ -85,7 +94,7 @@ public:
         const float age = float(settledAge * (1 - flash) + (1 - settledAge) * std::min(1., apart));
         const double across =
             p.size.at(random(fx::Draw::Size), parameters_) * scale * double(p.sizeOverLife.at(age, 1));
-        const float alpha = p.alphaOverLife.at(age, 1) * float(1 - smooth(apart));
+        const float alpha = p.alphaOverLife.at(age, 1) * float(strength * (1 - smooth(apart)));
         if (across < .004 || alpha <= 0) {
             return;
         }
@@ -138,12 +147,23 @@ void LaunchSketch::show(std::span<const SketchedLaunch> launches, double seconds
         ways_.clear();
         rings_.clear();
     }
-    seconds_ = seconds;
+    const double turned = (seconds - std::exchange(seconds_, seconds)) / aimSeconds;
+    const auto follow = [turned](double& aimed, bool is) {
+        aimed = is ? std::min(1., aimed + turned) : std::max(0., aimed - turned);
+    };
     products_.sprites.clear();
     std::vector<const SketchedLaunch*> fresh;
     for (const auto& launch : launches) {
-        if (launch.explosion) {
+        if (!launch.explosion) {
+            continue;
+        }
+        const auto twice = std::ranges::find_if(fresh, [&](const SketchedLaunch* other) {
+            return other->enemy == launch.enemy && other->target == launch.target;
+        });
+        if (twice == fresh.end()) {
             fresh.push_back(&launch);
+        } else if (launch.aimed) { // (two aims may lead to the same one)
+            *twice = &launch;
         }
     }
     for (Way& way : ways_) {
@@ -157,26 +177,33 @@ void LaunchSketch::show(std::span<const SketchedLaunch> launches, double seconds
             way.ended = seconds;
         } else {
             way.launch = **same;
+            follow(way.aimed, way.launch.aimed);
             fresh.erase(same);
         }
     }
     for (const SketchedLaunch* launch : fresh) {
-        ways_.push_back({*launch, seconds, {}});
+        ways_.push_back({*launch, launch->aimed ? 1. : 0., seconds, {}});
     }
 
     std::vector<std::uint32_t> kept;
+    for (Ring& ring : rings_) {
+        ring.isAimed = false;
+    }
     for (const Way& way : ways_) {
         if (way.ended) {
             continue;
         }
-        ring(way.launch.enemy, way.launch.from, 1, way.began, way, kept);
+        ring(way.launch.enemy, way.launch.from, 1, true, way.began, way, kept);
         if (way.launch.target) {
-            ring(way.launch.target, way.launch.targetAt, -1, way.began + drawSeconds * .8, way, kept);
+            ring(way.launch.target, way.launch.targetAt, -1, way.launch.aimed, way.began + drawSeconds * .8,
+                 way, kept);
         }
     }
     for (Ring& ring : rings_) {
         if (!ring.ended && std::ranges::find(kept, ring.enemy) == kept.end()) {
             ring.ended = seconds;
+        } else if (!ring.ended) {
+            follow(ring.aimed, ring.isAimed);
         }
     }
     const auto gone = [&](const auto& part) { return part.ended && seconds - *part.ended >= crumbleSeconds; };
@@ -190,20 +217,18 @@ void LaunchSketch::show(std::span<const SketchedLaunch> launches, double seconds
     }
 }
 
-void LaunchSketch::ring(std::uint32_t enemy, WorldPoint at, double turns, double begins, const Way& way,
-                        std::vector<std::uint32_t>& kept) {
-    if (std::ranges::find(kept, enemy) != kept.end()) {
-        return; // two ways may lead to the same one
-    }
-    kept.push_back(enemy);
+void LaunchSketch::ring(std::uint32_t enemy, WorldPoint at, double turns, bool aimed, double begins,
+                        const Way& way, std::vector<std::uint32_t>& kept) {
     const auto found =
         std::ranges::find_if(rings_, [&](const Ring& r) { return !r.ended && r.enemy == enemy; });
     if (found == rings_.end()) {
-        rings_.push_back({enemy, at, turns, begins, {}, way.launch.explosion});
+        rings_.push_back({enemy, at, turns, aimed, aimed ? 1. : 0., begins, {}, way.launch.explosion});
     } else {
+        found->isAimed |= aimed; // (two ways may lead to the same one)
         found->at = at;
         found->explosion = way.launch.explosion;
     }
+    kept.push_back(enemy);
 }
 
 void LaunchSketch::draw(const Way& way, double seconds) {
@@ -233,6 +258,7 @@ void LaunchSketch::draw(const Way& way, double seconds) {
         const double off = (phase - std::floor(phase) - .5) / .09;
         return std::exp(-off * off) * smooth((t - drawSeconds) / .2);
     };
+    const double scale = between(otherScale, 1, way.aimed), strength = between(otherStrength, 1, way.aimed);
     for (const Strand& strand : strands) {
         const double front = std::max(lengthM / drawSeconds, strand.speed + 2);
         const double shift = strand.speed * t;
@@ -241,13 +267,15 @@ void LaunchSketch::draw(const Way& way, double seconds) {
             // (those behind the first come out of the enemy later)
             const double since = n < 0 ? 1 : t - strand.delay - n * strand.spacingM / (front - strand.speed);
             const double ends = smooth(forward / .15) * smooth((lengthM - forward) / .15);
-            const double flash = flashAt(forward);
+            const double flash = flashAt(forward) * way.aimed;
+            // (every second one of the first strand is there on every way)
+            const double there = &strand == strands && (n & 1) == 0 ? scale : way.aimed;
             const double sway = swayM * std::sin(turn * (forward / crestM - t * 1.3)) * smooth(forward / .5) *
                                 smooth((lengthM - forward) / .5);
             const double aside = strand.asideM * ((n & 1) ? 1 : -1);
-            shards.add(n / 14., launch.enemy * 8 + strand.salt, std::uint32_t(n),
-                       place(forward, sway + aside), strand.scale * pop(since) * ends * (1 + .35 * flash),
-                       flash, t, falling);
+            shards.add(
+                n / 14., launch.enemy * 8 + strand.salt, std::uint32_t(n), place(forward, sway + aside),
+                strand.scale * there * pop(since) * ends * (1 + .35 * flash), flash, strength, t, falling);
         }
     }
 }
@@ -260,17 +288,19 @@ void LaunchSketch::draw(const Ring& ring, double seconds) {
     }
     const double falling = ring.ended ? seconds - *ring.ended : 0;
     const double wide = 1 + .9 * (1 - smooth(t / .22)) + .05 * std::sin(t * 5) + 1.2 * falling;
+    const double strength = between(otherStrength, 1, ring.aimed);
     const auto circle = [&](int count, double radiusM, double speed, double scale, std::uint32_t salt) {
         for (int i = 0; i < count; ++i) {
             const double share = double(i) / count;
             const double angle = turn * share + ring.turns * speed * t;
             // A flash goes round the ring.
             const double off = std::sin((turn * share - t * 4) / 2) / .3;
-            const double flash = std::exp(-off * off) * smooth((t - .3) / .2);
+            const double flash = std::exp(-off * off) * smooth((t - .3) / .2) * ring.aimed;
+            const double there = salt == 4 && i % 2 == 0 ? between(otherScale, 1, ring.aimed) : ring.aimed;
             shards.add(
                 share + .01, ring.enemy * 8 + salt, std::uint32_t(i),
                 {ring.at.x + std::cos(angle) * radiusM * wide, ring.at.y + std::sin(angle) * radiusM * wide},
-                scale * pop(t - i * .012) * (1 + .2 * flash), flash, t, falling);
+                scale * there * pop(t - i * .012) * (1 + .2 * flash), flash, strength, t, falling);
         }
     };
     circle(14, .25, .8, .8, 4);
