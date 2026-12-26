@@ -11,9 +11,8 @@
 /// "Strip" saves twelve pictures of what is shown, shaded and as black silhouettes (`LayerStrip`): she is
 /// drawn once for each, so it takes twelve frames.
 ///
-/// `--demo` starts with a slow strike in a salto; `--strip` saves the strip of what the page starts with.
-///
-/// Keys: Space pause / play, . one frame.
+/// `--demo` starts with a strike in a salto; `--strip` saves the strip of what the page starts with. Moving a
+/// slider of the time or the turn pauses the window's playback. Keys: Space pauses and plays too.
 #pragma once
 #include "pages/arcEditor.hpp"
 #include "pages/layersPanel.hpp"
@@ -40,13 +39,13 @@ public:
     void frame(const PageFrame& frame) override;
 
 private:
-    void keys(const PageFrame& frame);
     void drivers();
     void strike();
     void strip();
     void show(const LayerBench& shown, ImVec2 size, bool alone);
     void takeStrip();
 
+    Playback& playback_;
     prkos::layers::Animation& animation_; ///< The shared tuning's.
     LayersPanel panel_;
     LayerBench bench_;

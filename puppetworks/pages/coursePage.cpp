@@ -6,6 +6,7 @@
 #include "view/characterView.hpp"
 #include "view/playOverlay.hpp"
 #include "workbench/playInfo.hpp"
+#include "workbench/playback.hpp"
 
 #include <imgui.h>
 
@@ -28,8 +29,6 @@ constexpr toolkit::SliderSpec styleSpec{
     .maximum = 1,
     .step = 0.05,
     .hint = "0 measured .. 1 cartoon. Stride, climb, bat swing and follow-through."};
-constexpr std::array<std::string_view, 3> rateLabels{"1×", "¼×", "1/10×"};
-constexpr std::array<double, 3> rates{1, 0.25, 0.1};
 constexpr std::array<std::string_view, 3> presetLabels{"Lenient", "Standard", "Demanding"};
 constexpr double demoLoopSeconds = 9;
 constexpr double stepSeconds = 1.0 / 120;
@@ -208,6 +207,7 @@ void CoursePage::demoStep(double from, double to) {
 void CoursePage::run(const PageFrame& frame) {
     static const prkos::input::Devices none{};
     const prkos::input::Devices& devices = frame.devices ? *frame.devices : none;
+    const Playback& playback = *context_.playback;
     sync();
     // (a new size of the Crawler: its skin is made again, once the slider is let go)
     if (!machines_.made(shared_.session.crawlerDimensions) && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
@@ -237,9 +237,7 @@ void CoursePage::run(const PageFrame& frame) {
         }
         frames_[0] = scripted_.update(demo_.valuesAt(demoSeconds_));
         const double before = demoSeconds_;
-        if (!field_->session().paused) {
-            demoSeconds_ += frame.seconds * field_->session().timeScale;
-        }
+        demoSeconds_ += playback.seconds();
         demoStep(before, demoSeconds_);
     } else {
         frames_[0] = controls_[0].update(keys ? devices : none);
@@ -250,7 +248,9 @@ void CoursePage::run(const PageFrame& frame) {
     }
     sp::Session& session = field_->session();
     const auto sources = std::size_t(field_->players().sources());
-    session.step(frame.seconds, std::span<const prkos::input::ActionFrame>(frames_.data(), sources));
+    session.timeScale = playback.rate();
+    session.paused = !playback.runs();
+    session.step(playback.wallSeconds(), std::span<const prkos::input::ActionFrame>(frames_.data(), sources));
     analysis_.update();
     if (session.batterCount() > 0 && session.batter(0).body.onGround) {
         waysFrom_ = session.batter(0).body.position;
@@ -298,19 +298,14 @@ std::string CoursePage::hudLine() const {
     text = piece;
     const prkos::biped::SwingState& swing = b.animator().swingState();
     const SwingTrail& trail = trails_[std::size_t(who->index)];
-    if (swing.phase == prkos::biped::SwingPhase::Wind) {
-        std::snprintf(piece, sizeof piece, "   swing: charging %.0f %%%s", std::floor(swing.c * 100 + 0.5),
-                      swing.tw > 0.5 ? ", two hands" : "");
-        text += piece;
-    } else if (swing.phase == prkos::biped::SwingPhase::Strike) {
+    if (swing.phase == prkos::biped::SwingPhase::Strike) {
         text += "   swing: strike";
     } else if (trail.contact() && simulated - trail.contact()->seconds < SwingTrail::contactKeepSeconds) {
         std::snprintf(piece, sizeof piece, "   swing: %.1f m/s at contact", trail.contact()->speedMps);
         text += piece;
     }
     if (b.help.prediction && !b.help.prediction->dim) {
-        std::snprintf(piece, sizeof piece, "   %s now: a hit, %.1f m/s",
-                      b.help.prediction->tap ? "tap" : "release", b.help.prediction->speed);
+        std::snprintf(piece, sizeof piece, "   press now: a hit, %.1f m/s", b.help.prediction->speed);
         text += piece;
     } else if (const auto hit = marks_.recentHit(simulated, 2)) {
         std::snprintf(piece, sizeof piece, "   pod hit: %.1f m/s", *hit);
@@ -503,23 +498,11 @@ void CoursePage::toolbar() {
     }
 }
 
-void CoursePage::playback(const PageFrame&) {
-    if (!ImGui::CollapsingHeader("Movement and playback", ImGuiTreeNodeFlags_DefaultOpen)) {
+void CoursePage::movementPanel() {
+    if (!ImGui::CollapsingHeader("Movement", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
-    sp::Session& session = field_->session();
     toolkit::paramSlider(styleSpec, shared_.session.batter.styleLevel, 0.5);
-    if (toggleButton("Pause", session.paused)) {
-        session.paused = !session.paused;
-    }
-    ImGui::SameLine();
-    int on = -1;
-    for (int i = 0; i < int(rates.size()); ++i) {
-        on = std::abs(rates[std::size_t(i)] - session.timeScale) < 1e-9 ? i : on;
-    }
-    if (const auto picked = segment("rate", rateLabels, on)) {
-        session.timeScale = rates[std::size_t(*picked)];
-    }
     if (ImGui::Button("Follow player")) {
         camera_.following = true;
     }
@@ -717,7 +700,7 @@ void CoursePage::podPanel() {
     toolkit::paramGroup("Meet", T.meet, D.meet, sp::meetSliders(), false);
     ImGui::Checkbox("show the paths", &T.shot.showPaths);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-        ImGui::SetTooltip("the pitch's, a hit's; discrete aiming: a release or a tap now's");
+        ImGui::SetTooltip("the pitch's, a hit's; discrete aiming: a press now's");
     }
     hint(podInfo(T.throwing, T.shot, T.timing));
 }
@@ -895,7 +878,7 @@ void CoursePage::frame(const PageFrame& frame) {
     const float right = std::min(430 * u, room.x * 0.30f);
 
     ImGui::BeginChild("##session", {left, room.y});
-    playback(frame);
+    movementPanel();
     playersPanel();
     crawlerPanel();
     swingPanel();
@@ -931,17 +914,14 @@ void CoursePage::frame(const PageFrame& frame) {
     cards_.physics(motion.roll.v);
     viewPanel();
     if (ImGui::CollapsingHeader("Keys", ImGuiTreeNodeFlags_DefaultOpen)) {
-        hint("Left / right or A D: run; hold Shift: walk; Space, Z, K or up / W: jump; hold down or S: "
-             "crouch; "
-             "C: front aerial; J or X: the bat swing (hold to wind up, release to strike; aim with up / "
-             "down); "
+        hint("Left / right or A D: run; hold Shift: walk; Space, Z or K: jump; hold down or S: crouch; "
+             "C: front aerial; J or X: the bat swing (aim with up / down); "
              "B: the Crawler pitches a pod; Tab: the keys drive the other character; R: back to the start. "
              "The Crawler jumps from a run. Space releases its grip on a wall or ceiling. "
              "A gamepad's stick and buttons work too.");
-        hint(
-            "Mouse: tools 1-5 (Rectangle, Polygon, Freehand, Erase, Place player); Enter closes a polygon, "
-            "Backspace takes a corner back, Esc drops a shape, Ctrl+Z undoes, P pauses. Right or middle drag "
-            "pans, the wheel zooms at the cursor. 1 grid square = 1 m.");
+        hint("Mouse: tools 1-5 (Rectangle, Polygon, Freehand, Erase, Place player); Enter closes a polygon, "
+             "Backspace takes a corner back, Esc drops a shape, Ctrl+Z undoes. Right or middle drag "
+             "pans, the wheel zooms at the cursor. 1 grid square = 1 m.");
     }
     ImGui::EndChild();
 }
@@ -972,9 +952,6 @@ void CoursePage::shortcuts(const PageFrame& frame) {
     }
     if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z)) {
         editor_.undo();
-    }
-    if (ImGui::IsKeyPressed(ImGuiKey_P, false)) {
-        field_->session().paused = !field_->session().paused;
     }
 }
 

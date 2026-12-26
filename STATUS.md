@@ -189,7 +189,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   where they meet it (`prkos/runtime/buildingScene.hpp`), in the day's light and the lamps'. Play starts in fixed
   summer dawn light. The sun and moon move when `--day S` supplies a positive period. Lanterns hang
   along the ground and the batter has a lamp on her head that shines where she looks.
-- Puppetworks, the character workbench: a Course page (the course edited with the mouse while
+- Puppetworks, the character workbench, with one playback speed for all its pages at the window's foot: a Course page (the course edited with the mouse while
   playing, players and who drives what, panels of every tuning, the reaction test), a Layers page (the layered
   animation: its layers and what each takes, every number, the bat's arcs, strips of twelve pictures), a Rig page (poses,
   gaits, style, joint editor, self tests) and a Curves page (speed, jump and climb graphs with live

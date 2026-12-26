@@ -8,6 +8,7 @@
 #include "workbench/layerBench.hpp"
 #include "workbench/layerStrip.hpp"
 #include "workbench/movementTuning.hpp"
+#include "workbench/playback.hpp"
 #include "workbench/playground.hpp"
 #include "workbench/rigBench.hpp"
 #include "workbench/rigChecks.hpp"
@@ -212,7 +213,7 @@ void climbChart() {
 
 void rigBench() {
     RigBench bench;
-    require(bench.mode() == RigMode::Idle && bench.controls.playing, "it starts idle, playing");
+    require(bench.mode() == RigMode::Idle, "it starts idle");
     const biped::Solved& idle = bench.solved();
     require(std::abs(idle.points[biped::HeelR].y) < 1, "standing on the ground");
     for (int i = 0; i < 120; ++i) {
@@ -250,13 +251,9 @@ void rigBench() {
     bench.frame(1.0 / 60);
     require(bench.walkedX() < before, "and walks left");
 
-    bench.controls.rate = 0.25;
     const double x = bench.walkedX();
-    bench.step();
-    const double stepped = bench.walkedX();
-    require(!bench.controls.playing && stepped < x, "a step pauses and advances");
-    bench.frame(1.0 / 60);
-    require(bench.walkedX() == stepped, "paused: no time passes");
+    bench.frame(0);
+    require(bench.walkedX() == x, "paused: no time passes");
 
     bench.loadPose("tpose");
     bench.setJoint(biped::UpperarmR, 0, 40);
@@ -418,8 +415,7 @@ void layerStrip() {
             const LayerControls shown{.state = state,
                                       .spinDeg = LayerBench::turnsOver(state) ? 100. : 0.,
                                       .strikes = strikes,
-                                      .playing = false,
-                                      .rate = .1};
+                                      .playing = false};
             LayerStrip strip(animation, shown);
             std::vector<prkos::biped::Solved> poses{strip.bench().solved()};
             double contactMs = 1e9, contactSpin = 0;
@@ -553,10 +549,55 @@ void playground() {
             "the hill is up, the floor at 0");
 
     // Respawn, from the keyboard's action.
-    std::array<double, prkos::input::maxActions> values{};
     values[std::size_t(play.actions().respawn.index)] = 1;
     play.advance(1.0 / 60, scripted.update(values), model);
     require(play.body().position.x < 1, "R starts again");
+}
+
+// One speed, pause and single frame for every page.
+void playback() {
+    Playback playback;
+    playback.begin(.02);
+    require(playback.speed() == 1 && playback.runs() && playback.seconds() == .02,
+            "it starts at the game's speed");
+    playback.setSpeed(.25);
+    playback.begin(.02);
+    require(near(playback.seconds(), .005) && playback.wallSeconds() == .02 && playback.rate() == .25,
+            "a quarter of the time passes");
+    playback.toggle();
+    playback.begin(.02);
+    require(playback.paused() && !playback.runs() && playback.seconds() == 0, "none in a pause");
+    playback.step();
+    require(playback.seconds() == 0, "not before the next frame begins");
+    playback.begin(.004);
+    require(playback.runs() && near(playback.seconds(), 1. / 60) && near(playback.wallSeconds(), 1. / 60),
+            "a single frame is 1/60 s of play at any speed");
+    playback.begin(.004);
+    require(playback.paused() && playback.seconds() == 0, "and paused again");
+    playback.toggle();
+    playback.step();
+    playback.begin(.004);
+    playback.begin(.004);
+    require(playback.paused(), "a single frame pauses what plays");
+
+    playback.setSpeed(9);
+    require(playback.speed() == Playback::fastest, "held to the fastest");
+    playback.setSpeed(0);
+    require(playback.speed() == Playback::slowest, "and the slowest");
+    playback.slower();
+    require(playback.speed() == Playback::slowest, "nothing below it");
+    for (std::size_t i = 1; i < Playback::speeds.size(); ++i) {
+        playback.faster();
+        require(playback.speed() == Playback::speeds[i], "through the speeds, up");
+    }
+    playback.faster();
+    require(playback.speed() == Playback::fastest, "nothing above the fastest");
+    playback.setSpeed(.3);
+    playback.slower();
+    require(playback.speed() == .25, "from between two the one below");
+    playback.setSpeed(.3);
+    playback.faster();
+    require(playback.speed() == .5, "or above");
 }
 
 struct Case {
@@ -567,7 +608,7 @@ const Case cases[] = {
     {"movement-tuning", movementTuning}, {"speed-chart", speedChart}, {"jump-chart", jumpChart},
     {"climb-chart", climbChart},         {"rig-bench", rigBench},     {"rig-checks", rigChecks},
     {"layer-bench", layerBench},         {"layer-strip", layerStrip}, {"viewing", viewing},
-    {"playground", playground},
+    {"playground", playground},          {"playback", playback},
 };
 
 } // namespace

@@ -69,14 +69,9 @@ void RigBench::turn() {
     turn_ = Turn{controls.facingDeg, controls.facingDeg > -90 ? -180.0 : 0.0, 0};
 }
 
-void RigBench::step() {
-    controls.playing = false;
-    advance(1.0 / 60);
-}
-
 void RigBench::frame(double seconds) {
-    if (controls.playing && seconds > 0) {
-        advance(std::min(seconds, 0.05) * controls.rate);
+    if (seconds > 0) {
+        advance(std::min(seconds, 0.05));
     }
 }
 

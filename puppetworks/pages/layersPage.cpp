@@ -2,6 +2,7 @@
 
 #include "pages/pageWidgets.hpp"
 #include "toolkit/paramPanel.hpp"
+#include "workbench/playback.hpp"
 
 #include <imgui.h>
 
@@ -29,8 +30,6 @@ constexpr SliderSpec spinSpec{.label = "Turned over",
                               .hint = "forward, the way she faces"};
 constexpr SliderSpec phaseSpec{.label = "Phase of the stride", .minimum = 0, .maximum = 1, .step = .01};
 constexpr SliderSpec speedSpec{.label = "Speed", .minimum = .5, .maximum = 9.6, .step = .1, .unit = "m/s"};
-constexpr std::array<std::string_view, 3> rateLabels{"1×", "¼×", "1/10×"};
-constexpr std::array<double, 3> rates{1, .25, .1};
 constexpr std::array<std::string_view, 2> facingLabels{"Right", "Left"};
 constexpr SliderSpec strikeSpec{.label = "From the contact",
                                 .minimum = LayerBench::firstMs,
@@ -41,33 +40,19 @@ constexpr SliderSpec strikeSpec{.label = "From the contact",
 } // namespace
 
 LayersPage::LayersPage(PageContext& context)
-    : animation_(context.tuning->session.batter.animation), panel_(*context.tuning), bench_(animation_),
+    : playback_(*context.playback), animation_(context.tuning->session.batter.animation),
+      panel_(*context.tuning), bench_(animation_),
       view_(context.renderer, context.painter, *context.wardrobe) {
     view_.display.limits = false;
     view_.defaults = view_.view;
     if (context.demo) { // a strike in the middle of a salto, over and over
-        bench_.controls = {
-            .state = State::Tuck, .strikes = true, .strikeMs = LayerBench::firstMs, .rate = .25};
+        bench_.controls = {.state = State::Tuck, .strikes = true, .strikeMs = LayerBench::firstMs};
     }
     const std::string path =
         context.strip.empty() ? (std::filesystem::current_path() / "strip.png").string() : context.strip;
     std::snprintf(stripPath_, sizeof stripPath_, "%s", path.c_str());
     if (!context.strip.empty()) {
         strip_.emplace(animation_, bench_.controls);
-    }
-}
-
-void LayersPage::keys(const PageFrame& frame) {
-    if (!frame.keyboardFree || ImGui::GetIO().WantTextInput) {
-        return;
-    }
-    if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
-        bench_.controls.playing = !bench_.controls.playing;
-    }
-    if (ImGui::IsKeyPressed(ImGuiKey_Period)) {
-        bench_.controls.playing = true;
-        bench_.frame(1. / 60 / bench_.controls.rate);
-        bench_.controls.playing = false;
     }
 }
 
@@ -89,24 +74,17 @@ void LayersPage::drivers() {
     if (const auto picked = segment("facing", facingLabels, c.left ? 1 : 0)) {
         c.left = *picked == 1;
     }
-    if (toggleButton(c.playing ? "Pause" : "Play", c.playing)) {
-        c.playing = !c.playing;
-    }
-    ImGui::SameLine();
-    if (const auto picked =
-            segment("rate", rateLabels, int(std::ranges::find(rates, c.rate) - rates.begin()))) {
-        c.rate = rates[std::size_t(*picked)];
-    }
     if (c.state == State::Run) {
         toolkit::paramSlider(speedSpec, c.speedMs, 9.6);
         if (double phase = c.runPhase; toolkit::paramSlider(phaseSpec, phase, 0)) {
             bench_.setRunPhase(phase);
+            playback_.pause();
         }
     } else if (inAir(c.state) && !LayerBench::turnsOver(c.state)) {
         toolkit::paramSlider(riseSpec, c.risePerJump, .2);
     }
     if (toolkit::paramSlider(spinSpec, c.spinDeg, 0) && LayerBench::turnsOver(c.state)) {
-        c.playing = false;
+        playback_.pause();
     }
 }
 
@@ -130,11 +108,11 @@ void LayersPage::strike() {
         c.aim = prkos::layers::Aim(*picked);
     }
     if (toolkit::paramSlider(strikeSpec, c.strikeMs, 0)) {
-        c.playing = false;
+        playback_.pause();
     }
     if (ImGui::Button("At the contact")) {
         c.strikeMs = 0;
-        c.playing = false;
+        playback_.pause();
     }
     hint("Drag the elbow, the hand or the bat's tip of a key over the picture.");
 }
@@ -198,8 +176,11 @@ void LayersPage::takeStrip() {
 }
 
 void LayersPage::frame(const PageFrame& frame) {
-    keys(frame);
-    bench_.frame(frame.seconds);
+    if (frame.keyboardFree && ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
+        playback_.toggle();
+    }
+    bench_.controls.playing = playback_.runs();
+    bench_.frame(playback_.seconds());
 
     const float u = ImGui::GetFontSize() / 16;
     const ImVec2 room = ImGui::GetContentRegionAvail();

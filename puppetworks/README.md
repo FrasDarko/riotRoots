@@ -18,12 +18,13 @@ build/release/bin/puppetworks --page rig --frames 90 --hidden --capture rig.png
 Options: `--page course|layers|rig|curves`, `--course name|file.json` (a course of `assets/courses`, or a file),
 `--frames N` (that many frames of 1/60 s, then quit), `--capture file.png`
 (the window after the last frame; 60 frames unless `--frames` says), `--strip file.png` (the Layers page's strip,
-likewise), `--hidden`, `--demo`, `--version`.
+likewise), `--speed X` (the playback's, 0.05 to 2), `--hidden`, `--demo`, `--version`.
 
 ```
 puppetworks/
   app/        main(), the command line (options), the window, its tabs and the frame loop (shell)
   workbench/  head-less, unit-tested, no SDL or ImGui: what the pages edit and run
+                playback       how fast everything the workbench shows plays, paused or a frame at a time
                 rigBench       the Rig page's batter: generator, applyStyle, lookAt, solve
                 layerBench     the Layers page's batter: any state of the layered animation, held or scrubbed
                 layerStrip     twelve moments of what that page shows, played one after the other
@@ -48,7 +49,8 @@ puppetworks/
               `seedAndSprocket/stage`. stripSheet lays a strip out, shaded and as silhouettes
   pages/      one class per tab (coursePage, layersPage, rigPage, curvesPage), the movement cards both the Course
               and Curves pages show (movementCards), the layered animation's panels (layersPanel), the
-              bat's arc over the picture (arcEditor), the page interface and the list of pages
+              bat's arc over the picture (arcEditor), the playback's bar under every page (playbackBar), the page
+              interface and the list of pages
   tests/      the workbench's unit tests and the window's smoke tests
 ```
 
@@ -57,11 +59,15 @@ The generic widgets - the ImGui lifetime, the graph editor, the parameter panel 
 
 ## The pages
 
+**Playback** is one setting for all of them, in the bar at the window's foot: Pause / Play, one frame, and the speed
+from 0.05x to 2x as a slider and as buttons. On every page P pauses, `.` plays one frame and Page Down / Page Up go
+through the speeds.
+
 **Rig.** Everything of `tools/rig.html`: the animation (a named pose, the idle with its exertion, the walk
 and run with speed buttons, a speed, Accelerate and Brake), the facing (Right, Camera, Left, Turn, a
-slider) and the style, playback (pause, a frame, 1x, 1/4x, 1/10x) with the prototype's status lines, the
+slider) and the style, the prototype's status lines, the
 camera cheat and the joint limits and clavicle rhythm, a look-at point, the joint editor and the self
-tests. Keys: Space, `.`, Up / Down, T, 1 2 3. Its pipeline is `RigBench`'s: a generator
+tests. Keys: Space (pause), Up / Down, T, 1 2 3. Its pipeline is `RigBench`'s: a generator
 (`biped::grounded`, `idle`, `gait`) -> `applyStyle` -> `lookAt` -> `solve`.
 
 **Layers.** The batter as the engine's layered animation (`prkos/motion/layers`) puts her together, by the game's own
@@ -70,12 +76,13 @@ stride, the air by the vertical speed. The list of the layers has mute, solo, we
 each takes of the time; below it are the numbers of
 the shapes, those of a strike too, of when they change and how long a change takes. "Strikes" lays a strike over whatever she does, aimed
 ahead, up or down, played again and again or held at a time from its contact; the bat's arc is drawn over her with
-its contact, and its keys are dragged with the mouse: elbow, hand and tip. The orbit shows it with the plane of play.
+its contact, and its keys are dragged with the mouse: elbow, hand and tip. It is the arc as it is for her upright: turned
+over, her arm leaves it after the contact and goes on with her body. The orbit shows it with the plane of play.
 "Strip" saves twelve pictures side by side, shaded and below that as black silhouettes: a strike from its press on
 with its contact marked, a stride, a turn over, a jump by its vertical speed - as the view is set, orbit too. Steep
 slopes and hopping over somebody are not here: they need a level, which the Course page has.
 The numbers are the Course page's and, through the file, a
-running game's. Keys: Space, `.`.
+running game's. Key: Space (pause).
 
 **Curves.** The speed curve (Run / Walk), the jump curve (Jump / Double) and the climb rhythm as graph
 editors, each with its presets, "Defaults" and a live marker where she is on it now; the physics panel
@@ -116,8 +123,8 @@ timing bar and the hit and bounce marks drawn over that, all on one view transfo
   Crawler level and Flat floor only load the courses of `assets/courses`; Export / Import JSON take a path
   (default `course.json` in the working folder; no native dialogs).
 - *Playing:* the keyboard drives source 0 and a gamepad source 1 through `prkos::input`; the Players panel
-  sets how many batters and Crawlers there are and which source drives which. Pitch a pod, Clear the pods,
-  Pause, 1x, 1/4x, 1/10x and Respawn are on the page.
+  sets how many batters and Crawlers there are and which source drives which. Pitch a pod, Clear the pods
+  and Respawn are on the page.
 - *Panels:* Crawler, Bat swing, Seed pod and Hit timing from `play`'s slider tables, the seed kind, the
   movement cards (speed curve, jump curve, climb rhythm, physics) shared with Curves on one tuning, and
   "Measure my reaction", which sets the timing's reaction time from a 12-flash test.
@@ -128,7 +135,7 @@ timing bar and the hit and bounce marks drawn over that, all on one view transfo
   writes the profile Foundry's rulers and playgrounds read. An edit of her movement puts the result out of date:
   it is drawn faint and cannot be exported until it is measured again. The Crawler's abilities are read off its
   tuning.
-- *Keys:* 1-5 pick the tools, Enter, Backspace and Esc work the shape being drawn, Ctrl+Z undoes, P pauses;
+- *Keys:* 1-5 pick the tools, Enter, Backspace and Esc work the shape being drawn, Ctrl+Z undoes;
   the movement keys are listed on the page. `--demo` runs the analysis and plays a pitch, a swing, a run and a jump, then
   draws a rectangle and a freehand shape ahead of the batter, undoes them and starts again.
 

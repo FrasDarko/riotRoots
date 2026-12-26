@@ -21,7 +21,7 @@ add_test(NAME puppetworks.workbench.movement-export
     COMMAND puppetworks_play_tests movement-export "${CMAKE_BINARY_DIR}/movement-profile.json")
 set_tests_properties(puppetworks.workbench.movement-export PROPERTIES FIXTURES_SETUP movement-profile)
 foreach(case movement-tuning speed-chart jump-chart climb-chart rig-bench rig-checks layer-bench layer-strip
-        viewing playground)
+        viewing playground playback)
     add_test(NAME puppetworks.workbench.${case} COMMAND puppetworks_workbench_tests ${case})
 endforeach()
 
@@ -37,7 +37,10 @@ foreach(page course layers rig curves)
     set_tests_properties(puppetworks.gui.${page} PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
         ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 endforeach()
-add_test(NAME puppetworks.gui.layers-strike COMMAND puppetworks --page layers --demo --frames 30 --hidden)
+add_test(NAME puppetworks.gui.layers-strike COMMAND puppetworks --page layers --demo --speed 0.25 --frames 30
+    --hidden)
+add_test(NAME puppetworks.unknown-speed COMMAND puppetworks --speed 3)
+set_tests_properties(puppetworks.unknown-speed PROPERTIES WILL_FAIL TRUE)
 add_test(NAME puppetworks.gui.layers-strip COMMAND puppetworks --demo --strip
     "${CMAKE_CURRENT_BINARY_DIR}/strip.png" --frames 30 --hidden)
 set_tests_properties(puppetworks.gui.layers-strip PROPERTIES FAIL_REGULAR_EXPRESSION "puppetworks: [^s]")

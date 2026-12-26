@@ -50,8 +50,6 @@ struct RigControls {
     bool rhythm = true;                    ///< The clavicles follow the arms.
     bool look = false;                     ///< The head follows `lookAtM`.
     prkos::math::Vec2 lookAtM{1.5, 1.6};   ///< Ahead of her and above the ground, metres.
-    double rate = 1;                       ///< Playback: 1, 1/4, 1/10.
-    bool playing = true;
 };
 
 /// @brief The batter on the rig bench.
@@ -90,9 +88,7 @@ public:
     void setFacing(double degrees);
     /// @brief Turn to face the other way over `turnSeconds` (smoothstep).
     void turn();
-    /// @brief Pause and advance one 1/60 s.
-    void step();
-    /// @brief A drawn frame of wall-clock time: advanced by `seconds` times the rate while playing.
+    /// @brief A drawn frame: so much time of play passes, held to 1/20 s; none while it is paused.
     void frame(double seconds);
     /// @brief Something the pose depends on changed: pose her again on the next `solved`.
     void changed() {

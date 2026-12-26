@@ -1,5 +1,7 @@
 #include "app/options.hpp"
 
+#include "workbench/playback.hpp"
+
 #include <charconv>
 #include <string_view>
 
@@ -7,7 +9,7 @@ namespace puppetworks {
 
 const char* usage() {
     return "usage: puppetworks [--page course|layers|rig|curves] [--course name|file.json] [--frames N]\n"
-           "                   [--capture file.png] [--strip file.png] [--hidden] [--demo]\n"
+           "                   [--capture file.png] [--strip file.png] [--speed X] [--hidden] [--demo]\n"
            "       puppetworks --version\n";
 }
 
@@ -30,6 +32,18 @@ std::variant<Options, std::string> parseOptions(std::span<char* const> arguments
             options.capture = arguments[++i];
         } else if (option == "--strip" && hasValue) {
             options.strip = arguments[++i];
+        } else if (option == "--speed" && hasValue) {
+            const std::string value = arguments[++i];
+            std::size_t read = 0;
+            try {
+                options.speed = std::stod(value, &read);
+            } catch (const std::exception&) {
+                read = 0;
+            }
+            if (read == 0 || read != value.size() ||
+                !(options.speed >= Playback::slowest && options.speed <= Playback::fastest)) {
+                return "--speed takes a number from 0.05 to 2, not '" + value + "'";
+            }
         } else if (option == "--frames" && hasValue) {
             const std::string_view value = arguments[++i];
             const auto [end, error] =

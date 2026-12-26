@@ -36,8 +36,7 @@ struct LayerControls {
     double strikeMs = 0;  ///< From the contact.
     prkos::layers::Aim aim = prkos::layers::Aim::Flat;
     bool left = false;
-    bool playing = true;
-    double rate = 1;
+    bool playing = true; ///< Time passes; held still she is made anew when something is changed.
     bool operator==(const LayerControls&) const = default;
 };
 
@@ -54,14 +53,14 @@ public:
     static bool turnsOver(prkos::layers::State state);
 
     LayerControls controls;
-    /// @brief A drawn frame: `seconds` of wall-clock time, times the rate while it plays.
+    /// @brief A drawn frame: `seconds` of play, while it plays.
     void frame(double seconds);
     /// @brief The run held at a phase of its stride, at the speed set.
     void setRunPhase(double phase);
     /// What a strike is played and scrubbed over: from its press to when the arm is back, milliseconds from
     /// the contact.
     static constexpr double firstMs = -200. / 3, lastMs = 400;
-    static constexpr double spinDegPerSecond = 540; ///< Of a turn that plays: that of a jump at a run.
+    static constexpr double spinDegPerSecond = 540; ///< Of a turn that plays: about a jump's off a wall.
 
     /// @return Where the bat's side of her body is: -1 the viewer's, +1 away from it.
     int batSide() const;

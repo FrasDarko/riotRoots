@@ -66,7 +66,6 @@ void LayerBench::compose(double seconds) {
     if (const double facing = controls.left ? -180 : 0; bench_.controls.facingDeg != facing) {
         bench_.setFacing(facing);
     }
-    bench_.controls.rate = 1;
     bench_.frame(seconds);
     const bool slides = controls.state == State::Wall;
     if (slides) {
@@ -121,15 +120,15 @@ void LayerBench::frame(double seconds) {
         return;
     }
     if (controls.strikes) {
-        controls.strikeMs += seconds * controls.rate * 1000;
+        controls.strikeMs += seconds * 1000;
         if (controls.strikeMs > lastMs) {
             controls.strikeMs = firstMs;
             ++strikes_;
         }
     }
-    compose(seconds * controls.rate);
+    compose(seconds);
     if (turnsOver(controls.state)) {
-        controls.spinDeg = std::fmod(controls.spinDeg + spinDegPerSecond * seconds * controls.rate, 360.);
+        controls.spinDeg = std::fmod(controls.spinDeg + spinDegPerSecond * seconds, 360.);
     }
     if (controls.state == State::Run) {
         const double cycles = std::abs(bench_.walkedX()) / cycleUnits();

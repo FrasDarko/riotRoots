@@ -16,7 +16,6 @@ LayerStrip::LayerStrip(const prkos::layers::Animation& animation, const LayerCon
     LayerControls& c = bench_.controls;
     c = shown;
     c.playing = true;
-    c.rate = 1;
     const bool turns = LayerBench::turnsOver(c.state);
     if (c.strikes) {
         c.strikeMs = LayerBench::firstMs;

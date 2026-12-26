@@ -2,6 +2,7 @@
 
 #include "pages/pageWidgets.hpp"
 #include "toolkit/paramPanel.hpp"
+#include "workbench/playback.hpp"
 
 #include <imgui.h>
 
@@ -21,16 +22,14 @@ constexpr toolkit::SliderSpec styleSpec{
     .maximum = 1,
     .step = 0.05,
     .hint = "0 measured .. 1 cartoon. Stride, climb, bat swing and follow-through."};
-constexpr std::array<std::string_view, 3> rateLabels{"1×", "¼×", "1/10×"};
-constexpr std::array<double, 3> rates{1, 0.25, 0.1};
 constexpr double demoSeconds = 8.5; // the demo's run, then it starts again
 
 } // namespace
 
 CurvesPage::CurvesPage(PageContext& context)
-    : shared_(*context.tuning), cards_(shared_), view_(context.renderer, context.painter, *context.wardrobe),
-      ground_(play_.course().outlineMetres()), scripted_(play_.actions().set), demo_(play_.demo()),
-      demoPlaying_(context.demo) {
+    : playback_(*context.playback), shared_(*context.tuning), cards_(shared_),
+      view_(context.renderer, context.painter, *context.wardrobe), ground_(play_.course().outlineMetres()),
+      scripted_(play_.actions().set), demo_(play_.demo()), demoPlaying_(context.demo) {
     view_.view.zoom = 0.5; // the hill and a jump's height in the picture
     view_.display.centreOfMass = false;
     view_.defaults = view_.view;
@@ -46,33 +45,19 @@ void CurvesPage::run(const PageFrame& frame) {
             demoSeconds_ = 0;
         }
         actions = &scripted_.update(demo_.valuesAt(demoSeconds_));
-        if (!paused_) {
-            demoSeconds_ += frame.seconds * rate_;
-        }
+        demoSeconds_ += playback_.seconds();
     } else {
         const bool keys = frame.keyboardFree && !ImGui::GetIO().WantTextInput && frame.devices;
         actions = &play_.controls().update(keys ? *frame.devices : none);
     }
-    play_.advance(paused_ ? 0 : frame.seconds * rate_, *actions, shared_.model());
+    play_.advance(playback_.seconds(), *actions, shared_.model());
 }
 
-bool CurvesPage::playback() {
-    if (!ImGui::CollapsingHeader("Movement and playback", ImGuiTreeNodeFlags_DefaultOpen)) {
-        return false;
+void CurvesPage::movement() {
+    if (!ImGui::CollapsingHeader("Movement", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
     }
     toolkit::paramSlider(styleSpec, play_.styleLevel, 0.5);
-    if (toggleButton(paused_ ? "Play" : "Pause", !paused_)) {
-        paused_ = !paused_;
-    }
-    ImGui::SameLine();
-    int on = -1;
-    for (int i = 0; i < int(rates.size()); ++i) {
-        on = std::abs(rates[std::size_t(i)] - rate_) < 1e-9 ? i : on;
-    }
-    if (const auto picked = segment("rate", rateLabels, on)) {
-        rate_ = rates[std::size_t(*picked)];
-    }
-    ImGui::SameLine();
     if (toggleButton("Demo", demoPlaying_)) {
         demoPlaying_ = !demoPlaying_;
         demoSeconds_ = 0;
@@ -83,7 +68,6 @@ bool CurvesPage::playback() {
         demoSeconds_ = 0;
         play_.respawn(shared_.model());
     }
-    return false;
 }
 
 void CurvesPage::heads(ImVec2 at, ImVec2 size) {
@@ -121,7 +105,7 @@ void CurvesPage::frame(const PageFrame& frame) {
     const float panel = std::min(390 * u, room.x * 0.28f);
 
     ImGui::BeginChild("##charts", {charts, room.y});
-    playback();
+    movement();
     cards_.speedCurve(&play_.body());
     cards_.jumpCurve(&play_.body());
     cards_.climbRhythm(&play_.body(), play_.tuning().slope.handLead);
@@ -158,8 +142,7 @@ void CurvesPage::frame(const PageFrame& frame) {
     if (ImGui::CollapsingHeader("Keys", ImGuiTreeNodeFlags_DefaultOpen)) {
         hint("Left / right or A D: run; hold Shift: walk; Space, Z, K or up / W: jump; hold down or S: "
              "crouch; "
-             "C: front aerial; J or X: the bat swing (hold to wind up, release to strike; aim with up / "
-             "down); "
+             "C: front aerial; J or X: the bat swing (aim with up / down); "
              "R: back to the start. A gamepad's stick and buttons work too.");
         hint("Falling at the hill's face, press toward it: she climbs it on all fours; over its top she "
              "slides "

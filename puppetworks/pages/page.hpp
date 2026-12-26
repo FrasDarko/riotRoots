@@ -42,6 +42,7 @@ namespace puppetworks {
 namespace stage = seedAndSprocket::stage;
 
 struct SharedTuning;
+class Playback;
 
 /// @brief What the shell gives every page when it is made. Outlives the pages.
 struct PageContext {
@@ -50,6 +51,7 @@ struct PageContext {
     stage::Wardrobe* wardrobe = nullptr;                ///< The batter's skins, shared by every page.
     stage::Machines* machines = nullptr;                ///< The Crawlers' skins, shared by every page.
     SharedTuning* tuning = nullptr;                     ///< The tuning the Curves and Course pages share.
+    Playback* playback = nullptr;                       ///< The window's speed and pause: every page's time.
     std::string assets;                                 ///< The staged assets folder.
     std::string course;                                 ///< `--course`: what the Course page starts on.
     std::string strip;                                  ///< `--strip`: where the Layers page saves one.
@@ -58,7 +60,9 @@ struct PageContext {
 
 /// @brief One frame of the open page.
 struct PageFrame {
-    double seconds = 0;                             ///< Since the last frame (1/60 s in `--frames` runs).
+    /// Since the last frame (1/60 s in `--frames` runs), by the clock on the wall: a camera goes by it. What
+    /// plays goes by `PageContext::playback`.
+    double seconds = 0;
     const prkos::input::Devices* devices = nullptr; ///< The keyboard and gamepads.
     bool keyboardFree = true;                       ///< No text field has the keyboard.
 };

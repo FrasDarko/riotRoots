@@ -33,9 +33,10 @@ public:
 
 private:
     void run(const PageFrame& frame);
-    bool playback();
+    void movement();
     void heads(ImVec2 at, ImVec2 size);
 
+    Playback& playback_;
     SharedTuning& shared_;
     MovementCards cards_;
     Playground play_;
@@ -46,8 +47,6 @@ private:
     prkos::input::ActionScript demo_;
     bool demoPlaying_ = false;
     double demoSeconds_ = 0;
-    bool paused_ = false;
-    double rate_ = 1;
     double followY_ = -1.8; ///< The picture's centre, metres: it follows her smoothly.
 };
 
