@@ -290,18 +290,18 @@ void aim() {
     };
     const std::vector<Case> cases{
         {"nothing held", [](int) { return B{}; }, 0},
-        {"up", [](int) { return B{.up = true}; }, 40},
-        {"down", [](int i) { return B{.down = i >= 0}; }, -40},
-        {"up, let go 90 ms before the contact", [](int i) { return B{.up = i < -2}; }, 40},
-        {"down, let go 90 ms before the contact", [](int i) { return B{.down = i < -2 && i > -6}; }, -40},
+        {"up", [](int) { return B{.up = true}; }, 60},
+        {"down", [](int i) { return B{.down = i >= 0}; }, -60},
+        {"up, let go 90 ms before the contact", [](int i) { return B{.up = i < -2}; }, 60},
+        {"down, let go 90 ms before the contact", [](int i) { return B{.down = i < -2 && i > -6}; }, -60},
         {"up, let go 110 ms before the contact", [](int i) { return B{.up = i < -5}; }, 0},
-        {"up, pressed just before the contact", [](int i) { return B{.up = i >= 7}; }, 40},
+        {"up, pressed just before the contact", [](int i) { return B{.up = i >= 7}; }, 60},
         {"up, pressed after the contact", [](int i) { return B{.up = i >= 9}; }, 0},
-        {"up, then down as well", [](int i) { return B{.up = true, .down = i >= 3}; }, -40},
-        {"down, then up as well", [](int i) { return B{.up = i >= 3, .down = i >= 0}; }, 40},
+        {"up, then down as well", [](int i) { return B{.up = true, .down = i >= 3}; }, -60},
+        {"down, then up as well", [](int i) { return B{.up = i >= 3, .down = i >= 0}; }, 60},
         {"right", [](int i) { return B{.right = i > 0}; }, 0},
         {"left", [](int i) { return B{.left = i > 0}; }, 0},
-        {"right and up", [](int i) { return B{.right = i > 0, .up = true}; }, 40},
+        {"right and up", [](int i) { return B{.right = i > 0, .up = true}; }, 60},
     };
     for (const int side : {1, -1}) {
         for (const bool air : {false, true}) {
@@ -333,13 +333,13 @@ void seek() {
         return degreesUp(launched(1, false, aimed ? Play::Keys(up) : none, std::move(others), course));
     };
     const auto near = [](double a, double b) { return std::abs(a - b) < .01; };
-    require(near(way({turned(200, 8)}), 8), "one 8 degrees off its way is gone for");
-    require(near(way({turned(200, 12)}), 0), "one 12 degrees off is not");
+    require(near(way({turned(200, 13)}), 13), "one 13 degrees off its way is gone for");
+    require(near(way({turned(200, 17)}), 0), "one 17 degrees off is not");
     require(near(way({turned(340, 5)}), 5), "one 7.7 heights away is gone for");
     require(near(way({turned(360, 5)}), 0), "one 8.2 heights away is not");
     require(near(way({turned(250, 3), turned(180, 7)}), 7), "of two the nearer, not the straighter");
-    require(near(way({turned(200, 35)}, true), 35), "with up held: one near that way");
-    require(near(way({turned(200, 0)}, true), 40), "with up held: none straight ahead");
+    require(near(way({turned(200, 47)}, true), 47), "with up held: one near that way");
+    require(near(way({turned(200, 0)}, true), 60), "with up held: none straight ahead");
     require(near(way({turned(200, 8)}, false, true), 0), "none behind a wall");
     require(near(way({turned(200, 8), turned(280, -4)}, false, true), 0) ||
                 near(way({turned(200, 8), turned(280, -4)}, false, true), -4),

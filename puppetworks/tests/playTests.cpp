@@ -361,7 +361,7 @@ void playInfoText() {
             "the Crawler's size and gait");
     const std::string swing = swingInfo(sp::SwingSettings{});
     require(swing.find("the bat hits 70 ms later") != std::string::npos &&
-                swing.find("40° up or down") != std::string::npos,
+                swing.find("60° up or down") != std::string::npos,
             "the swing's words");
 }
 

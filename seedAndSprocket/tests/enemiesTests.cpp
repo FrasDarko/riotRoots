@@ -257,9 +257,9 @@ void bat() {
             play::Session session(arena, tuning, kinds, behaviours, {.crawlers = 0, .experiment = true});
             Foes foes(session, arena);
             foes.spawn(enemies::EnemyKind::PollenOrb, middle + Vec2{test.at.x * 44, -test.at.y * 44});
-            // (one farther off: a swing sends off one, and never this)
+            // (one farther off, beside the way of the first: a swing sends off one, and never this)
             foes.spawn(enemies::EnemyKind::PollenOrb,
-                       middle + Vec2{1.35 * 44, (test.at.y > .5 ? .3 : -.6) * 44});
+                       middle + Vec2{1.35 * 44, (test.at.y > 0 ? .3 : -.6) * 44});
             const bool only = !test.hit; // then it is this one that is hit
             int frame = 0;
             const int pressedAt = hz / 4;
@@ -665,7 +665,7 @@ void aim() {
         {"too far above its way", {struck + Vec2{180, -60}}, 0},
         {"the nearest of three", {struck + Vec2{220, -6}, struck + Vec2{120, -9}, struck + Vec2{60, -90}}, 3},
         {"behind her", {struck + Vec2{-200, 0}}, 0},
-        {"up", {struck + Vec2{120, -110}}, 2, 1},
+        {"up", {struck + Vec2{70, -140}}, 2, 1},
         {"up, and one straight ahead", {struck + Vec2{180, 0}}, 0, 1},
         {"behind a wall", {struck + Vec2{180, 0}}, 0, 0, true},
         {"behind a wall, and one before it", {struck + Vec2{150, 0}, struck + Vec2{60, 4}}, 3, 0, true},
@@ -734,7 +734,7 @@ void aim() {
     Foes foes(session, arena);
     const Vec2 high = struck + Vec2{0, -22};
     foes.spawn(enemies::EnemyKind::PollenOrb, high);
-    const Vec2 ways[]{{180, 0}, {120, -101}, {40, 34}}; // ahead, up, down
+    const Vec2 ways[]{{180, 0}, {80, -139}, {17, 28}}; // ahead, up, down
     for (const Vec2 way : ways) {
         foes.spawn(enemies::EnemyKind::PollenOrb, high + way);
     }

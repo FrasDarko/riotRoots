@@ -16,7 +16,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   on impact. Optical flashes appear over the scenery.
   Particles, rays and fog are drawn at the window's resolution; only light, shadows and smoke are coarser.
   Pollen orbs float in the hall (`seedAndSprocket/enemies`): a swing launches the nearest one in the zone before
-  her, straight ahead or, with the up or down key, 40° up or down, and at another orb that stands near that way. They explode in their own colour and rainbow shards. A struck one leaves a glowing streak that lights its way. Those in the
+  her, straight ahead or, with the up or down key, 60° up or down, and at another orb that stands near that way. They explode in their own colour and rainbow shards. A struck one leaves a glowing streak that lights its way. Those in the
   picture and in her room come slowly to the batter. A struck orb flies straight at 2.2 times her
   running speed and is mirrored by the level six times before it bursts. Hit again
   in flight it is faster each time. One that runs into a standing one sends it off its own way; the physics is the engine's module `prkos::schrodinger`. They are the
