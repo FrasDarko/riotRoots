@@ -598,6 +598,131 @@ void course(const std::filesystem::path& file) {
     }
 }
 
+// Wherever she stops or comes down on a course with stairs and pitches (Puppetworks' Obstacle level), a
+// moment later she stands: upright over her feet, each of them whole on its ground, and they stay there. Over
+// the stairs she walks as on the level: no foot that swings is dragged along them.
+void stands(const std::filesystem::path& file) {
+    const play::Course drawn = play::loadCourse(file);
+    constexpr double starts = .3, waits = 1.5, watched = .5; // seconds
+    struct Try {
+        double x;
+        bool right;
+        double run, jump; ///< Seconds it is held, and after which she jumps; below 0: not.
+    };
+    std::vector<Try> tries;
+    for (int i = 0; i < 9; ++i) {
+        for (const double jump : {-1., .05 * i}) {
+            tries.push_back({60, true, .2 + .07 * i, jump});
+            tries.push_back({260, true, .1 + .07 * i, jump});
+            tries.push_back({500, false, .1 + .07 * i, jump});
+            tries.push_back({285, false, .1 + .07 * i, jump});
+        }
+    }
+    double apartMost = 0, offMost = 0, leansMost = 0, over = 0, in = 0, slid = 0, bent = 1e9;
+    int stood = 0;
+    for (const Try& one : tries) {
+        Play play({one.x, 559}, drawn);
+        const std::string at = "from " + std::to_string(int(one.x)) + (one.right ? " right " : " left ") +
+                               std::to_string(one.run) + " s, jump " + std::to_string(one.jump) + ": ";
+        play.hold(one.right ? "right" : "left", starts, one.run);
+        if (one.jump >= 0) {
+            play.hold("jump", starts + one.jump, .15);
+        }
+        const prkos::animator::SurfaceProbe ground{play.arena.solid, 10, 40};
+        // How far over the ground a point is, cm. (Against a riser it may touch it.)
+        const auto high = [&](const Vec3& point) {
+            double nearest = 1e9;
+            for (const double beside : {0., -1., 1.}) {
+                const double off = (ground(point.x + beside, point.y).value_or(1e9) - point.y) * 4;
+                nearest = std::abs(off) < std::abs(nearest) ? off : nearest;
+            }
+            return nearest;
+        };
+        double rest = 0; // seconds
+        std::array<std::array<Vec3, 3>, 2> was{};
+        for (int i = 0; i < 6 * 120 && rest < waits + watched; ++i) {
+            const play::Batter& her = play.step();
+            rest = her.body.onGround && std::abs(her.body.velocity.x) < 1 && i > 60 ? rest + tick : 0;
+            const biped::Solved& pose = her.drawnPose();
+            const Vec3 hips = pose.bones[biped::Pelvis].start;
+            std::array<double, 2> middle{};
+            for (const biped::Side side : biped::sides) {
+                const std::size_t n = biped::index(side);
+                for (std::size_t k = 0; k < 3; ++k) {
+                    const Vec3 sole = pose.points[std::size_t(
+                        biped::sided(std::array{biped::HeelR, biped::BallR, biped::TipR}[k], side))];
+                    if (rest > waits) {
+                        const double off = high(sole);
+                        over = std::max(over, off);
+                        in = std::max(in, -off);
+                        require(std::abs(off) < 4,
+                                at + "a foot is " + std::to_string(off) + " cm off its ground");
+                        slid = std::max(slid, std::hypot(sole.x - was[n][k].x, sole.z - was[n][k].z) * 4);
+                    }
+                    was[n][k] = sole;
+                    middle[n] += (sole.x - hips.x) * 4 / 3;
+                }
+                if (rest > waits) {
+                    bent = std::min(bent, (was[n][1].y - hips.y) * 4);
+                }
+            }
+            if (rest <= waits) {
+                continue;
+            }
+            ++stood;
+            require(her.layers().state() == State::Idle, at + "she does not stand");
+            apartMost = std::max(apartMost, std::abs(middle[0] - middle[1]));
+            offMost = std::max(offMost, std::abs(middle[0] + middle[1]) / 2);
+            leansMost = std::max(leansMost, std::abs(pose.bones[biped::Head].start.x - hips.x) * 4);
+        }
+        require(rest > waits, at + "she does not come to rest");
+    }
+    std::printf(
+        "  %zu stops, %d steps: feet at most %.0f cm apart, their middle %.0f cm from her hips, her head "
+        "%.0f cm; %.1f cm over the ground, %.1f cm in it, %.2f cm along it in a step; hips at least "
+        "%.0f cm up\n",
+        tries.size(), stood, apartMost, offMost, leansMost, over, in, slid, bent);
+    require(apartMost < 45, "she stands with her feet far apart");
+    require(offMost < 22, "she stands beside her feet");
+    require(leansMost < 10, "she stands bent");
+    require(bent > 60, "she squats");
+    require(slid < .1, "her feet slide while she stands");
+
+    for (const bool right : {true, false}) {
+        Play play({right ? 60. : 490., 559}, drawn);
+        play.hold("walk", 0, 100);
+        play.hold(right ? "right" : "left", .2, 100);
+        const prkos::animator::SmoothProbe line{play.arena.solid, play.arena.solidCellsPerUnit, 10, 10};
+        std::array<std::array<Vec3, 3>, 2> was{};
+        std::array<double, 2> drags{};
+        double longest = 0;
+        for (int i = 0; i < 20 * 120; ++i) {
+            const play::Batter& her = play.step();
+            if (right ? her.drawnPosition.x > 480 : her.drawnPosition.x < 70) {
+                break;
+            }
+            require(i < 20 * 120 - 1, "she does not get over the stairs");
+            require(her.layers().state() != State::Slope, "she climbs stairs on all fours");
+            for (const biped::Side side : biped::sides) {
+                const std::size_t n = biped::index(side);
+                bool touches = false;
+                for (std::size_t k = 0; k < 3; ++k) {
+                    const Vec3 sole = her.drawnPose().points[std::size_t(
+                        biped::sided(std::array{biped::HeelR, biped::BallR, biped::TipR}[k], side))];
+                    const double high = (line(sole.x, sole.y).value_or(sole.y + 10) - sole.y) * 4;
+                    touches = touches || (high < 1 && std::abs(sole.x - was[n][k].x) * 4 > .4);
+                    was[n][k] = sole;
+                }
+                drags[n] = touches && !her.baseFrame().support.feetStand[n] ? drags[n] + tick : 0;
+                longest = std::max(longest, drags[n]);
+            }
+        }
+        std::printf("  over the stairs to the %s: a foot brushes them for %.2f s at most\n",
+                    right ? "right" : "left", longest);
+        require(longest < .1, "a foot is dragged over the stairs");
+    }
+}
+
 // No part of her is ever still, whatever she does: in every fifth of a second each segment turns, or goes
 // somewhere against her box.
 void alive() {
@@ -1041,6 +1166,8 @@ int main(int argc, char** argv) try {
         slopes();
     } else if (rule == "course" && argc > 2) {
         course(argv[2]);
+    } else if (rule == "stands" && argc > 2) {
+        stands(argv[2]);
     } else if (rule == "alive") {
         alive();
     } else if (rule == "replay") {
@@ -1071,7 +1198,7 @@ int main(int argc, char** argv) try {
             "usage: layered_tests "
             "through|pops|smooth|slopes|alive|replay|holds|contact|jump|arms|turns|catches|chain|steer|"
             "rolls-out|reads\n"
-            "       layered_tests course <course file>\n");
+            "       layered_tests course|stands <course file>\n");
         return 2;
     }
     std::printf("game.layered.%s: passed\n", argv[1]);

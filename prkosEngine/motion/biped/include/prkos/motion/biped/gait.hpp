@@ -100,6 +100,8 @@ struct GaitInput {
     std::optional<math::ObliqueProjection> projection{};
     double styleLevel = 0;     ///< 0..1, extra knee drive and arm swing, fading to zero at contact.
     bool changingPace = false; ///< A walk/run transition, with the cycle still driven by distance.
+    /// How far a swinging foot stays off the ground in the middle of its way, cm: with 0 it may brush it.
+    double swingOverCm = 0;
 };
 
 /// @brief Which point of a planted foot it turns about: the heel (the heel rocker), the ball, the toe tip.

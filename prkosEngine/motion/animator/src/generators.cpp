@@ -232,6 +232,7 @@ biped::Pose idlePose(Context& c) {
     if (!S.anchors && c.p.onGround) {
         S.anchors = tplFeet(c);
     }
+    stepIntoStand(c);
     const auto idleAt = [&](const std::optional<biped::Absorption>& b) {
         biped::IdleInput in;
         in.timeSeconds = S.simT;

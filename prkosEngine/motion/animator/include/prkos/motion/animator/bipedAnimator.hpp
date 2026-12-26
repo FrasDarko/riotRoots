@@ -119,7 +119,8 @@ struct Overlay {
     /// The pose she was drawn in last, for a character that is drawn otherwise in the air than the generators
     /// have her and changes its pose by other means: she lands on the feet she is drawn on, and out of the
     /// air and on a wall a generator begins with its own pose. Without one it begins with the pose before it:
-    /// the rest of a turn over, the trunk, the pelvis. Borrowed for the update.
+    /// the rest of a turn over, the trunk, the pelvis. With one she also stands wherever she can and goes
+    /// over stairs as on the level (`footing.cpp`). Borrowed for the update.
     const biped::Solved* drawn = nullptr;
     /// A point the head follows while a generator that can swing is running (world, depth 0 for the
     /// walk line); none lets the head go.

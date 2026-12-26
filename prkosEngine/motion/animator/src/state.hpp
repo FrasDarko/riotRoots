@@ -112,6 +112,11 @@ struct State {
     std::array<std::optional<biped::IdleSettle>, 2> settle{};
     Handover handover = Handover::None;
     std::optional<double> handoverT{};
+    struct Stood { // where, which way and how her feet were found to stand as they are to (`stepIntoStand`)
+        double x = 0, y = 0, yaw = 0, right = 0, left = 0;
+        bool operator==(const Stood&) const = default;
+    };
+    std::optional<Stood> stood{};
     std::optional<Carry> carry{};
     std::optional<UpperBlend> ubBlend{};
     std::optional<biped::Pose> lastPose{};
@@ -169,6 +174,7 @@ struct Context {
     biped::GaitInput gin;
     std::optional<biped::Absorption> brake{};
     bool fromClimb = false;
+    bool climbs = false; // she is posed as climbing (`climbs`)
 
     Context(const Input& input, const biped::Body& rigBody, const Tunings& tunings, State& state,
             Frame& frame, const Joints& standing)
@@ -185,6 +191,30 @@ struct Context {
 void handOvers(Context& c);
 // generators.cpp
 biped::Pose generate(Context& c);
+// footing.cpp
+// The ground's heights either way of her, a unit apart, as far as it goes on.
+class GroundRow {
+public:
+    enum class Kind { Flat, Steps, Slope }; // Steps: level but for what one steps up or down
+    explicit GroundRow(const Context& c);
+    std::optional<double> at(double x) const;
+    Kind kind(double highestStep) const;
+
+private:
+    static constexpr int reach = 20;
+    double x_;
+    std::array<double, 2 * reach + 1> y_{};
+    int first_ = 0, last_ = -1;
+};
+// Whether she is posed as climbing: the body climbs, and it is no stair and she does not stand there.
+bool climbs(Context& c);
+// The ankles where she stands at ease, each foot whole on its ground, and where she lands on the feet she is
+// drawn on.
+Feet standingFeet(Context& c);
+Feet landingFeet(Context& c, const biped::Solved& drawn);
+// Feet that a landing or a stop has left elsewhere step to where she stands at ease, one after the other.
+void stepIntoStand(Context& c);
+
 // sanity.cpp
 // The generator's pose if its pelvis is where a body in this box can have it, else one by generators started
 // afresh from the body's state.

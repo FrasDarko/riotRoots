@@ -125,9 +125,12 @@ void toGround(const biped::Body& body, Side side, bool lies, const Quat& toes,
         const auto [heel, ball, tip] = soleOf(body, side, foot, {});
         const Vec3 sole{ball.x - heel.x, 0, ball.z - heel.z};
         const double length = math::length(sole);
-        const double rise = groundAt(ground, heel.x, nearY) - groundAt(ground, ball.x, nearY);
+        const auto along = [&](double part) { return groundAt(ground, heel.x + sole.x * part, nearY); };
+        const double rise = along(0) - along(1);
+        // (across an edge it lies level, on the higher side)
+        const bool edge = std::abs(along(.25) - along(.75) - rise / 2) > .3 * std::max(1., std::abs(rise));
         if (length > 1e-6 && std::abs(rise) < 2 * length) {
-            const double slope = std::clamp(std::atan2(rise, length), -mostTilt, mostTilt);
+            const double slope = edge ? 0 : std::clamp(std::atan2(rise, length), -mostTilt, mostTilt);
             const double pitch = std::atan2(heel.y - ball.y, length);
             const Vec3 across = math::cross(sole, {0, -1, 0}) * (1 / length);
             foot.turn = math::normalized(math::axisAngle(across, (slope - pitch) * share) * foot.turn);

@@ -46,6 +46,8 @@ foreach(rule through pops smooth slopes alive replay holds contact jump arms tur
 endforeach()
 add_test(NAME game.layered.course
          COMMAND layered_tests course "${PROJECT_SOURCE_DIR}/assets/courses/movement-level.json")
+add_test(NAME game.layered.stands
+         COMMAND layered_tests stands "${PROJECT_SOURCE_DIR}/assets/courses/obstacle-level.json")
 
 foreach(part throw seeds shot hits session-pitch session-moves session-timing)
     add_test(NAME game.play.reference.${part}

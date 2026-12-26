@@ -94,8 +94,20 @@ sounds.
 A game that draws her otherwise than these generators pose her and lays its own strikes and changes on top
 (`prkos::layers`) gives what it drew last as `Overlay::drawn`: she lands on the feet she is drawn on, and out of the
 air and on a wall a generator begins with its own pose, taking nothing over from the one before. `supportWanted` tells
-it what stands and holds (`Frame::support`). What is drawn then reaches the climb's reports as well, so such a run
-gets a copy of the body, next to the one that poses the body itself.
+it what stands and holds (`Frame::support`). Such a character also puts its feet where they can stand
+(`src/footing.cpp`):
+
+- At rest she stands: on stairs and on slopes up to 47 degrees too, where the body still climbs. On steeper ones she
+  holds on.
+- A foot is put down whole on its ground: on one step of a stair, not across its edge. Right at an edge she stands
+  with one foot on either step.
+- After a landing, a stop or a roll the feet step under her one after the other, as soon as the legs have taken the
+  landing.
+- Over stairs (level ground but for risers no higher than the body steps up) she walks and runs as on the level
+  instead of climbing, and a foot that swings stays 3 cm off the ground.
+
+What is drawn then reaches the climb's reports as well, so such a run gets a copy of the body, next to the one that
+poses the body itself.
 
 ## Tests
 

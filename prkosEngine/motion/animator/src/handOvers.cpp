@@ -343,7 +343,7 @@ void handOverAir(Context& c) {
 void handOverClimb(Context& c) {
     State& S = c.S;
     platformer::Body& p = c.p;
-    if (p.climb && p.onGround && S.mode != Move::Climb && S.mode != Move::Roll && S.mode != Move::Air &&
+    if (c.climbs && p.onGround && S.mode != Move::Climb && S.mode != Move::Roll && S.mode != Move::Air &&
         S.mode != Move::Wall && S.mode != Move::Cartwheel) {
         biped::SlopeStartInput in;
         if (S.lastPose) {
@@ -373,7 +373,7 @@ void handOverClimb(Context& c) {
         clearFeet(S);
         return;
     }
-    if (!(S.mode == Move::Climb && p.onGround && !p.climb)) {
+    if (!(S.mode == Move::Climb && p.onGround && !c.climbs)) {
         return;
     }
     const Feet cf = S.climb.feet;

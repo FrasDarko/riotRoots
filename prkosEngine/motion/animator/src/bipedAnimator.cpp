@@ -106,6 +106,9 @@ rig::JointParams paramOf(const biped::Body& body, const biped::Pose& pose, int b
 
 // The ankles of the standing template on the ground under the box.
 Feet tplFeet(Context& c) {
+    if (c.in.overlay.drawn != nullptr) {
+        return standingFeet(c);
+    }
     biped::Pose base;
     base.joints = c.stand;
     base.yawDeg = c.S.yaw;
@@ -127,11 +130,12 @@ Feet tplFeet(Context& c) {
 
 // The feet where the air pose put them (moved with the box), on the ground below.
 Feet landedFeet(Context& c) {
+    if (c.in.overlay.drawn != nullptr) {
+        return landingFeet(c, *c.in.overlay.drawn);
+    }
     const Feet tf = tplFeet(c);
-    const biped::Solved* const drawn = c.in.overlay.drawn;
-    const biped::Solved ra =
-        drawn ? *drawn : biped::solve(c.body, c.S.lastPose.value_or(biped::Pose{}), c.opts);
-    const double farthest = drawn ? 45 : 30; // cm
+    const biped::Solved ra = biped::solve(c.body, c.S.lastPose.value_or(biped::Pose{}), c.opts);
+    const double farthest = 30; // cm
     const double dir = c.p.facing < 0 ? -1 : 1;
     Feet out{};
     for (const Side s : biped::sides) {
@@ -238,9 +242,9 @@ void yawAndSpeed(Context& c) {
     if (p.slide) {
         S.slideSide = p.slide->side;
     }
-    const int sideForYaw = (S.mode == Move::Climb || (p.climb && p.onGround)) ? S.climbSide
-                           : S.mode == Move::Slide                            ? S.slideSide
-                                                                              : p.facing;
+    const int sideForYaw = (S.mode == Move::Climb || (c.climbs && p.onGround)) ? S.climbSide
+                           : S.mode == Move::Slide                             ? S.slideSide
+                                                                               : p.facing;
     const double target = sideForYaw < 0 ? -180 : 0;
     S.yawTarget = target;
     S.simT += dt;
@@ -276,7 +280,7 @@ void yawAndSpeed(Context& c) {
     // again during it.
     const double vPrev = S.vRecent;
     S.vRecent = std::max(c.sp, vPrev * std::exp(-dt / 0.15));
-    const bool continuing = c.in.move * c.vx > 0 && p.onGround && !p.climb && !p.slide;
+    const bool continuing = c.in.move * c.vx > 0 && p.onGround && !c.climbs && !p.slide;
     if (S.mode != Move::Gait || !continuing || p.crouching) {
         S.pace.reset();
     } else if (S.walking != c.in.walk) {
@@ -323,7 +327,8 @@ Frame::Support supportOf(const Context& c, const biped::Pose& pose) {
                            : S.mode == Move::Climb
                                ? S.climb.feetState[i].stance
                                : S.mode == Move::Idle && c.p.onGround &&
-                                     !(S.settle[i] && S.settle[i]->tSeconds < S.settle[i]->durationSeconds);
+                                     !(S.settle[i] && S.settle[i]->tSeconds > 0 &&
+                                       S.settle[i]->tSeconds < S.settle[i]->durationSeconds);
         const auto& hand = side == Side::Right ? S.climb.knob : S.climb.palm;
         if (climbs && hand) {
             hands[i] = hand->stance;
@@ -373,6 +378,7 @@ const Frame& BipedAnimator::update(const Input& in) {
     c.opts.cheat = in.overlay.cheat;
 
     const Move startMove = S.mode;
+    c.climbs = climbs(c);
     yawAndSpeed(c);
     biped::GaitInput& g = c.gin;
     g.x = c.x;
@@ -396,6 +402,7 @@ const Frame& BipedAnimator::update(const Input& in) {
     g.stepDown = c.PL.stepUp + 1;
     g.gripK = S.gripK;
     g.crouch = S.crouchK;
+    g.swingOverCm = in.overlay.drawn != nullptr ? 3 : 0;
     g.styleLevel = tunings_.style.actionLevel(in.overlay.styleLevel);
 
     S.climbPhaseNow.reset();

@@ -395,8 +395,10 @@ private:
     Clearance clearSwing(Side s, double ax, double ay, double shank, double rel0, double kb, double pk,
                          double toe, std::optional<double> fix = std::nullopt) {
         const double lim = body_.bone(sided(FootR, s)).dof->a.maxDeg - 2;
+        const double u = foot(s).swingU;
+        const double over = in.swingOverCm * S * smoothstep(u / 0.2) * (1 - smoothstep((u - 0.7) / 0.3));
         const auto lowFor = [&](double ra) {
-            return floorAt(ax, ((1 - kb) * (shank + ra) + kb * pk) * d2r, toe);
+            return floorAt(ax, ((1 - kb) * (shank + ra) + kb * pk) * d2r, toe) - over;
         };
         if (fix) {
             return {lowFor(*fix), *fix};
