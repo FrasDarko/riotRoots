@@ -21,6 +21,7 @@
 #include "prkos/motion/layers/hair.hpp"
 #include "prkos/motion/layers/inertia.hpp"
 #include "prkos/motion/layers/layerCosts.hpp"
+#include "prkos/motion/layers/leap.hpp"
 #include "prkos/motion/layers/limits.hpp"
 #include "prkos/motion/layers/neutralPose.hpp"
 #include "prkos/motion/layers/state.hpp"
@@ -36,6 +37,7 @@ struct Moment {
     const biped::Solved& generated; ///< The generators' pose, without a swing.
     State state = State::Idle;
     double risePerJump = 0; ///< The speed upwards as a share of the jump's speed.
+    LeapMoment leap{};      ///< Where in a leap from wall to wall she is, if she is in one.
     double alongPerRun = 0; ///< The speed to the level's right as a share of the run's.
     math::Vec2 box{};       ///< The middle of the bottom of her box.
     double yawDeg = 0;      ///< The way she faces: 0 the level's right, -180 its left, -90 the viewer.
@@ -130,6 +132,7 @@ private:
     LayerCosts* costs_ = nullptr;
     double standingCm_;
     State state_ = State::Idle;
+    bool leapsOther_ = false;
     std::optional<NeutralPose> last_;  ///< Before the bat and the contacts,
     std::optional<NeutralPose> final_; ///< and after all of them.
     /// How fast its joints turned then, rad/s.

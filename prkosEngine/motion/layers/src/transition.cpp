@@ -71,6 +71,9 @@ void Transition::start(const biped::Body& body, const NeutralPose& from, const N
     if (pace != Pace::InTime) {
         const Ways ways = steepestCm(body, to);
         duration_ = armsDuration_ = std::max(seconds, steepest * ways.all / fastestCmPerSecond);
+        if (pace == Pace::ArmsApart) {
+            duration_ = seconds;
+        }
         if (pace == Pace::ArmsAfter) {
             armsDuration_ = std::max(duration_, steepest * ways.arms / armsCmPerSecond);
         }

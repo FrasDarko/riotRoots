@@ -18,7 +18,8 @@ enum class State {
     Wall,    ///< Sliding down a wall.
     Roll,    ///< Over the shoulder on the ground: the controller's, or what is left of a turn in the air.
     Landing, ///< On the ground, before the generators stand or run again.
-    PushOff, ///< Just off a wall.
+    PushOff, ///< Just off a wall, with none ahead.
+    Leap,    ///< From wall to wall (see leap.hpp).
     Cartwheel,
     Tuck, ///< A salto.
     Over, ///< Hopping over somebody: the generators' pose.
@@ -26,7 +27,7 @@ enum class State {
     Middle,
     Reach,
 };
-inline constexpr std::size_t stateCount = 13;
+inline constexpr std::size_t stateCount = 14;
 /// @return What a tool calls it ("Sliding down a wall").
 std::string_view labelOf(State state);
 
@@ -48,6 +49,7 @@ struct StateInput {
     double sincePushOff = 1e9; ///< Seconds since the last jump off a wall.
     bool onGround = false;
     bool over = false;     ///< She hops over somebody.
+    bool leaping = false;  ///< Off a wall, with another one ahead.
     bool turning = false;  ///< There is enough left of a turn to hold its shape.
     bool tucked = false;   ///< The turn is a salto, or she tucks without one.
     bool rollsOut = false; ///< She landed in the middle of a turn.

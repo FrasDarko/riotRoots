@@ -35,6 +35,11 @@ constexpr SliderSpec spinSpec{.label = "Turned over",
                               .step = 1,
                               .unit = "\u00b0",
                               .hint = "forward, the way she faces"};
+constexpr SliderSpec leapSpec{.label = "Of the way to the next wall",
+                              .minimum = 0,
+                              .maximum = 1,
+                              .step = .01,
+                              .hint = "0 at the wall she left, 1 at the next; what the leap is driven by"};
 constexpr SliderSpec phaseSpec{.label = "Phase of the stride", .minimum = 0, .maximum = 1, .step = .01};
 constexpr SliderSpec speedSpec{.label = "Speed", .minimum = .5, .maximum = 9.6, .step = .1, .unit = "m/s"};
 constexpr std::array<std::string_view, 2> facingLabels{"Right", "Left"};
@@ -73,7 +78,7 @@ void LayersPage::drivers() {
         for (const State state : LayerBench::states()) {
             if (ImGui::Selectable(prkos::layers::labelOf(state).data(), state == c.state)) {
                 c.state = state;
-                c.spinDeg = 0;
+                c.spinDeg = c.leap = 0;
             }
         }
         ImGui::EndCombo();
@@ -86,6 +91,13 @@ void LayersPage::drivers() {
         if (double phase = c.runPhase; toolkit::paramSlider(phaseSpec, phase, 0)) {
             bench_.setRunPhase(phase);
             playback_.pause();
+        }
+    } else if (c.state == State::Leap) {
+        if (toolkit::paramSlider(leapSpec, c.leap, 0)) {
+            playback_.pause();
+        }
+        if (toggleButton("Other arm and leg first", c.leapsOther)) {
+            c.leapsOther = !c.leapsOther;
         }
     } else if (inAir(c.state) && !LayerBench::turnsOver(c.state)) {
         toolkit::paramSlider(riseSpec, c.risePerJump, .2);

@@ -48,8 +48,13 @@ enum class ShapeName {
     Tuck,      ///< Turning over, tucked: a salto.
     Roll,      ///< Over the shoulder on the ground: as tucked, the bat laid across.
     Landing,   ///< Caught by the legs.
+    // From wall to wall (see leap.hpp), the free arm and the near leg first:
+    LeapOff,     ///< the legs stretched out to the wall she left,
+    LeapStretch, ///< all of her stretched out,
+    LeapReach,   ///< the knees up, the feet to the next wall behind her,
+    LeapFaced,   ///< or to one she still faces.
 };
-inline constexpr std::size_t shapeCount = 8;
+inline constexpr std::size_t shapeCount = 12;
 
 /// @return The shape's name for files and tests ("pushOff").
 std::string_view nameOf(ShapeName shape);
@@ -73,6 +78,9 @@ private:
 
 /// @return The shape `share` of the way from one to the other, direction by direction as plain numbers.
 Shape between(const Shape& from, const Shape& to, double share);
+
+/// @return The shape with the other arm and the other leg first; the bat goes on standing up from the hand.
+Shape otherSideFirst(const Shape& shape);
 
 /// @brief One number of a shape, for files and sliders.
 struct ShapePart {

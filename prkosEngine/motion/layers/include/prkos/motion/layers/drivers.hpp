@@ -1,6 +1,6 @@
 /// @file
-/// @brief What moves the layers, stepped with the body: how long she still flies, the turn over, the way she
-/// faces, the time since a wall.
+/// @brief What moves the layers, stepped with the body: how long she still flies, the way to the next wall,
+/// the turn over, the way she faces, the time since a wall.
 /// @details The drivers go in the body's own fixed steps, after each of them, and only read it. A picture is
 /// drawn between two steps: `at` gives what the composer needs for that moment.
 ///
@@ -19,6 +19,7 @@
 #include "prkos/motion/layers/composer.hpp"
 #include "prkos/motion/layers/facing.hpp"
 #include "prkos/motion/layers/flight.hpp"
+#include "prkos/motion/layers/leap.hpp"
 #include "prkos/motion/layers/spin.hpp"
 
 namespace prkos::layers {
@@ -33,6 +34,7 @@ struct DriverStep {
     platformer::WalkCycleQuery walkCycle;
     const animator::Frame* frame; ///< The generators' last one; null before the first.
     bool over = false;            ///< She hops over somebody.
+    bool strikes = false;         ///< She strikes: she faces the way she does it.
     double seconds = platformer::fixedStepSeconds;
 };
 
@@ -74,10 +76,16 @@ public:
     const Flight& flight() const {
         return flight_;
     }
+    const Leap& leap() const {
+        return leap_;
+    }
 
 private:
+    void stepLeap(const Animation& animation, const DriverStep& step, TakeOff takeOff);
+
     Flight flight_;
     Spin spin_;
+    Leap leap_;
     Facing facing_, aside_;
     double sincePushOff_ = 1e9;
     State state_ = State::Idle;

@@ -1,5 +1,6 @@
 /// @file
-/// @brief How long she stays in the air: until she stands on something or slides down a wall.
+/// @brief How long she stays in the air, until she stands on something or slides down a wall, and which
+/// walls her box comes beside before that.
 /// @details It is found by stepping a copy of the body with the engine's own movement, asked for what is
 /// asked now, so it is no second idea of the physics. The way ahead is kept: while the body follows it, a
 /// step costs one step of the copy or none; only when something else is asked of the body, or it does
@@ -9,6 +10,7 @@
 ///   layers::Flight flight;
 ///   flight.step(body, intent, level, model, walkCycle);        // after every fixed step
 ///   if (flight.seconds() < .3) { ... }                         // 0 on the ground and on a wall
+///   if (const auto wall = flight.meets(1)) { ... wall->x ... }   // the wall to the right she comes to
 /// @endcode
 #pragma once
 #include "prkos/motion/platformer/step.hpp"
@@ -33,13 +35,31 @@ public:
     std::optional<double> landsIn() const {
         return next_ == way_.size() || ahead_.onGround ? std::optional(seconds()) : std::nullopt;
     }
+    /// @return Seconds until anything touches her, a wall that she only comes beside as well.
+    double clearSeconds() const;
+    /// @brief Where her way meets a wall.
+    struct Meeting {
+        double x = 0;       ///< The middle of her box there.
+        double seconds = 0; ///< Until then.
+    };
+    /// @param side 1 the right, -1 the left. @return Where a wall on that side first touches her box, if one
+    /// does before she stands.
+    std::optional<Meeting> meets(int side) const;
     void reset();
 
 private:
-    platformer::Body ahead_{};    ///< The copy, at the end of the way.
-    platformer::Intent asked_{};  ///< What it is asked for.
-    std::vector<math::Vec2> way_; ///< Where it was after each step.
-    std::size_t next_ = 0;        ///< Of these, the first still to come.
+    struct Place {
+        math::Vec2 at;
+        int wall = 0; ///< The side a wall touches her box on.
+    };
+    double secondsTo(std::size_t place) const {
+        return static_cast<double>(place + 1 - next_) * platformer::fixedStepSeconds;
+    }
+
+    platformer::Body ahead_{};   ///< The copy, at the end of the way.
+    platformer::Intent asked_{}; ///< What it is asked for.
+    std::vector<Place> way_;     ///< Where it was after each step.
+    std::size_t next_ = 0;       ///< Of these, the first still to come.
 };
 
 } // namespace prkos::layers

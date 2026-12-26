@@ -4,6 +4,7 @@
 #include "prkos/motion/layers/composer.hpp"
 #include "prkos/motion/layers/facing.hpp"
 #include "prkos/motion/layers/flight.hpp"
+#include "prkos/motion/layers/leap.hpp"
 #include "prkos/motion/layers/limits.hpp"
 #include "prkos/motion/layers/neutralPose.hpp"
 #include "prkos/motion/layers/spin.hpp"
@@ -385,6 +386,104 @@ void flight() {
     require(flight.seconds() == layers::Flight::horizonSeconds && !flight.landsIn(), "out of sight");
 }
 
+// A wall ahead is found where the box will touch it, before she stands; and a flight past one goes on.
+void flightToWalls() {
+    struct Shaft {
+        bool operator()(double x, double y) const {
+            return y >= 1000 || x < 100 || (x >= 300 && y > 200);
+        }
+    } solid;
+    Flat world;
+    const platformer::Level level{solid, {0, -2000, 4000, 1100}};
+    platformer::Body& body = world.body;
+    const double half = world.model.params.width / 2;
+    platformer::place(body, world.model.params, level, {200, 700});
+    layers::Flight flight;
+    const auto step = [&](int move) {
+        const platformer::Intent asked{.move = move};
+        platformer::step(body, platformer::fixedStepSeconds, asked, level, world.model, world.walk);
+        flight.step(body, asked, level, world.model, world.walk);
+    };
+    step(1);
+    const auto wall = flight.meets(1);
+    require(wall && std::abs(wall->x - (300 - half)) <= 1 && !flight.meets(-1), "the wall she flies to");
+    require(flight.clearSeconds() <= wall->seconds && wall->seconds < flight.seconds() + .02,
+            "nothing touches her before");
+    int steps = 0;
+    for (; body.wall != 1 && steps < 200; ++steps) {
+        step(1);
+    }
+    require(std::abs(steps * platformer::fixedStepSeconds - wall->seconds) < .01 &&
+                body.position.x == wall->x,
+            "she is there when it was said, and where");
+    platformer::place(body, world.model.params, level, {200, 700});
+    flight.reset();
+    step(1);
+    step(0);
+    for (int i = 0; i < 12; ++i) {
+        step(-1);
+    }
+    require(!flight.meets(1) && flight.meets(-1), "steered back it is the other one");
+    // Across a gap too wide for the height she comes to stand first.
+    platformer::place(body, world.model.params, level, {200, 980});
+    flight.reset();
+    step(1);
+    require(!flight.meets(1) && !flight.meets(-1) && flight.landsIn(), "she lands before any wall");
+}
+
+// From wall to wall: how far she is goes by the way, whatever wall is ahead at the moment.
+void leap() {
+    constexpr double dt = 1. / 120;
+    const layers::LeapRules rules;
+    const layers::Shapes shapes;
+    layers::Leap leap;
+    leap.step(rules, {.x = 100, .wallX = 200}, dt);
+    require(!leap.on(), "without a wall behind there is no leap");
+    leap.step(rules, {.pushedOff = -1, .pushedX = 100, .x = 102, .wallX = 200}, dt);
+    require(leap.on() && std::abs(leap.progress() - .02) < 1e-9 && leap.yawDeg(rules) == 0,
+            "off the left wall she faces right");
+    const bool other = leap.other();
+    for (double x = 104; x <= 200; x += 2) {
+        leap.step(rules, {.x = x, .wallX = 200}, dt);
+        const double p = leap.progress();
+        require(std::abs(p - (x - 100) / 100) < 1e-9, "the progress is the way behind her");
+        require(p > rules.stretchFrom || leap.yawDeg(rules) == 0, "she pushes off before she turns");
+        require(p < rules.reachFrom || std::abs(leap.yawDeg(rules) + 180) < 1e-9,
+                "and has turned before her feet reach for the wall");
+        require(leap.progress(0) <= p, "between two steps she is between their places");
+    }
+    require(leap.progress() == 1 && leap.other() == other, "there");
+    leap.step(rules, {.pushedOff = 1, .pushedX = 200, .x = 198, .wallX = 100}, dt);
+    require(leap.other() != other && leap.progress() < .03 && leap.yawDeg(rules) == -180,
+            "and back with the other arm first, facing left");
+    // Another wall comes up: no jump of the progress. None at all: no leap, until there is one again.
+    for (double x = 196; x > 150; x -= 2) {
+        leap.step(rules, {.x = x, .wallX = 100}, dt);
+    }
+    const double before = leap.progress();
+    leap.step(rules, {.x = 150, .wallX = 0}, dt);
+    require(leap.progress() < before && before - leap.progress() <= rules.fastestPerSecond * dt + 1e-9,
+            "a wall farther away takes her back a little at a time");
+    leap.step(rules, {.x = 148}, dt);
+    require(!leap.on(), "no wall, no leap");
+    leap.step(rules, {.x = 146, .wallX = 100}, dt);
+    require(leap.on() && std::abs(leap.progress() - .54) < 1e-9, "and there is one again");
+    leap.step(rules, {.x = 100, .wallX = 100, .holds = true}, dt);
+    require(!leap.on() && leap.from() == 0, "she holds on: that was it");
+    // The three shapes, each the only one in the middle of its part; and the other side first.
+    const auto at = [&](double progress) { return leapShape(rules, shapes, {.progress = progress}); };
+    require(at(.1) == shapes[layers::ShapeName::LeapOff] &&
+                at(.45) == shapes[layers::ShapeName::LeapStretch] &&
+                at(.9) == shapes[layers::ShapeName::LeapReach],
+            "off the wall, stretched out, for the next one");
+    require(leapShape(rules, shapes, {.progress = .9, .turned = 0}) == shapes[layers::ShapeName::LeapFaced],
+            "a wall she still faces her feet reach for before her");
+    const layers::Shape one = at(.3), two = leapShape(rules, shapes, {.progress = .3, .other = true});
+    require(one.nearThigh == two.farThigh && one.batArm == two.freeArm && one.spineLow == two.spineLow &&
+                otherSideFirst(two) == one,
+            "the other arm and leg do the same");
+}
+
 // The turn over: added to, never set back, as fast as there is time, and at its end when she lands.
 void spin() {
     using layers::TakeOff;
@@ -403,11 +502,11 @@ void spin() {
         }
         return spin.angleDeg();
     };
-    // Off a wall for a flight of so long, seen only until `seconds` of it are over.
+    // An open turn in a flight of so long, seen only until `seconds` of it are over.
     const auto begin = [&](layers::Spin& spin, int way, double seconds, double flight) {
         for (double gone = 0; gone < seconds - 1e-9; gone += dt) {
             spin.step(rules,
-                      {.takeOff = gone == 0 ? TakeOff::Wall : TakeOff::None,
+                      {.takeOff = gone == 0 ? TakeOff::Aerial : TakeOff::None,
                        .way = way,
                        .flightSeconds = flight - gone},
                       dt);
@@ -420,11 +519,12 @@ void spin() {
     };
     layers::Spin spin;
     require(fly(spin, TakeOff::Jump, 1, .6) == 0, "a jump off the ground does not turn her");
-    require(std::abs(fly(spin, TakeOff::Wall, 1, .6) - 360) < 45, "one off a wall turns her once");
+    require(fly(spin, TakeOff::Wall, 1, .6) == 0, "nor does one off a wall");
+    require(std::abs(fly(spin, TakeOff::Aerial, 1, .6) - 360) < 45, "an aerial turns her once");
     require(!spin.tucked(), "open");
     stand(spin, 30);
     require(spin.angleDeg() == 360 && spin.leftDeg() == 0 && !spin.rollsOut(), "and she stands upright");
-    fly(spin, TakeOff::Wall, -1, .6);
+    fly(spin, TakeOff::Aerial, -1, .6);
     stand(spin, 30);
     require(spin.angleDeg() == 0, "the other way it goes back");
     // In the air one more turn on top of what is left, tucked.
@@ -432,19 +532,17 @@ void spin() {
     require(std::abs(fly(spin, TakeOff::Double, 1, .7) - 720) < 60 && spin.tucked(), "two turns");
     stand(spin, 30);
     // Too little time for another: she tucks and opens, and what is under way ends in time.
-    fly(spin, TakeOff::Wall, 1, .4);
+    fly(spin, TakeOff::Aerial, 1, .4);
     fly(spin, TakeOff::Double, 1, .05);
-    spin.step(rules, {.takeOff = TakeOff::Double, .way = 1, .flightSeconds = .25}, dt);
+    spin.step(rules, {.takeOff = TakeOff::Double, .way = 1, .flightSeconds = .35}, dt);
     require(spin.hopping(), "tucks without a turn");
-    fly(spin, TakeOff::None, 1, .24);
+    fly(spin, TakeOff::None, 1, .34);
     stand(spin, 60);
     require(!spin.hopping() && std::remainder(spin.angleDeg(), 360) == 0, "and opens");
     // Landed in the middle of a turn.
     layers::Spin cut;
-    fly(cut, TakeOff::Wall, 1, .8);
-    cut = {};
     for (int i = 0; i < 40; ++i) {
-        cut.step(rules, {.takeOff = i == 0 ? TakeOff::Wall : TakeOff::None, .way = 1, .flightSeconds = .5},
+        cut.step(rules, {.takeOff = i == 0 ? TakeOff::Aerial : TakeOff::None, .way = 1, .flightSeconds = .5},
                  dt);
     }
     const double landedAt = cut.angleDeg();
@@ -454,7 +552,7 @@ void spin() {
     require(cut.angleDeg() == 360 && !cut.rollsOut(), "forward to the upright");
     // Hardly begun it is taken back.
     layers::Spin begun;
-    begun.step(rules, {.takeOff = TakeOff::Wall, .way = 1, .flightSeconds = .6}, dt);
+    begun.step(rules, {.takeOff = TakeOff::Aerial, .way = 1, .flightSeconds = .6}, dt);
     stand(begun, 60);
     require(begun.angleDeg() == 0, "a turn that had hardly begun is taken back");
     // A turn has a time of its own: in a long flight she is upright before it and after it.
@@ -475,12 +573,41 @@ void spin() {
     for (const double flight : {.7, 1., 1.5}) {
         const auto [out, back] = turnsFor(TakeOff::Double, flight);
         require(out == 0 && back - out < rules.tuckedSeconds + 2 * dt, "a salto is over at once");
-        const auto [from, to] = turnsFor(TakeOff::Wall, flight);
-        require(std::abs(from - rules.pushesSeconds) < 2 * dt, "off a wall she pushes off first");
-        require(to - from < rules.openSeconds + 2 * dt, "and the turn is short as well");
+        const auto [from, to] = turnsFor(TakeOff::Aerial, flight);
+        require(from == 0 && to < rules.openSeconds + 2 * dt, "and an aerial is short as well");
     }
-    layers::Spin leap;
-    require(fly(leap, TakeOff::Wall, 1, .25) == 0, "a leap from wall to wall is too short for a turn");
+    layers::Spin tooShort;
+    require(fly(tooShort, TakeOff::Double, 1, rules.tuckBelowSeconds) == 0, "there is no time for a salto");
+    layers::Spin justLong;
+    require(fly(justLong, TakeOff::Double, 1, rules.tuckBelowSeconds + dt) > 270, "and now there is");
+    // Off a wall or the ground in the middle of a turn she is upright a tenth of a second later: forward or
+    // back, whichever is shorter, whatever comes in between, and with no jump of the angle.
+    for (const TakeOff how : {TakeOff::Wall, TakeOff::Jump}) {
+        for (double gone = .05; gone < .37; gone += .02) {
+            layers::Spin turning;
+            for (double at = 0; at < gone; at += dt) {
+                turning.step(rules,
+                             {.takeOff = at == 0 ? TakeOff::Double : TakeOff::None,
+                              .way = 1,
+                              .flightSeconds = .8 - at},
+                             dt);
+            }
+            const double from = turning.angleDeg(), end = from < 180 ? 0 : 360;
+            for (int i = 0; i < int(std::lround(rules.leftSeconds / dt)); ++i) {
+                const double before = turning.angleDeg();
+                require(i == 0 || turning.endsQuickly(), "she still turns");
+                turning.step(
+                    rules,
+                    {.takeOff = i == 0 ? how : TakeOff::None, .way = -1, .flightSeconds = i < 6 ? .5 : 0.},
+                    dt);
+                require(std::abs(turning.angleDeg() - before) < 26, "the angle jumps");
+            }
+            require(turning.angleDeg() == end && !turning.endsQuickly() && !turning.rollsOut(),
+                    "she is upright, the shorter way round");
+            stand(turning, 10);
+            require(turning.angleDeg() == end, "and stays so");
+        }
+    }
     // The controller's roll is one turn over its time, each of a row of them.
     layers::Spin roll;
     for (int n = 1; n <= 3; ++n) {
@@ -870,6 +997,10 @@ int main(int argc, char** argv) try {
         settings();
     } else if (rule == "flight") {
         flight();
+    } else if (rule == "flight-to-walls") {
+        flightToWalls();
+    } else if (rule == "leap") {
+        leap();
     } else if (rule == "spin") {
         spin();
     } else if (rule == "balance") {
@@ -887,8 +1018,8 @@ int main(int argc, char** argv) try {
     } else {
         std::fprintf(stderr,
                      "usage: layers_tests "
-                     "neutral|shapes|transition|interrupted|limits|settings|flight|spin|balance|facing|swing|"
-                     "everywhere|follows|files\n");
+                     "neutral|shapes|transition|interrupted|limits|settings|flight|flight-to-walls|leap|spin|"
+                     "balance|facing|swing|everywhere|follows|files\n");
         return 2;
     }
     std::printf("engine.layers.%s: passed\n", argv[1]);

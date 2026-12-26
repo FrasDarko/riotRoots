@@ -28,6 +28,8 @@ double asideOf(const FacingRules& rules, State state);
 class Facing {
 public:
     void step(double fastestDegPerSecond, double targetDeg, double seconds);
+    /// @brief One step along a way given from outside, no faster than she may turn. @param toDeg Its end.
+    void follow(double fastestDegPerSecond, double yawDeg, double toDeg, double seconds);
     void reset(double yawDeg) {
         yaw_ = before_ = target_ = yawDeg;
         speed_ = 0;

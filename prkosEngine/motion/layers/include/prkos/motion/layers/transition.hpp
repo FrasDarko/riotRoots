@@ -23,6 +23,7 @@ public:
     enum class Pace {
         Unhurried, ///< Longer, when a joint would else have to go faster than a body can.
         ArmsAfter, ///< As that, and the arms as slowly as arms sink.
+        ArmsApart, ///< The arms longer, as unhurried; the rest never.
         InTime,    ///< Never longer.
     };
     /// @param from What was drawn last. @param to The new pose at this moment.

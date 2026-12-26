@@ -30,20 +30,33 @@ void Spin::ask(const SpinRules& rules, const SpinInput& in) {
     if (in.takeOff == TakeOff::None) {
         return;
     }
-    tucked_ = in.takeOff == TakeOff::Double;
-    hopSeconds_ = 0;
-    if (in.takeOff == TakeOff::Jump) {
+    hopSeconds_ = quickSeconds_ = 0;
+    if (in.takeOff == TakeOff::Wall || in.takeOff == TakeOff::Jump) {
+        target_ = std::round(angle_ / turn) * turn;
+        quickSeconds_ = leftDeg() > 1e-6 || speed_ != 0 ? rules.leftSeconds : 0;
+        tucked_ = true; // (what goes round fast is small)
         return;
     }
-    if (in.flightSeconds < rules.tuckBelowSeconds) {
+    tucked_ = in.takeOff == TakeOff::Double;
+    if (in.flightSeconds <= rules.tuckBelowSeconds) {
         hopSeconds_ = tucked_ ? in.flightSeconds - openBeforeSeconds : 0;
         return;
     }
     tucked_ = tucked_ || in.flightSeconds < rules.tucksBelowSeconds;
     turnOnce(in, takes(rules));
-    waits_ = in.takeOff != TakeOff::Wall || speed_ != 0
-                 ? 0
-                 : std::clamp(rules.inFlight * in.flightSeconds - seconds_, 0., rules.pushesSeconds);
+}
+
+/// The next step of a turn that is at its end in `quickSeconds_`: evenly out of the speed it has, to a stop.
+void Spin::endQuickly(double seconds) {
+    const double time = quickSeconds_, u = seconds / time, left = target_ - angle_;
+    quickSeconds_ -= seconds;
+    if (quickSeconds_ < 1e-9) {
+        angle_ = target_;
+        speed_ = quickSeconds_ = seconds_ = 0;
+        return;
+    }
+    angle_ += speed_ * time * u * (1 - u) * (1 - u) + left * u * u * (3 - 2 * u);
+    speed_ = speed_ * (1 - u) * (1 - 3 * u) + 6 * left / time * u * (1 - u);
 }
 
 void Spin::turnOnce(const SpinInput& in, double seconds) {
@@ -121,13 +134,16 @@ void Spin::step(const SpinRules& rules, const SpinInput& in, double seconds) {
     ask(rules, in);
     const bool touches = in.flightSeconds <= 0;
     hopSeconds_ = touches ? 0 : std::max(0., hopSeconds_ - seconds);
-    if (touches) {
-        waits_ = 0;
-    }
-    if (touches && !touched_ && !(in.roll && rolled_)) { // (a roll begun in the air goes on over the ground)
+    if (touches && !touched_ && quickSeconds_ <= 0 &&
+        !(in.roll && rolled_)) { // (a roll begun in the air goes on over the ground)
         land(rules);
     }
     touched_ = touches;
+    if (quickSeconds_ > 0) {
+        rolled_ = in.roll ? std::optional(in.roll->share) : std::nullopt; // (jumped out of a roll)
+        endQuickly(seconds);
+        return;
+    }
     const auto follow = [&](double wanted) {
         const double most = in.roll && in.roll->outOfFall ? rules.fastestRoll() : fastest(rules);
         wanted = std::clamp(wanted, -most, most);
@@ -146,11 +162,10 @@ void Spin::step(const SpinRules& rules, const SpinInput& in, double seconds) {
             follow(std::copysign(std::max(groundSlowest, std::abs(left) * groundPerSecond), left));
         } else {
             steer(rules, in.way);
-            speed_ = waits_ > 0 ? 0 : inTheAir(rules, in.flightSeconds, seconds);
+            speed_ = inTheAir(rules, in.flightSeconds, seconds);
         }
     }
-    (waits_ > 0 ? waits_ : seconds_) -= seconds;
-    seconds_ = std::max(0., seconds_);
+    seconds_ = std::max(0., seconds_ - seconds);
     rollsOut_ = rollsOut_ && touches && leftDeg() > rules.shapeUntilDeg;
     const double left = target_ - angle_, way = speed_ * seconds;
     if (std::abs(left) <= std::abs(way) && left * way >= 0) { // (there: she does not turn past the upright)

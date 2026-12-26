@@ -51,6 +51,8 @@ std::optional<Shape> Composer::shapeOf(const Moment& now) const {
     switch (now.state) {
     case State::PushOff:
         return shape(ShapeName::PushOff, ShapeName::Rise);
+    case State::Leap:
+        return leapShape(animation_->leap, animation_->shapes, now.leap);
     case State::Rise:
         return shape(ShapeName::Rise, ShapeName::Middle);
     case State::Middle:
@@ -108,6 +110,8 @@ double Composer::secondsInto(State state) const {
         return t.landing;
     case State::PushOff:
         return t.pushOff;
+    case State::Leap:
+        return t.leap;
     case State::Cartwheel:
         return t.cartwheel;
     case State::Tuck:
@@ -373,7 +377,9 @@ const biped::Solved& Composer::compose(const Moment& now) {
     for (std::size_t i = 0; i < expected.size(); ++i) {
         expected[i] = expected[i] + baseSpeeds_[i] * seconds;
     }
-    const bool afresh = farthestCm(joints, baseWas_) > changedCmPerSecond * seconds &&
+    // (nor is a leap over a short way, whose shapes come one right after the other: see `hold`)
+    const bool leapsOn = now.state == State::Leap && state_ == State::Leap && now.leap.other == leapsOther_;
+    const bool afresh = !leapsOn && farthestCm(joints, baseWas_) > changedCmPerSecond * seconds &&
                         farthestCm(joints, expected) > changedCmPerSecond * seconds;
     for (std::size_t i = 0; i < expected.size(); ++i) {
         baseSpeeds_[i] = afresh ? math::Vec3{} : (joints[i] - baseWas_[i]) * (1 / seconds);
@@ -397,13 +403,16 @@ const biped::Solved& Composer::compose(const Moment& now) {
         change_.start(*body_, *last_, pose, secondsInto(swing),
                       inTime ? Transition::Pace::InTime : Transition::Pace::Unhurried);
         inertia_.restart();
-    } else if (last_ && (now.state != state_ || afresh || lets)) {
+    } else if (last_ && (now.state != state_ || (now.state == State::Leap && !leapsOn) || afresh || lets)) {
         const bool sink = !inAir(now.state) && now.state != State::Wall && now.state != State::Roll;
         change_.start(*body_, *last_, pose, secondsInto(now.state),
-                      sink ? Transition::Pace::ArmsAfter : Transition::Pace::Unhurried);
+                      sink                       ? Transition::Pace::ArmsAfter
+                      : now.state == State::Leap ? Transition::Pace::ArmsApart
+                                                 : Transition::Pace::Unhurried);
         inertia_.restart();
     }
     state_ = now.state;
+    leapsOther_ = now.leap.other;
     const double changing = last_ ? layers.weight(Layer::Transition) : 0;
     if (changing > 0) {
         change_.apply(pose, changing);

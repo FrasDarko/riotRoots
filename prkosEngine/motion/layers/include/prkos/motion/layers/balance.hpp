@@ -25,7 +25,7 @@ struct BalanceRules {
     double opens = 1;                     ///< How far they open and rise as she comes down.
     double upsets = 1;   ///< How far a change of her way in the air or the end of a turn throws them.
     double falling = .5; ///< So much more of all of it at a jump's speed downwards.
-    double turning = .15, striking = .3; ///< What is left while she turns over, and in a strike.
+    double turning = .15, leaping = .3, striking = .3; ///< What is left turning over, in a leap, in a strike.
     bool operator==(const BalanceRules&) const = default;
 };
 

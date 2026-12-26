@@ -141,7 +141,7 @@ void SwingBody::apply(const biped::Body& body, const SwingShapes& shapes, const 
                 shape.*part = mixed(shape.*part, to.*part, share);
             }
         };
-        const bool keeps = how.state == State::Cartwheel || !inAir(how.state);
+        const bool keeps = how.state == State::Cartwheel || how.state == State::Leap || !inAir(how.state);
         if (!keeps && toward > 0) {
             legs(given, toward);
         } else if (!keeps && how.open && shown_->phase != SwingPhase::WindUp) {

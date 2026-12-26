@@ -5,6 +5,7 @@ std::string_view sectionLabel(std::string_view section) {
     return section == "shapes"      ? "Shapes off her feet"
            : section == "air"       ? "In the air"
            : section == "spin"      ? "Turning over"
+           : section == "leap"      ? "From wall to wall"
            : section == "facing"    ? "Facing"
            : section == "arcs"      ? "The bat's arcs"
            : section == "strike"    ? "The strike's reach"
@@ -63,13 +64,26 @@ std::vector<Number> numbersOf(Animation& a) {
                    500});
     out.push_back(
         {&a.spin.followPerSecond, "spin", {}, {}, "follow", "On the ground it follows", "/s", 1, 60, 1});
-    time("spin", a.spin.pushesSeconds, "pushes", "Off a wall she turns after");
     time("spin", a.spin.tucksBelowSeconds, "tucksBelowSeconds",
          "A cartwheel is a salto with less flight than");
-    time("spin", a.spin.tuckBelowSeconds, "tuckBelowSeconds", "And no turn at all with less than");
+    time("spin", a.spin.tuckBelowSeconds, "tuckBelowSeconds", "And no turn at all without more than");
+    time("spin", a.spin.leftSeconds, "left", "A jump off ground or wall ends one in");
     angle("spin", a.spin.shapeUntilDeg, "shapeUntil", "Holds its shape until", "\u00b0 left", 180, 1);
     angle("spin", a.spin.rollAboveDeg, "rollAbove", "Rolls out a landing with over", "\u00b0 left", 180, 1);
     time("spin", a.spin.rollSeconds, "roll", "A roll out of a fall takes");
+    share("leap", a.leap.stretchFrom, "stretchFrom", "Stretched out and turning round from", 0, 1);
+    share("leap", a.leap.reachFrom, "reachFrom", "Knees up, feet to the next wall from", 0, 1);
+    share("leap", a.leap.changes, "changes", "Goes over to each within", .02, .5);
+    out.push_back({&a.leap.fastestPerSecond,
+                   "leap",
+                   {},
+                   {},
+                   "fastest",
+                   "Catches up with another wall by",
+                   "ways/s",
+                   2,
+                   60,
+                   1});
     angle("facing", a.facing.fastestDegPerSecond, "fastest", "Fastest", "\u00b0/s", 2400, 50);
     angle("facing", a.facing.asideDegPerSecond, "asideFastest", "To the viewer, fastest", "\u00b0/s", 2400,
           50);
@@ -200,6 +214,7 @@ std::vector<Number> numbersOf(Animation& a) {
     much(b.upsets, "upsets", "A change of way throws them");
     much(b.falling, "falling", "More of it coming down, by");
     share("balance", b.turning, "turning", "Left while she turns over", 0, 1);
+    share("balance", b.leaping, "leaping", "Left from wall to wall", 0, 1);
     share("balance", b.striking, "striking", "Left in a strike", 0, 1);
     out.push_back({&a.inertia.mostChange,
                    "inertia",
@@ -216,6 +231,7 @@ std::vector<Number> numbersOf(Animation& a) {
     time("transitions", t.landing, "landing", "Landing");
     time("transitions", t.roll, "roll", "Roll");
     time("transitions", t.pushOff, "pushOff", "Off a wall");
+    time("transitions", t.leap, "leap", "From wall to wall");
     time("transitions", t.tuck, "tuck", "Salto");
     time("transitions", t.rise, "rise", "Going up");
     time("transitions", t.run, "run", "Run");

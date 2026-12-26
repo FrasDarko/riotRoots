@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 namespace prkos::layers {
 namespace {
@@ -29,7 +30,11 @@ constexpr std::array<Name, shapeCount> names{{{"rise", "Going up"},
                                               {"cartwheel", "Cartwheel"},
                                               {"tuck", "Salto"},
                                               {"roll", "Roll"},
-                                              {"landing", "Landing"}}};
+                                              {"landing", "Landing"},
+                                              {"leapOff", "Leap: off the wall"},
+                                              {"leapStretch", "Leap: stretched out"},
+                                              {"leapReach", "Leap: for the next wall"},
+                                              {"leapFaced", "Leap: for a wall she faces"}}};
 } // namespace
 
 std::string_view nameOf(ShapeName shape) {
@@ -51,6 +56,21 @@ Shapes::Shapes() {
     (*this)[ShapeName::Roll] = (*this)[ShapeName::Tuck];
     (*this)[ShapeName::Roll].batSpread = 70;
     (*this)[ShapeName::Landing] = {58, 42, 48, 205, 190, -10, 30, -8, -108, 0, -62, -152, -45, 150};
+    (*this)[ShapeName::LeapOff] = {54, 44, 52, 212, 196, 42, 36, -126, -138, -98, -145, -153, -112, 152};
+    (*this)[ShapeName::LeapStretch] = {84, 88, 84, 232, 226, 74, 80, -82, -94, -48, -106, -114, -72, 178};
+    (*this)[ShapeName::LeapReach] = {66, 50, 56, 200, 186, 14, 46, -30, -176, -92, -62, -180, -94, 142};
+    (*this)[ShapeName::LeapFaced] = {82, 78, 80, 222, 212, 50, 60, 25, -92, 20, -28, -98, 8, 165};
+}
+
+Shape otherSideFirst(const Shape& s) {
+    Shape out = s;
+    std::swap(out.batArm, out.freeArm);
+    std::swap(out.batForearm, out.freeForearm);
+    std::swap(out.nearThigh, out.farThigh);
+    std::swap(out.nearShin, out.farShin);
+    std::swap(out.nearFoot, out.farFoot);
+    out.bat = out.batForearm - (s.bat - s.batForearm);
+    return out;
 }
 
 std::span<const ShapePart> shapeParts() {

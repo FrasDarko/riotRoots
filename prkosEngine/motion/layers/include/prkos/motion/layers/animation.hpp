@@ -24,6 +24,7 @@
 #include "prkos/motion/layers/hair.hpp"
 #include "prkos/motion/layers/inertia.hpp"
 #include "prkos/motion/layers/layerList.hpp"
+#include "prkos/motion/layers/leap.hpp"
 #include "prkos/motion/layers/limits.hpp"
 #include "prkos/motion/layers/shape.hpp"
 #include "prkos/motion/layers/spin.hpp"
@@ -42,6 +43,7 @@ struct TransitionTimes {
     double landing = .07; ///< Out of the air to the ground.
     double roll = .07;
     double pushOff = .07;
+    double leap = .05; ///< Off one wall to the next.
     double tuck = .1;
     double rise = .12;
     double run = .13;
@@ -59,6 +61,7 @@ struct Animation {
     Shapes shapes;
     AirRules air;
     SpinRules spin;
+    LeapRules leap;
     FacingRules facing;
     BatArcs arcs;
     StrikeRules strike;

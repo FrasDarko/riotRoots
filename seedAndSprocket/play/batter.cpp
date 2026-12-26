@@ -186,6 +186,7 @@ void Batter::fixedStep(const prkos::platformer::Intent& in, const prkos::platfor
                                            .walkCycle = walkCycle,
                                            .frame = base_ ? base_->frame() : nullptr,
                                            .over = crossing.has_value(),
+                                           .strikes = clock.striking(),
                                            .seconds = dt});
     }
     pendingJump = pendingAerial = pendingSwing = false; // an edge counts once

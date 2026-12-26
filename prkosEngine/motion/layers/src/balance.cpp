@@ -47,7 +47,9 @@ void Balance::step(const BalanceRules& rules, const Moment& now) {
             rounds_ = 0;
             tilt_ = tiltSpeed_ = 0;
         }
-        thrown_ = now.state == State::PushOff ? 1e9 : 0; // (off a wall they are flung by its own shape)
+        thrown_ = now.state == State::PushOff || now.state == State::Leap
+                      ? 1e9
+                      : 0; // (off a wall its shape does it)
     }
     const double swings = whole * swingsPerSecond;
     if (flies(now.state) && flies(state_)) {
@@ -61,10 +63,11 @@ void Balance::step(const BalanceRules& rules, const Moment& now) {
     state_ = now.state;
     along_ = now.alongPerRun;
     const double by = now.seconds / takesSeconds;
-    const double share = !flies(now.state)      ? 0
-                         : turnsOver(now.state) ? rules.turning
-                         : now.strikes          ? rules.striking
-                                                : 1;
+    const double share = !flies(now.state)          ? 0
+                         : turnsOver(now.state)     ? rules.turning
+                         : now.strikes              ? rules.striking
+                         : now.state == State::Leap ? rules.leaping
+                                                    : 1;
     share_ = approach(share_, share, by);
     legs_ = approach(legs_, now.state == State::Reach ? reaching : 1, by);
     falls_ = std::clamp(-now.risePerJump, 0., 1.);

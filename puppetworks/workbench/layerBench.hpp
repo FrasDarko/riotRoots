@@ -5,7 +5,8 @@
 /// from the generators through `RigBench`, sliding down a wall from `biped::wall` with a wall right behind
 /// her; the shapes in the air are the animation's. What the controller would give in the game - the state,
 /// the vertical speed, the way she faces, a strike - is set by hand here, and a run is scrubbed by the phase
-/// of its stride, a turn over by its angle, a strike by the time to its contact. A strike that is held still
+/// of its stride, a turn over by its angle, a leap from wall to wall by its progress - played, she leaps to
+/// and fro -, a strike by the time to its contact. A strike that is held still
 /// is played from its press to that moment, so the arm is where the game would have it. A state that is held
 /// is the state alone, with nothing left of the one before.
 ///
@@ -31,10 +32,12 @@ struct LayerControls {
     double risePerJump = .2; ///< The vertical speed in the air, a share of the jump's.
     double alongPerRun = 0;  ///< The speed to the right in the air, a share of the run's.
     double speedMs = 9.6;
-    double runPhase = 0;  ///< Of a stride, 0..1; follows a run that plays.
-    double spinDeg = 0;   ///< How far she is turned over, 0..360; a turn that plays goes round.
-    bool strikes = false; ///< She strikes; played, again and again.
-    double strikeMs = 0;  ///< From the contact.
+    double runPhase = 0;     ///< Of a stride, 0..1; follows a run that plays.
+    double leap = 0;         ///< Of a leap: how much of the way to the next wall is behind her, 0..1,
+    bool leapsOther = false; ///< and whether the other arm and leg go first.
+    double spinDeg = 0;      ///< How far she is turned over, 0..360; a turn that plays goes round.
+    bool strikes = false;    ///< She strikes; played, again and again.
+    double strikeMs = 0;     ///< From the contact.
     prkos::layers::Aim aim = prkos::layers::Aim::Flat;
     bool left = false;
     bool playing = true; ///< Time passes; held still she is made anew when something is changed.
@@ -61,7 +64,8 @@ public:
     /// What a strike is played and scrubbed over: from its press, with the time she gets ready for, to when
     /// the arm is back, milliseconds from the contact.
     static constexpr double firstMs = -500. / 3, lastMs = 400;
-    static constexpr double spinDegPerSecond = 840; ///< Of a turn that plays: about a jump's off a wall.
+    static constexpr double spinDegPerSecond = 840; ///< Of a turn that plays: about a salto's.
+    static constexpr double leapSeconds = .5;       ///< A leap that plays takes: over a shaft 5.6 m wide.
 
     /// @return Where the bat's side of her body is: -1 the viewer's, +1 away from it.
     int batSide() const;
@@ -87,6 +91,7 @@ private:
     void anew();
     void hold();
     void slide(double seconds);
+    double leapTurned() const;
     double cycleUnits() const;
 
     const prkos::layers::Animation* animation_;

@@ -1,17 +1,18 @@
 /// @file
 /// @brief The one angle she is turned over by: cartwheel, salto and roll.
 /// @details The angle is counted in the world, clockwise as it is seen, and only ever added to: whole turns
-/// stay in it, nothing sets it back, and which way she faces is no part of it. A jump off the ground does not
-/// turn her; one off a wall asks for one more turn the way she travels, a jump in the air for another. A
-/// turn is short: it takes the time it has in the rules, speeds up and slows down evenly, and the rest of the
-/// flight she is upright. Where she flies no longer than that it is as much faster, so she lands on her feet;
-/// a landing in the middle of a turn is rolled out on the ground. Steering the other way sends her back, or
-/// lets her finish what is nearly done: the speed goes through zero, the angle never jumps.
+/// stay in it, nothing sets it back, and which way she faces is no part of it. A jump in the air asks for one
+/// more turn the way she travels, if she flies long enough for it. One off the ground or a wall does not turn
+/// her, and ends what is left of a turn: to the nearest upright, whichever way that is, and quickly. A turn is
+/// short: it takes the time it has in the rules, speeds up and slows down evenly, and the rest of the flight
+/// she is upright. Where she flies no longer than that it is as much faster, so she lands on her feet; a
+/// landing in the middle of a turn is rolled out on the ground. Steering the other way sends her back, or lets
+/// her finish what is nearly done: the speed goes through zero, the angle never jumps.
 ///
 /// @code
 ///   layers::Spin spin;
 ///   // every fixed step:
-///   spin.step(rules, {.takeOff = layers::TakeOff::Wall, .way = 1, .flightSeconds = flight.seconds()}, dt);
+///   spin.step(rules, {.takeOff = layers::TakeOff::Double, .way = 1, .flightSeconds = flight.seconds()}, dt);
 ///   const double drawn = spin.angleDeg(share);       // between the last two steps
 ///   if (spin.leftDeg() > rules.shapeUntilDeg) { ... } // the open or the tucked shape
 /// @endcode
@@ -26,16 +27,14 @@ struct SpinRules {
     double tuckedSeconds = .37;                      ///< a tucked one this,
     double inFlight = .92;                           ///< and neither more than this share of the flight.
     double fastestOpen = 1000, fastestTucked = 1150; ///< Degrees in a second: stretched out she is slower.
-    double pushesSeconds = .1;      ///< Off a wall she pushes off first, where there is time, and turns then.
+    double leftSeconds = .1; ///< What is left of a turn when she jumps off ground or wall is over by then.
     double tucksBelowSeconds = .36; ///< An open turn with less flight than this is a tucked one.
     double changePerSecond = 22000; ///< In the air she speeds up and slows down by so much, degrees/s².
     double followPerSecond = 26;    ///< On the ground: how closely the speed follows what is wanted.
-    /// With less flight than this there is no turn: a jump in the air tucks and opens, one off a wall is a
-    /// leap.
-    double tuckBelowSeconds = .3;
-    double shapeUntilDeg = 45; ///< The open and the tucked shape are held while more is left.
-    double rollAboveDeg = 60;  ///< A landing with more left is rolled out.
-    double rollSeconds = .28;  ///< The controller's roll out of a fall takes this long.
+    double tuckBelowSeconds = .35;  ///< Without more flight than this there is no turn: she tucks and opens.
+    double shapeUntilDeg = 45;      ///< The open and the tucked shape are held while more is left.
+    double rollAboveDeg = 60;       ///< A landing with more left is rolled out.
+    double rollSeconds = .28;       ///< The controller's roll out of a fall takes this long.
     /// @return Degrees in a second: it sets out from the landing, and is over in its time all the same.
     double fastestRoll() const {
         return 1.5 * 360 / std::max(rollSeconds, .05);
@@ -46,9 +45,9 @@ struct SpinRules {
 /// @brief What left the ground, or began anew in the air, in this step.
 enum class TakeOff {
     None,
-    Jump,   ///< Off the ground: no turn.
-    Wall,   ///< Off a wall: an open turn, once she has pushed off.
-    Aerial, ///< An open turn at once.
+    Jump,   ///< Off the ground: no turn, and an end to the one she is in.
+    Wall,   ///< Off a wall: the same.
+    Aerial, ///< An open turn.
     Double, ///< In the air: a tucked turn.
 };
 
@@ -93,6 +92,10 @@ public:
     bool hopping() const {
         return hopSeconds_ > 0;
     }
+    /// @return Whether she jumped off the ground or a wall in the middle of a turn and is ending it.
+    bool endsQuickly() const {
+        return quickSeconds_ > 0;
+    }
     /// @return Whether she lands in the middle of a turn and rolls it out.
     bool rollsOut() const {
         return rollsOut_;
@@ -110,10 +113,12 @@ private:
         return tucked_ ? rules.fastestTucked : rules.fastestOpen;
     }
     void land(const SpinRules& rules);
+    void endQuickly(double seconds);
 
     double angle_ = 0, before_ = 0, target_ = 0, speed_ = 0;
     double hopSeconds_ = 0;
-    double seconds_ = 0, waits_ = 0; ///< What is left of a turn has so long, from so long on.
+    double seconds_ = 0;      ///< What is left of a turn has so long,
+    double quickSeconds_ = 0; ///< and after a jump off ground or wall no more than this.
     SpinInput last_{};
     std::optional<double> rolled_; ///< How far the roll was in the last step.
     int way_ = 0;                  ///< Of the turn asked for last.

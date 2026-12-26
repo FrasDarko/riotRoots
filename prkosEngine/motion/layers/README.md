@@ -14,7 +14,8 @@ how she moves and strikes cannot depend on it.
 | `prkos/motion/layers/balance.hpp` | `Balance`: in a jump the arms go up, round and out for her balance, the legs tread, the trunk leans against them |
 | `prkos/motion/layers/transition.hpp` | `Transition`: what a new pose differs from the last picture by, faded away; one mechanism for every change |
 | `prkos/motion/layers/inertia.hpp` | `Inertia`: no joint and not her body starts, stops or turns back from one step to the next |
-| `prkos/motion/layers/flight.hpp` | `Flight`: how long until she touches something, by the engine's own movement on a copy of the body |
+| `prkos/motion/layers/flight.hpp` | `Flight`: how long until she touches something and where she meets a wall, by the engine's own movement on a copy of the body |
+| `prkos/motion/layers/leap.hpp` | `Leap`: the cat leap from wall to wall, by how much of the way is behind her; `leapShape`: her body in it |
 | `prkos/motion/layers/spin.hpp` | `Spin`: the one angle of cartwheel, salto and roll, only ever added to |
 | `prkos/motion/layers/facing.hpp` | `Facing`: the turn about her own up axis; how far each state turns her toward the viewer |
 | `prkos/motion/layers/batArc.hpp` | `BatArc`: where the arm and the bat point before and after a contact, in the world, one for each `Aim` |
@@ -55,7 +56,7 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
 2. **Swing body.** In a strike the body bends away from the contact until 30 ms before it, then toward it, and from
    40 ms after it stays thrown forward until the strike is over. In the air these are shapes of the whole body, on her
    feet of the torso and the free arm; on a wall the torso goes 60 % of the way. A cartwheel keeps its open legs, and a
-   salto with its back to the contact opens. Turned over she bends toward where the contact will be from her, backward
+   salto with its back to the contact opens; in a leap from wall to wall the legs go on with the leap. Turned over she bends toward where the contact will be from her, backward
    if it has to be. On top of that the trunk twists (`TwistRules`): the hips go round first, then the chest, then the
    bat's shoulder. Where her feet stand the hips sink a little into the strike.
    A strike that begins more than 70 ms before its contact begins with getting ready: she takes the wind-up's shape at
@@ -80,11 +81,18 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
    while she faces one way (`FacingRules`): a little on her feet, in the air and on a wall, so that no limb hides
    another, and all the way in a cartwheel. The limbs of a shape stay in the plane of play all the same, only the trunk
    turns (`Turn`); a generator's pose turns as a whole.
+   Between two walls the facing follows the leap (`LeapRules`): her legs are stretched out to the wall she left for the
+   first quarter of the way, then all of her is stretched and goes half round about her own up axis, and from .65 on her
+   knees are up and her feet reach for the next wall, which is behind her by then, as when she slides down it. The way
+   is measured anew after every step: the distance she has gone over the one to where her flight will touch the next
+   wall. With no wall ahead she flies as after any jump. From leap to leap the other arm and leg go first. In a strike
+   she does not turn, and her feet reach for the wall before her.
 6. **Spin.** The turn over about her centre of mass. The angle is the world's, clockwise as it is seen: a jump
-   off the ground does not turn her, one off a wall adds one turn the way she travels, one in the air another, and
-   nothing ever sets it back. A turn is short (`SpinRules`): a salto takes .37 s from the press, one off a wall .43 s
-   once she has pushed off for .1 s, and the rest of the flight she is upright. Only a flight that is shorter than that
-   makes it faster, and under .3 s there is none. Steered the other way, or
+   off the ground or a wall does not turn her, one in the air adds one turn the way she travels, and nothing ever sets
+   it back. What is left of a turn when she jumps off the ground or a wall is over within .1 s, the shorter way round. A
+   turn is short (`SpinRules`): a salto takes .37 s from the press, her aerial .43 s, and the rest of the flight she is
+   upright. A flight that is shorter than that makes it faster, and without more than .35 s until something touches her,
+   be it only a wall beside her, there is none: she tucks and opens. Steered the other way, or
    landing, she goes on to the next upright or back to the last one, whichever is nearer to being done; a landing with
    much left is rolled out, which the controller knows nothing of. The controller's own roll is one turn, begun in the
    air or on the ground, and down a slope one goes over into the next. A roll out of a fall on level ground is quick:

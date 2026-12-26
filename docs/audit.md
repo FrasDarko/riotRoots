@@ -39,8 +39,8 @@ The fixed step is 1/120 s everywhere.
    `Batter::poseForPlay` (turn before a running strike, stepping round another character) → `stage::Cast` → skin palettes.
 2. **Drivers.** Idle: time. Run and walk: distance (`biped/gait.cpp`). Turn: a yaw spring on facing. Brake and landing:
    absorption curves by time. Crouch: a spring on the physics' crouch. Climb: the body's own phase. Slide: contact.
-   Wall slide: contact and time. Salto and cartwheel: their own clocks from predicted flight time. Roll: distance and
-   time. Swing: its own clock.
+   Wall slide: contact and time. Salto and cartwheel: their own clocks from predicted flight time. Wall to wall:
+   distance. Roll: distance and time. Swing: its own clock.
 3. **Rig.** `prkos::rig` / `biped::Body`: 22 bones (pelvis, three spine, neck, head, and on each side clavicle, upper arm,
    forearm, hand, thigh, shank, foot, toes), joints as `[a, b, t]` degrees or quaternions, bone frames with y up at rest. A
    skinned mesh. The bat is an attachment of the right hand; its axis may turn in the fingers
@@ -64,7 +64,7 @@ The fixed step is 1/120 s everywhere.
 | Jump timing is 120 / 90 ms, the order says 100 / 100 | Current jump timing wins on the ground. The order's 100 ms apply to walls |
 | W and up jump | The owner's answer: they only aim. The Crawler keeps them |
 | A held strike key kept the bat back | The owner's answer: a strike is a press; holding the key does nothing more |
-| The order turns her over in a jump at a run | The owner's answer: an ordinary jump keeps her upright; the second jump, one off a wall and the aerial turn her |
+| The order turns her over in a jump at a run | The owner's answer: an ordinary jump keeps her upright, and so does one off a wall (a cat leap); the second jump and the aerial turn her |
 | Seeds waited for the bat | The owner's answer: the same fixed timing for all |
 | Collisions of enemies | The owner's answer: changeable in Puppetworks, the order's rule by default |
 | `AGENTS.md`: no parallel old and new code | The order wins for the animation: the earlier path stays behind a switch until the owner removes it |

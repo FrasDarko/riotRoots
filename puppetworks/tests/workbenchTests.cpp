@@ -309,7 +309,7 @@ void layerBench() {
         for (const bool left : {false, true}) {
             bench.controls.state = state;
             bench.controls.left = left;
-            bench.controls.playing = !LayerBench::turnsOver(state);
+            bench.controls.playing = !LayerBench::turnsOver(state) && state != prkos::layers::State::Leap;
             for (int i = 0; i < 60; ++i) {
                 bench.frame(1. / 60);
             }
@@ -338,6 +338,23 @@ void layerBench() {
     bench.controls.playing = true;
     bench.frame(.1);
     require(bench.controls.spinDeg > 200, "a turn that plays goes on");
+    // A leap is made by its progress: half round from one wall to the next, and played to and fro, each time
+    // with the other arm first.
+    for (const bool left : {false, true}) {
+        const auto facing = [&](double progress) {
+            bench.controls = {
+                .state = prkos::layers::State::Leap, .leap = progress, .left = left, .playing = false};
+            bench.frame(.5);
+            const Vec3 to = prkos::math::rotate(bench.solved().bones[biped::Pelvis].rotation, {1, 0, 0});
+            return to.x / std::hypot(to.x, to.z) * (left ? -1 : 1); // (however far she leans)
+        };
+        require(facing(.1) > .8 && facing(.9) < -.8, "off one wall forward, to the next with her back");
+        bench.controls.leap = .95;
+        bench.controls.playing = true;
+        bench.frame(.1 * LayerBench::leapSeconds);
+        require(bench.controls.leap < .1 && bench.controls.left != left && bench.controls.leapsOther,
+                "and back again");
+    }
     // Playing, she works for her balance in the air, and a change of her way throws her off it.
     const auto hands = [&](double alongAfter) { // over half a round of the arms
         bench.controls = {.state = prkos::layers::State::Idle, .alongPerRun = 1};
@@ -463,7 +480,8 @@ void layerStrip() {
                               poses[b].bones[bone].end + poses[b].bones[biped::Pelvis].start);
             };
             const bool goes = strikes || state == State::Run || state == State::Rise ||
-                              state == State::Middle || state == State::Reach || LayerBench::turnsOver(state);
+                              state == State::Middle || state == State::Reach || state == State::Leap ||
+                              LayerBench::turnsOver(state);
             // (the end of a swing is held, and so is the shape that reaches for the ground)
             const bool flies = inAir(state) && !LayerBench::turnsOver(state);
             const std::size_t last = strikes ? 8 : flies ? 7 : poses.size();

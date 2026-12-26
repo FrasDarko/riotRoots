@@ -23,6 +23,14 @@ double asideOf(const FacingRules& rules, State state) {
     }
 }
 
+void Facing::follow(double fastestDegPerSecond, double yawDeg, double toDeg, double seconds) {
+    before_ = yaw_;
+    target_ = toDeg;
+    const double by = fastestDegPerSecond * seconds, way = std::clamp(yawDeg - yaw_, -by, by);
+    yaw_ += way;
+    speed_ = way / seconds;
+}
+
 void Facing::step(double fastestDegPerSecond, double targetDeg, double seconds) {
     before_ = yaw_;
     target_ = targetDeg;

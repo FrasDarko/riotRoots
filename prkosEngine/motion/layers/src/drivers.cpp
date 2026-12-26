@@ -40,10 +40,26 @@ TakeOff takeOffOf(const DriverStep& s) {
 void Drivers::reset(const platformer::Body& body) {
     flight_.reset();
     spin_.reset();
+    leap_ = {};
     facing_.reset(body.facing < 0 ? -180 : 0);
     aside_.reset(0);
     sincePushOff_ = 1e9;
     state_ = State::Idle;
+}
+
+void Drivers::stepLeap(const Animation& animation, const DriverStep& s, TakeOff takeOff) {
+    LeapInput input{.pushedOff = takeOff == TakeOff::Wall ? s.body.wallJumpSide : 0,
+                    .pushedX = s.before.position.x,
+                    .x = s.body.position.x,
+                    .holds = s.body.onGround || s.body.wallSliding};
+    if (const int from = input.pushedOff != 0 ? input.pushedOff : leap_.from(); from != 0) {
+        if (s.body.wall == -from) { // (there; if she does not hold on to it she falls as from any jump)
+            input.wallX = s.body.velocity.y < 0 ? std::optional(input.x) : std::nullopt;
+        } else if (const auto wall = flight_.meets(-from)) {
+            input.wallX = wall->x;
+        }
+    }
+    leap_.step(animation.leap, input, s.seconds);
 }
 
 void Drivers::step(const Animation& animation, const DriverStep& s) {
@@ -52,13 +68,18 @@ void Drivers::step(const Animation& animation, const DriverStep& s) {
     SpinInput input{.takeOff = takeOffOf(s),
                     .way = wayOf(s.body, s.model),
                     .facesLeft = s.body.facing < 0,
-                    .flightSeconds = flight_.seconds()};
+                    .flightSeconds = s.body.wall != 0 ? 0 : flight_.clearSeconds()};
     if (s.frame && s.frame->roll) {
         input.roll = {s.frame->roll->share, s.frame->roll->secondsLeft, !s.frame->roll->downSlope};
     }
     spin_.step(animation.spin, input, s.seconds);
+    stepLeap(animation, s, input.takeOff);
     aside_.step(animation.facing.asideDegPerSecond, asideOf(animation.facing, state_), s.seconds);
-    if (!input.roll && !spin_.rollsOut()) { // (a roll goes on the way it began)
+    const bool turnsOver = spin_.leftDeg() > 0 && !spin_.endsQuickly();
+    if (leap_.on() && !s.strikes && !turnsOver) {
+        facing_.follow(animation.facing.fastestDegPerSecond, leap_.yawDeg(animation.leap),
+                       leap_.turnsToDeg(animation.leap), s.seconds);
+    } else if (!input.roll && !spin_.rollsOut()) { // (a roll goes on the way it began)
         const bool ownWay = s.frame == nullptr || !s.body.onGround;
         facing_.step(animation.facing.fastestDegPerSecond,
                      ownWay ? (s.body.facing < 0 ? -180 : 0) : s.frame->yawTargetDeg, s.seconds);
@@ -73,7 +94,9 @@ Moment Drivers::at(const Animation& animation, const DrawnMoment& m) {
                                 .sincePushOff = sincePushOff_ - (1 - m.share) * platformer::fixedStepSeconds,
                                 .onGround = m.body.onGround,
                                 .over = m.over,
-                                .turning = spin_.hopping() || spin_.leftDeg() > animation.spin.shapeUntilDeg,
+                                .leaping = leap_.on(),
+                                .turning = (spin_.hopping() && !leap_.on()) ||
+                                           spin_.leftDeg() > animation.spin.shapeUntilDeg,
                                 .tucked = spin_.tucked(),
                                 .rollsOut = spin_.rollsOut(),
                                 .before = state_});
@@ -97,6 +120,7 @@ Moment Drivers::at(const Animation& animation, const DrawnMoment& m) {
     return {.generated = m.generated,
             .state = state_,
             .risePerJump = rise,
+            .leap = {leap_.progress(m.share), leap_.turned(facing_.yawDeg(m.share)), leap_.other()},
             .alongPerRun = m.body.velocity.x / m.model.params.runSpeed,
             .box = m.box,
             .yawDeg = facing_.yawDeg(m.share),

@@ -25,6 +25,8 @@ LayerStrip::LayerStrip(const prkos::layers::Animation& animation, const LayerCon
         }
     } else if (turns) {
         c.spinDeg = 0;
+    } else if (c.state == State::Leap) {
+        c.leap = 0;
     } else if (c.state == State::Run) {
         bench_.setRunPhase(0);
         return;
@@ -64,6 +66,8 @@ bool LayerStrip::next() {
         bench_.setRunPhase(double(picture_) / pictures);
     } else if (LayerBench::turnsOver(c.state)) {
         play(360 / LayerBench::spinDegPerSecond / pictures);
+    } else if (c.state == State::Leap) { // (the last picture just before the wall)
+        play(.99 * LayerBench::leapSeconds / (pictures - 1));
     } else if (flies_) {
         setFlight();
         play(flightSeconds / (pictures - 1));

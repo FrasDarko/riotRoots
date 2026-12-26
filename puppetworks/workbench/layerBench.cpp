@@ -10,9 +10,9 @@ namespace biped = prkos::biped;
 using prkos::layers::State;
 
 std::span<const State> LayerBench::states() {
-    static constexpr std::array all{State::Idle,   State::Run,   State::Wall,    State::Rise,
-                                    State::Middle, State::Reach, State::PushOff, State::Cartwheel,
-                                    State::Tuck,   State::Roll,  State::Landing};
+    static constexpr std::array all{State::Idle,      State::Run,   State::Wall,    State::Rise,
+                                    State::Middle,    State::Reach, State::PushOff, State::Leap,
+                                    State::Cartwheel, State::Tuck,  State::Roll,    State::Landing};
     return all;
 }
 
@@ -58,6 +58,11 @@ double LayerBench::cycleUnits() const {
     return prkos::biped::gaitCycle(body(), bench_.tuning(), controls.speedMs).lengthCm * body().unitsPerCm();
 }
 
+/// How much of a leap's half turn she has made: none in a strike, as in the game.
+double LayerBench::leapTurned() const {
+    return controls.state == State::Leap && !controls.strikes ? leapTurn(animation_->leap, controls.leap) : 0;
+}
+
 void LayerBench::compose(double seconds) {
     const RigMode mode = controls.state == State::Run ? RigMode::Gait : RigMode::Idle;
     bench_.controls.speedMs = controls.speedMs;
@@ -94,14 +99,16 @@ void LayerBench::compose(double seconds) {
     // (as in play, where her box rests a hair over the ground her feet stand on)
     constexpr double restsAbove = 1. / 12;
     const bool stands = !slides && !inAir(controls.state);
+    const double leapt = leapTurned();
     const auto level = [](double, double) { return 0.; };
     solved_ =
         &composer_.compose({.generated = slides ? slide_.solved : bench_.solved(),
                             .state = controls.state,
                             .risePerJump = controls.risePerJump,
+                            .leap = {controls.leap, leapt, controls.leapsOther},
                             .alongPerRun = controls.alongPerRun,
                             .box = {bench_.walkedX(), stands ? -restsAbove : 0},
-                            .yawDeg = bench_.controls.facingDeg,
+                            .yawDeg = bench_.controls.facingDeg + (controls.left ? 180 : -180) * leapt,
                             .asideDeg = aside_.yawDeg(),
                             .generatedAsideDeg = bench_.controls.cheat.pelvis,
                             .spinDeg = controls.left ? -controls.spinDeg : controls.spinDeg,
@@ -140,6 +147,14 @@ void LayerBench::frame(double seconds) {
     compose(seconds);
     if (turnsOver(controls.state)) {
         controls.spinDeg = std::fmod(controls.spinDeg + spinDegPerSecond * seconds, 360.);
+    }
+    if (controls.state == State::Leap && !controls.strikes) {
+        controls.leap += seconds / leapSeconds;
+        if (controls.leap >= 1) { // (and back: she faces that way already)
+            controls.leap = std::fmod(controls.leap, 1.);
+            controls.leapsOther = !controls.leapsOther;
+            controls.left = !controls.left;
+        }
     }
     if (controls.state == State::Run) {
         const double cycles = std::abs(bench_.walkedX()) / cycleUnits();
