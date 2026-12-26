@@ -47,10 +47,14 @@ running speed, without gravity. Each wall, floor and ceiling mirrors it six time
 by the way the surface runs over 40 cm to either side, not by the bump it touched, and it keeps 95 % of its speed.
 At the next contact, or six seconds after the hit, it bursts. The same place and direction give the same way.
 
-One in flight that runs into a standing one sends it flying too, and that one the next. The angles are those of two
-equal masses whose momentum is kept: the struck one goes along the line between their middles, the first at a
-right angle to it. The speeds are not: the first keeps its own and the second gets the same. Hit exactly in the
-middle, where the first would stop, both go straight on. Two in flight ignore each other.
+Hit again in flight it is 12 % faster than it came, up to 3.5 times her running speed, and has its bounces and its
+time anew. `Enemy::hits` counts the hits in a row.
+
+One in flight that runs into a standing one sends it flying too, the same way, with its speed and the bounces it has
+left, and goes on itself with nine tenths of its speed. So one strike may launch a row: `Enemies::launchedBy` counts
+them. Two in flight ignore each other. `play::Meeting` has two more rules, switches in Puppetworks: none at all, or
+billiard balls - the struck one goes along the line between their middles, the first at a right angle to it, both as
+fast as the first came.
 Running into one another never ends an orb and takes none of its bounces: only the level does. Shards fly from
 where they touch: those of its burst, `assets/effects/pollen-burst.json` with `power` 0.
 

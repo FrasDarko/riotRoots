@@ -68,6 +68,13 @@ MOVES = {
     "bounces-rock": ([40, 16], [key("up", .3, .6), key("swing", .6, .05)], (3.4, 3.4),
                      {"level": "examples/rock-gallery.json", "enemies": [[41.1, 15.2]], "ways": True, "widthM": 21,
                       "focus": [41.5, 12.2], **ONE}),
+    # Hit again as it comes back from the wall, this time up; and a row of orbs sent off by one strike.
+    "again": ([22.4, 0], [key("right", .05, .05), key("jump", .1, .5), key("swing", .35, .05), key("swing", .55, .05),
+                          key("up", .5, .3)],
+              (.92, .92), {"enemies": [[23.5, -4.2]], "ways": True, "widthM": 13, "focus": [20, -3.9], **ONE}),
+    "row": ([6, 0], [key("right", .05, .05), key("swing", .1, .05)], (.7, .7),
+            {"enemies": [[7.1, -1.], [8.6, -1.], [10.1, -1.], [11.6, -1.]], "ways": True, "widthM": 12,
+             "focus": [11, -2.4], **ONE}),
     # Straight ahead, up and down, on the ground and in a jump.
     **{f"aim-{where}-{name}": aimed(way, where == "air")
        for where in ("ground", "air") for name, way in (("ahead", ""), ("up", "up"), ("down", "down"))},

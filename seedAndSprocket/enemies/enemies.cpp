@@ -50,21 +50,23 @@ bool Enemies::clear(Vec2 from, Vec2 to) const {
     return true;
 }
 
-void Enemies::launch(Enemy& enemy, Vec2 velocity, int hits, const play::FlightRules& rules) {
+void Enemies::launch(Enemy& enemy, const Launching& how, const play::FlightRules& rules) {
     const double radius = behaviourOf(enemy.kind).radius();
     // (one that brushes the rock is taken off it first, or it would meet it at once)
     if (const auto free = physics::freePlace(arena_->solid, enemy.position, radius, 2 * radius)) {
         enemy.position = *free;
     }
-    enemy.velocity = velocity;
+    enemy.velocity = how.velocity;
     ++enemy.launches;
     enemy.leavesIn = rules.squashSeconds;
     enemy.squash = rules.squashSeconds > 0 ? 1 : 0;
     enemy.flightLeft = rules.mostSeconds;
-    enemy.bouncesLeft = rules.bounces;
-    enemy.hits = hits;
+    enemy.bouncesLeft = how.bounces;
+    enemy.hits = how.hits;
+    enemy.strike = how.strike;
     enemy.enter(Enemy::State::Launched);
-    events_.push_back({EnemyEvent::Kind::Launched, enemy.id, enemy.kind, enemy.position, hits});
+    events_.push_back({EnemyEvent::Kind::Launched, enemy.id, enemy.kind, enemy.position, how.hits,
+                       ++launchedBy_[how.strike - 1]});
 }
 
 void Enemies::fly(double seconds, const play::FlightRules& rules) {
@@ -81,6 +83,7 @@ void Enemies::fly(double seconds, const play::FlightRules& rules) {
         flight.enemy = i;
         flight.legs.clear();
         flight.ends = false;
+        flight.slowed = 1;
         const double waits = std::min(enemy.leavesIn, seconds);
         enemy.leavesIn -= waits;
         enemy.squash = rules.squashSeconds > 0 ? enemy.leavesIn / rules.squashSeconds : 0;
@@ -103,6 +106,9 @@ void Enemies::fly(double seconds, const play::FlightRules& rules) {
 }
 
 void Enemies::collide(double seconds, const play::FlightRules& rules) {
+    if (rules.meeting == play::Meeting::Nothing) {
+        return;
+    }
     struct Meets {
         double at = 0; ///< Seconds in the step.
         std::size_t target = 0, flight = 0, leg = 0;
@@ -142,19 +148,24 @@ void Enemies::collide(double seconds, const play::FlightRules& rules) {
         }
         const physics::Leg leg = flight.legs[met.leg];
         const Vec2 place = leg.at(met.at);
+        events_.push_back({EnemyEvent::Kind::Collided, first.id, first.kind,
+                           place - met.normal * behaviourOf(first.kind).radius()});
+        second.position =
+            second.previousPosition + (second.position - second.previousPosition) * (met.at / seconds);
+        if (rules.meeting == play::Meeting::PassOn) {
+            launch(second, {leg.velocity * flight.slowed, std::max(1, leg.bouncesLeft), first.strike}, rules);
+            flight.slowed *= rules.onward;
+            continue;
+        }
         const physics::Moving one{leg.velocity, 1}, other{{}, 1};
         const physics::Impact after = physics::atOneSpeed(physics::impact(one, other, met.normal), one,
                                                           met.normal, length(leg.velocity));
-        events_.push_back({EnemyEvent::Kind::Collided, first.id, first.kind,
-                           place - met.normal * behaviourOf(first.kind).radius()});
         // The one in flight goes on another way from here, the rest of its step is off.
         flight.legs.resize(met.leg + 1);
         flight.legs.back().to = met.at;
         flight.legs.push_back({met.at, met.at, place, after.first, leg.bouncesLeft, false});
         flight.ends = false;
-        second.position =
-            second.previousPosition + (second.position - second.previousPosition) * (met.at / seconds);
-        launch(second, after.second, 0, rules);
+        launch(second, {after.second, rules.bounces, first.strike}, rules);
         events_.push_back({EnemyEvent::Kind::Deflected, first.id, first.kind, place});
     }
 }
@@ -172,7 +183,7 @@ void Enemies::land() {
             }
             const physics::Leg& last = flight.legs.back();
             enemy.position = last.at(last.to);
-            enemy.velocity = last.velocity;
+            enemy.velocity = last.velocity * flight.slowed;
             enemy.bouncesLeft = last.bouncesLeft;
         }
         if (flight.ends) {
@@ -212,8 +223,11 @@ void Enemies::step(double seconds, play::Strikeables& things, std::span<const pl
         }
         const auto found = std::ranges::find(enemies_, hit.thing, &Enemy::thing);
         if (hit.thing != 0 && found != enemies_.end()) {
-            launch(*found, hit.velocity,
-                   found->state == Enemy::State::Launched ? found->hits + 1 : 1, flight);
+            launchedBy_.push_back(0);
+            launch(*found,
+                   {hit.velocity, flight.bounces, lastStrike(),
+                    found->state == Enemy::State::Launched ? found->hits + 1 : 1},
+                   flight);
         }
     }
     for (Enemy& enemy : enemies_) {

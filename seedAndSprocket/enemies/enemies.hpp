@@ -14,9 +14,9 @@
 /// A flight is the same for every kind, by the numbers of `play::FlightRules`: pressed together by the bat
 /// for a moment, then straight on, mirrored by each surface it meets, until it meets one with no bounce left
 /// and bursts there. The physics is the engine's (`prkos::schrodinger::ricochet`). An enemy in flight that
-/// runs into a standing one sends that one flying too, and neither ends by it: both go where the law of
-/// momentum sends two of the same mass, both as fast as the one came. Two in flight ignore each other, and
-/// none in flight is ever in the way of a character.
+/// runs into a standing one sends that one flying too, and neither ends by it (`play::Meeting` has the rules
+/// to choose from): so one strike may launch a row of them, and `launchedBy` says how many it was. Two in
+/// flight ignore each other, and none in flight is ever in the way of a character.
 ///
 /// An enemy inside the picture and in the same room (`Room`) knows where the character in play is
 /// (`Quarry`); what it makes of that is its behaviour's. Where one of them is in no room, outside or in a
@@ -91,12 +91,13 @@ struct Enemy {
     double ageSeconds = 0;                ///< How long since it was placed.
     int launches = 0;                     ///< How often it has been sent flying.
     // ---- in flight
-    double leavesIn = 0;     ///< Seconds until it leaves the bat, pressed together by it.
-    double squash = 0;       ///< How much it is pressed together: 1 at the hit, 0 as it leaves.
-    double flightLeft = 0;   ///< Seconds until it bursts wherever it is.
-    int bouncesLeft = 0;     ///< Surfaces it still comes back from.
-    int hits = 0;            ///< By a bat, one after another without an end of the flight between them.
-    std::uint32_t thing = 0; ///< Its id among the session's strikeable things, from its first step on.
+    double leavesIn = 0;      ///< Seconds until it leaves the bat, pressed together by it.
+    double squash = 0;        ///< How much it is pressed together: 1 at the hit, 0 as it leaves.
+    double flightLeft = 0;    ///< Seconds until it bursts wherever it is.
+    int bouncesLeft = 0;      ///< Surfaces it still comes back from.
+    int hits = 0;             ///< By a bat, one after another without an end of the flight between them.
+    std::uint32_t strike = 0; ///< The bat's strike it flies by, itself or through others (`launchedBy`).
+    std::uint32_t thing = 0;  ///< Its id among the session's strikeable things, from its first step on.
     bool present() const {
         return state != State::Gone;
     }
@@ -120,7 +121,8 @@ struct EnemyEvent {
     std::uint32_t enemy = 0;
     EnemyKind what = EnemyKind::PollenOrb;
     prkos::math::Vec2 position{};
-    int hits = 0; ///< Launched: the bat's hits in a row, this one too; 0 when it was no bat.
+    int hits = 0;     ///< Launched: the bat's hits in a row, this one too; 0 when it was no bat.
+    int launched = 0; ///< Launched: how many the strike has sent off by now, this one too.
 };
 
 /// @brief How one kind of enemy acts while it is not in flight. It keeps no state of its own: all of it is in
@@ -159,6 +161,14 @@ public:
     std::span<const Enemy> all() const {
         return enemies_;
     }
+    /// @return How many enemies a strike has sent off, by the bat and by one another (`Enemy::strike`).
+    int launchedBy(std::uint32_t strike) const {
+        return strike > 0 && strike <= launchedBy_.size() ? launchedBy_[strike - 1] : 0;
+    }
+    /// @return The last strike that hit an enemy; 0: none yet.
+    std::uint32_t lastStrike() const {
+        return std::uint32_t(launchedBy_.size());
+    }
     /// @return What the frame's steps brought; valid until the next `beginFrame`.
     std::span<const EnemyEvent> events() const {
         return events_;
@@ -174,9 +184,15 @@ private:
         std::size_t enemy = 0;                     ///< Its index.
         std::vector<prkos::schrodinger::Leg> legs; ///< Empty while it is pressed by the bat.
         bool ends = false;
+        double slowed = 1; ///< By those it ran into: from the next step on.
     };
-    /// @param hits The bat's in a row, this one too; 0: another enemy sends it off.
-    void launch(Enemy& enemy, prkos::math::Vec2 velocity, int hits, const play::FlightRules& rules);
+    struct Launching {
+        prkos::math::Vec2 velocity{};
+        int bounces = 0;
+        std::uint32_t strike = 0;
+        int hits = 0; ///< The bat's in a row, this one too; 0: another enemy sends it off.
+    };
+    void launch(Enemy& enemy, const Launching& how, const play::FlightRules& rules);
     /// @brief Everyone in flight on its way through the step, and back from what it meets.
     void fly(double seconds, const play::FlightRules& rules);
     /// @brief Those in flight that run into standing ones, in the order of time.
@@ -187,6 +203,7 @@ private:
     std::vector<Room> rooms_;
     std::vector<Enemy> enemies_;
     std::vector<EnemyEvent> events_;
+    std::vector<int> launchedBy_; ///< By the strike's number - 1.
     std::vector<Flight> flights_; ///< Of the last step; the first `flying_` are used, the rest is memory.
     std::size_t flying_ = 0;
 };

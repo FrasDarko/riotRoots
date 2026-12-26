@@ -12,9 +12,13 @@
 //          after six seconds, and returns; the same way to the last bit at every frame rate
 //   thin   none gets through walls of one cell, out of corners or a narrow passage, at 3.5 times her speed
 //   floor  straight along a flat floor uses no bounce
-//   again  hit again and again on its way back from a wall it is faster by 12 % each time, up to 3.5 times her
+//   again  hit again and again on its way back from a wall it is faster by 12 % each time, up to 3.5 times
+//   her
 //          speed, has its bounces and its time anew, and the hits are counted
-//   collide  an orb in flight that runs into a standing one sends it off as fast as it came and keeps its
+//   row    an orb in flight that runs into a standing one sends it off its own way with its speed and the
+//          bounces it has left, one at least, and goes on with 90 % of its speed; one strike sends off a row
+//          of three and tells it; the order is that of time; switched off, it flies through
+//   collide  with billiard balls chosen instead: it sends it off as fast as it came and keeps its
 //            speed; the angles are those of two equal masses; none is flown through, a row of them goes on;
 //            it is told once for both, and neither bursts or loses a bounce by it; two in flight ignore each
 //            other
@@ -439,13 +443,12 @@ void again() {
         foes.spawn(enemies::EnemyKind::PollenOrb, {650, 537});
         const enemies::Enemy& orb = foes.all()[0];
         // She strikes when the orb will be before her as the bat comes round, and stays where she is.
-        session.commandBy({play::CharacterKind::Batter, 0}, play::CommandSource::Test,
-                          [&](const play::CommandMoment& now) {
-                              const bool comes = orb.state == enemies::Enemy::State::Launched &&
-                                                 orb.velocity.x < 0 &&
-                                                 orb.position.x + orb.velocity.x * .07 < 610 + 55;
-                              return play::CharacterButtons{.swing = now.step == 30 || comes};
-                          });
+        session.commandBy(
+            {play::CharacterKind::Batter, 0}, play::CommandSource::Test, [&](const play::CommandMoment& now) {
+                const bool comes = orb.state == enemies::Enemy::State::Launched && orb.velocity.x < 0 &&
+                                   orb.position.x + orb.velocity.x * .07 < 610 + 55;
+                return play::CharacterButtons{.swing = now.step == 30 || comes};
+            });
         std::vector<double> speeds;
         for (int frame = 0; frame < 5 * hz; ++frame) {
             foes.frame(1. / hz);
@@ -473,6 +476,83 @@ void again() {
     }
 }
 
+void row() {
+    using Kind = enemies::EnemyEvent::Kind;
+    const play::CourseMap map(hall(true));
+    const play::Arena arena = map.arena();
+    std::vector<std::vector<Vec2>> ends;
+    for (const int hz : {24, 60, 144}) {
+        Alone alone(arena);
+        enemies::Enemies& foes = alone.foes;
+        // (the third is placed before the second: time decides, not the number)
+        for (const double x : {200., 380., 320., 440.}) {
+            foes.spawn(enemies::EnemyKind::PollenOrb, {x, 300});
+        }
+        foes.spawn(enemies::EnemyKind::PollenOrb, {380, 340}); // beside the way
+        alone.frame(0);
+        const double speed = alone.flight.launchSpeed;
+        const auto all = foes.all();
+        alone.hits = {strike(all[0], {speed, 0})};
+        std::vector<std::uint32_t> order;
+        for (int i = 0; i < int(.6 * hz); ++i) {
+            alone.frame(1. / hz);
+            for (const auto& event : foes.events()) {
+                if (event.kind == Kind::Launched) {
+                    order.push_back(event.enemy);
+                    require(event.launched == int(order.size()), "how many it was is told");
+                    require(event.hits == (order.size() == 1 ? 1 : 0), "only the first was the bat's");
+                }
+                if (event.kind == Kind::Collided && order.size() == 2) {
+                    require(all[2].velocity == Vec2{speed, 0} && all[2].bouncesLeft == 6,
+                            "the struck one goes the same way, as fast as the first came");
+                }
+                require(event.kind != Kind::Deflected, "the first keeps its way");
+            }
+        }
+        require(order == std::vector<std::uint32_t>{1, 3, 2, 4}, "all of the row, one after another");
+        require(foes.launchedBy(foes.lastStrike()) == 4, "one strike sent off four");
+        require(all[4].state == enemies::Enemy::State::Idle, "one beside the way stays");
+        std::vector<Vec2> places;
+        for (int i = 0; i < 8 * hz; ++i) {
+            alone.frame(1. / hz);
+            for (const auto& event : foes.events()) {
+                if (event.kind == Kind::Exploded) {
+                    places.push_back(event.position);
+                }
+            }
+        }
+        require(places.size() >= 4, "it always ends");
+        ends.push_back(places);
+    }
+    require(ends[0] == ends[1] && ends[0] == ends[2], "and the same way at every frame rate");
+
+    // With no bounce left it still gives one; switched off, nothing happens.
+    for (const bool meets : {true, false}) {
+        Alone alone(arena);
+        enemies::Enemies& foes = alone.foes;
+        alone.flight = play::FlightTuning{.bounces = 0, .meets = meets}.rules({});
+        foes.spawn(enemies::EnemyKind::PollenOrb, {200, 300});
+        foes.spawn(enemies::EnemyKind::PollenOrb, {300, 300});
+        alone.frame(0);
+        alone.hits = {strike(foes.all()[0], {alone.flight.launchSpeed, 0})};
+        int second = 0;
+        for (int i = 0; i < 40; ++i) {
+            alone.frame(1. / 120);
+            for (const auto& event : foes.events()) {
+                if (event.kind == Kind::Launched && event.enemy == 2) {
+                    ++second;
+                    require(foes.all()[1].bouncesLeft == 1, "one bounce at least");
+                    require(std::abs(foes.all()[0].velocity.x - alone.flight.launchSpeed * .9) < 1e-9 &&
+                                foes.all()[0].velocity.y == 0,
+                            "the first goes on with nine tenths of its speed");
+                }
+            }
+        }
+        require(second == (meets ? 1 : 0), "one switch turns it off");
+        require(foes.all()[0].position.x > 330, "it is not held up");
+    }
+}
+
 void collide() {
     using Kind = enemies::EnemyEvent::Kind;
     const play::CourseMap map(hall(true));
@@ -482,6 +562,7 @@ void collide() {
         // Past the middle by a share of the radius: 2 is a graze.
         for (const double aside : {-2.3, -1.8, -1.2, -.6, -.05, .3, .9, 1.5, 1.9, 2.3}) {
             Alone alone(arena);
+            alone.flight.meeting = play::Meeting::Momentum;
             enemies::Enemies& foes = alone.foes;
             foes.spawn(enemies::EnemyKind::PollenOrb, {200, 300});
             foes.spawn(enemies::EnemyKind::PollenOrb, {330, 300 + aside * radius});
@@ -529,6 +610,7 @@ void collide() {
 
         // A row of three, a little off one line: each sends the next one off.
         Alone alone(arena);
+        alone.flight.meeting = play::Meeting::Momentum;
         enemies::Enemies& row = alone.foes;
         for (int i = 0; i < 4; ++i) {
             row.spawn(enemies::EnemyKind::PollenOrb, {150. + 60 * i, 300});
@@ -546,6 +628,7 @@ void collide() {
 
         // Two in flight towards one another.
         Alone pair(arena);
+        pair.flight.meeting = play::Meeting::Momentum;
         enemies::Enemies& two = pair.foes;
         two.spawn(enemies::EnemyKind::PollenOrb, {200, 300});
         two.spawn(enemies::EnemyKind::PollenOrb, {500, 303});
@@ -680,6 +763,8 @@ int main(int argc, char** argv) {
         floorway();
     } else if (rule == "again") {
         again();
+    } else if (rule == "row") {
+        row();
     } else if (rule == "collide") {
         collide();
     } else if (rule == "aim") {
@@ -687,8 +772,9 @@ int main(int argc, char** argv) {
     } else if (rule == "homes") {
         homes();
     } else {
-        std::fprintf(stderr,
-                     "usage: enemies_tests drift|follow|rooms|hold|bat|wall|thin|floor|again|collide|aim|homes\n");
+        std::fprintf(
+            stderr,
+            "usage: enemies_tests drift|follow|rooms|hold|bat|wall|thin|floor|again|row|collide|aim|homes\n");
         return 2;
     }
     std::printf("game.enemies.%s: %d failed\n", argv[1], failed);
