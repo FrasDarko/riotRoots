@@ -1,6 +1,5 @@
 #include "game/practice.hpp"
 
-#include "play/tuningFile.hpp"
 #include "prkos/schrodinger/disc.hpp"
 
 #include <array>
@@ -70,7 +69,7 @@ std::string Practice::line() const {
            "  Backspace all back  click: start here";
 }
 
-bool TuningWatch::follow(play::SessionTuning& tuning, Uint64 now) {
+bool FileWatch::follow(Uint64 now) {
     if (now < next_) {
         return false;
     }
@@ -82,12 +81,12 @@ bool TuningWatch::follow(play::SessionTuning& tuning, Uint64 now) {
     }
     seen_ = written;
     try {
-        play::loadTuning(tuning, path_);
+        read_(path_);
     } catch (const std::exception& error) {
-        SDL_Log("The play tunings stay as they are. %s", error.what());
+        SDL_Log("Everything stays as it is. %s", error.what());
         return false;
     }
-    SDL_Log("Play tunings read from %s", path_.string().c_str());
+    SDL_Log("Read again: %s", path_.string().c_str());
     return true;
 }
 } // namespace seedAndSprocket

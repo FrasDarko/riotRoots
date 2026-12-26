@@ -2,6 +2,8 @@
 
 #include "enemies/pollenOrb.hpp"
 #include "play/playState.hpp"
+#include "play/tuningFile.hpp"
+#include "prkos/motion/layers/animation.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -378,8 +380,15 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
     }
 
     if (!options.tuning.empty()) {
-        tuningWatch.emplace(options.tuning);
-        tuningWatch->follow(tuning, SDL_GetTicksNS());
+        watches.emplace_back(options.tuning, [this](const auto& path) { play::loadTuning(tuning, path); });
+    }
+    if (!options.animation.empty()) {
+        watches.emplace_back(options.animation, [this](const auto& path) {
+            tuning.batter.animation = prkos::layers::load(path);
+        });
+    }
+    for (FileWatch& watch : watches) {
+        watch.follow(SDL_GetTicksNS());
     }
     placeEnemies();
 
@@ -1016,6 +1025,10 @@ bool Game::handleEvents() {
             if (event.key.key == SDLK_F3 && !event.key.repeat) {
                 frameRate.shown = !frameRate.shown;
             }
+            if (event.key.key == SDLK_L && !event.key.repeat) {
+                tuning.batter.layered = !tuning.batter.layered;
+                SDL_Log("Layered animation %s", tuning.batter.layered ? "on" : "off");
+            }
             if (event.key.key == SDLK_F && !event.key.repeat) {
                 camera.fly();
                 if (options.features.transition) {
@@ -1071,8 +1084,8 @@ void Game::startAt(prkos::WorldPoint point) {
 }
 
 void Game::runSession(double frameSeconds) {
-    if (tuningWatch) {
-        tuningWatch->follow(tuning, SDL_GetTicksNS());
+    for (FileWatch& watch : watches) {
+        watch.follow(SDL_GetTicksNS());
     }
     if (clicked) {
         startAt(*clicked);
@@ -1531,7 +1544,7 @@ void Game::drawFrameRate(SDL_Renderer* renderer) const {
         lines.emplace_back(frameRate.lighting.data());
     }
     if (practice) {
-        lines.push_back(practice->line());
+        lines.push_back(practice->line() + (tuning.batter.layered ? "  L layers on" : "  L layers off"));
     }
     const auto columns = std::ranges::max(lines, {}, &std::string::size).size();
     const float lineHeight = glyph + margin;

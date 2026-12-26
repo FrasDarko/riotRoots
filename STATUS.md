@@ -23,6 +23,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   The bat hits 70 ms after the press in every state and never moves her; a key held on past the swing keeps the
   bat back for the next one. The swing leaves a glowing ribbon.
   `--practice` opens a room to practise moves in; its tunings follow Puppetworks while it runs.
+  The batter can be drawn by the engine's layered animation (`prkos::layers`, key L); it is being built, takes the
+  earlier animation's pose for now, and is off at the start. How she moves and strikes does not depend on it.
   Rooms and tunnels under the ground without windows are lit as at night in the game (`prkos::daylightIn`);
   Foundry still shows them by day.
   A bar shows the stage, the share and the time left while a level loads.
@@ -232,7 +234,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   GPU particles, per-pass GPU attribution and physical residency counters remain unavailable.
 - Gameplay beyond batting: no enemies, pickups, progression, sound or scores. Levels have no spawn
   points yet.
-- Puppetworks does not save tunings (edits live until it closes) and the game reads no tuning file.
+- Of what Puppetworks tunes, the curves, the seed kinds and the Crawler's sizes are not saved: those edits live
+  until it closes.
 - Not compared with the prototype, which has one batter: a Crawler steered by a player, hits in the
   air, two batters at once. The game's play smoke tests need a GPU.
 - Skins: `protagonistica-b` has about 120 000 triangles and one flat hair colour (the renderer has no

@@ -31,6 +31,7 @@
 /// `--demo` runs the analysis and plays a script: a pod pitched and hit, a run and a jump, then a rectangle
 /// and a freehand shape added to the course by the same editor calls the mouse makes.
 #pragma once
+#include "pages/layersPanel.hpp"
 #include "pages/movementCards.hpp"
 #include "pages/page.hpp"
 #include "stage/machines.hpp"
@@ -93,6 +94,7 @@ private:
     PageContext& context_;
     SharedTuning& shared_;
     MovementCards cards_;
+    LayersPanel layers_;
     std::filesystem::path assets_;
     CourseEditor editor_;
     std::uint64_t seen_ = 0;

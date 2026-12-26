@@ -29,6 +29,7 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "motion/crawler": {"math", "collision"},
     "motion/platformer": {"math", "collision"},
     "motion/animator": {"math", "collision", "motion/rig", "motion/biped", "motion/platformer"},
+    "motion/layers": {"math", "collision", "motion/rig", "motion/biped", "motion/platformer", "motion/animator"},
     "motion/ballistics": {"math", "collision", "schrodinger"},
     "schrodinger": {"math", "collision"},
     "motion/profile": set(),

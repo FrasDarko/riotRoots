@@ -297,6 +297,7 @@ void Session::animateBatter(int index, double dt, double a) {
         ov,     b.intent.walk};
     b.frame = &b.animator().update(in);
     b.poseForPlay({.cheat = ov.cheat});
+    b.composeLayers();
     // (a strike's shot level: the meet's as it started, for the seed it met)
     for (const biped::SwingEvent& e : b.frame->swingEvents) {
         if (e.kind == biped::SwingEvent::Kind::Strike) {

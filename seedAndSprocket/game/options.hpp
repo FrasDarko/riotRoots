@@ -114,6 +114,9 @@ struct Options {
     /// Play tunings read from this file, and again whenever it changes (play/tuningFile.hpp). With `practice`
     /// "play-tuning.json" in the current folder unless another is given.
     std::filesystem::path tuning;
+    /// What the batter's layered animation goes by, read like `tuning`. With `practice`
+    /// "play-animation.json".
+    std::filesystem::path animation;
     std::string skin = "design-b"; ///< The batter's skin (a folder of assets/characters/batter/skins).
     std::string crawlerSkin = "crawler-j"; ///< Folder under assets/characters/crawler/skins.
     bool demo = false; ///< A script plays the first source instead of the keys, at 60 frames a second.

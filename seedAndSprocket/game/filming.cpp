@@ -123,6 +123,7 @@ int Game::shoot(const Film& film) {
         session.controls().drive(0, {play::CharacterKind::Crawler, 0});
     }
     silhouettes = film.silhouette;
+    tuning.batter.layered = film.look == "layered";
     std::map<std::uint32_t, std::vector<FlownWay>> ways;
     std::map<std::uint32_t, std::vector<FlownWay>> path{{0, {FlownWay{}}}};
     Climber climber(film.climb);

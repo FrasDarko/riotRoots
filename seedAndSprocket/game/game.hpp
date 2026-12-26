@@ -207,9 +207,9 @@ private:
     play::SeedKinds seedKinds;
     play::SessionTuning tuning;
     play::Session session;
-    enemies::Enemies foes;                  ///< Stepped within the session's fixed steps.
-    std::optional<Practice> practice;       ///< With Options::practice.
-    std::optional<TuningWatch> tuningWatch; ///< With Options::tuning.
+    enemies::Enemies foes;            ///< Stepped within the session's fixed steps.
+    std::optional<Practice> practice; ///< With Options::practice.
+    std::vector<FileWatch> watches;   ///< With Options::tuning and Options::animation.
     EnemyEffects enemyEffects;
     stage::Wardrobe wardrobe; ///< The batter's skins on the GPU.
     stage::Machines machines; ///< The Crawler's.

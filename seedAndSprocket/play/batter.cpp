@@ -21,7 +21,7 @@ prkos::biped::SwingTuning battingSwing() {
 }
 
 Batter::Batter(const prkos::biped::Body& rig, const BatterTuning& tuning, const Arena& arena, Vec2 at)
-    : spawn(at), rig_(&rig), tuning_(&tuning),
+    : spawn(at), composer_(rig, tuning.animation), rig_(&rig), tuning_(&tuning),
       animator_(std::make_unique<prkos::animator::BipedAnimator>(
           rig, prkos::animator::Tunings{tuning.motion, tuning.swing, tuning.style, tuning.look})) {
     place(arena, at);
@@ -32,6 +32,7 @@ void Batter::place(const Arena& arena, Vec2 at) {
     depth = {};
     crossing.reset();
     playPose_.reset();
+    layered_ = nullptr;
     clock.reset();
     clockEvents = {};
     passing.clear();
@@ -83,6 +84,11 @@ prkos::biped::SwingInput Batter::swingInput(double share) const {
                                     .contactSeconds = StrikeClock::contactAt(settings, step),
                                     .endSeconds = StrikeClock::endAt(settings, step)};
     return in;
+}
+
+void Batter::composeLayers() {
+    layered_ =
+        tuning_->layered ? &composer_.compose({.generated = generatedPose(), .box = drawnPosition}) : nullptr;
 }
 
 void Batter::fixedStep(const prkos::platformer::Intent& in, const prkos::platformer::Level& level,

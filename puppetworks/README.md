@@ -112,12 +112,15 @@ timing bar and the hit and bounce marks drawn over that, all on one view transfo
   the movement keys are listed on the page. `--demo` runs the analysis and plays a pitch, a swing, a run and a jump, then
   draws a rectangle and a freehand shape ahead of the batter, undoes them and starts again.
 
+- *Layered animation:* whether the batter is drawn by the engine's layers (`prkos/motion/layers`) or by the earlier
+  animation, and Save, Open and "save every change" of what the layers go by (default `play-animation.json`), which a
+  game started with `--practice` or `--animation` follows.
 - *Settings for the game:* Save and Open write and read the numbers that differ from the build's
   (`play/tuningFile.hpp`, default `play-tuning.json` in the working folder). With "save every change" a game started
   with `--practice` in the same folder, or with `--tuning` and that file, follows the sliders. The seed kinds, the
   curves and the Crawler's sizes are not in it.
 
-Nothing else is saved to disk by the page except what its two Export JSON buttons write.
+Nothing else is saved to disk by the page except what its two Export JSON buttons and Layered animation write.
 
 ## Adding a page
 

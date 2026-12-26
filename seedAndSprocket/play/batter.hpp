@@ -28,6 +28,7 @@
 #include "prkos/motion/biped/style.hpp"
 #include "prkos/motion/biped/swingTuning.hpp"
 #include "prkos/motion/biped/tuning.hpp"
+#include "prkos/motion/layers/composer.hpp"
 #include "prkos/motion/platformer/model.hpp"
 #include "prkos/motion/platformer/step.hpp"
 
@@ -52,6 +53,10 @@ struct BatterTuning {
     prkos::biped::LookTuning look;
     SwingSettings swingSettings;
     double styleLevel = 0.5; ///< The style layer's level, 0..1.
+    /// She is drawn by the layered animation, not as the generators alone pose her. It changes nothing of how
+    /// she moves and strikes, and may be switched at any moment.
+    bool layered = false;
+    prkos::layers::Animation animation; ///< What the layers go by.
     /// Units: she watches the nearest seed in the air within this (the prototype: 1.5 x the Crawler's
     /// farthest throw, 30 m).
     double lookRangeUnits = 750;
@@ -105,7 +110,13 @@ public:
     PassingDepth depth; ///< Visual separation from the other character.
     /// Apply the steps under a carried bat and passing footfalls after locomotion.
     void poseForPlay(const prkos::biped::SolveOptions& options);
+    /// @brief Put her pose together from its layers for this frame, when the tuning asks for it.
+    void composeLayers();
     const prkos::biped::Solved& drawnPose() const {
+        return layered_ ? *layered_ : generatedPose();
+    }
+    /// The pose of the generators, with the steps under a carried bat and of passing another character.
+    const prkos::biped::Solved& generatedPose() const {
         return playPose_ ? *playPose_ : frame->solved;
     }
     prkos::math::Vec2 spawn{};
@@ -139,6 +150,8 @@ public:
 
 private:
     std::optional<prkos::biped::Solved> playPose_;
+    prkos::layers::Composer composer_;
+    const prkos::biped::Solved* layered_ = nullptr; ///< The composer's, while the tuning asks for it.
     void poseForPass(const prkos::biped::SolveOptions& options);
     void poseForCarry(const prkos::biped::SolveOptions& options);
     const prkos::biped::Body* rig_;

@@ -19,7 +19,7 @@ add_library(seedAndSprocket::play ALIAS seedAndSprocket_play)
 target_include_directories(seedAndSprocket_play PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(seedAndSprocket_play PUBLIC cxx_std_20)
 target_link_libraries(seedAndSprocket_play
-    PUBLIC prkos::animator prkos::crawler prkos::ballistics prkos::strike prkos::input prkos::collision
+    PUBLIC prkos::animator prkos::layers prkos::crawler prkos::ballistics prkos::strike prkos::input prkos::collision
     PRIVATE prkos::schrodinger nlohmann_json::nlohmann_json)
 prkos_warnings(seedAndSprocket_play)
 prkos_deterministic_math(seedAndSprocket_play)

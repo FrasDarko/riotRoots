@@ -47,6 +47,9 @@ Film loadFilm(const std::filesystem::path& path) {
         film.silhouette = j.value("silhouette", film.silhouette);
         film.drivesCrawler = j.value("drivesCrawler", film.drivesCrawler);
         film.look = j.value("look", film.look);
+        if (film.look != "layered" && film.look != "earlier") {
+            throw std::runtime_error("look is \"layered\" or \"earlier\"");
+        }
         if (j.contains("steps")) {
             film.steps = j["steps"].get<std::vector<int>>();
         } else {

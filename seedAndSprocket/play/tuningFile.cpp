@@ -39,6 +39,7 @@ std::vector<Field> fieldsOf(SessionTuning& tuning) {
     for (const auto& s : prkos::platformer::paramSliders()) {
         fields.push_back({"movement", s.key, &(tuning.batter.model.params.*s.member)});
     }
+    fields.push_back({"animation", "layered", &tuning.batter.layered});
     add("swing", tuning.batter.swingSettings, swingSettingsSliders());
     add("flight", tuning.flight, flightSliders(), flightToggles());
     add("timing", tuning.timing, timingSliders(), timingToggles());

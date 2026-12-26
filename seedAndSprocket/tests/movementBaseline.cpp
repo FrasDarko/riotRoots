@@ -161,7 +161,8 @@ std::vector<std::string> record(const Scenario& s, bool strikes = true) {
     play::Arena arena = map.arena();
     arena.spawns.batters = {s.crawler ? Vec2{3000, 599} : s.start};
     arena.spawns.crawlers = {s.crawler ? s.start : Vec2{3100, 599}};
-    const play::SessionTuning tuning;
+    play::SessionTuning tuning;
+    tuning.batter.layered = true; // (which reads how she moves, and must change nothing of it)
     const play::SeedBehaviours behaviours;
     const play::SeedKinds kinds(behaviours);
     play::Session session(arena, tuning, kinds, behaviours, {.batters = 1, .crawlers = 1});

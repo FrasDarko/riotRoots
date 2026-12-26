@@ -34,6 +34,12 @@ foreach(rule window presses aim seek zone side pace)
     add_test(NAME game.strike.${rule} COMMAND swing_clock_tests ${rule})
 endforeach()
 
+# game.layered.*: the batter's layered animation in play.
+play_test_program(layered_tests layeredTests.cpp)
+foreach(rule through reads)
+    add_test(NAME game.layered.${rule} COMMAND layered_tests ${rule})
+endforeach()
+
 foreach(part throw seeds shot hits session-pitch session-moves session-timing)
     add_test(NAME game.play.reference.${part}
              COMMAND play_reference_tests ${part} "${play_fixtures}/play-${part}.json")

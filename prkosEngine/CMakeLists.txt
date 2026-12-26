@@ -16,6 +16,7 @@
 #     crawler        a walking machine carried by its legs          -> math, collision
 #     platformer     a platformer character's body and its curves   -> math, collision
 #     animator       the animation driver of a biped on a platformer body -> math, collision, rig, biped, platformer
+#     layers         a biped's pose put together from layers        -> math, rig, biped, platformer, animator
 #     ballistics     thrown and struck things against a level       -> math, collision, schrodinger
 #     schrodinger    physics: moving bodies, contacts, impacts      -> math, collision
 #     profile        what a character can do, measured, as a file   -> (nothing)
@@ -59,6 +60,7 @@ add_subdirectory(motion/biped)
 add_subdirectory(motion/crawler)
 add_subdirectory(motion/platformer)
 add_subdirectory(motion/animator)
+add_subdirectory(motion/layers)
 add_subdirectory(motion/ballistics)
 add_subdirectory(schrodinger)
 add_subdirectory(motion/profile)
@@ -86,7 +88,7 @@ add_subdirectory(platform)
 # One name for games that want the whole engine.
 add_library(prkos_engine INTERFACE)
 target_link_libraries(prkos_engine INTERFACE
-    prkos::core prkos::math prkos::collision prkos::rig prkos::biped prkos::crawler prkos::platformer prkos::animator prkos::ballistics prkos::schrodinger prkos::profile prkos::strike
+    prkos::core prkos::math prkos::collision prkos::rig prkos::biped prkos::crawler prkos::platformer prkos::animator prkos::layers prkos::ballistics prkos::schrodinger prkos::profile prkos::strike
     prkos::input prkos::model prkos::construction prkos::vegetation prkos::figures prkos::character prkos::geometry prkos::sokrat prkos::terrain prkos::terrainPaint
     prkos::buildings prkos::terrainContact prkos::level prkos::render prkos::runtime prkos::platform prkos::aether)
 add_library(prkos::engine ALIAS prkos_engine)

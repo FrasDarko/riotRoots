@@ -107,7 +107,7 @@ sp::Course courseFrom(const std::filesystem::path& assets, const std::string& na
 } // namespace
 
 CoursePage::CoursePage(PageContext& context)
-    : context_(context), shared_(*context.tuning), cards_(shared_), assets_(context.assets),
+    : context_(context), shared_(*context.tuning), cards_(shared_), layers_(shared_), assets_(context.assets),
       machines_(*context.machines), view_(context.renderer, context.painter, *context.wardrobe, machines_),
       controls_{prkos::input::Controls(actions_.set), prkos::input::Controls(actions_.set)},
       scripted_(actions_.set), demoPlaying_(context.demo) {
@@ -899,6 +899,7 @@ void CoursePage::frame(const PageFrame& frame) {
     playersPanel();
     crawlerPanel();
     swingPanel();
+    layers_.draw();
     settingsPanel();
     podPanel();
     timingPanel();
