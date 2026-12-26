@@ -11,10 +11,12 @@
 /// to the behaviour. Nothing is drawn here, and there is no clock and no randomness: the same steps and hits
 /// give the same enemies.
 ///
-/// The physics is the engine's (`prkos::schrodinger`): it moves every enemy in flight, stops it at the first
-/// thing in its way and gives the angles of an impact. An enemy in flight that runs into another sends that
-/// one flying too, and neither ends by it: both go where the law of momentum sends two of the same mass, both
-/// as fast as the faster one came.
+/// A flight is the same for every kind, by the numbers of `play::FlightRules`: pressed together by the bat
+/// for a moment, then straight on, mirrored by each surface it meets, until it meets one with no bounce left
+/// and bursts there. The physics is the engine's (`prkos::schrodinger::ricochet`). An enemy in flight that
+/// runs into a standing one sends that one flying too, and neither ends by it: both go where the law of
+/// momentum sends two of the same mass, both as fast as the one came. Two in flight ignore each other, and
+/// none in flight is ever in the way of a character.
 ///
 /// An enemy inside the picture and in the same room (`Room`) knows where the character in play is
 /// (`Quarry`); what it makes of that is its behaviour's. Where one of them is in no room, outside or in a
@@ -27,7 +29,7 @@
 ///   enemies::Enemies foes(levelArena.arena());
 ///   foes.spawn(enemies::EnemyKind::PollenOrb, {400, 300});
 ///   session.eachStep = [&](double seconds, std::span<const play::PlayEvent> hits) {
-///       foes.step(seconds, session.strikeables(), hits);
+///       foes.step(seconds, session.strikeables(), hits, session.tuning().flight.rules(params));
 ///   };
 ///   // every frame:
 ///   foes.beginFrame(enemies::Quarry{play::shouldersOf(session.batter(0)), viewTopLeft, viewBottomRight});
@@ -39,8 +41,9 @@
 #pragma once
 #include "play/course.hpp"
 #include "play/events.hpp"
+#include "play/flight.hpp"
 #include "play/strikes.hpp"
-#include "prkos/schrodinger/stepper.hpp"
+#include "prkos/schrodinger/ricochet.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -87,7 +90,11 @@ struct Enemy {
     double stateSeconds = 0;              ///< How long it has been in this state.
     double ageSeconds = 0;                ///< How long since it was placed.
     int launches = 0;                     ///< How often it has been sent flying.
-    int bouncesLeft = 0;                  ///< In flight: walls it still comes back from.
+    // ---- in flight
+    double leavesIn = 0;     ///< Seconds until it leaves the bat, pressed together by it.
+    double squash = 0;       ///< How much it is pressed together: 1 at the hit, 0 as it leaves.
+    double flightLeft = 0;   ///< Seconds until it bursts wherever it is.
+    int bouncesLeft = 0;     ///< Surfaces it still comes back from.
     std::uint32_t thing = 0; ///< Its id among the session's strikeable things, from its first step on.
     bool present() const {
         return state != State::Gone;
@@ -105,7 +112,7 @@ struct EnemyEvent {
         Bounced,   ///< In flight it came back from the level.
         Collided,  ///< Two ran into one another: once for both, with the place where they touched.
         Deflected, ///< In flight it ran into another enemy and goes on another way.
-        Exploded,  ///< It hit the level and burst there.
+        Exploded,  ///< It burst: at a surface with no bounce left, or at the end of its time.
         Returned,  ///< It is back at its home.
     };
     Kind kind = Kind::Launched;
@@ -114,32 +121,17 @@ struct EnemyEvent {
     prkos::math::Vec2 position{};
 };
 
-/// @brief A bat's hit as a behaviour is told of it.
-struct Hit {
-    prkos::math::Vec2 point{};    ///< Where the bat touched.
-    prkos::math::Vec2 velocity{}; ///< How the bat sends what it meets there, units a second.
-};
-
-/// @brief How one kind of enemy acts. It keeps no state of its own: all of it is in the `Enemy`.
+/// @brief How one kind of enemy acts while it is not in flight. It keeps no state of its own: all of it is in
+/// the `Enemy`.
 class Behaviour {
 public:
     virtual ~Behaviour() = default;
     /// @return Its radius: for the bat's zone, and what meets the level.
     virtual double radius() const = 0;
-    /// @return Its pull downwards in flight, units/s².
-    virtual double gravity() const {
-        return 0;
-    }
-    /// @brief One fixed step. In flight `Enemies` moves it: there is nothing to do but to end the flight.
+    /// @brief One fixed step of one that goes about its business, or is gone.
     /// @param events Append what happened.
     virtual void step(Enemy& enemy, const play::Arena& arena, double seconds,
                       std::vector<EnemyEvent>& events) const = 0;
-    virtual void struck(Enemy& enemy, const Hit& hit, std::vector<EnemyEvent>& events) const = 0;
-    /// @brief In flight it met the level. @param normal Out of the level, of length 1; zero: it is stuck.
-    virtual void metLevel(Enemy& enemy, prkos::math::Vec2 normal, std::vector<EnemyEvent>& events) const = 0;
-    /// @brief It ran into another enemy, or one in flight ran into it. @param velocity Where that sends it.
-    virtual void metEnemy(Enemy& enemy, prkos::math::Vec2 velocity,
-                          std::vector<EnemyEvent>& events) const = 0;
 };
 /// @return The behaviour of a kind; lives as long as the program.
 const Behaviour& behaviourOf(EnemyKind kind);
@@ -157,7 +149,8 @@ public:
     void beginFrame(const std::optional<Quarry>& quarry = {});
     /// @brief One fixed step (`play::Session::eachStep`): the hits, then what each does, flies and meets.
     /// @param hits The step's events. @param things Where the bat finds the enemies in the next step.
-    void step(double seconds, play::Strikeables& things, std::span<const play::PlayEvent> hits);
+    void step(double seconds, play::Strikeables& things, std::span<const play::PlayEvent> hits,
+              const play::FlightRules& flight);
     /// @brief After the steps of a drawn frame: where each is drawn. @param share `Session::stepShare`.
     void endFrame(double share);
 
@@ -174,15 +167,25 @@ private:
     int roomAt(prkos::math::Vec2 place) const;
     /// @return Whether nothing solid lies on the straight way.
     bool clear(prkos::math::Vec2 from, prkos::math::Vec2 to) const;
-    /// @brief A step of those in flight: what each meets first, the level or another enemy.
-    void fly(double seconds);
+    /// @brief A flight's part of a step.
+    struct Flight {
+        std::size_t enemy = 0;                     ///< Its index.
+        std::vector<prkos::schrodinger::Leg> legs; ///< Empty while it is pressed by the bat.
+        bool ends = false;
+    };
+    void launch(Enemy& enemy, prkos::math::Vec2 velocity, const play::FlightRules& rules);
+    /// @brief Everyone in flight on its way through the step, and back from what it meets.
+    void fly(double seconds, const play::FlightRules& rules);
+    /// @brief Those in flight that run into standing ones, in the order of time.
+    void collide(double seconds, const play::FlightRules& rules);
+    /// @brief What the ways of the step came to: places, events, ends.
+    void land();
     const play::Arena* arena_;
     std::vector<Room> rooms_;
     std::vector<Enemy> enemies_;
     std::vector<EnemyEvent> events_;
-    prkos::schrodinger::Stepper stepper_;
-    std::vector<prkos::schrodinger::Body> bodies_; ///< Of `fly`: those of `present_`, reused every step.
-    std::vector<std::size_t> present_;             ///< The present enemies by index.
+    std::vector<Flight> flights_; ///< Of the last step; the first `flying_` are used, the rest is memory.
+    std::size_t flying_ = 0;
 };
 
 } // namespace seedAndSprocket::enemies

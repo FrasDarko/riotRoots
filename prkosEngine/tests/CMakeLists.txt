@@ -71,7 +71,7 @@ endforeach()
 add_test(NAME engine.input.controls COMMAND input_tests)
 # The swept hits recorded from the animation prototype are in the ballistics fixture.
 add_test(NAME engine.strike.reference COMMAND strike_tests "${fixtures}/motion/ballistics-reference.json")
-foreach(rule impact disc stepper aim steering)
+foreach(rule impact disc stepper aim facing ricochet steering)
     add_test(NAME engine.schrodinger.${rule} COMMAND schrodinger_tests ${rule})
 endforeach()
 add_test(NAME engine.profile.file COMMAND movement_profile_tests "${fixtures}/profile/sample.json"

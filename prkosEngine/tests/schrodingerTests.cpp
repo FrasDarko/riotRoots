@@ -4,14 +4,20 @@
 //   stepper  the first contact in time wins, fast bodies pass nothing, bodies that do not seek are only met,
 //            the same whatever the order
 //   aim      a body sent off as told meets a moving target while it falls; none when it is too slow
+//   facing   the way a straight wall of cells runs, at any angle, and a rough one; the other wall of a corner
+//            does not count
+//   ricochet a mirror's bounce at any angle; three in a step at most; it slides past a graze and along a flat
+//            floor; nothing thin is passed, no corner or narrow passage holds it; the same way every time
 //   steering a body comes to its place, no faster than allowed and not past it
 // Usage: schrodinger_tests <rule>
 #include "prkos/schrodinger/aim.hpp"
 #include "prkos/schrodinger/disc.hpp"
 #include "prkos/schrodinger/impact.hpp"
+#include "prkos/schrodinger/ricochet.hpp"
 #include "prkos/schrodinger/steering.hpp"
 #include "prkos/schrodinger/stepper.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <numbers>
@@ -203,6 +209,129 @@ void aims() {
     require(!aimAt({3, 3}, 10, 75, {3, 3}), "it is there already");
 }
 
+/// A level of cells half a unit wide, as a game's bitmap is: solid where `inside` holds at a cell's middle.
+template <typename Inside> auto cells(Inside inside) {
+    return [inside](double x, double y) {
+        return inside(std::floor(x * 2) / 2 + .25, std::floor(y * 2) / 2 + .25);
+    };
+}
+double degreesBetween(Vec2 a, Vec2 b) {
+    return std::abs(std::atan2(a.x * b.y - a.y * b.x, dot(a, b))) * 180 / std::numbers::pi;
+}
+
+void facings() {
+    constexpr double over = 9.4;
+    double worst = 0, worstRough = 0, sum = 0;
+    int count = 0;
+    for (int i = 0; i < 720; ++i) {
+        const double degrees = i * .5 + .13;
+        const Vec2 out = at(degrees), along{-out.y, out.x}, origin = at(i * 37., .4);
+        for (const double rough : {0., .6}) {
+            const auto level = cells([&](double x, double y) {
+                const Vec2 p = Vec2{x, y} - origin;
+                const double s = dot(p, along);
+                return dot(p, out) < rough * (std::sin(s * .314 + i) + .6 * std::sin(s * .73 + 2 * i));
+            });
+            const double lies = rough * (std::sin(i) + .6 * std::sin(2 * i));
+            // (as a disc finds it: a few degrees off)
+            const double off =
+                degreesBetween(facing(level, origin + out * lies, at(degrees + (i % 3 - 1) * 8), over), out);
+            (rough > 0 ? worstRough : worst) = std::max(rough > 0 ? worstRough : worst, off);
+            sum += rough > 0 ? off : 0;
+            count += rough > 0;
+        }
+    }
+    std::printf("straight: at most %.2f degrees off; rough: %.2f, at most %.2f\n", worst, sum / count,
+                worstRough);
+    require(worst < 2, "a straight wall of cells must be straight at any angle");
+    require(sum / count < 3 && worstRough < 7, "a rough wall must be nearly as straight as it looks");
+
+    const auto corner = cells([](double x, double y) { return x > 100 || y > 100; });
+    for (const double high : {0., 1., 3.2, 5.}) {
+        require(near(facing(corner, {100, 100 - high}, {-1, 0}, over), {-1, 0}, .02),
+                "a wall must stay upright beside the floor");
+        require(near(facing(corner, {100 - high, 100}, {0, -1}, over), {0, -1}, .02),
+                "a floor must stay level beside a wall");
+    }
+}
+
+void ricochets() {
+    const RicochetRules rules{.radius = 3.125};
+    constexpr double step = 1. / 120;
+    std::vector<Leg> legs;
+    // Off a wall at any angle, met at any angle.
+    for (int wall = 0; wall < 360; wall += 7) {
+        const Vec2 out = at(wall + .3), along{-out.y, out.x};
+        const auto level = cells([&](double x, double y) { return dot(Vec2{x, y}, out) < 0; });
+        for (const double meets : {5., 20., 45., 70., 90.}) {
+            const double angle = meets * std::numbers::pi / 180;
+            const Vec2 velocity = (along * std::cos(angle) - out * std::sin(angle)) * 528;
+            Flyer body{out * 20, velocity, 2};
+            for (int i = 0; i < 120 && body.bouncesLeft == 2; ++i) {
+                require(ricochet(level, rules, body, step, legs) == FlightEnd::None, "it must fly on");
+            }
+            require(body.bouncesLeft == 1, "it must come back from the wall");
+            const Vec2 mirrored = velocity - out * (2 * dot(velocity, out));
+            require(degreesBetween(body.velocity, mirrored) < 4, "as from a mirror");
+            require(near(length(body.velocity), 528 * .95, 1e-6), "it keeps its share of the speed");
+        }
+    }
+
+    // Along a flat floor, and a little down onto it.
+    const auto floor = cells([](double, double y) { return y > 100; });
+    for (const double down : {0., 2., 20.}) {
+        Flyer body{{0, 96.8}, {528, down}, 6};
+        const double speed = length(body.velocity);
+        for (int i = 0; i < 240; ++i) {
+            ricochet(floor, rules, body, step, legs);
+        }
+        require(body.bouncesLeft == 6 && near(length(body.velocity), speed, 1e-6) && body.position.x > 1000,
+                "along a floor it uses no bounce and keeps its speed");
+    }
+
+    // Three bounces in a step, no more: a passage as wide as the disc and a little.
+    const auto passage = cells([](double x, double) { return x < 0 || x > 8; });
+    Flyer quick{{4, 0}, {2000, 300}, 100};
+    ricochet(passage, rules, quick, step, legs);
+    require(quick.bouncesLeft == 97 && std::ranges::count_if(legs, &Leg::bounced) == 3,
+            "three bounces in a step");
+    require(near(legs[1].start.x, 8 - 3.125, .15), "a bounce is where the surface is");
+
+    // A closed room of one cell's thickness with a bar across, a corner of 30 degrees and a passage: nothing
+    // is passed at any speed, and the same way comes out every time.
+    const auto room = cells([](double x, double y) {
+        const bool rim = (x > -100 && x < 200 && y > -100 && y < 100) &&
+                         !(x > -99.5 && x < 199.5 && y > -99.5 && y < 99.5);
+        const bool bar = std::abs(x - .577 * y - 60) < .5 && y > -60;
+        const bool wedge = y > 60 && y - 60 > .577 * (x + 40);
+        const bool ceiling = x > 120 && y > -60 && y < -59;
+        return rim || bar || wedge || ceiling;
+    });
+    int flown = 0;
+    for (int i = 0; i < 360; ++i) {
+        const Vec2 start = {-60 + (i % 7) * 9., -40 + (i % 5) * 12.};
+        Flyer body{start, at(i + .5, i % 2 ? 840 : 528), 12}, again = body;
+        std::vector<Leg> others;
+        FlightEnd end = FlightEnd::None;
+        for (int k = 0; k < 720 && end == FlightEnd::None; ++k) {
+            end = ricochet(room, rules, body, step, legs);
+            const FlightEnd same = ricochet(room, rules, again, step, others);
+            require(same == end && body.position == again.position && body.velocity == again.velocity,
+                    "the same flight every time");
+            require(body.position.x > -97 && body.position.x < 197 && body.position.y > -97 &&
+                        body.position.y < 97,
+                    "it must stay in the room");
+            require(!discTouches(room, body.position, rules.radius - .3), "nor lie in a wall");
+        }
+        flown += end == FlightEnd::Met;
+    }
+    require(flown == 360, "a counted number of bounces must end every flight");
+
+    const auto in = freePlace(floor, {50, 99}, 3.125, 6);
+    require(in && !discTouches(floor, *in, 3.125) && in->y > 95.5, "it must be pushed out of a floor");
+    require(!freePlace(floor, {50, 140}, 3.125, 6), "too deep in it there is no place");
+}
+
 void steering() {
     Vec2 place{0, 0}, velocity{};
     const Vec2 target{30, -10};
@@ -226,10 +355,14 @@ int main(int argc, char** argv) {
         steps();
     } else if (rule == "aim") {
         aims();
+    } else if (rule == "facing") {
+        facings();
+    } else if (rule == "ricochet") {
+        ricochets();
     } else if (rule == "steering") {
         steering();
     } else {
-        std::fprintf(stderr, "usage: schrodinger_tests impact|disc|stepper|aim|steering\n");
+        std::fprintf(stderr, "usage: schrodinger_tests impact|disc|stepper|aim|facing|ricochet|steering\n");
         return 2;
     }
     std::printf("engine.schrodinger.%s: %d failed\n", argv[1], failed);

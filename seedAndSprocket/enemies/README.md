@@ -21,7 +21,7 @@ for (prkos::math::Vec2 home : enemies::pollenHomes(levelArena.arena(), walks, {.
     foes.spawn(enemies::EnemyKind::PollenOrb, home);
 }
 session.eachStep = [&](double seconds, std::span<const play::PlayEvent> hits) { // 1/120 s
-    foes.step(seconds, session.strikeables(), hits);
+    foes.step(seconds, session.strikeables(), hits, tuning.flight.rules(tuning.batter.model.params));
 };
 // every frame:
 foes.beginFrame(enemies::Quarry{play::shouldersOf(session.batter(0)), viewTopLeft, viewBottomRight});
@@ -38,22 +38,27 @@ a metre beside her; out of the picture it stays where it has come to. A swing se
 zone before the batter, at the speed and in the direction of `play/strikes.hpp`. `play::Session::launchOf()` tells
 beforehand which way that is (the game marks the orb, and the way to the one it would run into, in shards of the
 explosion, `view/launchSketch.hpp`).
-From each wall, floor or ceiling it comes back four
-times in five, at most four times in one flight; then it explodes there. It returns to its home after 8 s. It does no harm yet.
+After a burst it returns to its home in 8 s. It does no harm yet.
 
-One in flight that runs into another sends it flying too, and that one the next. The angles are those of two
-equal masses whose momentum is kept: the struck orb goes along the line between their middles, the first at a
+## In flight
+
+The numbers are `play::FlightTuning`. The bat presses an enemy for 45 ms, then it flies straight at 2.2 times her
+running speed, without gravity. Each wall, floor and ceiling mirrors it six times (`prkos::schrodinger::ricochet`):
+by the way the surface runs over 40 cm to either side, not by the bump it touched, and it keeps 95 % of its speed.
+At the next contact, or six seconds after the hit, it bursts. The same place and direction give the same way.
+
+One in flight that runs into a standing one sends it flying too, and that one the next. The angles are those of two
+equal masses whose momentum is kept: the struck one goes along the line between their middles, the first at a
 right angle to it. The speeds are not: the first keeps its own and the second gets the same. Hit exactly in the
-middle, where the first would stop, both go straight on. Two in flight turn each other aside.
+middle, where the first would stop, both go straight on. Two in flight ignore each other.
 Running into one another never ends an orb and takes none of its bounces: only the level does. Shards fly from
-where they touch: those of its explosion, `assets/effects/pollen-burst.json` with `power` 0.
+where they touch: those of its burst, `assets/effects/pollen-burst.json` with `power` 0.
 
 ## Adding an enemy
 
 1. Add its kind to `EnemyKind`.
 2. Write its `Behaviour` in a file of its own. The object has no state: what changes is in `Enemy`. In flight
-   (`State::Launched`) `Enemies` moves it with the engine's physics and tells it what it met (`metLevel`,
-   `metEnemy`).
+   (`State::Launched`) `Enemies` moves it, the same for every kind.
 3. Put it into the table in `enemies.cpp`.
 4. Give it a look in `game/enemyEffects.cpp`: an effect while it lives, one for its end and one
    for running into another.

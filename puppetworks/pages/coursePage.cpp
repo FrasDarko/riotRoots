@@ -631,6 +631,11 @@ void CoursePage::swingPanel() {
                         sp::swingSettingsSliders());
     ImGui::Checkbox("show the strike (trail, contact)", &T.batter.swingSettings.showTrail);
     hint(swingInfo(T.batter.swingSettings));
+    toolkit::paramGroup("Flight of a struck enemy", T.flight, shared_.sessionDefaults.flight,
+                        sp::flightSliders());
+    for (const sp::Toggle<sp::FlightTuning>& toggle : sp::flightToggles()) {
+        ImGui::Checkbox(toggle.label.data(), &(T.flight.*toggle.member));
+    }
 }
 
 void CoursePage::podPanel() {

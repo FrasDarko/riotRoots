@@ -1,12 +1,16 @@
 #include "enemies/enemies.hpp"
 
 #include "enemies/pollenOrb.hpp"
+#include "prkos/motion/platformer/step.hpp"
+#include "prkos/schrodinger/disc.hpp"
 #include "prkos/schrodinger/impact.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 namespace seedAndSprocket::enemies {
+namespace physics = prkos::schrodinger;
 using prkos::math::Vec2;
 
 const Behaviour& behaviourOf(EnemyKind kind) {
@@ -46,57 +50,138 @@ bool Enemies::clear(Vec2 from, Vec2 to) const {
     return true;
 }
 
-void Enemies::fly(double seconds) {
-    namespace physics = prkos::schrodinger;
-    using State = Enemy::State;
-    if (std::ranges::none_of(enemies_, [](const Enemy& e) { return e.state == State::Launched; })) {
-        return;
+void Enemies::launch(Enemy& enemy, Vec2 velocity, const play::FlightRules& rules) {
+    const double radius = behaviourOf(enemy.kind).radius();
+    // (one that brushes the rock is taken off it first, or it would meet it at once)
+    if (const auto free = physics::freePlace(arena_->solid, enemy.position, radius, 2 * radius)) {
+        enemy.position = *free;
     }
-    bodies_.clear();
-    present_.clear();
-    for (std::size_t i = 0; i < enemies_.size(); ++i) {
-        const Enemy& enemy = enemies_[i];
-        if (!enemy.present()) {
-            continue;
-        }
-        const Behaviour& behaviour = behaviourOf(enemy.kind);
-        physics::Body body{.position = enemy.previousPosition, .radius = behaviour.radius()};
-        if (enemy.state == State::Launched) {
-            body.velocity = enemy.velocity;
-            body.acceleration = {0, behaviour.gravity()};
-        } else { // it has moved by itself: that is its way in this step
-            body.velocity = (enemy.position - enemy.previousPosition) * (1 / seconds);
-            body.seeks = false;
-        }
-        bodies_.push_back(body);
-        present_.push_back(i);
-    }
+    enemy.velocity = velocity;
+    ++enemy.launches;
+    enemy.leavesIn = rules.squashSeconds;
+    enemy.squash = rules.squashSeconds > 0 ? 1 : 0;
+    enemy.flightLeft = rules.mostSeconds;
+    enemy.bouncesLeft = rules.bounces;
+    enemy.enter(Enemy::State::Launched);
+    events_.push_back({EnemyEvent::Kind::Launched, enemy.id, enemy.kind, enemy.position});
+}
 
-    const auto contacts = stepper_.step(bodies_, seconds, arena_->solid);
-    for (std::size_t k = 0; k < bodies_.size(); ++k) {
-        if (Enemy& enemy = enemies_[present_[k]]; enemy.state == State::Launched) {
-            enemy.position = bodies_[k].position;
-            enemy.velocity = bodies_[k].velocity;
-        }
-    }
-    for (const physics::Contact& contact : contacts) {
-        Enemy& enemy = enemies_[present_[contact.body]];
-        const Behaviour& behaviour = behaviourOf(enemy.kind);
-        if (contact.withLevel()) {
-            behaviour.metLevel(enemy, contact.normal, events_);
+void Enemies::fly(double seconds, const play::FlightRules& rules) {
+    flying_ = 0;
+    for (std::size_t i = 0; i < enemies_.size(); ++i) {
+        Enemy& enemy = enemies_[i];
+        if (enemy.state != Enemy::State::Launched) {
             continue;
         }
-        const physics::Body &a = bodies_[contact.body], &b = bodies_[std::size_t(contact.other)];
-        Enemy& other = enemies_[present_[std::size_t(contact.other)]];
-        const physics::Moving first{a.velocity, a.mass}, second{b.velocity, b.mass};
-        const double speed = std::max(length(a.velocity), length(b.velocity));
-        const physics::Impact after =
-            physics::atOneSpeed(physics::impact(first, second, contact.normal), first, contact.normal, speed);
-        events_.push_back(
-            {EnemyEvent::Kind::Collided, enemy.id, enemy.kind, a.position - contact.normal * a.radius});
-        other.position = b.position; // (one that floated is stopped where it was hit)
-        behaviour.metEnemy(enemy, after.first, events_);
-        behaviourOf(other.kind).metEnemy(other, after.second, events_);
+        if (flying_ == flights_.size()) {
+            flights_.emplace_back();
+        }
+        Flight& flight = flights_[flying_++];
+        flight.enemy = i;
+        flight.legs.clear();
+        flight.ends = false;
+        const double waits = std::min(enemy.leavesIn, seconds);
+        enemy.leavesIn -= waits;
+        enemy.squash = rules.squashSeconds > 0 ? enemy.leavesIn / rules.squashSeconds : 0;
+        const double left = std::min(seconds - waits, enemy.flightLeft);
+        enemy.flightLeft -= seconds;
+        if (left <= 0) {
+            flight.ends = enemy.flightLeft <= 0;
+            continue;
+        }
+        physics::Flyer body{enemy.position, enemy.velocity, enemy.bouncesLeft};
+        const auto end = physics::ricochet(arena_->solid,
+                                           {.radius = behaviourOf(enemy.kind).radius(), .keeps = rules.keeps},
+                                           body, left, flight.legs);
+        flight.ends = end == physics::FlightEnd::Met || enemy.flightLeft <= 0;
+        for (physics::Leg& leg : flight.legs) {
+            leg.from += waits;
+            leg.to += waits;
+        }
+    }
+}
+
+void Enemies::collide(double seconds, const play::FlightRules& rules) {
+    struct Meets {
+        double at = 0; ///< Seconds in the step.
+        std::size_t target = 0, flight = 0, leg = 0;
+        Vec2 normal{}; ///< Towards the one in flight.
+    };
+    std::vector<Meets> all;
+    for (std::size_t f = 0; f < flying_; ++f) {
+        const double radius = behaviourOf(enemies_[flights_[f].enemy].kind).radius();
+        for (std::size_t target = 0; target < enemies_.size(); ++target) {
+            const Enemy& other = enemies_[target];
+            if (other.state != Enemy::State::Idle) {
+                continue;
+            }
+            // (it floats on by itself: that is its way in this step)
+            const Vec2 drift = (other.position - other.previousPosition) * (1 / seconds);
+            for (std::size_t k = 0; k < flights_[f].legs.size(); ++k) {
+                const physics::Leg& leg = flights_[f].legs[k];
+                const double lasts = leg.to - leg.from;
+                const auto met = physics::discsMeet({leg.start, leg.velocity * lasts, radius},
+                                                    {other.previousPosition + drift * leg.from, drift * lasts,
+                                                     behaviourOf(other.kind).radius()});
+                if (met) {
+                    all.push_back({leg.from + lasts * met->share, target, f, k, met->normal});
+                    break;
+                }
+            }
+        }
+    }
+    std::ranges::sort(all, {}, [](const Meets& m) { return std::tuple(m.at, m.target, m.flight); });
+    for (const Meets& met : all) {
+        Flight& flight = flights_[met.flight];
+        Enemy &first = enemies_[flight.enemy], &second = enemies_[met.target];
+        // Neither has met another before in this step.
+        if (second.state != Enemy::State::Idle || met.leg >= flight.legs.size() ||
+            met.at > flight.legs[met.leg].to) {
+            continue;
+        }
+        const physics::Leg leg = flight.legs[met.leg];
+        const Vec2 place = leg.at(met.at);
+        const physics::Moving one{leg.velocity, 1}, other{{}, 1};
+        const physics::Impact after = physics::atOneSpeed(physics::impact(one, other, met.normal), one,
+                                                          met.normal, length(leg.velocity));
+        events_.push_back({EnemyEvent::Kind::Collided, first.id, first.kind,
+                           place - met.normal * behaviourOf(first.kind).radius()});
+        // The one in flight goes on another way from here, the rest of its step is off.
+        flight.legs.resize(met.leg + 1);
+        flight.legs.back().to = met.at;
+        flight.legs.push_back({met.at, met.at, place, after.first, leg.bouncesLeft, false});
+        flight.ends = false;
+        second.position =
+            second.previousPosition + (second.position - second.previousPosition) * (met.at / seconds);
+        launch(second, after.second, rules);
+        events_.push_back({EnemyEvent::Kind::Deflected, first.id, first.kind, place});
+    }
+}
+
+void Enemies::land() {
+    constexpr double beyond = 60;
+    for (std::size_t f = 0; f < flying_; ++f) {
+        const Flight& flight = flights_[f];
+        Enemy& enemy = enemies_[flight.enemy];
+        if (!flight.legs.empty()) {
+            for (const physics::Leg& leg : flight.legs) {
+                if (leg.bounced) {
+                    events_.push_back({EnemyEvent::Kind::Bounced, enemy.id, enemy.kind, leg.start});
+                }
+            }
+            const physics::Leg& last = flight.legs.back();
+            enemy.position = last.at(last.to);
+            enemy.velocity = last.velocity;
+            enemy.bouncesLeft = last.bouncesLeft;
+        }
+        if (flight.ends) {
+            events_.push_back({EnemyEvent::Kind::Exploded, enemy.id, enemy.kind, enemy.position});
+            enemy.enter(Enemy::State::Gone);
+        } else if (enemy.position.y > arena_->height + beyond ||
+                   enemy.position.y < -20 * play::unitsPerMetre || enemy.position.x < -beyond ||
+                   enemy.position.x > arena_->width + beyond) {
+            enemy.enter(Enemy::State::Gone); // out of the level it is lost, without a burst
+        }
     }
 }
 
@@ -113,23 +198,30 @@ void Enemies::beginFrame(const std::optional<Quarry>& quarry) {
     }
 }
 
-void Enemies::step(double seconds, play::Strikeables& things, std::span<const play::PlayEvent> hits) {
+void Enemies::step(double seconds, play::Strikeables& things, std::span<const play::PlayEvent> hits,
+                   const play::FlightRules& flight) {
+    for (Enemy& enemy : enemies_) {
+        enemy.previousPosition = enemy.position;
+        enemy.stateSeconds += seconds;
+        enemy.ageSeconds += seconds;
+    }
     for (const play::PlayEvent& hit : hits) {
         if (hit.kind != play::PlayEvent::Kind::ThingStruck) {
             continue;
         }
         const auto found = std::ranges::find(enemies_, hit.thing, &Enemy::thing);
         if (hit.thing != 0 && found != enemies_.end()) {
-            behaviourOf(found->kind).struck(*found, {hit.point, hit.velocity}, events_);
+            launch(*found, hit.velocity, flight);
         }
     }
     for (Enemy& enemy : enemies_) {
-        enemy.previousPosition = enemy.position;
-        enemy.stateSeconds += seconds;
-        enemy.ageSeconds += seconds;
-        behaviourOf(enemy.kind).step(enemy, *arena_, seconds, events_);
+        if (enemy.state != Enemy::State::Launched) {
+            behaviourOf(enemy.kind).step(enemy, *arena_, seconds, events_);
+        }
     }
-    fly(seconds);
+    fly(seconds, flight);
+    collide(seconds, flight);
+    land();
     for (Enemy& enemy : enemies_) {
         const bool known = things.find(enemy.thing);
         if (!enemy.present()) {
@@ -150,6 +242,15 @@ void Enemies::step(double seconds, play::Strikeables& things, std::span<const pl
 void Enemies::endFrame(double share) {
     for (Enemy& enemy : enemies_) {
         enemy.drawnPosition = enemy.previousPosition + (enemy.position - enemy.previousPosition) * share;
+    }
+    // (round the corners, not across them)
+    for (std::size_t f = 0; f < flying_; ++f) {
+        const double now = share * prkos::platformer::fixedStepSeconds;
+        for (const physics::Leg& leg : flights_[f].legs) {
+            if (now >= leg.from) {
+                enemies_[flights_[f].enemy].drawnPosition = leg.at(std::min(now, leg.to));
+            }
+        }
     }
 }
 } // namespace seedAndSprocket::enemies

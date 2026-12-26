@@ -26,6 +26,7 @@
 #pragma once
 #include "play/batter.hpp"
 #include "play/events.hpp"
+#include "play/flight.hpp"
 #include "play/seeds.hpp"
 #include "play/shot.hpp"
 #include "prkos/collision/solidQuery.hpp"
@@ -68,9 +69,9 @@ private:
 /// @brief What the hits of things go by.
 struct StrikeRules {
     const SwingSettings& swing;
-    double height = 44;     ///< Of her standing box: the measure of the zone.
-    double crouched = 26;   ///< Of her crouched box.
-    double launchSpeed = 0; ///< Units/s.
+    double height = 44;   ///< Of her standing box: the measure of the zone.
+    double crouched = 26; ///< Of her crouched box.
+    FlightRules flight;
     prkos::collision::SolidQuery solid;
 };
 

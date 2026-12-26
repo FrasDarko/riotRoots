@@ -65,7 +65,8 @@ Launch launchOf(const Strikeable& t, const Strikeables& things, int side, int ai
             dot(way, launch.direction) < far * std::cos(s.seekDeg * degrees)) {
             return false;
         }
-        const auto at = prkos::schrodinger::aimAt(t.position, rules.launchSpeed, 0, o.position, o.velocity);
+        const auto at =
+            prkos::schrodinger::aimAt(t.position, rules.flight.launchSpeed, 0, o.position, o.velocity);
         if (!at || prkos::schrodinger::sweepDisc(rules.solid, t.position, at->place - t.position, t.radius)) {
             return false;
         }

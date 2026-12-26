@@ -265,7 +265,7 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
 {
     options.lanternHall = options.lanternHall || options.level.filename() == "lantern-hall.json";
     session.eachStep = [this](double seconds, std::span<const play::PlayEvent> events) {
-        foes.step(seconds, session.strikeables(), events);
+        foes.step(seconds, session.strikeables(), events, tuning.flight.rules(tuning.batter.model.params));
     };
     SDL_Log("Arena of %d x %d cells ready in %.1f ms, %.2f MiB", levelArena.columns(), levelArena.rows(),
             levelArena.buildMs(), static_cast<double>(levelArena.bytes()) / (1024 * 1024));

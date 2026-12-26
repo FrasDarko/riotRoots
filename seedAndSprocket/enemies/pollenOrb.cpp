@@ -1,7 +1,6 @@
 #include "enemies/pollenOrb.hpp"
 
 #include "prkos/schrodinger/disc.hpp"
-#include "prkos/schrodinger/impact.hpp"
 #include "prkos/schrodinger/steering.hpp"
 
 #include <algorithm>
@@ -13,22 +12,10 @@ namespace {
 using play::unitsPerMetre;
 using prkos::math::Vec2;
 
-/// @return A number from 0 to 1, the same for the same wall in the same launch of the same orb.
-double chanceOf(const Enemy& enemy, int wall) {
-    std::uint32_t x = enemy.id * 0x9e3779b9u ^ std::uint32_t(enemy.launches) * 0x85ebca6bu ^
-                      std::uint32_t(wall) * 0xc2b2ae35u;
-    x = (x ^ (x >> 16)) * 0x7feb352du;
-    x = (x ^ (x >> 15)) * 0x846ca68bu;
-    return double(x ^ (x >> 16)) / 4294967296.;
-}
 } // namespace
 
 double PollenOrb::radius() const {
     return tuning_.diameterM / 2 * unitsPerMetre;
-}
-
-double PollenOrb::gravity() const {
-    return tuning_.gravity * unitsPerMetre;
 }
 
 void PollenOrb::step(Enemy& enemy, const play::Arena& arena, double seconds,
@@ -42,12 +29,6 @@ void PollenOrb::step(Enemy& enemy, const play::Arena& arena, double seconds,
         }
         break;
     case Enemy::State::Launched:
-        // Out of the level it is lost, without an explosion.
-        if (constexpr double beyond = 60;
-            enemy.position.y > arena.height + beyond || enemy.position.y < -20 * unitsPerMetre ||
-            enemy.position.x < -beyond || enemy.position.x > arena.width + beyond) {
-            enemy.enter(Enemy::State::Gone);
-        }
         break;
     case Enemy::State::Gone:
         if (enemy.stateSeconds >= tuning_.respawnSeconds) {
@@ -58,42 +39,6 @@ void PollenOrb::step(Enemy& enemy, const play::Arena& arena, double seconds,
         }
         break;
     }
-}
-
-void PollenOrb::struck(Enemy& enemy, const Hit& hit, std::vector<EnemyEvent>& events) const {
-    launch(enemy, hit.velocity, events);
-}
-
-void PollenOrb::metLevel(Enemy& enemy, Vec2 normal, std::vector<EnemyEvent>& events) const {
-    if (enemy.bouncesLeft > 0 && dot(enemy.velocity, normal) < 0) {
-        --enemy.bouncesLeft;
-        enemy.velocity = physics::bounced(enemy.velocity, normal, tuning_.bounceKeeps, tuning_.bounceKeeps);
-        events.push_back({EnemyEvent::Kind::Bounced, enemy.id, enemy.kind, enemy.position});
-        return;
-    }
-    events.push_back({EnemyEvent::Kind::Exploded, enemy.id, enemy.kind, enemy.position});
-    enemy.enter(Enemy::State::Gone);
-}
-
-void PollenOrb::metEnemy(Enemy& enemy, Vec2 velocity, std::vector<EnemyEvent>& events) const {
-    if (enemy.state != Enemy::State::Launched) {
-        launch(enemy, velocity, events);
-        return;
-    }
-    enemy.velocity = velocity;
-    events.push_back({EnemyEvent::Kind::Deflected, enemy.id, enemy.kind, enemy.position});
-}
-
-void PollenOrb::launch(Enemy& enemy, Vec2 velocity, std::vector<EnemyEvent>& events) const {
-    enemy.velocity = velocity;
-    ++enemy.launches;
-    enemy.bouncesLeft = 0;
-    while (enemy.bouncesLeft < tuning_.mostBounces &&
-           chanceOf(enemy, enemy.bouncesLeft) < tuning_.bounceChance) {
-        ++enemy.bouncesLeft;
-    }
-    enemy.enter(Enemy::State::Launched);
-    events.push_back({EnemyEvent::Kind::Launched, enemy.id, enemy.kind, enemy.position});
 }
 
 void PollenOrb::follow(Enemy& enemy, const play::Arena& arena, double seconds) const {

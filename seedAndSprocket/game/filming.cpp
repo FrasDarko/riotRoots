@@ -150,19 +150,21 @@ int Game::shoot(const Film& film) {
             path[0].back().bounces.push_back(body.position);
         }
         simulatedSeconds += stepSeconds;
-        for (const enemies::Enemy& enemy : foes.all()) {
-            auto& flights = ways[enemy.id];
-            if (enemy.state == enemies::Enemy::State::Launched) {
-                if (flights.empty() || enemy.stateSeconds < 1.5 * stepSeconds) {
-                    flights.emplace_back();
-                }
-                flights.back().places.push_back(enemy.position);
-            }
-        }
         for (const enemies::EnemyEvent& event : foes.events()) {
             auto& flights = ways[event.enemy];
-            if (event.kind == enemies::EnemyEvent::Kind::Bounced && !flights.empty()) {
-                flights.back().bounces.push_back(event.position);
+            if (event.kind == enemies::EnemyEvent::Kind::Launched) {
+                flights.emplace_back();
+            }
+            if (!flights.empty()) {
+                flights.back().places.push_back(event.position); // (the corners themselves)
+                if (event.kind == enemies::EnemyEvent::Kind::Bounced) {
+                    flights.back().bounces.push_back(event.position);
+                }
+            }
+        }
+        for (const enemies::Enemy& enemy : foes.all()) {
+            if (enemy.state == enemies::Enemy::State::Launched) {
+                ways[enemy.id].back().places.push_back(enemy.position);
             }
         }
         if (const auto who = session.controls().driven(0)) {

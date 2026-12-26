@@ -37,6 +37,7 @@ bool EnemyEffects::follow(const enemies::Enemies& foes, const arena::LevelArena&
         }
         const prkos::aether::Transform place{
             .position = at,
+            .scale = 1 - .35 * enemy.squash, // pressed by the bat, and off
             .velocity = {enemy.velocity.x / play::unitsPerMetre, enemy.velocity.y / play::unitsPerMetre}};
         if (!handle) {
             handle = effects.create(lookOf(enemy.kind).alive, place, enemy.id);

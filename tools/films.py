@@ -13,7 +13,8 @@ import pathlib
 import subprocess
 import tempfile
 
-LEVEL = pathlib.Path(__file__).resolve().parent.parent / "assets/levels/demos/mechanics-room.json"
+LEVELS = pathlib.Path(__file__).resolve().parent.parent / "assets/levels"
+ROOM = "demos/mechanics-room.json"
 
 
 def key(name, at, seconds=.05):
@@ -34,7 +35,7 @@ def aimed(way, air):
              "cellWidth": 640, "cellHeight": 360})
 
 
-# name: (where she starts, keys, first and last picture, more of the film's own settings)
+# name: (where she starts, keys, first and last picture, more of the film's own settings and its "level")
 MOVES = {
     "idle": ([6, 0], [], (.6, 2.6)),
     "run": ([4, 0], [key("right", .1, 3)], (.75, 1.3)),
@@ -59,6 +60,14 @@ MOVES = {
                                                "widthM": 13, "focus": [30.5, -6.5]}),
     "climb-shaft-way": ([30, 0], [], (3.4, 3.4), {"climb": {"from": .1, "to": 3.5}, "path": True, "widthM": 40,
                                                   "focus": [30, -11], **ONE}),
+    # An orb sent off in the hall, until it bursts; and off the rock of the open ground.
+    "bounces": ([20, 0], [key("up", .3, .6), key("swing", .6, .05)], (5.2, 5.2),
+                {"enemies": [[21.1, -1.]], "ways": True, "widthM": 27, "focus": [13, -5], **ONE}),
+    "bounces-corridor": ([36, 0], [key("up", .3, .6), key("swing", .6, .05)], (1.7, 1.7),
+                         {"enemies": [[37.1, -1.]], "ways": True, "widthM": 20, "focus": [43, -2.5], **ONE}),
+    "bounces-rock": ([40, 16], [key("up", .3, .6), key("swing", .6, .05)], (3.4, 3.4),
+                     {"level": "examples/rock-gallery.json", "enemies": [[41.1, 15.2]], "ways": True, "widthM": 21,
+                      "focus": [41.5, 12.2], **ONE}),
     # Straight ahead, up and down, on the ground and in a jump.
     **{f"aim-{where}-{name}": aimed(way, where == "air")
        for where in ("ground", "air") for name, way in (("ahead", ""), ("up", "up"), ("down", "down"))},
@@ -78,14 +87,16 @@ def main():
     options.out.mkdir(parents=True, exist_ok=True)
     for name in options.moves or MOVES:
         spawn, keys, (first, last), *more = MOVES[name]
+        more = dict(more[0]) if more else {}
+        level = LEVELS / more.pop("level", ROOM)
         film = {"spawn": spawn, "widthM": options.width, "keys": keys, "from": first, "to": last,
                 "pictures": 12, "silhouette": options.silhouette, "look": options.look,
-                **(more[0] if more else {})}
+                **more}
         with tempfile.NamedTemporaryFile("w", suffix=".json") as file:
             json.dump(film, file)
             file.flush()
             sheet = options.out / f"{name}{'-silhouette' if options.silhouette else ''}.png"
-            done = subprocess.run([options.game, LEVEL, "--film", file.name, "--film-to", sheet, "--hidden",
+            done = subprocess.run([options.game, level, "--film", file.name, "--film-to", sheet, "--hidden",
                                    "--day-start", options.day], capture_output=True, text=True, timeout=900)
             if done.returncode:
                 raise SystemExit(f"{name}: exit {done.returncode}\n{done.stderr[-1500:]}")

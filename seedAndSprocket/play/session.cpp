@@ -321,7 +321,7 @@ void Session::animateBatter(int index, double dt, double a) {
 
 StrikeRules Session::strikeRules() const {
     const auto& her = tuning_->batter.model.params;
-    return {tuning_->batter.swingSettings, her.height, her.crouchHeight, tuning_->flight.launchSpeed(her),
+    return {tuning_->batter.swingSettings, her.height, her.crouchHeight, tuning_->flight.rules(her),
             arena_->solid};
 }
 
@@ -350,7 +350,7 @@ void Session::swingStep(int index) {
                            .thing = launch->thing,
                            .point = launch->from,
                            .speed = batSpeed,
-                           .velocity = launch->direction * strikeRules().launchSpeed,
+                           .velocity = launch->direction * strikeRules().flight.launchSpeed,
                            .swing = swing});
     }
 }

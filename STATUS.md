@@ -16,9 +16,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   Particles, rays and fog are drawn at the window's resolution; only light, shadows and smoke are coarser.
   Pollen orbs float in the hall (`seedAndSprocket/enemies`): a swing launches the nearest one in the zone before
   her, straight ahead or, with the up or down key, 40° up or down, and at another orb that stands near that way. They explode in their own colour and rainbow shards. A struck one leaves a glowing streak that lights its way. Those in the
-  picture and in her room come slowly to the batter. An orb in flight that runs
-  into another sends it off as fast as it came, at the angles of the law of momentum; the physics is the engine's
-  new module `prkos::schrodinger`. They are the
+  picture and in her room come slowly to the batter. A struck orb flies straight at 2.2 times her
+  running speed and is mirrored by the level six times before it bursts. One that runs into a standing one sends it off
+  as fast as it came, at the angles of the law of momentum; the physics is the engine's module `prkos::schrodinger`. They are the
   module's first enemy and do no harm yet.
   The bat hits 70 ms after the press in every state and never moves her; a key held on past the swing keeps the
   bat back for the next one. The swing leaves a glowing ribbon.

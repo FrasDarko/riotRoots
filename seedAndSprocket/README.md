@@ -122,13 +122,12 @@ what lies under it or `--focus 0 0 545 --size 1920 410` for the whole level.
 With an ATLAS build, `--atlas stress` adds bursts.
 
 Glowing pollen orbs 25 cm across float along the floors, up to 160 of them. Those in the picture and in the
-same room come slowly to the character in play. Every swing hits one before her within 2 m, with no aiming,
-and sends it off at 45 m/s: where the up and down arrows aim or, when neither is held, at the nearest other orb
-it can reach, so that the two collide. A short press is a full swing; hold the key to keep
-the bat back and let go to strike. The orb explodes in its own colour, with shards in the colours of the
-rainbow, on the first wall, floor or ceiling; from each it bounces back four times in five, up to four times.
-On its way it sends off every orb it runs into, as fast as it came, and flies on at a right angle to it;
-shards in all colours fly from there, but neither explodes by it.
+same room come slowly to the character in play. A swing hits the nearest one before her 70 ms after the press:
+straight ahead or, with the up or down key, 40° up or down, and at another orb that stands near that way. A short
+press is a full swing; keep the key down to hold the bat back after it and let go to strike again. The orb flies
+straight at 2.2 times her running speed, comes back six times from walls, floors and ceilings, and explodes in its
+own colour, with shards in the colours of the rainbow, at the next.
+On its way it sends off every orb it runs into; shards in all colours fly from there, but neither explodes by it.
 It leaves a glowing streak on its way, which lights what it passes (`assets/effects/pollen-streak.json`); the
 bat's swing lights its surroundings too (`swing-light.json`). While one is in reach,
 a ring of shards turns about it. If it would run into another when struck now, the way there draws itself in shards

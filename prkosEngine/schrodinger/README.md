@@ -9,6 +9,7 @@ It knows no game: what is a body, what a contact means and how strongly things b
 | `prkos/schrodinger/impact.hpp` | the laws: `impact` (momentum is kept), `atOneSpeed` (its angles, one speed), `bounced`, `withSpeed` |
 | `prkos/schrodinger/disc.hpp` | one or two discs: `discTouches`, `wayOut`, `sweepDisc`, `discsMeet`, `slideDisc` |
 | `prkos/schrodinger/aim.hpp` | `aimAt`: which way to send a body so that it meets one that moves |
+| `prkos/schrodinger/ricochet.hpp` | `ricochet`: a body in straight flight, mirrored by what it meets for the rest of the step; `facing`: the way a rough surface runs; `freePlace` |
 | `prkos/schrodinger/steering.hpp` | `steered`: a body that goes to a place by itself |
 
 Depends on: `prkos::math`, `prkos::collision`. Target: `prkos::schrodinger`.
@@ -40,7 +41,8 @@ for (const Contact& c : stepper.step(bodies, 1.0 / 120, level)) { // level: any 
 
 - **The step finds contacts, the caller answers them.** `Stepper` never changes a velocity at a contact.
 - **Nothing is passed through**, however fast: ways are swept, not looked at where they end.
-- **One contact a body and step.** The body stops there and goes on in the next step.
+- **One contact a body and step** in `Stepper`: the body stops there and goes on in the next step. `ricochet` goes
+  on in the same step.
 - **The same input gives the same result**: no clock, no randomness, contacts in a fixed order.
 - Units are the caller's. The default `longestStep` suits game units of 4 cm.
 

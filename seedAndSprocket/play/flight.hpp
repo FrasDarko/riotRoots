@@ -1,10 +1,14 @@
 /// @file
-/// @brief How a thing that a bat sent off flies (strikes.hpp has the hit, enemies/ the flight itself).
-/// @details Speeds are given in her running speeds, so that a change of her speed keeps the play as it is.
+/// @brief How a thing that a bat sent off flies (strikes.hpp has the hit, enemies/ moves what flies).
+/// @details Straight and without gravity: pressed together by the bat for a moment, then off at its speed,
+/// back from each wall, floor and ceiling as from a mirror, and at an end where it has no bounce left.
+/// Speeds are given in her running speeds, so that a change of her speed keeps the play as it is.
+///
+/// `FlightTuning` is what a tool edits, `FlightRules` the same numbers in the library's units.
 ///
 /// @code
-///   const FlightTuning& flight = session.tuning().flight;
-///   const double speed = flight.launchSpeed(session.tuning().batter.model.params);   // units/s
+///   const FlightRules flight = session.tuning().flight.rules(session.tuning().batter.model.params);
+///   thing.velocity = direction * flight.launchSpeed;   // units/s, after flight.squashSeconds
 /// @endcode
 #pragma once
 #include "play/course.hpp"
@@ -15,16 +19,29 @@
 
 namespace seedAndSprocket::play {
 
+/// @brief The numbers a flight goes by, units and seconds.
+struct FlightRules {
+    double squashSeconds = 0; ///< Before it leaves the bat; it alone waits.
+    double launchSpeed = 0;
+    double keeps = 1;       ///< Share of its speed after a bounce.
+    int bounces = 0;        ///< It ends at the next contact after these.
+    double mostSeconds = 0; ///< From the last hit, whatever it meets.
+};
+
 /// @brief The flight of a struck thing.
 struct FlightTuning {
+    double squashSeconds = .045;
     double speed = 2.2; ///< Off the bat, x her running speed.
     /// The speed it had before, to compare: `formerMetresPerSecond` instead of `speed`.
-    bool formerSpeed = true;
+    bool formerSpeed = false;
     static constexpr double formerMetresPerSecond = 45;
+    double keeps = .95;
+    int bounces = 6;
+    double mostSeconds = 6;
 
-    /// @return Off the bat, units/s.
-    double launchSpeed(const prkos::platformer::Params& her) const {
-        return formerSpeed ? formerMetresPerSecond * unitsPerMetre : speed * her.runSpeed;
+    FlightRules rules(const prkos::platformer::Params& her) const {
+        return {squashSeconds, formerSpeed ? formerMetresPerSecond * unitsPerMetre : speed * her.runSpeed,
+                keeps, bounces, mostSeconds};
     }
     bool operator==(const FlightTuning&) const = default;
 };
