@@ -125,6 +125,7 @@ struct Room {
     /// How many creatures live in it, at the start and at most: for the game, the building is the same. None:
     /// the level says nothing about it.
     std::optional<int> inhabitants{};
+    static constexpr int mostInhabitants = 1000; ///< A level may ask for so many in a room.
     bool operator==(const Room&) const = default;
 };
 

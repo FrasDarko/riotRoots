@@ -7,9 +7,12 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 
 namespace seedAndSprocket {
 namespace {
@@ -47,7 +50,7 @@ constexpr std::array flights{
 };
 constexpr std::array divisions{
     Shown{"meanSeconds", "Divides every", " s"},
-    Shown{"mostInRoom", "Most in room", ""},
+    Shown{"mostInRoom", "Orbs per room", ""},
     Shown{"speed", "Part speed", " m/s"},
     Shown{"apart", "Part to", " m"},
 };
@@ -128,6 +131,31 @@ enemies::Room Practice::herRoom() const {
                                                      her + Vec2{asideM, 1} * play::unitsPerMetre});
 }
 
+int Practice::numberedRoom() const {
+    if (session_->batterCount() == 0) {
+        return -1;
+    }
+    const int room = foes_->roomAt(play::shouldersOf(session_->batter(0)));
+    return room >= 0 && foes_->rooms()[std::size_t(room)].most ? room : -1;
+}
+
+void Practice::setMost(int room, std::optional<int> most) {
+    if (foes_->rooms()[std::size_t(room)].most == most) {
+        return;
+    }
+    foes_->setMost(room, most);
+    if (!full_) {
+        return;
+    }
+    const prkos::math::Vec2 her = shoulders(session_->batter(0).spawn);
+    foes_->clear(session_->strikeables(), room);
+    enemies::fillRoom(*foes_, *arena_, room, her, draw_);
+    if (room == foes_->roomAt(her)) {
+        places_ = most.value_or(0);
+        addToHers(count_);
+    }
+}
+
 /// All of them anew.
 void Practice::placeEnemies() {
     foes_->clear(session_->strikeables());
@@ -161,6 +189,9 @@ void Practice::undo() {
         tuning_->flight = before_->flight;
         tuning_->division = before_->division;
     }
+    for (std::size_t i = 0; i < levels_.size(); ++i) {
+        setMost(int(i), levels_[i]);
+    }
 }
 
 void Practice::save() {
@@ -178,24 +209,33 @@ std::vector<PanelSlider> Practice::sliders() {
     if (!sliders_) {
         return out;
     }
+    const auto place = [&]<typename T>(const Shown& one, const play::Slider<T>& slider, const T& numbers,
+                                       std::function<void(double)> set) {
+        const double shown = slider.shown(numbers), range = slider.maximum - slider.minimum;
+        char number[32];
+        std::snprintf(number, sizeof number, " %.*f", slider.decimals(), shown);
+        out.push_back({.text = std::string(one.label) + number + std::string(one.unit),
+                       .share = std::clamp((shown - slider.minimum) / range, 0., 1.),
+                       .set = [&slider, range, set = std::move(set)](double share) {
+                           const double steps = std::round(share * range / slider.step);
+                           set(std::min(slider.minimum + steps * slider.step, slider.maximum));
+                       }});
+    };
     const auto add = [&]<typename T>(std::span<const Shown> those, std::span<const play::Slider<T>> table,
                                      T& numbers) {
         for (const Shown& one : those) {
-            if (one.key == "mostInRoom" && session_->batterCount() > 0 && herRoom().most) {
-                continue; // (the level says it)
-            }
             const play::Slider<T>& slider = *std::ranges::find(table, one.key, &play::Slider<T>::key);
-            const double shown = slider.shown(numbers), range = slider.maximum - slider.minimum;
-            char number[32];
-            std::snprintf(number, sizeof number, " %.*f", slider.decimals(), shown);
-            out.push_back({.text = std::string(one.label) + number + std::string(one.unit),
-                           .share = (shown - slider.minimum) / range,
-                           .set = [this, &slider, &numbers, range](double share) {
-                               before_ = before_.value_or(now());
-                               const double steps = std::round(share * range / slider.step);
-                               slider.set(numbers,
-                                          std::min(slider.minimum + steps * slider.step, slider.maximum));
-                           }});
+            if constexpr (std::is_same_v<T, play::DivisionTuning>) {
+                if (const int room = numberedRoom(); room >= 0 && one.key == "mostInRoom") {
+                    place(one, slider, T{.mostInRoom = *foes_->rooms()[std::size_t(room)].most},
+                          [this, room](double most) { setMost(room, int(most)); });
+                    continue;
+                }
+            }
+            place(one, slider, numbers, [this, &slider, &numbers](double shown) {
+                before_ = before_.value_or(now());
+                slider.set(numbers, shown);
+            });
         }
     };
     add(flights, play::flightSliders(), tuning_->flight);
@@ -219,13 +259,14 @@ std::vector<CornerRow> Practice::rows() {
                      {"Backspace all back", [this] { act(Act::Reset); }}},
          .text = "click: start here"});
     const bool saved = failed_.empty() && saved_ && *saved_ == now();
+    const bool asLevel = std::ranges::equal(foes_->rooms(), levels_, {}, &enemies::Room::most);
     out.push_back({.buttons = {{std::string("H aim ") + onOff(aim_), [this] { act(Act::Aim); }},
                                {std::string("P sliders ") + onOff(sliders_), [this] { act(Act::Sliders); }},
                                {"as before", [this] { undo(); }},
                                {"save", [this] { save(); }}},
                    .text = !failed_.empty() ? "not saved: " + failed_
-                           : saved          ? "saved: " + file_.string()
-                                            : ""});
+                           : saved ? "saved: " + file_.string() + (asLevel ? "" : ", rooms' orbs: in Foundry")
+                                   : ""});
     return out;
 }
 } // namespace seedAndSprocket

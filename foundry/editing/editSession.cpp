@@ -330,6 +330,19 @@ void EditSession::setBuildingRoomMasking(const prkos::Id& id, bool masking) {
         room->terrainMasking = masking;
     });
 }
+void EditSession::setBuildingRoomInhabitants(const prkos::Id& id, std::optional<int> inhabitants) {
+    if (inhabitants && (*inhabitants < 0 || *inhabitants > prkos::buildings::Room::mostInhabitants)) {
+        throw std::invalid_argument("A room holds from 0 to " +
+                                    std::to_string(prkos::buildings::Room::mostInhabitants) + " orbs.");
+    }
+    edit([&](auto& doc) {
+        const auto room = std::ranges::find(doc.buildingRooms, id, &prkos::buildings::Room::id);
+        if (room == doc.buildingRooms.end()) {
+            throw std::invalid_argument("Select an existing building room.");
+        }
+        room->inhabitants = inhabitants;
+    });
+}
 prkos::Id EditSession::addBuildingPlatform(prkos::buildings::Platform platform) {
     if (!platform.valid()) {
         throw std::invalid_argument(

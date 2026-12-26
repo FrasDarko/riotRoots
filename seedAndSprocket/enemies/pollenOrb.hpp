@@ -65,6 +65,8 @@ std::vector<prkos::math::Vec2> pollenHomesIn(const play::Arena& arena, const Roo
 
 /// @brief Every room that has a number of its own (`Room::most`) gets as many orbs, by `pollenHomesIn`.
 void fillRooms(Enemies& foes, const play::Arena& arena, prkos::math::Vec2 start, std::uint32_t draw);
+/// @brief One of them, by its number (`Enemies::roomAt`).
+void fillRoom(Enemies& foes, const play::Arena& arena, int room, prkos::math::Vec2 start, std::uint32_t draw);
 /// How orbs hang in a room that is filled: one and a half metres apart, and from her, where there is room.
 inline constexpr PollenPlacement inRoom{.spacingM = 1.5, .fromSpawnM = 1.5};
 } // namespace seedAndSprocket::enemies

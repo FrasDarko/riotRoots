@@ -131,14 +131,18 @@ std::vector<Vec2> pollenHomesIn(const play::Arena& arena, const Room& room, Vec2
     return homes;
 }
 
+void fillRoom(Enemies& foes, const play::Arena& arena, int room, Vec2 start, std::uint32_t draw) {
+    const Room which = foes.rooms()[std::size_t(room)];
+    PollenPlacement placement = inRoom;
+    placement.count = which.most.value_or(0);
+    for (const Vec2 home : pollenHomesIn(arena, which, start, draw, placement)) {
+        foes.spawn(EnemyKind::PollenOrb, home);
+    }
+}
+
 void fillRooms(Enemies& foes, const play::Arena& arena, Vec2 start, std::uint32_t draw) {
-    const std::vector<Room> rooms(foes.rooms().begin(), foes.rooms().end());
-    for (const Room& room : rooms) {
-        PollenPlacement placement = inRoom;
-        placement.count = room.most.value_or(0);
-        for (const Vec2 home : pollenHomesIn(arena, room, start, draw, placement)) {
-            foes.spawn(EnemyKind::PollenOrb, home);
-        }
+    for (int room = 0; room < int(foes.rooms().size()); ++room) {
+        fillRoom(foes, arena, room, start, draw);
     }
 }
 } // namespace seedAndSprocket::enemies

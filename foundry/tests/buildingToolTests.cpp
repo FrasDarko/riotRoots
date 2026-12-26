@@ -139,7 +139,13 @@ void run(EditorDriver& d) {
     requireThat(rooms(saved)[0] == std::array<double, 4>{-6, 0, 1, 5}, "undo restores the size");
 
     // The Buildings tab: a slider changes how every building is cast, as one undo step.
+    // (The chosen room's own numbers stand above it: down to it.)
     d.measure();
+    const auto [panelX, panelY] = d.controls["Left (m)"];
+    for (int i = 0; i < 12 && !d.controls.contains("Wall (m)"); ++i) {
+        d.wheel(panelX, panelY, -2);
+        d.measure();
+    }
     requireThat(d.controls.contains("Wall (m)"), "the Buildings tab shows the casting style");
     const auto [sliderX, sliderY] = d.controls["Wall (m)"];
     d.drag(sliderX - 20, sliderY, sliderX + 400, sliderY); // the trace gives the middle of slider and label
@@ -187,8 +193,28 @@ void run(EditorDriver& d) {
         saved = d.save();
     }
 
-    // The Select tool picks a room too; Delete removes it.
+    // The Select tool picks a room too.
     d.press(SDLK_V, SDL_SCANCODE_V);
+    // Its inspector has how many live in it: a number typed, and Auto for none.
+    const auto type = [&](const char* text) {
+        d.click(d.x(-3), d.y(3));
+        d.measure();
+        requireThat(d.controls.contains("Orbs per room##room"), "a room's inspector has its orbs");
+        const auto [fieldX, fieldY] = d.controls["Orbs per room##room"];
+        d.click(fieldX - 60, fieldY); // (the trace gives the middle of field and label)
+        SDL_Event letters{};
+        letters.type = SDL_EVENT_TEXT_INPUT;
+        letters.text.windowID = SDL_GetWindowID(d.window);
+        letters.text.text = text;
+        d.send(letters);
+        d.press(SDLK_RETURN, SDL_SCANCODE_RETURN);
+        return d.save().at("buildingsV1").at("rooms")[0].value("inhabitants", -1);
+    };
+    requireThat(type("20") == 20, "typed, the room has so many");
+    requireThat(type("Auto") == -1, "Auto leaves it unsaid");
+    d.undo(2);
+
+    // Delete removes it.
     d.click(d.x(-3), d.y(3));
     d.press(SDLK_DELETE, SDL_SCANCODE_DELETE);
     saved = d.save();

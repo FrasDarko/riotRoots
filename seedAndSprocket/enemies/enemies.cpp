@@ -42,6 +42,19 @@ void Enemies::clear(play::Strikeables& things) {
     flying_ = 0;
 }
 
+void Enemies::clear(play::Strikeables& things, int room) {
+    std::erase_if(enemies_, [&](const Enemy& enemy) {
+        if (enemy.room == room) {
+            things.remove(enemy.thing);
+        }
+        return enemy.room == room;
+    });
+    flying_ = 0; // (they name enemies by their index)
+    if (room >= 0 && std::size_t(room) < floating_.size()) {
+        floating_[std::size_t(room)] = 0; // taken away is not cleaned
+    }
+}
+
 Rooms::Rooms(std::vector<Room> rooms) : all_(std::move(rooms)) {
     if (all_.empty()) {
         return;

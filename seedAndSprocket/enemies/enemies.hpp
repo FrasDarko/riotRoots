@@ -97,6 +97,9 @@ public:
     std::span<const Room> all() const {
         return all_;
     }
+    void setMost(int room, std::optional<int> most) {
+        all_[std::size_t(room)].most = most;
+    }
 
 private:
     static constexpr double columnUnits = 50;
@@ -222,6 +225,12 @@ public:
     std::uint32_t spawn(EnemyKind kind, prkos::math::Vec2 home);
     /// @brief None is left, and the bat finds none of them. Ids are not given out again.
     void clear(play::Strikeables& things);
+    /// @brief The same for those of one room, by its number.
+    void clear(play::Strikeables& things, int room);
+    /// @brief From now on a room holds so many (`Room::most`). Those that are there stay.
+    void setMost(int room, std::optional<int> most) {
+        rooms_.setMost(room, most);
+    }
 
     /// @brief Before the steps of a drawn frame: its events start anew, and who sees the character is found.
     /// @param quarry The character in play and the picture; none: every enemy keeps to itself.
@@ -239,6 +248,10 @@ public:
     }
     std::span<const Room> rooms() const {
         return rooms_.all();
+    }
+    /// @return The number of the room a place lies in; -1 outside them all.
+    int roomAt(prkos::math::Vec2 place) const {
+        return rooms_.at(place);
     }
     /// @return The room a place lies in, if it lies in one.
     std::optional<Room> roomOf(prkos::math::Vec2 place) const;

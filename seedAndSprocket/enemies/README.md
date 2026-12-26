@@ -46,7 +46,7 @@ It does no harm yet.
 
 An orb belongs to the room it was made in and never leaves it. The doors and the tunnels' mouths are open to the
 characters, but to an orb they are wall, in flight too: it is mirrored there as by any wall. For those outside the
-rooms they are closed as well (`Walls`). A room's file says how many live in it (`inhabitants`, `Room::most`):
+rooms they are closed as well (`Walls`). The level says how many live in a room (`inhabitants`, set in Foundry; `Room::most`):
 `fillRooms()` starts it with so many.
 
 When the last orb that floats in a room is sent flying the room is clean, also while others still fly: `Cleared`,

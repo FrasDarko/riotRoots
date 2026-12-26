@@ -2,6 +2,8 @@
 //   enemies  one more and a hundred more join those that hang there, as many as asked for; each free; all
 //   back
 //            leaves their number; one or five
+//   rooms    where the level says how many live in a room, the slider is that number of the room she is in,
+//            and fills it anew; the other rooms stay as they are; it can be undone
 //   aim      the picture's zone, angles and distances are those the strikes go by, in the air too
 //   numbers  the sliders change the strike and the flight for the next strike; the corner's buttons undo that
 //            and write it to the file
@@ -53,11 +55,12 @@ struct Room {
     play::SeedBehaviours behaviours;
     play::SeedKinds kinds{behaviours};
     play::Session session{arena, tuning, kinds, behaviours, {.crawlers = 0, .experiment = true}};
-    enemies::Enemies foes{arena, {{{20, 20}, {680, 560}}}};
+    enemies::Enemies foes;
     Practice practice;
 
-    explicit Room(std::filesystem::path file = "practice.json")
-        : practice(session, foes, arena, tuning, std::move(file)) {
+    explicit Room(std::filesystem::path file = "practice.json",
+                  std::vector<enemies::Room> rooms = {{{20, 20}, {680, 560}}})
+        : foes(arena, std::move(rooms)), practice(session, foes, arena, tuning, std::move(file)) {
         practice.reset();
     }
     /// @return The button that says so, or none.
@@ -124,6 +127,53 @@ void enemiesJoin() {
     require(count() == 10, "one more than that by hand");
     room.practice.act(Act::Reset);
     require(count() == 6, "all back: five and the one");
+}
+
+/// Two rooms with numbers of their own: the slider is that of the one she is in.
+void rooms() {
+    const std::filesystem::path file = std::filesystem::temp_directory_path() / "practice-rooms-test.json";
+    Room room(file, {{{20, 20}, {400, 560}, 6}, {{400, 20}, {680, 560}, 10}});
+    const auto in = [&](int which) {
+        std::vector<Vec2> places;
+        for (const enemies::Enemy& one : room.foes.all()) {
+            if (one.room == which) {
+                places.push_back(one.position);
+            }
+        }
+        return places;
+    };
+    const auto shown = [&] { return room.slider("Orbs per room").text; };
+    require(in(0).size() == 6 && in(1).size() == 10, "full at the start");
+    require(shown() == "Orbs per room 6", "hers: " + shown());
+    const auto first = in(0), others = in(1);
+    room.slider("Orbs per room").set(11. / 39);
+    require(in(0).size() == 12 && in(1) == others, "as many as it says, and the other room as it was");
+    require(shown() == "Orbs per room 12" && room.tuning.division == play::DivisionTuning{}, "hers alone");
+    room.practice.act(Act::Reset);
+    require(in(0).size() == 12 && in(1) == others, "all back: as many");
+
+    room.session.moveSpawn({play::CharacterKind::Batter, 0}, {600, 559});
+    require(shown() == "Orbs per room 10", "in the other room it is the other's: " + shown());
+    room.slider("Orbs per room").set(0);
+    require(in(0).size() == 12 && in(1).size() == 1, "one at least");
+    room.practice.act(Act::More);
+    require(in(1).size() == 2, "one more by hand");
+    room.slider("Orbs per room").set(2. / 39);
+    require(in(1).size() == 4, "three, and the one by hand");
+
+    room.button("save")->press();
+    require(room.practice.rows().back().text.find("Foundry") != std::string::npos,
+            "it says what is not saved here");
+    room.button("as before")->press();
+    require(in(0) == first && in(1).size() == 11, "as the level has it, and the one by hand");
+    require(room.practice.rows().back().text.find("Foundry") == std::string::npos, "nothing else is left");
+    std::filesystem::remove(file);
+
+    // One orb in her room: the number is only the most there can be.
+    room.practice.act(Act::Few);
+    require(room.foes.all().size() == 1, "one");
+    room.slider("Orbs per room").set(1);
+    require(room.foes.all().size() == 1 && shown() == "Orbs per room 40", "it stays one");
 }
 
 void aim() {
@@ -203,7 +253,7 @@ void numbers() {
                 room.tuning.flight.bounces == 5,
             "the flight's");
     room.slider("Divides every").set(.5);
-    room.slider("Most in room").set(1);
+    room.slider("Orbs per room").set(1); // (a room without a number of its own)
     room.slider("Part to").set(0);
     require(room.tuning.division.meanSeconds == 60 && room.tuning.division.mostInRoom == 40 &&
                 room.tuning.division.apart == .5 * play::unitsPerMetre,
@@ -302,6 +352,8 @@ int main(int argc, char** argv) try {
     const std::string_view rule = argc > 1 ? argv[1] : "";
     if (rule == "enemies") {
         enemiesJoin();
+    } else if (rule == "rooms") {
+        rooms();
     } else if (rule == "aim") {
         aim();
     } else if (rule == "numbers") {
@@ -311,7 +363,7 @@ int main(int argc, char** argv) try {
     } else if (rule == "sliders") {
         sliders();
     } else {
-        std::fprintf(stderr, "usage: practice_tests enemies|aim|numbers|corner|sliders\n");
+        std::fprintf(stderr, "usage: practice_tests enemies|rooms|aim|numbers|corner|sliders\n");
         return 2;
     }
     std::printf("game.practice.%s: passed\n", argv[1]);

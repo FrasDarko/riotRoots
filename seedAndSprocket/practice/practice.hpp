@@ -12,8 +12,10 @@
 ///
 /// The aim's picture (game/aimDrawing.hpp) shows by which angles and distances a swing aims. Sliders along
 /// the bottom of the picture change those, the strike's times and zone, how fast a struck enemy flies off
-/// and comes back from a wall, and how enemies divide; they act at once. A button of the corner undoes what
-/// they did, another writes it to the file the game reads.
+/// and comes back from a wall, and how enemies divide; they act at once. "Orbs per room" is the number of the
+/// room she is in, which is filled anew with so many; where the level gives the room none, it is the one for
+/// all such rooms. A button of the corner undoes what they did, another writes it to the file the game reads,
+/// but for the numbers the level gives its rooms: those are the level's, and set in Foundry.
 ///
 /// Headless: the pictures (game/aimDrawing.hpp, game/cornerDrawing.hpp, game/sliderDrawing.hpp) and the keys
 /// are the game's.
@@ -47,7 +49,11 @@ public:
     Practice(play::Session& session, enemies::Enemies& foes, const play::Arena& arena,
              play::SessionTuning& tuning, std::filesystem::path file)
         : session_(&session), foes_(&foes), arena_(&arena), tuning_(&tuning), file_(std::move(file)),
-          full_(roomsHaveNumbers()), count_(full_ ? 0 : 1) {}
+          full_(roomsHaveNumbers()), count_(full_ ? 0 : 1) {
+        for (const enemies::Room& room : foes.rooms()) {
+            levels_.push_back(room.most);
+        }
+    }
     Practice(const Practice&) = delete;
     Practice& operator=(const Practice&) = delete;
     /// What a key or a button does.
@@ -89,6 +95,10 @@ private:
     bool roomsHaveNumbers() const;
     /// @return The room she starts in, or what is about her there.
     enemies::Room herRoom() const;
+    /// @return The number of the room she is in now, where the level gives it one of its own; else -1.
+    int numberedRoom() const;
+    /// @brief The room holds so many from now on, and has them where all are full.
+    void setMost(int room, std::optional<int> most);
     void placeEnemies();
     void addToHers(int count);
     void few();
@@ -104,10 +114,11 @@ private:
     int count_;      ///< and her own so many more, placed one by one. They multiply by themselves.
     int places_ = 0; ///< Of her room, in use already (`enemies::pollenHomesIn` gives them in an order).
     bool aim_ = false, sliders_ = true;
-    std::optional<Numbers> before_; ///< The numbers before the first change here,
-    std::optional<Numbers> saved_;  ///< and those last written,
-    std::string failed_;            ///< or why they could not be.
-    std::uint32_t draw_ = 1;        ///< Which places the enemies have (`enemies::pollenHomesIn`).
+    std::vector<std::optional<int>> levels_; ///< How many the level says each room holds.
+    std::optional<Numbers> before_;          ///< The numbers before the first change here,
+    std::optional<Numbers> saved_;           ///< and those last written,
+    std::string failed_;                     ///< or why they could not be.
+    std::uint32_t draw_ = 1;                 ///< Which places the enemies have (`enemies::pollenHomesIn`).
     int rate_ = 0;
 };
 } // namespace seedAndSprocket

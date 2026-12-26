@@ -681,7 +681,8 @@ void buildingsFrom(const Json& record, std::vector<buildings::Room>& rooms, buil
             room.terrainMasking = item.at("terrainMasking").get<bool>();
         }
         if (item.contains("inhabitants")) {
-            ensure(item.at("inhabitants").is_number_unsigned() && item.at("inhabitants") <= 1000,
+            ensure(item.at("inhabitants").is_number_unsigned() &&
+                       item.at("inhabitants") <= buildings::Room::mostInhabitants,
                    "A room's inhabitants must be a whole number from 0 to 1000");
             room.inhabitants = item.at("inhabitants").get<int>();
         }

@@ -186,7 +186,9 @@ and the sliders.
 While the aim is shown (H) a green ring marks the enemy a struck one would be sent at, a yellow one those that lie by a
 way without being the one, and a grey one the others.
 
-The sliders act at once, under the pointer as it drags them. "Orb speed" is how fast a struck enemy flies off, times
+The sliders act at once, under the pointer as it drags them. "Orbs per room" is the number of the room she is in: it
+is filled anew with so many, and never has more. In a level that gives its rooms no numbers it is the most any of them
+holds, saved with the rest; the numbers of a level's rooms are saved in Foundry ("Orbs per room" of a chosen room). "Orb speed" is how fast a struck enemy flies off, times
 her running speed, "Bounce speed" what it keeps of that at a wall. While she runs, jumps or falls, up and down send it
 upright and it takes her own speed sideways, so that it stays above or below her: "Her speed" is how much of it.
 "Standing aim" is the angle while she stands or walks, "Auto aim" how many degrees beside its way another is gone for,

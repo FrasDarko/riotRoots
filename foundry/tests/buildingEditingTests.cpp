@@ -201,7 +201,30 @@ void sessionCommands() {
     require(session.document().buildingRooms[1].bounds == Bounds{0, 6, -3, 0}, "a room moves by a delta");
     require(session.buildings().size() == 1, "moved back, it joins the hall again");
 
+    // How many live in a room is only the level's: nothing is cast otherwise.
     const auto before = session.buildings();
+    const auto living = [&] { return session.document().buildingRooms[1].inhabitants; };
+    session.setBuildingRoomInhabitants(upper, 12);
+    require(living() == 12 && !session.document().buildingRooms[0].inhabitants, "one room has its number");
+    require(session.buildings() == before, "and is built as before");
+    const auto file = std::filesystem::temp_directory_path() / "foundry-inhabitants.json";
+    session.document().save(file);
+    const auto read = prkos::LevelDocument::load(file);
+    std::filesystem::remove(file);
+    require(read.buildingRooms == session.document().buildingRooms, "a level keeps it");
+    for (const int wrong : {-1, prkos::buildings::Room::mostInhabitants + 1}) {
+        refused = false;
+        try {
+            session.setBuildingRoomInhabitants(upper, wrong);
+        } catch (const std::invalid_argument&) {
+            refused = true;
+        }
+        require(refused && living() == 12, "a number no room can have is refused");
+    }
+    session.setBuildingRoomInhabitants(upper, std::nullopt);
+    require(!living() && session.undo() && living() == 12 && session.undo() && !living(),
+            "it can be left unsaid, and each is one step");
+
     auto style = session.document().buildingStyle;
     style.wallM = .8;
     session.setBuildingStyle(style);
