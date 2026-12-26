@@ -51,7 +51,7 @@ corner with the frame rate what is lowered. `--without quality` fixes it.
 | --- | --- |
 | A D or left right | run |
 | Z, K or Space | jump, and again in the air for a salto (the Crawler needs a run-up). Space also releases a wall or ceiling grip |
-| W S or up down | aim the swing |
+| W S or up down | aim the swing; W and up also make the Crawler jump |
 | J or X | swing the bat, at full strength every time |
 | B | the Crawler throws a seed to the batter |
 | C | the batter's aerial; Shift walks |
