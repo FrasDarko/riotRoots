@@ -59,6 +59,25 @@ void shown(const std::filesystem::path& assets) {
                                         std::to_string(effects.telemetry().instances));
         require(playing() == count, "and stay so");
     }
+
+    // One that is no more takes its own away, and the others keep theirs: made anew they would flicker.
+    std::vector<Followed> orbs;
+    for (std::uint32_t id = 1; id <= 4; ++id) {
+        orbs.push_back({.id = id, .effect = "pollen-orb", .place = {.position = {4. + 2 * id, 8}}});
+    }
+    const auto play = [&](const char* what) {
+        const bool made = looks.follow(orbs, effects, {0, 0, 40, 20});
+        ++time.frame;
+        effects.beginFrame(time, {});
+        require(std::size_t(effects.telemetry().instances) == orbs.size(), what);
+        return made;
+    };
+    foes.clear(things);
+    require(play("four others") && !play("the same four"), "made once");
+    orbs.erase(orbs.begin() + 1);
+    require(!play("three are left"), "none is made anew");
+    orbs.insert(orbs.begin(), {.id = 9, .effect = "pollen-orb", .place = {.position = {2, 8}}});
+    require(play("four again"), "one more is made");
 }
 } // namespace
 

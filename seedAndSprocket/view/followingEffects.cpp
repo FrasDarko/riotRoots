@@ -1,34 +1,43 @@
 #include "view/followingEffects.hpp"
 
+#include <algorithm>
+
 namespace seedAndSprocket {
 bool FollowingEffects::follow(std::span<const Followed> things, prkos::aether::EffectSystem& effects,
                               const prkos::aether::PlaneRect& near) {
-    bool made = false;
-    const auto takeAway = [&](prkos::aether::Handle& handle) {
-        if (handle) {
-            effects.kill(handle);
-            effects.release(handle);
-            handle = {};
-        }
+    const auto isNear = [&](const Followed& thing) {
+        return thing.present && near.contains(thing.place.position.x, thing.place.position.y);
     };
-    // (the list may be another one altogether: what was shown of the former must not stay behind)
-    for (std::size_t i = 0; i < shown_.size(); ++i) {
-        if (i >= things.size() || things[i].id != shown_[i].id) {
-            takeAway(shown_[i].effect);
+    const auto shownFor = [&](const Followed& thing) {
+        return std::ranges::find(shown_, thing.id, &Shown::id);
+    };
+    for (Shown& one : shown_) {
+        one.listed = false;
+    }
+    for (const Followed& thing : things) {
+        if (isNear(thing)) {
+            if (const auto known = shownFor(thing); known != shown_.end()) {
+                effects.setTransform(known->effect, thing.place);
+                known->listed = true;
+            }
         }
     }
-    shown_.resize(things.size());
-    for (std::size_t i = 0; i < shown_.size(); ++i) {
-        const Followed& thing = things[i];
-        shown_[i].id = thing.id;
-        auto& handle = shown_[i].effect;
-        if (!thing.present || !near.contains(thing.place.position.x, thing.place.position.y)) {
-            takeAway(handle);
-        } else if (handle) {
-            effects.setTransform(handle, thing.place);
-        } else if ((handle = effects.create(thing.effect, thing.place, thing.id))) {
-            effects.start(handle);
-            made = true;
+    // (these first: they make room for the new ones)
+    std::erase_if(shown_, [&](const Shown& one) {
+        if (!one.listed) {
+            effects.kill(one.effect);
+            effects.release(one.effect);
+        }
+        return !one.listed;
+    });
+    bool made = false;
+    for (const Followed& thing : things) {
+        if (isNear(thing) && shownFor(thing) == shown_.end()) {
+            if (const auto handle = effects.create(thing.effect, thing.place, thing.id)) {
+                effects.start(handle);
+                shown_.push_back({thing.id, handle, true});
+                made = true;
+            }
         }
     }
     return made;

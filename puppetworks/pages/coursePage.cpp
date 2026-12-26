@@ -626,6 +626,8 @@ void CoursePage::swingPanel() {
     for (const sp::Toggle<sp::FlightTuning>& toggle : sp::flightToggles()) {
         ImGui::Checkbox(toggle.label.data(), &(T.flight.*toggle.member));
     }
+    toolkit::paramGroup("Enemies that divide", T.division, shared_.sessionDefaults.division,
+                        sp::divisionSliders());
 }
 
 void CoursePage::settingsPanel() {

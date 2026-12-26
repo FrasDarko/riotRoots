@@ -122,6 +122,9 @@ struct Room {
     /// (Building::cut). Off: the rock stays whole over it and it is drawn behind the rock, with no space
     /// of its own in the rock's collision.
     bool terrainMasking = true;
+    /// How many creatures live in it, at the start and at most: for the game, the building is the same. None:
+    /// the level says nothing about it.
+    std::optional<int> inhabitants{};
     bool operator==(const Room&) const = default;
 };
 

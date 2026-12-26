@@ -9,7 +9,7 @@
 //          none behind her, and it flies where launchOf() showed
 //   wall   a struck orb is pressed for 45 ms, then flies straight and comes back from walls, floors and
 //          ceilings like from a mirror, 15 times and 5 % slower each; it bursts at the next, or in the air
-//          after 15 seconds, and returns; the same way to the last bit at every frame rate
+//          after 15 seconds, and is no more; the same way to the last bit at every frame rate
 //   thin   none gets through walls of one cell, out of corners or a narrow passage, at 3.5 times her speed
 //   floor  straight along a flat floor uses no bounce
 //   again  hit again and again on its way back from a wall it is faster by 12 % each time, up to 3.5 times
@@ -25,6 +25,15 @@
 //   aim    a struck orb goes for the nearest other one that stands near the way the keys say, and hits it;
 //          not through a wall, not behind her, not far off that way; each of the three ways is told
 //          beforehand
+//   divide one left alone becomes two after the mean time on average, at different times; the two part from
+//   one
+//          place, opposite ways, evenly slower, and stop 4 m apart, where the walls let them, and low enough
+//          to be reached; never more in a room than its most, and each room by itself; outside those about
+//          count; the bat and one in flight hit a parting one; the same at every frame rate
+//   closed a room's open side is a wall for them, from both sides: in flight, floating, coming to her, and
+//          parting; none is sent at one in another room
+//   clean  the last that floats in a room is sent flying: told once, there, while others may still fly; not
+//          for one that is left, for another room, or when all are taken away; it stays empty
 //   homes  places along the ground: free, apart, within reach of a bat, away from the start
 //   anywhere  places in a room: free, apart, at any height, others at each draw
 // Usage: enemies_tests <rule>
@@ -81,13 +90,14 @@ struct Alone {
     play::Strikeables things;
     double due = step; ///< So that the first frame has a step, and the bat knows them, at any rate.
     play::FlightRules flight = play::FlightTuning{}.rules({});
+    play::DivisionTuning division{.meanSeconds = 0};
     std::vector<play::PlayEvent> hits;
     explicit Alone(const play::Arena& arena, std::vector<enemies::Room> rooms = {})
         : foes(arena, std::move(rooms)) {}
     void frame(double seconds, const std::optional<enemies::Quarry>& quarry = {}) {
         foes.beginFrame(quarry);
         for (due += seconds; due > step - 1e-9; due -= step) {
-            foes.step(step, things, hits, flight);
+            foes.step(step, things, hits, flight, division);
             hits.clear();
         }
         foes.endFrame(due / step);
@@ -331,13 +341,19 @@ void wall() {
                 strike(orb, Vec2{std::cos(angle), std::sin(angle)} * alone.flight.launchSpeed));
         }
         const double most = alone.flight.mostSeconds;
-        std::vector<int> bounced(count + 1), exploded(count + 1), returned(count + 1);
+        std::vector<int> bounced(count + 1), exploded(count + 1);
         std::vector<std::vector<Vec2>> places(count + 1);
-        for (int i = 0; i < int(most + 10) * hz; ++i) {
+        for (int i = 0; i < int(most + 1) * hz; ++i) {
             alone.frame(1. / hz);
             const double seconds = double(i + 1) / hz;
+            for (const auto& orb : foes.all()) {
+                if (orb.state == enemies::Enemy::State::Launched) {
+                    const double kept = std::pow(.95, 15 - orb.bouncesLeft);
+                    require(std::abs(length(orb.velocity) - alone.flight.launchSpeed * kept) < 1e-6,
+                            "it must lose a twentieth of its speed in a bounce, and nothing else");
+                }
+            }
             for (const auto& event : foes.events()) {
-                const auto& orb = foes.all()[event.enemy - 1];
                 if (event.kind == enemies::EnemyEvent::Kind::Bounced) {
                     ++bounced[event.enemy];
                     places[event.enemy].push_back(event.position);
@@ -350,20 +366,15 @@ void wall() {
                     require(bounced[event.enemy] == 15 || seconds > most - .1, "it burst too early");
                     require(seconds < most + .2, "it flew too long");
                 }
-                returned[event.enemy] += event.kind == enemies::EnemyEvent::Kind::Returned;
-                if (orb.state == enemies::Enemy::State::Launched) {
-                    const double kept = std::pow(.95, 15 - orb.bouncesLeft);
-                    require(std::abs(length(orb.velocity) - alone.flight.launchSpeed * kept) < 1e-6,
-                            "it must lose a twentieth of its speed in a bounce, and nothing else");
-                }
             }
             if (seconds < .04) {
                 require(foes.all()[0].position == struckAt, "it is pressed by the bat for 45 ms");
             }
         }
+        require(foes.all().empty() && alone.things.all().empty(), "none comes back");
         auto& way = ways.emplace_back();
         for (int i = 1; i <= count; ++i) {
-            require(exploded[i] == 1 && returned[i] == 1, "one burst and one return");
+            require(exploded[i] == 1, "each bursts once");
             require(bounced[i] >= 3, "it must fly about the hall");
             way.insert(way.end(), places[i].begin(), places[i].end());
         }
@@ -766,6 +777,312 @@ void aim() {
     }
 }
 
+void divide() {
+    using Kind = enemies::EnemyEvent::Kind;
+    using State = enemies::Enemy::State;
+    const play::CourseMap map(hall(true));
+    const play::Arena arena = map.arena();
+    const enemies::Room room{{20, 20}, {700, 560}};
+    const auto spread = [](const enemies::Enemies& foes) { // (of the two there are)
+        return distance(foes.all()[0].position, foes.all()[1].position);
+    };
+
+    // The two part and stop.
+    std::vector<std::vector<Vec2>> ways;
+    for (const int hz : {30, 60, 144}) {
+        Alone alone(arena, {room});
+        alone.division = {.meanSeconds = 1};
+        enemies::Enemies& foes = alone.foes;
+        const std::uint32_t mother = foes.spawn(enemies::EnemyKind::PollenOrb, {360, 480});
+        Vec2 at{};
+        double divided = 0, now = 0, before = 0;
+        auto& way = ways.emplace_back();
+        while (now < 4) {
+            alone.frame(1. / hz);
+            now += 1. / hz;
+            for (const auto& event : foes.events()) {
+                if (event.kind == Kind::Divided && divided == 0) {
+                    require(event.enemy == mother && foes.all().size() == 2, "one becomes two");
+                    divided = now;
+                    at = event.position;
+                    alone.division.meanSeconds = 0; // (no more of them)
+                }
+            }
+            if (divided == 0) {
+                continue;
+            }
+            const auto &one = foes.all()[0], &other = foes.all()[1];
+            if (one.state == State::Parting) {
+                require(other.state == State::Parting &&
+                            distance(one.position + other.position, at * 2) < 1e-6,
+                        "they part opposite ways from where it was");
+                require(length(one.velocity) < 100 + 1e-9 && length(one.velocity + other.velocity) < 1e-9,
+                        "as fast as each other");
+                require(before == 0 || length(one.velocity) <= before, "slower and slower");
+                before = length(one.velocity);
+            } else if (before > 0) {
+                before = 0;
+                require(std::abs(spread(foes) - 100) < 1.5, "they stop 4 m apart");
+                require(std::abs(now - divided - 1) < 2.5 / hz, "after a second");
+            }
+            if (now > divided + 1.2 && way.size() < 2) {
+                way = {at, other.home};
+                require(one.state == State::Idle && other.state == State::Idle, "then they float as before");
+            }
+        }
+        require(divided > .4 && divided < 1.6, "about the mean time after it was placed");
+    }
+    require(distance(ways[0][0], ways[1][0]) < 1e-9 && distance(ways[0][0], ways[2][0]) < 1e-9,
+            "at the same place at every frame rate");
+
+    // Many: the mean of their times, and that they differ.
+    {
+        constexpr int count = 40;
+        Alone alone(arena);
+        alone.division = {.meanSeconds = 10, .mostInRoom = 40};
+        for (int i = 0; i < count; ++i) {
+            alone.foes.spawn(enemies::EnemyKind::PollenOrb, {770. + 60 * i, 400});
+        }
+        std::vector<double> times(count);
+        for (int i = 0; i < 16 * 120; ++i) {
+            alone.frame(1. / 120);
+            for (const auto& event : alone.foes.events()) {
+                if (event.kind == Kind::Divided && event.enemy <= count && times[event.enemy - 1] == 0) {
+                    times[event.enemy - 1] = i / 120.;
+                }
+            }
+        }
+        double sum = 0;
+        for (const double t : times) {
+            sum += t;
+        }
+        const auto [first, last] = std::ranges::minmax(times);
+        require(std::abs(sum / count - 10) < 1, "the mean time");
+        require(first > 4.9 && first < 6.5 && last > 13.5 && last < 15.1,
+                "from half of it to one and a half");
+    }
+
+    // Never more than the most in a room; the room beside, open to it, is another one, with its own number.
+    {
+        const enemies::Room left{{20, 20}, {360, 560}, 6}, right{{360, 20}, {700, 560}};
+        Alone alone(arena, {left, right});
+        alone.division = {.meanSeconds = 1, .mostInRoom = 4};
+        enemies::Enemies& foes = alone.foes;
+        for (const double x : {100., 330., 390.}) {
+            foes.spawn(enemies::EnemyKind::PollenOrb, {x, 480});
+        }
+        const auto in = [&](int which) {
+            return std::ranges::count(foes.all(), which, &enemies::Enemy::room);
+        };
+        for (int i = 0; i < 20 * 120; ++i) {
+            alone.frame(1. / 120);
+            require(in(0) <= 6 && in(1) <= 4, "too many in a room");
+        }
+        require(in(0) == 6 && in(1) == 4, "as many as each takes");
+        for (const auto& one : foes.all()) {
+            require(!prkos::schrodinger::discTouches(arena.solid, one.position, radius - .1), "in the wall");
+            require((one.room == 0 ? left : right).holds(one.position), "in the other room");
+        }
+        // Some burst: others are born, but not at once.
+        alone.flight.bounces = 0;
+        for (const auto& one : foes.all().first(4)) {
+            alone.hits.push_back(strike(one, {0, 500}));
+        }
+        for (int i = 0; i < 48; ++i) {
+            alone.frame(1. / 120);
+        }
+        require(in(0) + in(1) < 10, "not made up for at once");
+        for (int i = 0; i < 10 * 120; ++i) {
+            alone.frame(1. / 120);
+        }
+        require(in(0) == 6 && in(1) == 4, "but after a while");
+    }
+
+    // Outside those about count: far off others may divide.
+    {
+        Alone alone(arena);
+        alone.division = {.meanSeconds = 1, .mostInRoom = 2};
+        for (const double x : {800., 850., 2000.}) {
+            alone.foes.spawn(enemies::EnemyKind::PollenOrb, {x, 480});
+        }
+        for (int i = 0; i < 190; ++i) {
+            alone.frame(1. / 120);
+            for (const auto& event : alone.foes.events()) {
+                require(event.kind != Kind::Divided || event.position.x > 1500, "two are enough here");
+            }
+        }
+        require(alone.foes.all().size() > 3, "one alone divides");
+    }
+
+    // Beside a wall and under a ceiling the way is where there is room, and high up not higher.
+    for (const Vec2 at : {Vec2{26, 300}, Vec2{694, 300}, Vec2{360, 26}, Vec2{360, 553}}) {
+        for (int draw = 0; draw < 12; ++draw) {
+            Alone alone(arena, {room});
+            alone.division = {.meanSeconds = 1};
+            for (int k = 0; k < draw; ++k) { // (another number, another way)
+                alone.foes.spawn(enemies::EnemyKind::PollenOrb, {2000. + 300 * k, 300});
+            }
+            alone.foes.spawn(enemies::EnemyKind::PollenOrb, at);
+            bool parted = false;
+            for (int i = 0; i < 3 * 120 && !parted; ++i) {
+                alone.frame(1. / 120);
+                for (const auto& event : alone.foes.events()) {
+                    parted =
+                        parted || (event.kind == Kind::Divided && event.enemy == std::uint32_t(draw + 1));
+                }
+            }
+            require(parted, "it divides anywhere");
+            alone.division.meanSeconds = 0;
+            const std::uint32_t born = alone.foes.all().back().id;
+            const auto of = [&](std::uint32_t id) {
+                return *std::ranges::find(alone.foes.all(), id, &enemies::Enemy::id);
+            };
+            while (of(born).state == State::Parting || of(std::uint32_t(draw + 1)).state == State::Parting) {
+                alone.frame(1. / 120);
+            }
+            const Vec2 one = of(born).position, other = of(std::uint32_t(draw + 1)).position;
+            require(distance(one, other) > 85 && room.holds(one) && room.holds(other),
+                    "along the wall, not into it");
+        }
+    }
+
+    // On its way it can be hit, by the bat and by one in flight.
+    for (const bool bat : {true, false}) {
+        Alone alone(arena, {room});
+        alone.division = {.meanSeconds = 1};
+        enemies::Enemies& foes = alone.foes;
+        foes.spawn(enemies::EnemyKind::PollenOrb, {360, 300});
+        while (foes.all().size() == 1) {
+            alone.frame(1. / 120);
+        }
+        alone.division.meanSeconds = 0;
+        for (int i = 0; i < 30; ++i) {
+            alone.frame(1. / 120);
+        }
+        const enemies::Enemy target = foes.all()[1];
+        require(target.state == State::Parting && alone.things.find(target.thing), "it is on its way");
+        if (bat) {
+            alone.hits.push_back(strike(target, {500, 0}));
+        } else {
+            const Vec2 from = target.position + target.velocity * .3; // (it comes from where that one goes)
+            const auto thrown = foes.spawn(enemies::EnemyKind::PollenOrb, from);
+            alone.frame(1. / 120);
+            const auto one = std::ranges::find(foes.all(), thrown, &enemies::Enemy::id);
+            alone.hits.push_back(strike(*one, target.velocity * -4));
+        }
+        bool sent = false;
+        for (int i = 0; i < 30; ++i) {
+            alone.frame(1. / 120);
+            for (const auto& event : foes.events()) {
+                sent = sent || (event.kind == Kind::Launched && event.enemy == target.id);
+            }
+        }
+        require(sent, "a parting one is sent flying");
+    }
+}
+
+void closed() {
+    using Kind = enemies::EnemyEvent::Kind;
+    const play::CourseMap map(hall());
+    const play::Arena arena = map.arena();
+    // One room in the open: nothing stands at its left side, at its right one a wall does, 700.
+    const enemies::Room room{{300, 100}, {700, 560}};
+    struct Case {
+        Vec2 from, way;
+        bool inside;
+    };
+    for (const Case& c : {Case{{500, 400}, {-1, -.1}, true}, Case{{500, 400}, {-.3, -1}, true},
+                          Case{{100, 400}, {1, .05}, false}, Case{{400, 50}, {.1, 1}, false}}) {
+        for (const int hz : {30, 144}) {
+            Alone alone(arena, {room});
+            alone.foes.spawn(enemies::EnemyKind::PollenOrb, c.from);
+            alone.frame(1. / hz);
+            alone.hits.push_back(
+                strike(alone.foes.all()[0], c.way * (alone.flight.launchSpeed / length(c.way))));
+            int back = 0;
+            for (int i = 0; i < 2 * hz && !alone.foes.all().empty(); ++i) {
+                alone.frame(1. / hz);
+                const Vec2 at = alone.foes.all().empty() ? c.from : alone.foes.all()[0].position;
+                const bool in =
+                    at.x > room.min.x + radius - .1 && at.x < room.max.x && at.y > room.min.y + radius - .1;
+                const bool out =
+                    at.x < room.min.x - radius + .1 || at.y < room.min.y - radius + .1 || at.x > room.max.x;
+                require(c.inside ? in : out, "through the open side of a room");
+                for (const auto& event : alone.foes.events()) {
+                    back += event.kind == Kind::Bounced;
+                }
+            }
+            require(back > 0, "it comes back from there");
+        }
+    }
+
+    // Floating by the open side, and coming to her who stands beyond it.
+    Alone alone(arena, {room});
+    alone.division = {.meanSeconds = 1};
+    alone.foes.spawn(enemies::EnemyKind::PollenOrb, {305, 500});
+    alone.foes.spawn(enemies::EnemyKind::PollenOrb, {295, 500});
+    for (int i = 0; i < 20 * 60; ++i) {
+        alone.frame(1. / 60, enemies::Quarry{{i < 600 ? 320. : 280., 527}, {0, 0}, {3200, 700}});
+        for (const auto& orb : alone.foes.all()) {
+            require(room.holds(orb.position) == (orb.room == 0), "one floats out, or in");
+        }
+    }
+
+    // The bat sends none at one beyond it.
+    play::Strikeables things;
+    const play::SeedBehaviours behaviours;
+    const play::SeedKinds kinds(behaviours);
+    const play::SessionTuning tuning;
+    play::Session session(arena, tuning, kinds, behaviours, {.crawlers = 0, .experiment = true});
+    const Vec2 at = session.batter(0).body.position + Vec2{30, -22};
+    session.strikeables().add({.position = at, .radius = radius, .space = 1});
+    const auto far = session.strikeables().add({.position = at + Vec2{60, 2}, .radius = radius, .space = 0});
+    const auto farther =
+        session.strikeables().add({.position = at + Vec2{120, 2}, .radius = radius, .space = 1});
+    const auto launch = session.launchOf(0, 0);
+    require(launch && launch->target == farther && launch->target != far, "sent at one in another room");
+}
+
+void clean() {
+    using Kind = enemies::EnemyEvent::Kind;
+    const play::CourseMap map(hall(true));
+    const play::Arena arena = map.arena();
+    const enemies::Room left{{20, 20}, {360, 560}}, right{{360, 20}, {700, 560}};
+    for (const int hz : {30, 144}) {
+        Alone alone(arena, {left, right});
+        alone.division = {.meanSeconds = 5};
+        enemies::Enemies& foes = alone.foes;
+        for (const Vec2 at : {Vec2{100, 200}, Vec2{100, 400}, Vec2{500, 300}}) {
+            foes.spawn(enemies::EnemyKind::PollenOrb, at);
+        }
+        std::vector<Vec2> told;
+        const auto run = [&](double seconds) {
+            for (int i = 0; i < int(seconds * hz); ++i) {
+                alone.frame(1. / hz);
+                for (const auto& event : foes.events()) {
+                    if (event.kind == Kind::Cleared) {
+                        told.push_back(event.position);
+                    }
+                }
+            }
+        };
+        run(.1);
+        alone.hits.push_back(strike(foes.all()[0], {0, -300}));
+        run(.2);
+        require(told.empty(), "one still floats there");
+        alone.hits.push_back(strike(foes.all()[1], {-300, 0}));
+        run(.1);
+        require(told == std::vector<Vec2>{(left.min + left.max) * .5}, "both fly: that room is clean");
+        run(20);
+        require(told.size() == 1 && std::ranges::count(foes.all(), 0, &enemies::Enemy::room) == 0,
+                "it is told once, and nothing comes from nothing");
+        require(std::ranges::count(foes.all(), 1, &enemies::Enemy::room) > 1, "the other room goes on");
+        foes.clear(alone.things);
+        run(1);
+        require(told.size() == 1, "taken away is not cleaned");
+    }
+}
+
 void homes() {
     const play::CourseMap map(hall());
     const play::Arena arena = map.arena();
@@ -873,6 +1190,12 @@ int main(int argc, char** argv) {
         collide();
     } else if (rule == "aim") {
         aim();
+    } else if (rule == "divide") {
+        divide();
+    } else if (rule == "closed") {
+        closed();
+    } else if (rule == "clean") {
+        clean();
     } else if (rule == "homes") {
         homes();
     } else if (rule == "anywhere") {
@@ -883,7 +1206,8 @@ int main(int argc, char** argv) {
         std::fprintf(
             stderr,
             "usage: enemies_tests "
-            "drift|follow|rooms|hold|bat|wall|thin|floor|again|row|collide|aim|homes|anywhere|clear\n");
+            "drift|follow|rooms|hold|bat|wall|thin|floor|again|row|collide|aim|divide|closed|clean|homes|"
+            "anywhere|clear\n");
         return 2;
     }
     std::printf("game.enemies.%s: %d failed\n", argv[1], failed);

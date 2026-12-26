@@ -31,7 +31,7 @@ std::filesystem::path levelToLoad(const Options& options) {
         return prkos::platform::assetRoot() / "levels/examples/nursery_meadow_lab.json";
     }
     if (options.practice && options.level.empty()) {
-        return prkos::platform::assetRoot() / "levels/demos/mechanics-room.json";
+        return prkos::platform::assetRoot() / "levels/demos/three-rooms.json";
     }
     if (options.grassLab && options.level.empty()) {
         return prkos::platform::assetRoot() / "levels" / "examples" /
@@ -233,12 +233,14 @@ void Game::pollLevel() {
 #endif
 
 namespace {
-/// The level's rooms as the enemies know them.
+/// The level's rooms as the enemies know them: between the walls, the deck above and the floor.
 std::vector<enemies::Room> roomsOf(const World& world, const arena::LevelArena& level) {
     std::vector<enemies::Room> rooms;
+    const double wall = world.style().partitionM;
     for (const auto& room : world.rooms()) {
-        const prkos::Bounds& b = room.bounds;
-        rooms.push_back({level.toUnits({b.left, b.top}), level.toUnits({b.right, b.bottom})});
+        const prkos::Bounds& b = room.bounds; // (half a side wall lies in it, and all of the deck)
+        rooms.push_back({level.toUnits({b.left + wall / 2, b.top + wall}),
+                         level.toUnits({b.right - wall / 2, b.bottom}), room.inhabitants});
     }
     return rooms;
 }
@@ -275,7 +277,8 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
 {
     options.lanternHall = options.lanternHall || options.level.filename() == "lantern-hall.json";
     session.eachStep = [this](double seconds, std::span<const play::PlayEvent> events) {
-        foes.step(seconds, session.strikeables(), events, tuning.flight.rules(tuning.batter.model.params));
+        foes.step(seconds, session.strikeables(), events, tuning.flight.rules(tuning.batter.model.params),
+                  tuning.division);
     };
     SDL_Log("Arena of %d x %d cells ready in %.1f ms, %.2f MiB", levelArena.columns(), levelArena.rows(),
             levelArena.buildMs(), static_cast<double>(levelArena.bytes()) / (1024 * 1024));
@@ -300,7 +303,8 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
             };
             preload("furnace-burst");
             preload("spark-burst");
-            if (options.enemies > 0 || options.practice) {
+            const auto lived = [](const auto& room) { return room.inhabitants.value_or(0) > 0; };
+            if (options.enemies > 0 || options.practice || std::ranges::any_of(world.rooms(), lived)) {
                 preload("pollen-orb");
                 preload("pollen-burst");
             }
@@ -616,6 +620,13 @@ void Game::placeEnemies() {
                          options.tuning.empty() ? "play-tuning.json" : options.tuning);
         practice->reset();
         return;
+    }
+    // A level whose rooms say how many live in them has as many; a measurement and a film have only what
+    // they are given.
+    if (options.frames == 0 && options.route.empty() && options.film.empty()) {
+        const auto& starts = levelArena.arena().spawns.batters;
+        enemies::fillRooms(foes, levelArena.arena(), starts.empty() ? prkos::math::Vec2{} : starts.front(),
+                           1);
     }
     if (options.enemies == 0) {
         return;
@@ -1172,6 +1183,10 @@ void Game::runSession(double frameSeconds) {
     session.step(frameSeconds,
                  std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
     foes.endFrame(session.stepShare());
+    if (std::ranges::find(foes.events(), enemies::EnemyEvent::Kind::Cleared, &enemies::EnemyEvent::kind) !=
+        foes.events().end()) {
+        notice.say("ROOM CLEAN", session.simulatedSeconds());
+    }
     launchTrails.follow(foes, session.simulatedSeconds());
     batTrails.resize(std::size_t(session.batterCount()));
     for (int i = 0; i < session.batterCount(); ++i) {
@@ -1510,6 +1525,7 @@ bool Game::draw(double alpha) {
                 return SDL_FPoint{float(pixel.x), float(pixel.y)};
             });
         }
+        notice.draw(renderer, viewport.pixelWidth, viewport.pixelHeight, session.simulatedSeconds());
         if (frameRate.shown) {
             drawFrameRate(renderer);
             if (practice) {

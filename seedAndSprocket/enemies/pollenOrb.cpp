@@ -18,30 +18,15 @@ double PollenOrb::radius() const {
     return tuning_.diameterM / 2 * unitsPerMetre;
 }
 
-void PollenOrb::step(Enemy& enemy, const play::Arena& arena, double seconds,
-                     std::vector<EnemyEvent>& events) const {
-    switch (enemy.state) {
-    case Enemy::State::Idle:
-        if (enemy.quarry) {
-            follow(enemy, arena, seconds);
-        } else {
-            drift(enemy, arena, seconds);
-        }
-        break;
-    case Enemy::State::Launched:
-        break;
-    case Enemy::State::Gone:
-        if (enemy.stateSeconds >= tuning_.respawnSeconds) {
-            enemy.position = enemy.previousPosition = enemy.haunt = enemy.home;
-            enemy.velocity = {};
-            enemy.enter(Enemy::State::Idle);
-            events.push_back({EnemyEvent::Kind::Returned, enemy.id, enemy.kind, enemy.position});
-        }
-        break;
+void PollenOrb::step(Enemy& enemy, const Walls& walls, double seconds) const {
+    if (enemy.quarry) {
+        follow(enemy, walls, seconds);
+    } else {
+        drift(enemy, walls, seconds);
     }
 }
 
-void PollenOrb::follow(Enemy& enemy, const play::Arena& arena, double seconds) const {
+void PollenOrb::follow(Enemy& enemy, const Walls& walls, double seconds) const {
     // Each has a place of its own on the side it comes from, so that several do not gather in one point.
     const double t = enemy.ageSeconds, own = double(enemy.id);
     const auto share = [own](double step) { return own * step - std::floor(own * step); };
@@ -52,21 +37,21 @@ void PollenOrb::follow(Enemy& enemy, const play::Arena& arena, double seconds) c
     const Vec2 to = quarry + beside * unitsPerMetre - enemy.position;
     enemy.velocity =
         physics::steered(enemy.velocity, to, {.mostSpeed = tuning_.followSpeed * unitsPerMetre}, seconds);
-    physics::slideDisc(arena.solid, enemy.position, enemy.velocity, radius(), seconds);
-    enemy.haunt = enemy.position; // out of the picture it stays where it has come to
+    physics::slideDisc(walls, enemy.position, enemy.velocity, radius(), seconds);
+    enemy.home = enemy.position; // out of the picture it stays where it has come to
 }
 
-void PollenOrb::drift(Enemy& enemy, const play::Arena& arena, double seconds) const {
+void PollenOrb::drift(Enemy& enemy, const Walls& walls, double seconds) const {
     // Two slow waves of different length each way, out of step from orb to orb, give a path that does not
     // visibly repeat. The orb is drawn towards the point on it, never faster than it floats.
     const double t = enemy.ageSeconds, own = double(enemy.id) * 2.399963;
     const Vec2 wander{(.7 * std::sin(.31 * t + own) + .3 * std::sin(.73 * t + 2 * own)) * tuning_.driftM,
                       (.65 * std::sin(.52 * t + 3 * own) + .35 * std::sin(1.1 * t + own)) * tuning_.bobM};
-    const Vec2 to = enemy.haunt + wander * unitsPerMetre - enemy.position;
+    const Vec2 to = enemy.home + wander * unitsPerMetre - enemy.position;
     enemy.velocity =
         physics::steered(enemy.velocity, to, {.mostSpeed = tuning_.driftSpeed * unitsPerMetre}, seconds);
     const Vec2 next = enemy.position + enemy.velocity * seconds;
-    if (physics::discTouches(arena.solid, next, radius())) {
+    if (physics::discTouches(walls, next, radius())) {
         enemy.velocity = enemy.velocity * -.5; // it brushes the rock and floats back
     } else {
         enemy.position = next;
@@ -144,5 +129,16 @@ std::vector<Vec2> pollenHomesIn(const play::Arena& arena, const Room& room, Vec2
         }
     }
     return homes;
+}
+
+void fillRooms(Enemies& foes, const play::Arena& arena, Vec2 start, std::uint32_t draw) {
+    const std::vector<Room> rooms(foes.rooms().begin(), foes.rooms().end());
+    for (const Room& room : rooms) {
+        PollenPlacement placement = inRoom;
+        placement.count = room.most.value_or(0);
+        for (const Vec2 home : pollenHomesIn(arena, room, start, draw, placement)) {
+            foes.spawn(EnemyKind::PollenOrb, home);
+        }
+    }
 }
 } // namespace seedAndSprocket::enemies

@@ -70,8 +70,8 @@ document.save("my-level.json");
 - Generation is pure: the same document gives the same result on every machine and thread. No
   clocks, no globals.
 - Building rooms, tunnels, platforms and how they are cast (`buildingsV1`: its `rooms` with their
-  `windows` and, when off, `terrainMasking`, its `tunnels`, with `windows` too, and `platforms` with their
-  points and the settings that differ from their defaults, and the `style` values that differ from their
+  `windows`, `inhabitants` (how many creatures live in it, for the game) and, when off, `terrainMasking`,
+  its `tunnels`, with `windows` too, and `platforms` with their points and the settings that differ from their defaults, and the `style` values that differ from their
   defaults, `contactM` among them) are decisions. The buildings themselves (`prkos/procgen/buildings`),
   their openings, windows and supports and what they take of the rock among them, are cast again from them,
   so the terrain is never saved cut. A window is saved as its rectangle, its kind and the values that differ from that

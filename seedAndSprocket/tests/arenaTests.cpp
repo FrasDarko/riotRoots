@@ -18,9 +18,17 @@
 //              with no other ground starts on one of them
 //   round      a batter run off a rounded roof follows its curve down, on it and never in it, and against the
 //              wall inside she stops in the cove
+//   practice   the mechanics room is what its moves need
+//   rooms      three-rooms: the second room is a narrower tower, the third twice the first; a batter runs to
+//   it
+//              through the tunnel and back, gets onto its low platforms by jumps, and onto its high ones,
+//              over her double jump, only with the walls; each room starts with its orbs, never has more, and
+//              keeps them in
 // Usage: arena_tests <case> <assets folder> [level names in levels/examples]
 #include "arena/levelArena.hpp"
 #include "arena/outline.hpp"
+#include "enemies/pollenOrb.hpp"
+#include "play/defaultMovement.hpp"
 #include "play/session.hpp"
 #include "prkos/input/controls.hpp"
 #include "prkos/level/levelBuildings.hpp"
@@ -513,6 +521,147 @@ void practiceRoom(const fs::path& assets) {
     std::printf("  slanted wall: %.0f degrees\n", lean);
     require(lean > 55 && lean < 75, "one wall is slanted");
 }
+
+/// @brief One jump of a batter: where she leaves the ground, by which wall she goes up, if any, and onto
+/// what.
+struct Hop {
+    double from;                ///< Level metres, along.
+    prkos::WorldPoint onto;     ///< On top of a platform.
+    std::optional<double> wall; ///< Where it stands, along.
+};
+
+/// The room under the ground is reached and left on foot; its low platforms by jumps alone, its high ones by
+/// walls: a batter does each, and they are higher over the low ones than she jumps twice.
+void threeRooms(const fs::path& assets) {
+    const LoadedLevel loaded(assets / "levels/demos/three-rooms.json");
+    const auto& document = loaded.document;
+    const arena::LevelArena level(*loaded.ground, loaded.bounds);
+    require(document.buildingRooms.size() == 3, "three rooms");
+    const auto &hall = document.buildingRooms[0], &tower = document.buildingRooms[1],
+               &below = document.buildingRooms[2];
+    const auto wide = [](const auto& room) { return room.bounds.right - room.bounds.left; };
+    const auto area = [&](const auto& room) { return wide(room) * (room.bounds.bottom - room.bounds.top); };
+    const auto before = prkos::LevelDocument::load(assets / "levels/demos/mechanics-room.json");
+    require(hall.bounds == before.buildingRooms[0].bounds, "the first is the mechanics room's");
+    require(wide(tower) < .9 * wide(before.buildingRooms[1]) && !tower.windows.empty() &&
+                tower.windows[0].kind == hall.windows.at(0).kind,
+            "the second is narrower than the mechanics room's, with the first one's window");
+    require(std::abs(area(below) / area(hall) - 2) < .05, "the third is twice the first");
+    require(below.bounds.top > -4 && loaded.document.buildingTunnels.size() == 1, "it lies in the rock");
+
+    // ---- on foot and by jumps
+    const play::SeedBehaviours behaviours;
+    const play::SeedKinds kinds = play::loadSeedKinds(assets / "seeds/kinds.json", behaviours);
+    play::SessionTuning tuning;
+    play::loadMovement(tuning, assets / "movement");
+    play::Session session(level.arena(), tuning, kinds, behaviours,
+                          {.batters = 0, .crawlers = 0, .sources = 0, .experiment = true});
+    session.addBatter(level.toUnits({tower.bounds.left + 2, -.1}));
+    play::CharacterButtons asked;
+    session.commandBy({play::CharacterKind::Batter, 0}, play::CommandSource::Test,
+                      [&](const play::CommandMoment&) { return asked; });
+    const auto& body = session.batter(0).body;
+    const auto here = [&] { return level.toMetres(body.position); };
+    /// Runs until she is there, or for ten seconds.
+    const auto run = [&](double toX) {
+        for (int k = 0; k < 1200 && std::abs(here().x - toX) > .15; ++k) {
+            asked = {.left = here().x > toX, .right = here().x < toX};
+            session.step(1. / 120, {});
+        }
+        asked = {};
+        return std::abs(here().x - toX) <= .15;
+    };
+    require(run(below.bounds.left + 3) && here().y > below.bounds.bottom - .5, "she runs down the tunnel");
+    require(run(tower.bounds.left + 3) && here().y > -.5 && here().y < .1, "and up again");
+    require(run(below.bounds.left + 3), "and down");
+
+    /// As a player would: she runs, jumps, goes up the wall, and jumps once more where she falls short.
+    const auto hops = [&](const Hop& hop) {
+        if (!run(hop.from)) {
+            return false;
+        }
+        int pause = 0;
+        for (int k = 0; k < 120 * 6; ++k, --pause) {
+            const auto at = here();
+            if (k > 20 && body.onGround) {
+                asked = {};
+                return std::abs(at.y - hop.onto.y) < .1 && std::abs(at.x - hop.onto.x) < 1.6;
+            }
+            const bool rising = hop.wall && at.y > hop.onto.y + .6;
+            const double to = rising ? *hop.wall : hop.onto.x;
+            asked = {.left = at.x > to + .1, .right = at.x < to - .1, .jumpHeld = true};
+            const bool again = body.velocity.y > 0 && (rising ? body.wallInReach != 0
+                                                              : body.jumpsMade == 1 && at.y > hop.onto.y - 1);
+            asked.jumpPressed = k == 0 || (again && pause <= 0);
+            if (asked.jumpPressed) {
+                pause = 12;
+            }
+            session.step(1. / 120, {});
+        }
+        return false;
+    };
+    const auto top = [&](const char16_t* id) {
+        const auto& p = *std::ranges::find(document.buildingPlatforms, std::u16string(id),
+                                           &prkos::buildings::Platform::id);
+        return prkos::WorldPoint{(p.points.front().x + p.points.back().x) / 2, p.points.front().y};
+    };
+    const auto lowStep = top(u"low-step"), middle = top(u"middle"), rightStep = top(u"right-step"),
+               leftHigh = top(u"left-high"), highest = top(u"top"), rightHigh = top(u"right-high");
+    const auto jumps = prkos::platformer::jumpSummary(tuning.batter.model);
+    const double twice = jumps.heldApexMetres + jumps.doubleApexMetres;
+    for (const auto& high : {leftHigh, highest, rightHigh}) {
+        for (const auto& low : {lowStep, middle, rightStep}) {
+            require(low.y - high.y > twice + .2, "a high platform is within two jumps of a low one");
+        }
+    }
+    const double left = below.bounds.left, right = below.bounds.right;
+    require(hops({lowStep.x - 3, lowStep, {}}), "onto the low step");
+    require(hops({lowStep.x + 1.2, middle, {}}), "onto the middle one");
+    require(hops({middle.x + 1, rightStep, {}}), "onto the right step");
+    require(hops({rightStep.x + .7, rightHigh, right}), "by the right wall onto the right high one");
+    require(hops({rightHigh.x - 1, highest, {}}), "onto the highest");
+    require(hops({highest.x - 1, leftHigh, {}}), "down onto the left high one");
+    require(hops({leftHigh.x + 1, lowStep, {}}), "down to the low step");
+    require(hops({lowStep.x - 1.2, leftHigh, left}), "by the left wall onto the left high one");
+
+    // ---- its orbs
+    std::vector<enemies::Room> rooms;
+    for (const auto& room : document.buildingRooms) {
+        const prkos::Bounds& b = room.bounds;
+        rooms.push_back({level.toUnits({b.left + .16, b.top + .32}), level.toUnits({b.right - .16, b.bottom}),
+                         room.inhabitants});
+    }
+    enemies::Enemies foes(level.arena(), rooms);
+    enemies::fillRooms(foes, level.arena(), level.toUnits({3, -1}), 1);
+    const auto count = [&] {
+        std::array<int, 3> in{};
+        for (const auto& orb : foes.all()) {
+            require(orb.room >= 0 && rooms[std::size_t(orb.room)].holds(orb.position), "one is out");
+            ++in[std::size_t(orb.room)];
+        }
+        return in;
+    };
+    require(count() == std::array{6, 10, 20}, "each room is full at the start");
+    play::Strikeables things;
+    std::vector<play::PlayEvent> hits;
+    const auto flight = tuning.flight.rules(tuning.batter.model.params);
+    for (int k = 0; k < 120 * 60; ++k) {
+        hits.clear();
+        if (k % 240 == 0 && !foes.all().empty()) { // (sent every way, doors and the tunnel too)
+            const auto& orb = foes.all()[std::size_t(k / 240 * 7) % foes.all().size()];
+            const double way = k / 240 * 2.4;
+            hits.push_back({.kind = play::PlayEvent::Kind::ThingStruck,
+                            .thing = orb.thing,
+                            .point = orb.position,
+                            .velocity = prkos::math::Vec2{std::cos(way), std::sin(way)} * 528.});
+        }
+        foes.beginFrame();
+        foes.step(1. / 120, things, hits, flight, {.meanSeconds = 4});
+        const auto in = count();
+        require(in[0] <= 6 && in[1] <= 10 && in[2] <= 20, "more in a room than its number");
+    }
+    std::puts("  three rooms: ok");
+}
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -545,11 +694,13 @@ int main(int argc, char** argv) try {
         round(assets);
     } else if (which == "practice") {
         practiceRoom(assets);
+    } else if (which == "rooms") {
+        threeRooms(assets);
     } else {
         std::fprintf(
             stderr,
-            "usage: arena_tests holes|edges|outline|spawns|chosen|level|session|built|buildings|round "
-            "<assets folder> [levels]\n");
+            "usage: arena_tests holes|edges|outline|spawns|chosen|level|session|built|buildings|round|"
+            "practice|rooms <assets folder> [levels]\n");
         return 2;
     }
     std::printf("game.arena.%s: passed\n", which.c_str());

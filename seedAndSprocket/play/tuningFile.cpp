@@ -98,6 +98,7 @@ std::vector<Field> fieldsOf(Opened& opened) {
     fields.push_back({"animation", "layered", &tuning.batter.layered});
     add("swing", tuning.batter.swingSettings, swingSettingsSliders());
     add("flight", tuning.flight, flightSliders(), flightToggles());
+    add("division", tuning.division, divisionSliders());
     add("timing", tuning.timing, timingSliders(), timingToggles());
     add("meet", tuning.meet, meetSliders());
     add("shot", tuning.shot, shotSliders());

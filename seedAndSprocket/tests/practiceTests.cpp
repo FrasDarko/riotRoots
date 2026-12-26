@@ -109,6 +109,21 @@ void enemiesJoin() {
     require(count() == 1, "one again");
     room.practice.act(Act::Few);
     require(count() == 5, "or five");
+
+    // They multiply by themselves; one more is still one more, and all back leaves those that were placed.
+    room.tuning.division = {.meanSeconds = 1, .mostInRoom = 9};
+    room.session.eachStep = [&](double seconds, std::span<const play::PlayEvent> hits) {
+        room.foes.step(seconds, room.session.strikeables(), hits, room.tuning.flight.rules({}),
+                       room.tuning.division);
+    };
+    for (int i = 0; i < 6 * 60; ++i) {
+        room.session.step(1. / 60, {});
+    }
+    require(count() == 9, "as many as a room takes: " + std::to_string(count()));
+    room.practice.act(Act::More);
+    require(count() == 10, "one more than that by hand");
+    room.practice.act(Act::Reset);
+    require(count() == 6, "all back: five and the one");
 }
 
 void aim() {
@@ -187,6 +202,12 @@ void numbers() {
     require(room.tuning.flight.speed == 5 && room.tuning.flight.keeps == .75 &&
                 room.tuning.flight.bounces == 5,
             "the flight's");
+    room.slider("Divides every").set(.5);
+    room.slider("Most in room").set(1);
+    room.slider("Part to").set(0);
+    require(room.tuning.division.meanSeconds == 60 && room.tuning.division.mostInRoom == 40 &&
+                room.tuning.division.apart == .5 * play::unitsPerMetre,
+            "the division's");
     require(std::abs(swing.contactSeconds - .09) < 1e-9 && swing.airSeekDeg == 8, "the strike's, in steps");
     for (const PanelSlider& one : room.practice.sliders()) {
         require(one.share >= 0 && one.share <= 1, one.text);
@@ -199,9 +220,13 @@ void numbers() {
     room.button("save")->press();
     play::SessionTuning read;
     play::loadTuning(read, file);
-    require(read.batter.swingSettings == swing && read.flight == room.tuning.flight, "saved");
+    require(read.batter.swingSettings == swing && read.flight == room.tuning.flight &&
+                read.division == room.tuning.division,
+            "saved");
     room.button("as before")->press();
-    require(swing == play::SwingSettings{} && room.tuning.flight == play::FlightTuning{}, "and undone");
+    require(swing == play::SwingSettings{} && room.tuning.flight == play::FlightTuning{} &&
+                room.tuning.division == play::DivisionTuning{},
+            "and undone");
     std::filesystem::remove(file);
 
     room.button("P sliders on")->press();

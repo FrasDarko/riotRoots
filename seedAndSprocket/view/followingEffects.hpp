@@ -36,8 +36,9 @@ public:
 private:
     struct Shown {
         std::uint32_t id = 0;
-        prkos::aether::Handle effect; ///< Empty while it has none.
+        prkos::aether::Handle effect;
+        bool listed = false; ///< In this frame, present and near.
     };
-    std::vector<Shown> shown_; ///< In the order of the list.
+    std::vector<Shown> shown_; ///< Those that have one: few, as the view is.
 };
 } // namespace seedAndSprocket

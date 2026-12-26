@@ -135,7 +135,10 @@ a ring of shards turns about it. For each of the three aims - ahead, up, down - 
 the way there draws itself in shards and streams on, and a ring turns about that one too. The way of the aim held now
 stands out: more and larger shards, flashes along it. They are the shards of
 `pollen-burst.json`: change them there and the marks and the shards of a collision change too.
-It is back after 8 seconds and does no harm yet. `--enemies N` changes their number (0 to 400) and puts
+None comes back after its burst: those that float divide, every 20 seconds or so, up to 6 in a room or as many as the
+level says for it, and the two part to 4 m from each other. None leaves its room: doors are walls to them. When the
+last that floats in a room is sent off, "ROOM CLEAN" stands over the picture for a moment. They do no harm yet.
+`--enemies N` changes their number (0 to 400) and puts
 them into any other level too. Runs with `--frames` or `--route` have none unless it is given. See
 [enemies](enemies/README.md).
 
@@ -155,16 +158,18 @@ build's own numbers, which `--built-in-movement` keeps to (the tests do). See `p
 build/release/bin/seed-and-sprocket --practice
 ```
 
-opens the mechanics room: a hall, a shaft four times as wide as she is tall, a narrow corridor, a slanted wall, a
-low ceiling and a ledge higher than she can jump. A level's file after it practises there instead. An orb hangs
-still somewhere in the room she starts in, at any height.
+opens three rooms (`demos/three-rooms.json`): a hall, a narrow tower, and through a tunnel a room under the ground
+twice as large as the hall. Three of its platforms are reached by jumps, the three high ones only with the help of a
+wall. The rooms start full of orbs: 6, 10 and 20, at any height. A level's file after it practises there instead:
+`assets/levels/demos/mechanics-room.json` has a narrow corridor, a slanted wall, a low ceiling and a ledge higher than
+she can jump.
 
 | Key | What it does |
 | --- | --- |
 | N | one enemy more, held on as many as one likes; the buttons beside it add 10 or 100 at once |
-| T | one enemy or five, each time somewhere else in the room, high or low |
+| T | one enemy, five, or every room full where the level says of how many; each time somewhere else, high or low |
 | H | how a swing aims: the zone it hits in, the three ways with their angles and reach, and by each enemy its angle and distance |
-| P | the sliders along the bottom of the picture, there at the start: the strike's ways, times and zone, and how fast a struck enemy flies off and comes back from a wall |
+| P | the sliders along the bottom of the picture, there at the start: the strike's ways, times and zone, how fast a struck enemy flies off and comes back from a wall, and how often they divide |
 | Backspace | everybody back at the start, the enemies whole |
 | G | full speed, a half, a quarter, a tenth: only for looking, the results stay the same |
 | L | the batter drawn by the layered animation, as at the start, or by the earlier one (in every level); she plays the same |
@@ -273,6 +278,7 @@ seedAndSprocket/
   game/batTrail.*     the glowing ribbon a swing leaves in the air, and its light
   game/launchTrail.*  the way a struck enemy has flown, given to its streak effect
   game/enemyEffects.* the effects that draw the enemies and their end
+  game/notice.*       a few words over the picture for a moment: a room is clean
   game/fileWatch.*    tunings that are read again whenever their file changes
   game/aimDrawing.*   how a swing aims, drawn over the picture (with --practice)
   game/sliderDrawing.* the sliders along the bottom of the picture (with --practice)

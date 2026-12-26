@@ -1092,6 +1092,7 @@ int slidersRule() {
     checkSliders(r, throwSliders(), "throw");
     checkSliders(r, swingSettingsSliders(), "swing");
     checkSliders(r, flightSliders(), "flight");
+    checkSliders(r, divisionSliders(), "division");
     r.require(!timingToggles().empty(), "the timing's toggles");
     checkKeys(r, timingToggles(), "timing");
     return r.finish("sliders");
@@ -1116,6 +1117,7 @@ int filesRule() {
     };
     shift(tuning.batter.swingSettings, swingSettingsSliders());
     shift(tuning.flight, flightSliders());
+    shift(tuning.division, divisionSliders());
     shift(tuning.timing, timingSliders());
     shift(tuning.meet, meetSliders());
     shift(tuning.shot, shotSliders());
@@ -1167,6 +1169,7 @@ int filesRule() {
     for (const auto& s : flightSliders()) {
         same = same && s.shown(read.flight) == s.shown(tuning.flight);
     }
+    same = same && read.division == tuning.division;
     r.require(same, "every number is the same to the last bit");
     tuningFromJson(read, toJson(build));
     r.require(toJson(read) == toJson(build), "what a file does not list is as the build has it");

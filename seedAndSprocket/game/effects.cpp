@@ -62,9 +62,17 @@ void Game::playEffects() {
         const auto seed = std::uint32_t(session.fixedSteps()) ^ event.seed ^ event.thing;
         emitEffect(burst ? "furnace-burst" : "spark-burst", levelArena.toMetres(event.point), seed);
     }
+    const auto viewport = window.viewport();
+    const auto seen = [&](prkos::math::Vec2 at) {
+        const auto place = levelArena.toMetres(at);
+        return prkos::platform::drawable(viewport) &&
+               fx::visibleRect({shown, viewport}).expanded(1).contains(place.x, place.y);
+    };
     for (const auto& event : foes.events()) {
         using Kind = enemies::EnemyEvent::Kind;
-        if (event.kind == Kind::Exploded || event.kind == Kind::Collided) {
+        // (they divide all over the level, all the time: only what is in the picture is shown)
+        if (event.kind == Kind::Exploded || event.kind == Kind::Collided ||
+            (event.kind == Kind::Divided && seen(event.position))) {
             emitEffect(EnemyEffects::endOf(event.what), levelArena.toMetres(event.position),
                        std::uint32_t(session.fixedSteps()) ^ event.enemy, event.kind == Kind::Exploded);
         }

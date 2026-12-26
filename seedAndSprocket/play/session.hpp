@@ -54,6 +54,7 @@
 #include "play/controls.hpp"
 #include "play/course.hpp"
 #include "play/crawlerBot.hpp"
+#include "play/division.hpp"
 #include "play/events.hpp"
 #include "play/flight.hpp"
 #include "play/seeds.hpp"
@@ -91,6 +92,7 @@ struct SessionTuning {
     ThrowTuning throwing;
     ShotTuning shot;
     FlightTuning flight;
+    DivisionTuning division;
     TimingTuning timing;
     MeetTuning meet;
 };

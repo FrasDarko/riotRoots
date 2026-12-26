@@ -6,7 +6,7 @@ Headless: the game draws them (`game/enemyEffects`).
 | Header | Gives you |
 | --- | --- |
 | `enemies/enemies.hpp` | `Enemies`: owns and steps them, registers them with the bat, reports `EnemyEvent`s; `Behaviour`: how one kind acts |
-| `enemies/pollenOrb.hpp` | `PollenOrb` and its tuning; `pollenHomes()`: places for orbs along the walkable ground; `pollenHomesIn()`: anywhere in a room |
+| `enemies/pollenOrb.hpp` | `PollenOrb` and its tuning; `pollenHomes()`: places for orbs along the walkable ground; `pollenHomesIn()`: anywhere in a room; `fillRooms()`: every room that has a number of its own |
 
 Depends on: `play`, `prkos::schrodinger` (the physics of flight and impacts). Target: `seedAndSprocket::enemies`.
 
@@ -16,18 +16,19 @@ Depends on: `play`, `prkos::schrodinger` (the physics of flight and impacts). Ta
 #include "enemies/pollenOrb.hpp"
 
 namespace enemies = seedAndSprocket::enemies;
-enemies::Enemies foes(levelArena.arena());
+enemies::Enemies foes(levelArena.arena(), rooms); // none: the whole level is one
 for (prkos::math::Vec2 home : enemies::pollenHomes(levelArena.arena(), walks, {.count = 24})) {
     foes.spawn(enemies::EnemyKind::PollenOrb, home);
 }
 session.eachStep = [&](double seconds, std::span<const play::PlayEvent> hits) { // 1/120 s
-    foes.step(seconds, session.strikeables(), hits, tuning.flight.rules(tuning.batter.model.params));
+    foes.step(seconds, session.strikeables(), hits, tuning.flight.rules(tuning.batter.model.params),
+              tuning.division);
 };
 // every frame:
 foes.beginFrame(enemies::Quarry{play::shouldersOf(session.batter(0)), viewTopLeft, viewBottomRight});
 session.step(frameSeconds, frames);
 foes.endFrame(session.stepShare());
-for (const enemies::EnemyEvent& event : foes.events()) { /* Launched, Bounced, Collided, Deflected, Exploded, Returned */ }
+for (const enemies::EnemyEvent& event : foes.events()) { /* Launched, Bounced, Collided, Deflected, Exploded, Divided, Cleared */ }
 ```
 
 ## The pollen orb
@@ -39,7 +40,26 @@ zone before the batter, at the speed and in the direction of `play/strikes.hpp`.
 beforehand which way that is, as the keys are now or for any of the three aims (the game marks the orb, and the way of
 each aim to the one it would run into, in shards of the explosion, `view/launchSketch.hpp`; the one aimed at stands
 out).
-After a burst it returns to its home in 8 s. It does no harm yet.
+It does no harm yet.
+
+## Rooms
+
+An orb belongs to the room it was made in and never leaves it. The doors and the tunnels' mouths are open to the
+characters, but to an orb they are wall, in flight too: it is mirrored there as by any wall. For those outside the
+rooms they are closed as well (`Walls`). A room's file says how many live in it (`inhabitants`, `Room::most`):
+`fillRooms()` starts it with so many.
+
+When the last orb that floats in a room is sent flying the room is clean, also while others still fly: `Cleared`,
+once. The game shows it for a moment (`game/notice`).
+
+## Division
+
+Nothing comes from nothing: an orb that has burst is gone, and only those that float make new ones. The numbers are
+`play::DivisionTuning`. One left alone divides after 20 s on average, each at a time of its own between half of that
+and one and a half times as much. The two part from its place at 4 m/s, opposite ways, evenly slower, and stop 4 m
+apart, nearer where a wall is in the way. Where there is another way neither goes higher than she reaches. A room
+never has more than its number, those in flight counted; one that has no number holds 6. In a full room each begins
+its time anew, so that one sent off is not made up for at once.
 
 ## In flight
 
@@ -71,6 +91,7 @@ where they touch: those of its burst, `assets/effects/pollen-burst.json` with `p
 
 ## Rules
 
-- **The same steps and hits give the same enemies**: fixed steps of 1/120 s, no clock, no randomness.
+- **The same steps and hits give the same enemies**: fixed steps of 1/120 s, no clock, no randomness; when and
+  which way one divides follows from its id.
 - **One swing hits one enemy, once**, and may hit seeds as well.
 - **Play does not know enemies.** They are strikeable things to it, and `ThingStruck` is all it reports.

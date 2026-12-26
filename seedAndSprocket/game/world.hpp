@@ -51,6 +51,10 @@ public:
     const std::vector<prkos::buildings::Room>& rooms() const {
         return document.buildingRooms;
     }
+    /// @return How the buildings are cast: how thick their walls are.
+    const prkos::buildings::Style& style() const {
+        return document.buildingStyle;
+    }
     const prkos::LevelAtmosphere& atmosphere() const {
         return document.atmosphere;
     }

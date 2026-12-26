@@ -29,6 +29,7 @@
 #include "game/lanterns.hpp"
 #include "game/launchTrail.hpp"
 #include "game/loadingScreen.hpp"
+#include "game/notice.hpp"
 #include "game/options.hpp"
 #include "game/quality.hpp"
 #include "game/route.hpp"
@@ -216,6 +217,7 @@ private:
     std::optional<Practice> practice; ///< With Options::practice.
     CornerPanel cornerPanel;          ///< The text over the picture's corner.
     SliderPanel sliderPanel;          ///< The practice's numbers along the bottom.
+    Notice notice;                    ///< What the player is told for a moment.
     std::vector<FileWatch> watches;   ///< The files of her movement (followMovement).
     EnemyEffects enemyEffects;
     stage::Wardrobe wardrobe; ///< The batter's skins on the GPU.

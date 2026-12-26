@@ -53,6 +53,7 @@ struct Strikeable {
     double radius = 0;
     prkos::math::Vec2 velocity{}; ///< Units/s: where it will be when another is sent at it.
     bool flying = false;          ///< Sent off already: the zone is larger for it, and none is sent at it.
+    int space = 0; ///< Things in different ones, such as closed rooms, never meet: none is sent at another's.
 };
 
 /// @brief The strikeable things of a session.
@@ -69,7 +70,7 @@ public:
     }
 
 private:
-    std::vector<Strikeable> things_;
+    std::vector<Strikeable> things_; ///< By their ids.
     std::uint32_t nextId_ = 1;
 };
 

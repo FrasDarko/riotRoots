@@ -20,10 +20,11 @@ One page: what works, what is in progress, what is missing. Update it when that 
   picture and in her room come slowly to the batter. A struck orb flies straight at 2.2 times her
   running speed and is mirrored by the level 15 times before it bursts. Hit again
   in flight it is faster each time. One that runs into a standing one sends it off its own way; the physics is the engine's module `prkos::schrodinger`. They are the
-  module's first enemy and do no harm yet.
+  module's first enemy and do no harm yet. They multiply only by division, stay in their room, doors or not, and a
+  room in which none floats any more is clean.
   She gets ready for 100 ms and the bat hits 70 ms after that, in every state; a hit pushes her back a little (15 % of the orb's speed), a swing that hits nothing does not; a press is one strike, however long
   the key is held. The swing leaves a glowing ribbon.
-  `--practice` opens a room to practise moves in; its tunings follow Puppetworks while it runs, and sliders along the
+  `--practice` opens three rooms full of orbs to practise in; its tunings follow Puppetworks while it runs, and sliders along the
   bottom change the strike and a struck orb's speed.
   Game, Puppetworks and Foundry start with the default movement, `assets/movement`, which Puppetworks exports with one
   button; the former one is kept there in `backups`.

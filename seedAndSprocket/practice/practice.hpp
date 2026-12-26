@@ -2,15 +2,18 @@
 /// @brief Practising a move in the running game: as many enemies as one likes, everything back at once, slow
 /// motion, how a swing aims, and the numbers of the strike and of what it sends off, to change.
 /// @details `Practice` is on with `--practice`, which also opens the mechanics room unless a level is given.
-/// Its enemies hang anywhere in the room she starts in, at any height, and none comes to her. There can be as
-/// many as one likes: more of them join those that hang there, closer together when the room is full. `Few`
-/// has one or five, elsewhere each time; with everything back at the start all are where they were. Slow
-/// motion shows the same fixed steps more slowly: it changes no result.
+/// Its enemies hang anywhere in a room, at any height, and none comes to her. A level whose rooms say how
+/// many live in them (`enemies::Room::most`) has them all full at the start, any other one in the room she
+/// starts in. There can be as many as one likes: more of them join those that hang there, closer together
+/// when the room is full. `Few` has one or five in her room alone, elsewhere each time, or all rooms full
+/// again; with everything back at the start all are where they were. They divide as in the game, up to the
+/// most in a room, unless a slider stops it. Slow motion shows the same fixed steps more slowly: it changes
+/// no result.
 ///
 /// The aim's picture (game/aimDrawing.hpp) shows by which angles and distances a swing aims. Sliders along
-/// the bottom of the picture change those, the strike's times and zone, and how fast a struck enemy flies off
-/// and comes back from a wall; they act at once. A button of the corner undoes what they did, another writes
-/// it to the file the game reads.
+/// the bottom of the picture change those, the strike's times and zone, how fast a struck enemy flies off
+/// and comes back from a wall, and how enemies divide; they act at once. A button of the corner undoes what
+/// they did, another writes it to the file the game reads.
 ///
 /// Headless: the pictures (game/aimDrawing.hpp, game/cornerDrawing.hpp, game/sliderDrawing.hpp) and the keys
 /// are the game's.
@@ -43,13 +46,14 @@ public:
     /// @param file Where "save" writes it.
     Practice(play::Session& session, enemies::Enemies& foes, const play::Arena& arena,
              play::SessionTuning& tuning, std::filesystem::path file)
-        : session_(&session), foes_(&foes), arena_(&arena), tuning_(&tuning), file_(std::move(file)) {}
+        : session_(&session), foes_(&foes), arena_(&arena), tuning_(&tuning), file_(std::move(file)),
+          full_(roomsHaveNumbers()), count_(full_ ? 0 : 1) {}
     Practice(const Practice&) = delete;
     Practice& operator=(const Practice&) = delete;
     /// What a key or a button does.
     enum class Act {
         More,    ///< One enemy more.
-        Few,     ///< One enemy or five, elsewhere in the room.
+        Few,     ///< One enemy or five, elsewhere in the room; then all rooms full, where they have numbers.
         Aim,     ///< The aim's picture on or off.
         Sliders, ///< The sliders on or off.
         Slower,  ///< The next of the speeds.
@@ -67,7 +71,8 @@ public:
     /// @return For the corner of the picture: every key as a button and how it stands. The buttons hold on to
     /// this object, and so do the sliders.
     std::vector<CornerRow> rows();
-    /// @return The numbers of the strike and of the flight it sends an enemy on; none while they are off.
+    /// @return The numbers of the strike, of the flight it sends an enemy on and of how they divide; none
+    /// while they are off.
     std::vector<PanelSlider> sliders();
 
 private:
@@ -75,12 +80,17 @@ private:
     struct Numbers {
         play::SwingSettings swing;
         play::FlightTuning flight;
+        play::DivisionTuning division;
         bool operator==(const Numbers&) const = default;
     };
     Numbers now() const {
-        return {tuning_->batter.swingSettings, tuning_->flight};
+        return {tuning_->batter.swingSettings, tuning_->flight, tuning_->division};
     }
+    bool roomsHaveNumbers() const;
+    /// @return The room she starts in, or what is about her there.
+    enemies::Room herRoom() const;
     void placeEnemies();
+    void addToHers(int count);
     void few();
     void slower();
     void undo();
@@ -90,7 +100,9 @@ private:
     const play::Arena* arena_;
     play::SessionTuning* tuning_;
     std::filesystem::path file_;
-    int count_ = 1; ///< Of the enemies.
+    bool full_;      ///< Every room has as many as its number says,
+    int count_;      ///< and her own so many more, placed one by one. They multiply by themselves.
+    int places_ = 0; ///< Of her room, in use already (`enemies::pollenHomesIn` gives them in an order).
     bool aim_ = false, sliders_ = true;
     std::optional<Numbers> before_; ///< The numbers before the first change here,
     std::optional<Numbers> saved_;  ///< and those last written,

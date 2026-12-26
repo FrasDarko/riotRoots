@@ -23,6 +23,7 @@ Game units: 1 unit = 4 cm, x right, y down, 25 units a metre. The fixed step is 
 | `strikes.hpp` | What a swing hits: the `Strikeable` things in the zone about her box, and the seeds the barrel meets |
 | `barrelSweep.hpp` | The barrel's way between two moments of a strike (prkos::strike) |
 | `flight.hpp` | `FlightTuning`: how a thing sent off flies |
+| `division.hpp` | `DivisionTuning`: how often enemies divide, how many a room holds, how the two part |
 | `shot.hpp` | The shot: its levels, its way and speed off the bat, the timing's levels and their windows |
 | `battingHelp.hpp` | The look-ahead, the meet (where and when the swing meets a seed) and the prediction of a release now |
 | `controls.hpp` | The game's actions and bindings (prkos::input), who drives which character, and what writes a character's commands (`CommandSource`) |

@@ -1,0 +1,380 @@
+{
+  "version": 3,
+  "units": "m",
+  "nextObjectId": 1,
+  "terrain": {
+    "seed": 7,
+    "groundY": 24.0,
+    "curves": [
+      {
+        "id": "ground",
+        "points": [
+          {
+            "x": -14,
+            "y": 0
+          },
+          {
+            "x": 12,
+            "y": 0
+          },
+          {
+            "x": 32,
+            "y": -1
+          },
+          {
+            "x": 42,
+            "y": -5
+          },
+          {
+            "x": 70,
+            "y": -6
+          },
+          {
+            "x": 104,
+            "y": -5
+          }
+        ],
+        "parameters": {
+          "holes": 0
+        }
+      }
+    ],
+    "parameters": {
+      "arches": 0,
+      "legs": 0,
+      "holeDensity": 0,
+      "undercut": 0.2
+    },
+    "look": {
+      "version": 2,
+      "palette": "ochre"
+    }
+  },
+  "buildingsV1": {
+    "rooms": [
+      {
+        "id": "hall",
+        "left": 0,
+        "right": 26.62,
+        "top": -8.5,
+        "bottom": 0,
+        "inhabitants": 6,
+        "windows": [
+          {
+            "left": 1.5,
+            "right": 24.5,
+            "top": -7,
+            "bottom": -1.2,
+            "kind": "honeycomb",
+            "seed": 4
+          }
+        ]
+      },
+      {
+        "id": "tower",
+        "left": 26.62,
+        "right": 32.8,
+        "top": -26,
+        "bottom": 0,
+        "inhabitants": 10,
+        "windows": [
+          {
+            "left": 27.8,
+            "right": 31.6,
+            "top": -24.5,
+            "bottom": -1.2,
+            "kind": "honeycomb",
+            "seed": 4
+          }
+        ]
+      },
+      {
+        "id": "cavern-hall",
+        "left": 58,
+        "right": 85,
+        "top": -1.8,
+        "bottom": 15.2,
+        "inhabitants": 20,
+        "windows": [
+          {
+            "left": 59.5,
+            "right": 83.5,
+            "top": -0.30000000000000004,
+            "bottom": 14.0,
+            "kind": "honeycomb",
+            "seed": 9
+          }
+        ]
+      }
+    ],
+    "tunnels": [
+      {
+        "id": "way-down",
+        "points": [
+          {
+            "x": 32.6,
+            "y": 0
+          },
+          {
+            "x": 35,
+            "y": 0
+          },
+          {
+            "x": 55.5,
+            "y": 15.2
+          },
+          {
+            "x": 58.3,
+            "y": 15.2
+          }
+        ],
+        "clearWidthM": 2.6
+      }
+    ],
+    "platforms": [
+      {
+        "id": "low-step",
+        "points": [
+          {
+            "x": 64,
+            "y": 12.0
+          },
+          {
+            "x": 67,
+            "y": 12.0
+          }
+        ],
+        "supports": "indoors"
+      },
+      {
+        "id": "middle",
+        "points": [
+          {
+            "x": 72.5,
+            "y": 9.6
+          },
+          {
+            "x": 75,
+            "y": 9.6
+          }
+        ],
+        "supports": "indoors"
+      },
+      {
+        "id": "right-step",
+        "points": [
+          {
+            "x": 79.5,
+            "y": 11.4
+          },
+          {
+            "x": 81.5,
+            "y": 11.4
+          }
+        ],
+        "supports": "indoors"
+      },
+      {
+        "id": "left-high",
+        "points": [
+          {
+            "x": 61.5,
+            "y": 4.1
+          },
+          {
+            "x": 64,
+            "y": 4.1
+          }
+        ],
+        "supports": "indoors"
+      },
+      {
+        "id": "top",
+        "points": [
+          {
+            "x": 70,
+            "y": 2.4
+          },
+          {
+            "x": 72.5,
+            "y": 2.4
+          }
+        ],
+        "supports": "indoors"
+      },
+      {
+        "id": "right-high",
+        "points": [
+          {
+            "x": 78.7,
+            "y": 3.9
+          },
+          {
+            "x": 81.2,
+            "y": 3.9
+          }
+        ],
+        "supports": "indoors"
+      }
+    ]
+  },
+  "atmosphereV1": {
+    "colour": [
+      0.36,
+      0.45,
+      0.54
+    ],
+    "density": 0,
+    "gradient": 0,
+    "referenceY": 0,
+    "wind": {
+      "x": 0,
+      "y": 0
+    },
+    "lamps": [
+      {
+        "id": "lamp-1",
+        "x": 40,
+        "y": 1.4,
+        "colour": [
+          1,
+          0.81,
+          0.56
+        ],
+        "strength": 2.6,
+        "radiusM": 0.13,
+        "reachM": 7
+      },
+      {
+        "id": "lamp-2",
+        "x": 48.5,
+        "y": 7,
+        "colour": [
+          1,
+          0.81,
+          0.56
+        ],
+        "strength": 2.6,
+        "radiusM": 0.13,
+        "reachM": 7
+      },
+      {
+        "id": "lamp-3",
+        "x": 55.5,
+        "y": 12.2,
+        "colour": [
+          1,
+          0.81,
+          0.56
+        ],
+        "strength": 2.6,
+        "radiusM": 0.13,
+        "reachM": 7
+      },
+      {
+        "id": "lamp-4",
+        "x": 60.5,
+        "y": 9,
+        "colour": [
+          1,
+          0.81,
+          0.56
+        ],
+        "strength": 3.2,
+        "radiusM": 0.13,
+        "reachM": 12
+      },
+      {
+        "id": "lamp-5",
+        "x": 70,
+        "y": 6,
+        "colour": [
+          1,
+          0.81,
+          0.56
+        ],
+        "strength": 3.2,
+        "radiusM": 0.13,
+        "reachM": 12
+      },
+      {
+        "id": "lamp-6",
+        "x": 78,
+        "y": 7.5,
+        "colour": [
+          1,
+          0.81,
+          0.56
+        ],
+        "strength": 3.2,
+        "radiusM": 0.13,
+        "reachM": 12
+      },
+      {
+        "id": "lamp-7",
+        "x": 83.3,
+        "y": 5.5,
+        "colour": [
+          1,
+          0.81,
+          0.56
+        ],
+        "strength": 3.2,
+        "radiusM": 0.13,
+        "reachM": 12
+      },
+      {
+        "id": "lamp-8",
+        "x": 67,
+        "y": -0.3,
+        "colour": [
+          1,
+          0.81,
+          0.56
+        ],
+        "strength": 3.2,
+        "radiusM": 0.13,
+        "reachM": 11
+      },
+      {
+        "id": "lamp-9",
+        "x": 76,
+        "y": -0.3,
+        "colour": [
+          1,
+          0.81,
+          0.56
+        ],
+        "strength": 3.2,
+        "radiusM": 0.13,
+        "reachM": 11
+      },
+      {
+        "id": "lamp-10",
+        "x": 70,
+        "y": 13,
+        "colour": [
+          1,
+          0.81,
+          0.56
+        ],
+        "strength": 2.8,
+        "radiusM": 0.13,
+        "reachM": 9
+      },
+      {
+        "id": "lamp-11",
+        "x": 82.5,
+        "y": 13.4,
+        "colour": [
+          1,
+          0.81,
+          0.56
+        ],
+        "strength": 2.8,
+        "radiusM": 0.13,
+        "reachM": 9
+      }
+    ]
+  }
+}

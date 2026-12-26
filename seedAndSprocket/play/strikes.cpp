@@ -67,7 +67,8 @@ Launch launchOf(const Strikeable& t, const Strikeables& things, const StrikeWay&
     const Strikeable* other = nearest(things, t.position, [&](const Strikeable& o) {
         const Vec2 there = o.position - t.position;
         const double far = length(there);
-        if (o.id == t.id || o.flying || far < 1e-6 || far > s.seekHeights * rules.height ||
+        if (o.id == t.id || o.flying || o.space != t.space || far < 1e-6 ||
+            far > s.seekHeights * rules.height ||
             dot(there, way.direction) < far * std::cos(way.seekDeg * degrees)) {
             return false;
         }
@@ -215,13 +216,14 @@ std::uint32_t Strikeables::add(Strikeable thing) {
         thing.id = nextId_;
     }
     nextId_ = std::max(nextId_, thing.id + 1);
-    things_.push_back(thing);
+    // (kept in the order of the ids: they are looked up many times a step)
+    things_.insert(std::ranges::lower_bound(things_, thing.id, {}, &Strikeable::id), thing);
     return thing.id;
 }
 
 void Strikeables::move(std::uint32_t id, Vec2 position, Vec2 velocity, bool flying) {
-    const auto t = std::ranges::find(things_, id, &Strikeable::id);
-    if (t != things_.end()) {
+    const auto t = std::ranges::lower_bound(things_, id, {}, &Strikeable::id);
+    if (t != things_.end() && t->id == id) {
         t->position = position;
         t->velocity = velocity;
         t->flying = flying;
@@ -233,8 +235,8 @@ void Strikeables::remove(std::uint32_t id) {
 }
 
 const Strikeable* Strikeables::find(std::uint32_t id) const {
-    const auto t = std::ranges::find(things_, id, &Strikeable::id);
-    return t == things_.end() ? nullptr : &*t;
+    const auto t = std::ranges::lower_bound(things_, id, {}, &Strikeable::id);
+    return t == things_.end() || t->id != id ? nullptr : &*t;
 }
 
 double seedHitRadius(const SeedKind& kind, const ShotTuning& shot) {

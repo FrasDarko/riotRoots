@@ -623,6 +623,9 @@ Json buildingsJson(const std::vector<buildings::Room>& rooms, const buildings::S
         if (!room.terrainMasking) {
             saved["terrainMasking"] = false;
         }
+        if (room.inhabitants) {
+            saved["inhabitants"] = *room.inhabitants;
+        }
         list.push_back(std::move(saved));
     }
     record["rooms"] = std::move(list);
@@ -676,6 +679,11 @@ void buildingsFrom(const Json& record, std::vector<buildings::Room>& rooms, buil
         if (item.contains("terrainMasking")) {
             ensure(item.at("terrainMasking").is_boolean(), "A room's terrainMasking must be true or false");
             room.terrainMasking = item.at("terrainMasking").get<bool>();
+        }
+        if (item.contains("inhabitants")) {
+            ensure(item.at("inhabitants").is_number_unsigned() && item.at("inhabitants") <= 1000,
+                   "A room's inhabitants must be a whole number from 0 to 1000");
+            room.inhabitants = item.at("inhabitants").get<int>();
         }
         rooms.push_back(std::move(room));
     }

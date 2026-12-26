@@ -4,7 +4,7 @@ What `--practice` adds to the running game. Headless: the game gives it the keys
 
 | Header | Gives you |
 | --- | --- |
-| `practice/practice.hpp` | `Practice`: enemies in the room, as many as one likes; everything back at once; slow motion; the sliders that change the strike (`play::SwingSettings`) and the flight of what it sends off (`play::FlightTuning`), and the buttons that undo and save that |
+| `practice/practice.hpp` | `Practice`: enemies in the room, as many as one likes, or every room full; everything back at once; slow motion; the sliders that change the strike (`play::SwingSettings`) and the flight of what it sends off (`play::FlightTuning`) and how enemies divide (`play::DivisionTuning`), and the buttons that undo and save that |
 
 Depends on: `seedAndSprocket::play`, `seedAndSprocket::enemies`, `seedAndSprocket::view`. Target:
 `seedAndSprocket::practice`.

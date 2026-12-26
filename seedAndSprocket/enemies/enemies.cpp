@@ -26,7 +26,8 @@ std::uint32_t Enemies::spawn(EnemyKind kind, Vec2 home) {
     Enemy enemy;
     enemy.id = nextId_++;
     enemy.kind = kind;
-    enemy.home = enemy.haunt = enemy.position = enemy.previousPosition = enemy.drawnPosition = home;
+    enemy.home = enemy.position = enemy.previousPosition = enemy.drawnPosition = home;
+    enemy.room = rooms_.at(home);
     enemies_.push_back(enemy);
     return enemy.id;
 }
@@ -37,19 +38,32 @@ void Enemies::clear(play::Strikeables& things) {
     }
     enemies_.clear();
     events_.clear();
+    floating_.clear();
     flying_ = 0;
 }
 
-int Enemies::roomAt(Vec2 place) const {
-    const auto found = std::ranges::find_if(rooms_, [&](const Room& room) {
-        return place.x >= room.min.x && place.x < room.max.x && place.y >= room.min.y && place.y < room.max.y;
-    });
-    return found == rooms_.end() ? -1 : int(found - rooms_.begin());
+Rooms::Rooms(std::vector<Room> rooms) : all_(std::move(rooms)) {
+    if (all_.empty()) {
+        return;
+    }
+    left_ = std::ranges::min(all_, {}, [](const Room& r) { return r.min.x; }).min.x;
+    const double right = std::ranges::max(all_, {}, [](const Room& r) { return r.max.x; }).max.x;
+    const auto columnOf = [&](double x) { return std::size_t(std::max(0., (x - left_) / columnUnits)); };
+    columns_.resize(columnOf(right) + 1);
+    for (std::size_t i = 0; i < all_.size(); ++i) {
+        for (std::size_t c = columnOf(all_[i].min.x); c <= columnOf(all_[i].max.x); ++c) {
+            columns_[c].push_back(int(i));
+        }
+    }
+}
+
+Walls Enemies::wallsOf(const Enemy& enemy) const {
+    return {*arena_, enemy.room < 0 ? nullptr : &rooms()[std::size_t(enemy.room)], rooms_};
 }
 
 std::optional<Room> Enemies::roomOf(Vec2 place) const {
-    const int room = roomAt(place);
-    return room < 0 ? std::nullopt : std::optional(rooms_[std::size_t(room)]);
+    const int room = rooms_.at(place);
+    return room < 0 ? std::nullopt : std::optional(rooms()[std::size_t(room)]);
 }
 
 bool Enemies::clear(Vec2 from, Vec2 to) const {
@@ -67,7 +81,7 @@ bool Enemies::clear(Vec2 from, Vec2 to) const {
 void Enemies::launch(Enemy& enemy, const Launching& how, const play::FlightRules& rules) {
     const double radius = behaviourOf(enemy.kind).radius();
     // (one that brushes the rock is taken off it first, or it would meet it at once)
-    if (const auto free = physics::freePlace(arena_->solid, enemy.position, radius, 2 * radius)) {
+    if (const auto free = physics::freePlace(wallsOf(enemy), enemy.position, radius, 2 * radius)) {
         enemy.position = *free;
     }
     enemy.velocity = how.velocity;
@@ -108,7 +122,7 @@ void Enemies::fly(double seconds, const play::FlightRules& rules) {
             continue;
         }
         physics::Flyer body{enemy.position, enemy.velocity, enemy.bouncesLeft};
-        const auto end = physics::ricochet(arena_->solid,
+        const auto end = physics::ricochet(wallsOf(enemy),
                                            {.radius = behaviourOf(enemy.kind).radius(), .keeps = rules.keeps},
                                            body, left, flight.legs);
         flight.ends = end == physics::FlightEnd::Met || enemy.flightLeft <= 0;
@@ -133,7 +147,7 @@ void Enemies::collide(double seconds, const play::FlightRules& rules) {
         const double radius = behaviourOf(enemies_[flights_[f].enemy].kind).radius();
         for (std::size_t target = 0; target < enemies_.size(); ++target) {
             const Enemy& other = enemies_[target];
-            if (other.state != Enemy::State::Idle) {
+            if (!other.stands()) {
                 continue;
             }
             // (it floats on by itself: that is its way in this step)
@@ -156,8 +170,7 @@ void Enemies::collide(double seconds, const play::FlightRules& rules) {
         Flight& flight = flights_[met.flight];
         Enemy &first = enemies_[flight.enemy], &second = enemies_[met.target];
         // Neither has met another before in this step.
-        if (second.state != Enemy::State::Idle || met.leg >= flight.legs.size() ||
-            met.at > flight.legs[met.leg].to) {
+        if (!second.stands() || met.leg >= flight.legs.size() || met.at > flight.legs[met.leg].to) {
             continue;
         }
         const physics::Leg leg = flight.legs[met.leg];
@@ -211,13 +224,29 @@ void Enemies::land() {
     }
 }
 
+void Enemies::tellCleared() {
+    std::vector<int> now(rooms().size());
+    for (const Enemy& enemy : enemies_) {
+        if (enemy.room >= 0 && enemy.stands()) {
+            ++now[std::size_t(enemy.room)];
+        }
+    }
+    floating_.resize(rooms().size());
+    for (std::size_t i = 0; i < rooms().size(); ++i) {
+        if (floating_[i] > 0 && now[i] == 0) {
+            events_.push_back(
+                {.kind = EnemyEvent::Kind::Cleared, .position = (rooms()[i].min + rooms()[i].max) * .5});
+        }
+    }
+    floating_ = std::move(now);
+}
+
 void Enemies::beginFrame(const std::optional<Quarry>& quarry) {
     events_.clear();
-    const int quarryRoom = quarry ? roomAt(quarry->position) : -1;
+    const int quarryRoom = quarry ? rooms_.at(quarry->position) : -1;
     for (Enemy& enemy : enemies_) {
         enemy.quarry.reset();
-        if (quarry && enemy.present() && quarry->sees(enemy.position) &&
-            roomAt(enemy.position) == quarryRoom &&
+        if (quarry && enemy.present() && quarry->sees(enemy.position) && enemy.room == quarryRoom &&
             (quarryRoom >= 0 || clear(enemy.position, quarry->position))) {
             enemy.quarry = quarry->position;
         }
@@ -225,7 +254,8 @@ void Enemies::beginFrame(const std::optional<Quarry>& quarry) {
 }
 
 void Enemies::step(double seconds, play::Strikeables& things, std::span<const play::PlayEvent> hits,
-                   const play::FlightRules& flight) {
+                   const play::FlightRules& flight, const play::DivisionTuning& division) {
+    std::erase_if(enemies_, [](const Enemy& enemy) { return !enemy.present(); });
     for (Enemy& enemy : enemies_) {
         enemy.previousPosition = enemy.position;
         enemy.stateSeconds += seconds;
@@ -245,13 +275,17 @@ void Enemies::step(double seconds, play::Strikeables& things, std::span<const pl
         }
     }
     for (Enemy& enemy : enemies_) {
-        if (enemy.state != Enemy::State::Launched) {
-            behaviourOf(enemy.kind).step(enemy, *arena_, seconds, events_);
+        if (enemy.state == Enemy::State::Parting) {
+            part(enemy, seconds);
+        } else if (enemy.state != Enemy::State::Launched) {
+            behaviourOf(enemy.kind).step(enemy, wallsOf(enemy), seconds);
         }
     }
+    divide(seconds, division);
     fly(seconds, flight);
     collide(seconds, flight);
     land();
+    tellCleared();
     for (Enemy& enemy : enemies_) {
         const bool known = things.find(enemy.thing);
         if (!enemy.present()) {
@@ -262,7 +296,8 @@ void Enemies::step(double seconds, play::Strikeables& things, std::span<const pl
             enemy.thing = things.add({.id = enemy.thing,
                                       .position = enemy.position,
                                       .radius = behaviourOf(enemy.kind).radius(),
-                                      .velocity = enemy.velocity});
+                                      .velocity = enemy.velocity,
+                                      .space = enemy.room});
         } else {
             things.move(enemy.thing, enemy.position, enemy.velocity, enemy.state == Enemy::State::Launched);
         }

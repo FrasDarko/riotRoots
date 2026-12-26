@@ -45,6 +45,16 @@ constexpr std::array flights{
     Shown{"bounces", "Bounces", ""},        Shown{"again", "Hit again", "x"},
     Shown{"mostSpeed", "Orb fastest", "x"}, Shown{"squashSeconds", "Squash", " ms"},
 };
+constexpr std::array divisions{
+    Shown{"meanSeconds", "Divides every", " s"},
+    Shown{"mostInRoom", "Most in room", ""},
+    Shown{"speed", "Part speed", " m/s"},
+    Shown{"apart", "Part to", " m"},
+};
+/// About where she starts: no enemy hangs too close to it.
+prkos::math::Vec2 shoulders(prkos::math::Vec2 spawn) {
+    return spawn - prkos::math::Vec2{0, play::unitsPerMetre};
+}
 } // namespace
 
 void Practice::act(Act act) {
@@ -71,15 +81,20 @@ void Practice::act(Act act) {
 }
 
 void Practice::few() {
-    count_ = count_ == 1 ? 5 : 1;
+    if (!full_ && count_ == 5 && roomsHaveNumbers()) {
+        full_ = true;
+        count_ = 0;
+    } else {
+        count_ = !full_ && count_ == 1 ? 5 : 1;
+        full_ = false;
+    }
     ++draw_;
-    foes_->clear(session_->strikeables());
     placeEnemies();
 }
 
 void Practice::add(int count) {
     count_ += count;
-    placeEnemies();
+    addToHers(count);
 }
 
 void Practice::slower() {
@@ -99,23 +114,44 @@ void Practice::reset() {
     }
     std::vector<play::PlayEvent> discarded;
     session_->seeds().removeGone(discarded);
-    foes_->clear(session_->strikeables());
     placeEnemies();
 }
 
-/// As many as there are to be: those that are there already stay as they are.
+bool Practice::roomsHaveNumbers() const {
+    return std::ranges::any_of(foes_->rooms(), [](const enemies::Room& room) { return bool(room.most); });
+}
+
+enemies::Room Practice::herRoom() const {
+    using prkos::math::Vec2;
+    const Vec2 her = shoulders(session_->batter(0).spawn);
+    return foes_->roomOf(her).value_or(enemies::Room{her - Vec2{asideM, upM} * play::unitsPerMetre,
+                                                     her + Vec2{asideM, 1} * play::unitsPerMetre});
+}
+
+/// All of them anew.
 void Practice::placeEnemies() {
+    foes_->clear(session_->strikeables());
     if (session_->batterCount() == 0) {
         return;
     }
-    using prkos::math::Vec2;
-    const Vec2 her = session_->batter(0).spawn - Vec2{0, play::unitsPerMetre};
-    const enemies::Room room = foes_->roomOf(her).value_or(enemies::Room{
-        her - Vec2{asideM, upM} * play::unitsPerMetre, her + Vec2{asideM, 1} * play::unitsPerMetre});
-    const auto homes = enemies::pollenHomesIn(*arena_, room, her, draw_,
-                                              {.count = count_, .spacingM = 1.5, .fromSpawnM = 1.5});
-    for (std::size_t i = foes_->all().size(); i < homes.size(); ++i) {
-        foes_->spawn(enemies::EnemyKind::PollenOrb, homes[i]);
+    places_ = 0;
+    if (full_) {
+        enemies::fillRooms(*foes_, *arena_, shoulders(session_->batter(0).spawn), draw_);
+        places_ = herRoom().most.value_or(0);
+    }
+    addToHers(count_);
+}
+
+void Practice::addToHers(int count) {
+    if (session_->batterCount() == 0) {
+        return;
+    }
+    enemies::PollenPlacement placement = enemies::inRoom;
+    placement.count = places_ + count;
+    const auto homes =
+        enemies::pollenHomesIn(*arena_, herRoom(), shoulders(session_->batter(0).spawn), draw_, placement);
+    for (; places_ < int(homes.size()); ++places_) {
+        foes_->spawn(enemies::EnemyKind::PollenOrb, homes[std::size_t(places_)]);
     }
 }
 
@@ -123,6 +159,7 @@ void Practice::undo() {
     if (before_) {
         tuning_->batter.swingSettings = before_->swing;
         tuning_->flight = before_->flight;
+        tuning_->division = before_->division;
     }
 }
 
@@ -144,6 +181,9 @@ std::vector<PanelSlider> Practice::sliders() {
     const auto add = [&]<typename T>(std::span<const Shown> those, std::span<const play::Slider<T>> table,
                                      T& numbers) {
         for (const Shown& one : those) {
+            if (one.key == "mostInRoom" && session_->batterCount() > 0 && herRoom().most) {
+                continue; // (the level says it)
+            }
             const play::Slider<T>& slider = *std::ranges::find(table, one.key, &play::Slider<T>::key);
             const double shown = slider.shown(numbers), range = slider.maximum - slider.minimum;
             char number[32];
@@ -159,6 +199,7 @@ std::vector<PanelSlider> Practice::sliders() {
         }
     };
     add(flights, play::flightSliders(), tuning_->flight);
+    add(divisions, play::divisionSliders(), tuning_->division);
     add(swings, play::swingSettingsSliders(), tuning_->batter.swingSettings);
     return out;
 }
@@ -167,11 +208,12 @@ std::vector<CornerRow> Practice::rows() {
     std::vector<CornerRow> out;
     const auto more = [this](int count) { return [this, count] { add(count); }; };
     const auto onOff = [](bool on) { return on ? "on" : "off"; };
-    out.push_back({.buttons = {{"N +1", more(1)},
-                               {"+10", more(10)},
-                               {"+100", more(100)},
-                               {"T 1 or 5", [this] { act(Act::Few); }}},
-                   .text = "enemies " + std::to_string(foes_->all().size())});
+    out.push_back(
+        {.buttons = {{"N +1", more(1)},
+                     {"+10", more(10)},
+                     {"+100", more(100)},
+                     {roomsHaveNumbers() ? "T 1, 5 or full" : "T 1 or 5", [this] { act(Act::Few); }}},
+         .text = "enemies " + std::to_string(foes_->all().size())});
     out.push_back(
         {.buttons = {{std::string("G speed ") + rateNames[std::size_t(rate_)], [this] { act(Act::Slower); }},
                      {"Backspace all back", [this] { act(Act::Reset); }}},
