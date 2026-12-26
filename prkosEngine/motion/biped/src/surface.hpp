@@ -83,12 +83,18 @@ template <typename F> void forEachBodySphere(const Body& body, const Solved& r, 
 
 /// @brief How far the body's lowest surface point is below the ground (world units, y down; < 0: above
 /// it), the ground at each sphere's x from `ground` near `yNear`, or flat at `yNear` without one; with
-/// `props` what the hands hold counts too. -infinity when the ground is nowhere. Prototype: `groundPen`.
+/// `props` what the hands hold counts too, without `arms` nothing from the elbows on does. -infinity when the
+/// ground is nowhere. Prototype: `groundPen`.
 inline double groundPen(const Body& body, const Solved& r, std::optional<GroundQuery> ground, double yNear,
-                        bool props) {
+                        bool props, bool arms = true) {
     double pen = -std::numeric_limits<double>::infinity();
     const double unitsPerCm = body.unitsPerCm();
     forEachBodySphere(body, r, props, [&](const BodySphere& s) {
+        const bool ofArm = s.kind == SphereKind::Elbow || s.kind == SphereKind::Wrist ||
+                           s.kind == SphereKind::Hand || s.kind == SphereKind::Fingertip;
+        if (ofArm && !arms) {
+            return;
+        }
         const std::optional<double> g = ground ? (*ground)(s.centre.x, yNear) : std::optional<double>(yNear);
         if (g) {
             pen = std::max(pen, s.centre.y + s.radiusCm * unitsPerCm - *g);

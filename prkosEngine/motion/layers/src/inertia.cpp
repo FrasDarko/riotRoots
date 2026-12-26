@@ -78,16 +78,21 @@ void Inertia::restart() {
     hipsWere_ = drawn_.hips;
 }
 
-double Inertia::lifted(const InertiaRules& rules, double cm, double seconds, double weight) {
+double Inertia::lifted(const InertiaRules& rules, double cm, double seconds, double weight, double least) {
     if (seconds <= 0) {
         return cm;
     }
     const Vec3 speed{0, (cm - liftWas_) / seconds, 0};
     liftWas_ = cm;
-    return cm +
-           weight *
-               lift_.follow(speed, rules.mostChange * 100 * seconds, rules.settleSeconds, seconds, seen_ >= 2)
-                   .y;
+    const double off =
+        lift_.follow(speed, rules.mostChange * 100 * seconds, rules.settleSeconds, seconds, seen_ >= 2).y;
+    const double lift = cm + weight * off;
+    if (lift < least) { // (it goes on from there)
+        lift_.off.y = weight > 0 ? off + (least - lift) / weight : off;
+        lift_.offSpeed.y = 0;
+        return least;
+    }
+    return lift;
 }
 
 void Inertia::apply(const biped::Body& body, const InertiaRules& rules, double yawDeg, double seconds,

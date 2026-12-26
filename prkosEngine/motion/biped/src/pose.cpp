@@ -195,9 +195,10 @@ Pose grounded(const Body& body, const Pose& pose, double x, double y, const Solv
     return p;
 }
 
-double depthInGround(const Body& body, const Solved& solved, std::optional<GroundQuery> ground, double y) {
-    const double deep = detail::groundPen(body, solved, ground, y, false);
-    return std::isfinite(deep) ? deep : detail::groundPen(body, solved, std::nullopt, y, false);
+double depthInGround(const Body& body, const Solved& solved, std::optional<GroundQuery> ground, double y,
+                     bool arms) {
+    const double deep = detail::groundPen(body, solved, ground, y, false, arms);
+    return std::isfinite(deep) ? deep : detail::groundPen(body, solved, std::nullopt, y, false, arms);
 }
 
 } // namespace prkos::biped

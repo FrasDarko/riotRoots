@@ -122,6 +122,8 @@ struct Overlay {
     /// the rest of a turn over, the trunk, the pelvis. With one she also stands wherever she can and goes
     /// over stairs as on the level (`footing.cpp`). Borrowed for the update.
     const biped::Solved* drawn = nullptr;
+    /// How long a roll out of a fall takes, and she is up again in half as long; 0: as `Tuning::roll` has it.
+    double rollSeconds = 0;
     /// A point the head follows while a generator that can swing is running (world, depth 0 for the
     /// walk line); none lets the head go.
     std::optional<math::Vec3> lookTarget{};
@@ -174,6 +176,7 @@ struct Frame {
     struct Roll {
         double share = 0; ///< 0..1.
         double secondsLeft = 0;
+        bool downSlope = false; ///< Off a slope and on down it, not out of a fall.
     };
     std::optional<Roll> roll{};
     /// What stands on the ground or holds on to something: only with `Overlay::supportWanted`.

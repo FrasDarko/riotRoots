@@ -138,6 +138,7 @@ biped::Pose rollPose(Context& c) {
     in.base = c.stand;
     in.ground = p.onGround ? biped::GroundQuery(c.groundAt) : biped::GroundQuery(lifted);
     in.air = !p.onGround;
+    in.seconds = S.rollChain ? 0 : c.in.overlay.rollSeconds; // (down a slope she rolls as fast as she goes)
     const biped::Pose pose = biped::roll(c.body, c.tu(), S.roll, in);
     S.lastFeet = S.roll.feet;
     return pose;

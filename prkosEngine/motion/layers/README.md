@@ -84,9 +84,11 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
    makes it faster, and under .3 s there is none. Steered the other way, or
    landing, she goes on to the next upright or back to the last one, whichever is nearer to being done; a landing with
    much left is rolled out, which the controller knows nothing of. The controller's own roll is one turn, begun in the
-   air or on the ground, and down a slope one goes over into the next.
+   air or on the ground, and down a slope one goes over into the next. A roll out of a fall on level ground is quick:
+   `SpinRules::rollSeconds`, .28 s, and she is up again .4 s after the landing.
 7. **Placement.** The pose is put over the box. Rolling and landing her lowest point rests on the ground; near the
-   ground and between two poses she is only kept out of it.
+   ground and between two poses she is only kept out of it. In a roll out of a fall her arms bend over the ground they
+   would go into, and the bat turns aside.
 8. **Bat and arm.** While she strikes the upper arm, the forearm and the bat point where the arc says, in the world:
    the turn over has no part in it. The arc is turned out of the plane of play about the contact's own direction: the
    bat comes from her side and goes round her, and at the contact it lies exactly in the plane. Around the contact the

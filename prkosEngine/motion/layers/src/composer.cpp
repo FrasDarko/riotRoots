@@ -1,6 +1,7 @@
 #include "prkos/motion/layers/composer.hpp"
 
 #include "limbs.hpp"
+#include "overGround.hpp"
 #include "prkos/math/easing.hpp"
 #include "prkos/math/quaternion.hpp"
 
@@ -184,6 +185,13 @@ void Composer::limitWay(NeutralPose& pose, Placement& at, double weight, double 
     }
 }
 
+/// How deep a pose is in the ground, world units. In the air a roll goes with the box; and the arms of
+/// one out of a fall, which give way, do not lift her.
+double Composer::depthOf(const Moment& now, const biped::Solved& her) const {
+    return biped::depthInGround(*body_, her, now.landsIn == 0. ? now.ground : std::nullopt, now.box.y,
+                                !(now.state == State::Roll && now.outOfFall));
+}
+
 /// How far she is raised for the ground: a roll and a landing rest on it; coming down, with
 /// something left of a turn and between two poses she is kept out of it.
 double Composer::raisedUnits(const NeutralPose& pose, const Placement& at, const Moment& now) {
@@ -199,10 +207,7 @@ double Composer::raisedUnits(const NeutralPose& pose, const Placement& at, const
     if (rests_ <= 0 && stands_ <= 0) {
         return 0;
     }
-    // (in the air a roll goes with the box)
-    const auto depth = [&](const biped::Solved& her) {
-        return biped::depthInGround(*body_, her, now.landsIn == 0. ? now.ground : std::nullopt, at.box.y);
-    };
+    const auto depth = [&](const biped::Solved& her) { return depthOf(now, her); };
     const double rests = math::smoothstep(rests_), stands = math::smoothstep(stands_);
     const double deep = depth(placed(*body_, pose, at));
     double inGround = deep;
@@ -422,8 +427,12 @@ const biped::Solved& Composer::compose(const Moment& now) {
     inertia_.drawn(pose, at.yawDeg, now.seconds);
     time.went(Layer::Transition);
     const double unit = body_->unitsPerCm();
+    const bool rolls = now.state == State::Roll && now.outOfFall && layers.weight(Layer::Contacts) > 0;
+    const double least = rolls ? depthOf(now, placed(*body_, pose, at)) / unit : -1e9;
+    InertiaRules lifts = animation_->inertia;
+    lifts.settleSeconds *= rolls ? .3 : 1; // (a quick roll has no time to float over the ground)
     at.box.y -=
-        inertia_.lifted(animation_->inertia, raisedUnits(pose, at, now) / unit, now.seconds, changing) * unit;
+        inertia_.lifted(lifts, raisedUnits(pose, at, now) / unit, now.seconds, changing, least) * unit;
     time.went(Layer::Contacts);
     bat_.apply(*body_, animation_->arcs, animation_->strike,
                {.at = at,
@@ -444,6 +453,18 @@ const biped::Solved& Composer::compose(const Moment& now) {
     holdContacts(now, at, contacts_, pose);
     time.went(Layer::Contacts);
     late_ = hold(now, at, pose);
+    leans_ = rolls && !now.strike ? std::min(1., leans_ + now.seconds / settleSeconds) : 0;
+    if (rolls) {
+        // (a limb that comes behind lifts her less, or more: what is drawn lies on the ground)
+        if (!now.strike) { // (in a strike the bat has its place against the box)
+            const double deep = depthOf(now, placed(*body_, pose, at)) / unit;
+            const double lies = deep > 0 ? deep : deep * math::smoothstep(rests_) * changing;
+            at.box.y -= lies * unit;
+            inertia_.lift(lies);
+        }
+        detail::armsOverGround(*body_, now.landsIn == 0. ? now.ground : std::nullopt, now.box.y, at,
+                               {math::smoothstep(leans_), 1}, pose);
+    }
     time.went(Layer::Transition);
     for (std::size_t i = 0; i < finalSpeeds_.size() && final_ && now.seconds > 0; ++i) {
         finalSpeeds_[i] = Inertia::speedOf(final_->local[i], pose.local[i], now.seconds);

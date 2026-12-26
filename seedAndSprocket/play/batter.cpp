@@ -102,7 +102,7 @@ void Batter::poseBase(const prkos::animator::Input& input) {
     if (!base_) {
         base_ = std::make_unique<BasePose>(*rig_, tuningsOf(*tuning_));
     }
-    base_->update(input, layers().state() ? layered_ : nullptr);
+    base_->update(input, layers().state() ? layered_ : nullptr, tuning_->animation.spin.rollSeconds);
 }
 
 void Batter::composeLayers(const Arena& arena, const prkos::biped::SolveOptions& options) {

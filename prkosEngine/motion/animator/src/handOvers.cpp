@@ -274,6 +274,7 @@ void handOverAir(Context& c) {
         clearFeet(S);
         S.handover = Handover::None;
     } else if (S.mode == Move::Roll && S.roll.done) {
+        const double quick = S.rollChain ? 0 : c.in.overlay.rollSeconds / 2;
         S.rollChain = false;
         // Out of the roll's crouch: its depth against the next generator's pelvis rises like a landing's
         // recovery, with its trunk lean; what is left goes as a hand-over.
@@ -294,9 +295,10 @@ void handOverAir(Context& c) {
             base.yawDeg = S.yaw;
             nr = biped::grounded(c.body, base, c.x, c.y, c.opts).root;
         }
-        const biped::Landing exitL = exitLanding(
-            std::max(0.0, ((last.root.y - S.lastY) - (nr.y - c.y)) / c.unit),
-            -((last.root.x - S.lastX) - (nr.x - c.x)) * dirF / c.unit, c.tu().roll.keys.back().lean);
+        const biped::Landing exitL =
+            exitLanding(std::max(0.0, ((last.root.y - S.lastY) - (nr.y - c.y)) / c.unit),
+                        -((last.root.x - S.lastX) - (nr.x - c.x)) * dirF / c.unit,
+                        c.tu().roll.keys.back().lean, quick > 0 ? quick : 0.35);
         S.absorb = LandAbsorb{0, exitL, biped::landAt(c.tu(), 0, exitL)};
         c.brake = sumBrake(S);
         c.gin.brake = c.brake;

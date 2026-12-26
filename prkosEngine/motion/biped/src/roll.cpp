@@ -80,7 +80,8 @@ Pose roll(const Body& body, const Tuning& tuning, RollState& st, const RollInput
     const double dt = in.dtSeconds;
     // The pace: one roll per `dist` of ground, within its duration's bounds.
     const double v = std::abs(in.vx) / (100 * S);
-    const double T = std::max(RL.t[0], std::min(RL.t[1], RL.dist / std::max(1e-3, v)));
+    const double T =
+        in.seconds > 0 ? in.seconds : std::max(RL.t[0], std::min(RL.t[1], RL.dist / std::max(1e-3, v)));
     st.tSeconds += dt;
     st.u = std::min(1.0, st.u + dt / T);
     const double u = st.u;

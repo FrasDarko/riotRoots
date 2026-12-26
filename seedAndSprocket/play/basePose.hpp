@@ -2,14 +2,14 @@
 /// @brief The generators' pose that a batter's layered animation begins with: a run of theirs of its own.
 /// @details A batter's own animator has a say in how she moves: up a slope the body's rhythm goes on from the
 /// gait's. So nothing that is only drawn may reach it. This second run is told what is drawn - she lands on
-/// the feet she is drawn on, and turns to a wall at once - and has no swing, which the layers lay on
-/// themselves. It works on a copy of the body and gives nothing back: with it and without it she moves the
-/// same, step for step.
+/// the feet she is drawn on, turns to a wall at once and is out of a roll sooner - and has no swing, which
+/// the layers lay on themselves. It works on a copy of the body and gives nothing back: with it and without
+/// it she moves the same, step for step.
 ///
 /// @code
 ///   play::BasePose base(rig, tunings);
 ///   // every drawn frame, on either side of her own animator's update:
-///   base.update(input, drawnLast);
+///   base.update(input, drawnLast, animation.spin.rollSeconds);
 ///   animator.update(input);
 ///   base.follow(input.body);
 ///   const prkos::animator::Frame& ground = base.frame();
@@ -27,7 +27,8 @@ public:
 
     /// @param input What her own animator is updated with in this frame, and has not been yet. Only read.
     /// @param drawn The pose she was drawn in last; null when there is none to go on from.
-    void update(const prkos::animator::Input& input, const prkos::biped::Solved* drawn);
+    /// @param rollSeconds `Overlay::rollSeconds`.
+    void update(const prkos::animator::Input& input, const prkos::biped::Solved* drawn, double rollSeconds);
     /// @param body As her own animator has left it in this frame.
     void follow(const prkos::platformer::Body& body) {
         ahead_ = climbPhase_ - body.climbPhase;

@@ -78,7 +78,9 @@ Pose grounded(const Body& body, const Pose& pose, double x, double y, const Solv
 /// @return How far the lowest point of her body - not of what she holds - is below the ground, world units;
 /// negative while all of her is above it. The ground is `ground`'s under each part, near the height `y`, or
 /// level at `y` without one and where it finds none.
-double depthInGround(const Body& body, const Solved& solved, std::optional<GroundQuery> ground, double y);
+/// @param arms Whether elbows, wrists and hands count.
+double depthInGround(const Body& body, const Solved& solved, std::optional<GroundQuery> ground, double y,
+                     bool arms = true);
 
 /// @brief The bind pose a biped's skins are modelled in, solved: the A-pose (arms 45 degrees out to the
 /// sides, everything else straight) with the root at the origin, facing +x, on the plain rig - no shoulder

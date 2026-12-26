@@ -45,6 +45,7 @@ struct Moment {
     double spinDeg = 0; ///< How far she is turned over, clockwise as it is seen; whole turns count too.
     double spinDegPerSecond = 0; ///< On the average until a strike's contact, or from there to its arc's end.
     bool turning = false;        ///< Some of a turn is left.
+    bool outOfFall = false; ///< In a roll: out of a fall, over level ground. All of her lies on it, arms too.
     std::optional<double> landsIn =
         0; ///< Seconds until she stands on something, if she will; 0 while she does.
     std::optional<biped::GroundQuery> ground{}; ///< The ground near her; level at the box without one.
@@ -115,6 +116,7 @@ private:
     bool layStrike(const Moment& moment, const Stance& stance, const std::optional<Shape>& shape,
                    NeutralPose& pose);
     void limitWay(NeutralPose& pose, Placement& at, double weight, double seconds, bool strikes);
+    double depthOf(const Moment& moment, const biped::Solved& her) const;
     double raisedUnits(const NeutralPose& pose, const Placement& at, const Moment& now);
     void keepOffWall(const Moment& now, const Placement& at, NeutralPose& pose) const;
     void lowerHips(const Moment& now, const Placement& at, bool bent, NeutralPose& pose) const;
@@ -139,6 +141,7 @@ private:
     math::Vec3 centre_{};
     double lastYawDeg_ = 0;
     double rests_ = 0;  ///< How far the lowest point of her body is held on the ground, 0..1,
+    double leans_ = 0;  ///< how far the arm with the bat leans on it in a roll, 0..1,
     double stands_ = 0; ///< and how far it is only kept out of it.
     Transition change_;
     Alive alive_;

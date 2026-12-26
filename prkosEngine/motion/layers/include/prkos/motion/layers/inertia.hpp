@@ -35,8 +35,13 @@ public:
     /// @param weight How much of what is carried on is laid on the pose, 0..1.
     void apply(const biped::Body& body, const InertiaRules& rules, double yawDeg, double seconds,
                double weight, NeutralPose& pose);
-    /// @brief The same for how far she is lifted by the ground, as `apply` moves her pose. @return cm
-    double lifted(const InertiaRules& rules, double cm, double seconds, double weight);
+    /// @brief The same for how far she is lifted by the ground, as `apply` moves her pose.
+    /// @param least No less than this, whatever is carried on: the ground does not give way. @return cm
+    double lifted(const InertiaRules& rules, double cm, double seconds, double weight, double least);
+    /// @brief She was drawn so much higher than `lifted` had it, and goes on from there.
+    void lift(double cm) {
+        lift_.off.y += cm;
+    }
     /// @brief The pose as it was drawn in the end.
     void drawn(const NeutralPose& pose, double yawDeg, double seconds);
     /// @brief The same for one joint of which another layer knows better. @param speed Of its turning, rad/s.

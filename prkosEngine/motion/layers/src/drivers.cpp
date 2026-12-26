@@ -54,7 +54,7 @@ void Drivers::step(const Animation& animation, const DriverStep& s) {
                     .facesLeft = s.body.facing < 0,
                     .flightSeconds = flight_.seconds()};
     if (s.frame && s.frame->roll) {
-        input.roll = {s.frame->roll->share, s.frame->roll->secondsLeft};
+        input.roll = {s.frame->roll->share, s.frame->roll->secondsLeft, !s.frame->roll->downSlope};
     }
     spin_.step(animation.spin, input, s.seconds);
     aside_.step(animation.facing.asideDegPerSecond, asideOf(animation.facing, state_), s.seconds);
@@ -106,6 +106,7 @@ Moment Drivers::at(const Animation& animation, const DrawnMoment& m) {
             .spinDeg = turned,
             .spinDegPerSecond = turnsPerSecond,
             .turning = spin_.leftDeg() > 0,
+            .outOfFall = m.frame.roll && !m.frame.roll->downSlope,
             .landsIn = flight_.landsIn(),
             .ground = m.ground,
             .support = support,

@@ -190,11 +190,11 @@ platformer::WalkCycle walkCycleOf(const Context& c, double metresPerSecond) {
     return {g.frequencyHz, g.lengthCm, g.duty};
 }
 
-biped::Landing exitLanding(double drop, double back, double lean) {
+biped::Landing exitLanding(double drop, double back, double lean, double recoverySeconds) {
     biped::Landing l;
     l.peakSeconds = 0;
     l.dropCm = drop;
-    l.recoverySeconds = 0.35;
+    l.recoverySeconds = recoverySeconds;
     l.backCm = back;
     l.leanDeg = lean;
     return l;
@@ -424,7 +424,7 @@ const Frame& BipedAnimator::update(const Input& in) {
     out.yawTargetDeg = S.yawTarget;
     out.roll.reset();
     if (S.mode == Move::Roll) {
-        out.roll = {S.roll.u, S.roll.params.durationSeconds * (1 - S.roll.u)};
+        out.roll = {S.roll.u, S.roll.params.durationSeconds * (1 - S.roll.u), S.rollChain};
     }
     out.support = in.overlay.supportWanted ? supportOf(c, pose) : Frame::Support{};
     out.exertion = S.exertion;

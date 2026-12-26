@@ -16,6 +16,7 @@
 ///   if (spin.leftDeg() > rules.shapeUntilDeg) { ... } // the open or the tucked shape
 /// @endcode
 #pragma once
+#include <algorithm>
 #include <optional>
 
 namespace prkos::layers {
@@ -34,6 +35,11 @@ struct SpinRules {
     double tuckBelowSeconds = .3;
     double shapeUntilDeg = 45; ///< The open and the tucked shape are held while more is left.
     double rollAboveDeg = 60;  ///< A landing with more left is rolled out.
+    double rollSeconds = .28;  ///< The controller's roll out of a fall takes this long.
+    /// @return Degrees in a second: it sets out from the landing, and is over in its time all the same.
+    double fastestRoll() const {
+        return 1.5 * 360 / std::max(rollSeconds, .05);
+    }
     bool operator==(const SpinRules&) const = default;
 };
 
@@ -55,6 +61,7 @@ struct SpinInput {
     struct Roll {
         double share = 0; ///< How much of it is over, 0..1.
         double secondsLeft = 0;
+        bool outOfFall = false; ///< It may go as fast as `SpinRules::fastestRoll`.
     };
     std::optional<Roll> roll{};
 };

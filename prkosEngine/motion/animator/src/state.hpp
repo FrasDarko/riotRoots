@@ -233,7 +233,7 @@ Feet landedFeet(Context& c);
 std::optional<Carry> carryOf(Context& c, const biped::Pose& p0, bool up);
 double residualSpin(const biped::Pose& pose);
 std::optional<double> ground(Context& c, double x);
-biped::Landing exitLanding(double drop, double back, double lean);
+biped::Landing exitLanding(double drop, double back, double lean, double recoverySeconds);
 platformer::WalkCycle walkCycleOf(const Context& c, double metresPerSecond);
 rig::JointParams paramOf(const biped::Body& body, const biped::Pose& pose, int bone);
 

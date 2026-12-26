@@ -69,6 +69,7 @@ std::vector<Number> numbersOf(Animation& a) {
     time("spin", a.spin.tuckBelowSeconds, "tuckBelowSeconds", "And no turn at all with less than");
     angle("spin", a.spin.shapeUntilDeg, "shapeUntil", "Holds its shape until", "\u00b0 left", 180, 1);
     angle("spin", a.spin.rollAboveDeg, "rollAbove", "Rolls out a landing with over", "\u00b0 left", 180, 1);
+    time("spin", a.spin.rollSeconds, "roll", "A roll out of a fall takes");
     angle("facing", a.facing.fastestDegPerSecond, "fastest", "Fastest", "\u00b0/s", 2400, 50);
     angle("facing", a.facing.asideDegPerSecond, "asideFastest", "To the viewer, fastest", "\u00b0/s", 2400,
           50);

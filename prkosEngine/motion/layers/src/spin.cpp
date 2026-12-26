@@ -129,7 +129,8 @@ void Spin::step(const SpinRules& rules, const SpinInput& in, double seconds) {
     }
     touched_ = touches;
     const auto follow = [&](double wanted) {
-        wanted = std::clamp(wanted, -fastest(rules), fastest(rules));
+        const double most = in.roll && in.roll->outOfFall ? rules.fastestRoll() : fastest(rules);
+        wanted = std::clamp(wanted, -most, most);
         speed_ += (wanted - speed_) * (1 - std::exp(-rules.followPerSecond * seconds));
     };
     if (in.roll) {

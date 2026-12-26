@@ -2,7 +2,8 @@
 
 namespace seedAndSprocket::play {
 
-void BasePose::update(const prkos::animator::Input& input, const prkos::biped::Solved* drawn) {
+void BasePose::update(const prkos::animator::Input& input, const prkos::biped::Solved* drawn,
+                      double rollSeconds) {
     prkos::platformer::Body body = input.body;
     prkos::animator::StepBlend blend = input.blend;
     body.climbPhase += ahead_;
@@ -13,6 +14,7 @@ void BasePose::update(const prkos::animator::Input& input, const prkos::biped::S
     overlay.strikeFrameWanted = false;
     overlay.supportWanted = true;
     overlay.drawn = drawn;
+    overlay.rollSeconds = rollSeconds;
     frame_ = &animator_.update({body, blend, input.model, input.solid, input.dtSeconds, input.move,
                                 input.solidCellsPerUnit, overlay, input.walk});
     climbPhase_ = body.climbPhase;

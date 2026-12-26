@@ -842,12 +842,18 @@ void contact() {
 /// The fastest her rules let her turn over, a rounding more, degrees a second.
 const double fastestTurn = prkos::layers::SpinRules{}.fastestTucked + .001;
 
-/// Every step's turn over goes on from the last one's, no faster than it may.
+/// Every step's turn over goes on from the last one's, no faster than it may: but for a roll out of a fall,
+/// which has a limit of its own, as fast as a turn in the air.
 struct Turning {
     double before = 0, most = 0;
     void see(const play::Batter& her) {
         const double now = her.drivers().spin().angleDeg();
-        most = std::max(most, std::abs(now - before) * 120);
+        const double speed = std::abs(now - before) * 120;
+        if (const auto& roll = her.baseFrame().roll; roll && !roll->downSlope) {
+            require(speed <= prkos::layers::SpinRules{}.fastestRoll() + .001, "she rolls too fast");
+        } else {
+            most = std::max(most, speed);
+        }
         before = now;
     }
 };
@@ -1131,6 +1137,54 @@ void rollsOut() {
     require(deepest < 3, "she sinks into the ground");
 }
 
+// Down from a height at a run she rolls once, quickly, and runs on upright: over the ground, not through it.
+void rolls() {
+    double longest = 0, upright = 0, deepest = 0, batDeepest = 0;
+    int falls = 0;
+    for (const double top : {400., 300., 200.}) {
+        for (int from = 0; from < 4; ++from) {
+            for (const bool right : {true, false}) {
+                play::Course course;
+                course.name = "a fall";
+                course.width = 3200;
+                course.height = 700;
+                course.polygons = {{{0, floorY}, {3200, floorY}, {3200, 700}, {0, 700}},
+                                   {{1400, top}, {1800, top}, {1800, top + 20}, {1400, top + 20}}};
+                Play play({1600 + (right ? 9. : -9.) * from, top - 1}, course);
+                play.hold(right ? "right" : "left", .1, 4);
+                int since = 0, rolled = 0, up = 0; // (steps from the landing on)
+                for (int i = 0; i < 4 * 120 && (up == 0 || since < up + 24); ++i) {
+                    const play::Batter& her = play.step();
+                    const State state = *her.layers().state();
+                    if (since == 0 && state != State::Roll) {
+                        continue;
+                    }
+                    ++since;
+                    const biped::Solved& drawn = her.drawnPose();
+                    const double hips = (floorY - drawn.bones[biped::Pelvis].start.y) * 4;
+                    if (state == State::Roll) {
+                        require(up == 0 && rolled == since - 1, "one roll");
+                        rolled = since;
+                        batDeepest = std::max(batDeepest, 4 * (drawn.attachments[0].end.y - floorY));
+                    } else if (up == 0 && hips > 78) {
+                        up = since;
+                    }
+                    deepest = std::max(deepest, 4 * biped::depthInGround(her.rig(), drawn, {}, floorY));
+                }
+                require(up > 0, "she does not run on out of a roll");
+                longest = std::max(longest, rolled * tick);
+                upright = std::max(upright, up * tick);
+                ++falls;
+            }
+        }
+    }
+    std::printf("  %d falls: she rolls for %.2f s and is upright %.2f s after the landing; %.1f cm into the "
+                "ground, the bat %.1f\n",
+                falls, longest, upright, deepest, batDeepest);
+    require(longest < .3 && upright < .45, "the roll is slow");
+    require(deepest < 6 && batDeepest < 6, "she rolls through the ground");
+}
+
 // She moves and strikes the same, step for step, with the layers and without them.
 void reads() {
     for (const unsigned seed : {11u, 12u, 13u}) {
@@ -1190,6 +1244,8 @@ int main(int argc, char** argv) try {
         steer();
     } else if (rule == "rolls-out") {
         rollsOut();
+    } else if (rule == "rolls") {
+        rolls();
     } else if (rule == "reads") {
         reads();
     } else {
@@ -1197,7 +1253,7 @@ int main(int argc, char** argv) try {
             stderr,
             "usage: layered_tests "
             "through|pops|smooth|slopes|alive|replay|holds|contact|jump|arms|turns|catches|chain|steer|"
-            "rolls-out|reads\n"
+            "rolls-out|rolls|reads\n"
             "       layered_tests course|stands <course file>\n");
         return 2;
     }
