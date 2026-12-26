@@ -18,7 +18,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   Pollen orbs float in the hall (`seedAndSprocket/enemies`): a swing launches the nearest one in the zone before
   her, straight ahead or, with the up or down key, 60° up or down (while she runs, jumps or falls upright, with her own speed sideways, so that it stays above or below her), and at another orb that stands near that way. They explode in their own colour and rainbow shards. A struck one leaves a glowing streak that lights its way. Those in the
   picture and in her room come slowly to the batter. A struck orb flies straight at 2.2 times her
-  running speed and is mirrored by the level six times before it bursts. Hit again
+  running speed and is mirrored by the level 15 times before it bursts. Hit again
   in flight it is faster each time. One that runs into a standing one sends it off its own way; the physics is the engine's module `prkos::schrodinger`. They are the
   module's first enemy and do no harm yet.
   She gets ready for 100 ms and the bat hits 70 ms after that, in every state; a hit pushes her back a little (15 % of the orb's speed), a swing that hits nothing does not; a press is one strike, however long

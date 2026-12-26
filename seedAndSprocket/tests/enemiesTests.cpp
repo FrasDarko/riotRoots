@@ -8,8 +8,8 @@
 //   bat    a swing, however short the press, sends off the nearest orb of those in the zone before her, once,
 //          none behind her, and it flies where launchOf() showed
 //   wall   a struck orb is pressed for 45 ms, then flies straight and comes back from walls, floors and
-//          ceilings like from a mirror, six times and 5 % slower each; it bursts at the next, or in the air
-//          after six seconds, and returns; the same way to the last bit at every frame rate
+//          ceilings like from a mirror, 15 times and 5 % slower each; it bursts at the next, or in the air
+//          after 15 seconds, and returns; the same way to the last bit at every frame rate
 //   thin   none gets through walls of one cell, out of corners or a narrow passage, at 3.5 times her speed
 //   floor  straight along a flat floor uses no bounce
 //   again  hit again and again on its way back from a wall it is faster by 12 % each time, up to 3.5 times
@@ -272,7 +272,7 @@ void bat() {
                               });
             int launched = 0, exploded = 0;
             Vec2 foretold{};
-            for (; frame < 7 * hz; ++frame) {
+            for (; frame < int(tuning.flight.mostSeconds + 1) * hz; ++frame) {
                 // (what the arrow shows just before the press)
                 if (const auto now = session.launchOf(0); frame == pressedAt) {
                     require(now && now->thing == foes.all()[only ? 1 : 0].thing, "the arrow of the nearest");
@@ -330,9 +330,10 @@ void wall() {
             alone.hits.push_back(
                 strike(orb, Vec2{std::cos(angle), std::sin(angle)} * alone.flight.launchSpeed));
         }
+        const double most = alone.flight.mostSeconds;
         std::vector<int> bounced(count + 1), exploded(count + 1), returned(count + 1);
         std::vector<std::vector<Vec2>> places(count + 1);
-        for (int i = 0; i < 16 * hz; ++i) {
+        for (int i = 0; i < int(most + 10) * hz; ++i) {
             alone.frame(1. / hz);
             const double seconds = double(i + 1) / hz;
             for (const auto& event : foes.events()) {
@@ -346,12 +347,12 @@ void wall() {
                 } else if (event.kind == enemies::EnemyEvent::Kind::Exploded) {
                     ++exploded[event.enemy];
                     require(!arena.solid(event.position.x, event.position.y), "it burst inside the wall");
-                    require(bounced[event.enemy] == 6 || seconds > 5.9, "it burst too early");
-                    require(seconds < 6.2, "it flew too long");
+                    require(bounced[event.enemy] == 15 || seconds > most - .1, "it burst too early");
+                    require(seconds < most + .2, "it flew too long");
                 }
                 returned[event.enemy] += event.kind == enemies::EnemyEvent::Kind::Returned;
                 if (orb.state == enemies::Enemy::State::Launched) {
-                    const double kept = std::pow(.95, 6 - orb.bouncesLeft);
+                    const double kept = std::pow(.95, 15 - orb.bouncesLeft);
                     require(std::abs(length(orb.velocity) - alone.flight.launchSpeed * kept) < 1e-6,
                             "it must lose a twentieth of its speed in a bounce, and nothing else");
                 }
@@ -391,6 +392,7 @@ void thin() {
     const double fastest = 3.5 * prkos::platformer::Params{}.runSpeed;
     Alone alone(arena);
     alone.flight.bounces = 40;
+    alone.flight.mostSeconds = 6; // (all over before one is back home and hit by another)
     enemies::Enemies& foes = alone.foes;
     std::vector<Vec2> homes;
     for (int i = 0; i < 240; ++i) {
@@ -428,7 +430,8 @@ void floorway() {
             alone.frame(1. / 120);
         }
         const auto& orb = foes.all()[0];
-        require(orb.state == enemies::Enemy::State::Launched && orb.position.x > 2300 && orb.bouncesLeft == 6,
+        require(orb.state == enemies::Enemy::State::Launched && orb.position.x > 2300 &&
+                    orb.bouncesLeft == alone.flight.bounces,
                 "along a floor it uses no bounce");
     }
 }
@@ -510,7 +513,7 @@ void row() {
                     require(event.hits == (order.size() == 1 ? 1 : 0), "only the first was the bat's");
                 }
                 if (event.kind == Kind::Collided && order.size() == 2) {
-                    require(all[2].velocity == Vec2{speed, 0} && all[2].bouncesLeft == 6,
+                    require(all[2].velocity == Vec2{speed, 0} && all[2].bouncesLeft == alone.flight.bounces,
                             "the struck one goes the same way, as fast as the first came");
                 }
                 require(event.kind != Kind::Deflected, "the first keeps its way");
@@ -520,7 +523,7 @@ void row() {
         require(foes.launchedBy(foes.lastStrike()) == 4, "one strike sent off four");
         require(all[4].state == enemies::Enemy::State::Idle, "one beside the way stays");
         std::vector<Vec2> places;
-        for (int i = 0; i < 8 * hz; ++i) {
+        for (int i = 0; i < int(alone.flight.mostSeconds + 2) * hz; ++i) {
             alone.frame(1. / hz);
             for (const auto& event : foes.events()) {
                 if (event.kind == Kind::Exploded) {

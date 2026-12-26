@@ -126,7 +126,7 @@ Glowing pollen orbs 25 cm across float along the floors, up to 160 of them. Thos
 same room come slowly to the character in play. In a swing she gets ready for 100 ms and
 hits the nearest one before her 70 ms after that: straight ahead or, with the up or down key, 60° up or down, and at another orb that stands near that way. A short
 press is a full swing, and one press is one swing, however long the key is held. The orb flies
-straight at 2.2 times her running speed, comes back six times from walls, floors and ceilings, and explodes in its
+straight at 2.2 times her running speed, comes back 15 times from walls, floors and ceilings, and explodes in its
 own colour, with shards in the colours of the rainbow, at the next.
 On its way it sends off every orb it runs into; shards in all colours fly from there, but neither explodes by it.
 It leaves a glowing streak on its way, which lights what it passes (`assets/effects/pollen-streak.json`); the

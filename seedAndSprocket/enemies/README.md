@@ -44,9 +44,9 @@ After a burst it returns to its home in 8 s. It does no harm yet.
 ## In flight
 
 The numbers are `play::FlightTuning`. The bat presses an enemy for 45 ms, then it flies straight at 2.2 times her
-running speed, without gravity. Each wall, floor and ceiling mirrors it six times (`prkos::schrodinger::ricochet`):
+running speed, without gravity. Each wall, floor and ceiling mirrors it, 15 times (`prkos::schrodinger::ricochet`):
 by the way the surface runs over 40 cm to either side, not by the bump it touched, and it keeps 95 % of its speed.
-At the next contact, or six seconds after the hit, it bursts. The same place and direction give the same way.
+At the next contact, or 15 seconds after the hit, it bursts. The same place and direction give the same way.
 
 Hit again in flight it is 12 % faster than it came, up to 3.5 times her running speed, and has its bounces and its
 time anew. `Enemy::hits` counts the hits in a row.
