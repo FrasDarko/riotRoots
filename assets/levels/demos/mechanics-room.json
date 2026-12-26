@@ -1,0 +1,130 @@
+{
+  "version": 3,
+  "units": "m",
+  "nextObjectId": 1,
+  "terrain": {
+    "seed": 7,
+    "groundY": 0.0,
+    "curves": [
+      {
+        "id": "ground",
+        "points": [
+          {
+            "x": -14,
+            "y": 0
+          },
+          {
+            "x": 30,
+            "y": 0
+          },
+          {
+            "x": 100,
+            "y": 0
+          }
+        ]
+      }
+    ],
+    "parameters": {
+      "arches": 0,
+      "legs": 0,
+      "holeDensity": 0
+    },
+    "look": {
+      "version": 2,
+      "palette": "ochre"
+    }
+  },
+  "buildingsV1": {
+    "rooms": [
+      {
+        "id": "hall",
+        "left": 0,
+        "right": 26,
+        "top": -8.5,
+        "bottom": 0,
+        "windows": [
+          {
+            "left": 1.5,
+            "right": 24.5,
+            "top": -7,
+            "bottom": -1.2,
+            "kind": "honeycomb",
+            "seed": 4
+          }
+        ]
+      },
+      {
+        "id": "shaft",
+        "left": 26,
+        "right": 34,
+        "top": -26,
+        "bottom": 0,
+        "windows": [
+          {
+            "left": 27.2,
+            "right": 32.8,
+            "top": -24.5,
+            "bottom": -1.2,
+            "kind": "mosaic",
+            "seed": 4
+          }
+        ]
+      },
+      {
+        "id": "corridor",
+        "left": 34,
+        "right": 50,
+        "top": -3.0,
+        "bottom": 0
+      },
+      {
+        "id": "ledge-hall",
+        "left": 50,
+        "right": 78,
+        "top": -14,
+        "bottom": 0,
+        "windows": [
+          {
+            "left": 51.5,
+            "right": 76.5,
+            "top": -12.5,
+            "bottom": -1.2,
+            "kind": "honeycomb",
+            "seed": 9
+          }
+        ]
+      }
+    ],
+    "tunnels": [],
+    "platforms": [
+      {
+        "id": "ledge",
+        "points": [
+          {
+            "x": 65,
+            "y": -7.8
+          },
+          {
+            "x": 77.5,
+            "y": -7.8
+          }
+        ],
+        "supports": "indoors"
+      },
+      {
+        "id": "slant",
+        "points": [
+          {
+            "x": 54,
+            "y": -0.2
+          },
+          {
+            "x": 57,
+            "y": -6.6
+          }
+        ],
+        "supports": "none"
+      }
+    ]
+  }
+}

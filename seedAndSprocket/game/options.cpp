@@ -41,7 +41,8 @@ std::string usage() {
            "[--target-fps F] [--least-detail D] [--least-shadow-detail D] [--spawn x y] "
            "[--crawler-spawn x y] [--batters N] [--crawlers N] [--enemies N] "
            "[--skin id] [--crawler-skin id] "
-           "[--demo] [--day S] [--day-start F] [--no-lamps] [--sync] [--route name] [--report file.csv] "
+           "[--film f.json --film-to f.png] [--demo] [--day S] [--day-start F] [--no-lamps] [--sync] "
+           "[--route name] [--report file.csv] "
            "[--require-cover] [--rock-memory M] "
            "[--shadow-step P] [--hand-over W] [--without part,...] [--play-log file.csv] [--version] "
            "[--help]\n"
@@ -91,6 +92,7 @@ std::string usage() {
            "                none elsewhere or with --frames or --route)\n"
            "  --skin ID     the batter's skin (default design-b)\n"
            "  --crawler-skin ID  the Crawlers' skin (default crawler-j)\n"
+           "  --film f.json --film-to f.png  play a film (game/film.hpp) and save its pictures as one sheet\n"
            "  --demo        a script plays the keyboard's part (a pitch, a swing, a run, a jump)\n"
            "  --day S       run a day in S seconds (default fixed summer dawn); 0 uses level light\n"
            "  --day-start F start at F of the day: 0 sunrise, .25 noon, .5 sunset, .75 midnight (default "
@@ -426,6 +428,10 @@ Options parseOptions(int argc, char** argv) {
             }
         } else if (argument == "--report") {
             options.report = textAfter("--report", "a file name", argc, argv, i);
+        } else if (argument == "--film") {
+            options.film = textAfter("--film", "a file name", argc, argv, i);
+        } else if (argument == "--film-to") {
+            options.filmTo = textAfter("--film-to", "a file name", argc, argv, i);
         } else if (argument == "--play-log") {
             options.playLog = textAfter("--play-log", "a file name", argc, argv, i);
         } else if (argument == "--require-cover") {
@@ -459,6 +465,9 @@ Options parseOptions(int argc, char** argv) {
     if (!options.capture.empty() && options.frames == 0 && options.route.empty()) {
         throw std::invalid_argument(
             "--capture needs --frames or --route, so the game knows which frame to save");
+    }
+    if (options.film.empty() != options.filmTo.empty()) {
+        throw std::invalid_argument("--film and --film-to go together: the film and where its pictures go");
     }
     if (options.route.empty() && (options.requireCover || options.captureAt || !options.report.empty())) {
         throw std::invalid_argument("--report, --require-cover and --capture-at need --route");

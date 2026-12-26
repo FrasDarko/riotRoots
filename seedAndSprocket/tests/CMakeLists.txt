@@ -15,6 +15,10 @@ endfunction()
 play_test_program(play_reference_tests playReferenceTests.cpp)
 play_test_program(play_rules_tests playRulesTests.cpp)
 
+# game.movement.*: fixed input sequences against the recordings kept in fixtures/movement.
+play_test_program(movement_baseline movementBaseline.cpp)
+add_test(NAME game.movement.repeats COMMAND movement_baseline twice)
+
 foreach(part throw seeds shot hits session-pitch session-moves session-timing)
     add_test(NAME game.play.reference.${part}
              COMMAND play_reference_tests ${part} "${play_fixtures}/play-${part}.json")

@@ -136,6 +136,8 @@ struct Options {
     /// Write how play stood after every played frame here (play/playState.hpp): the fixed steps, and digests
     /// of the state, of what happened and of the characters' poses.
     std::filesystem::path playLog;
+    /// Play this film (film.hpp) instead of taking keys and save its pictures as one sheet to `filmTo`.
+    std::filesystem::path film, filmTo;
     bool requireCover = false; ///< With a route: exit with 3 when any frame had a hole in the rock.
     Features features;
     bool version = false; ///< Print the version and exit.

@@ -24,6 +24,7 @@
 #include "game/batTrail.hpp"
 #include "game/dayCycle.hpp"
 #include "game/enemyEffects.hpp"
+#include "game/film.hpp"
 #include "game/lanterns.hpp"
 #include "game/launchTrail.hpp"
 #include "game/loadingScreen.hpp"
@@ -46,6 +47,7 @@
 #include "view/launchSketch.hpp"
 
 #include <array>
+#include <functional>
 #include <future>
 #include <optional>
 #include <string_view>
@@ -114,6 +116,10 @@ private:
     void takeLight(const prkos::Camera& view, const prkos::Viewport& viewport);
     /// @return False while the picture is incomplete because rock is still being painted.
     bool draw(double alpha);
+    /// @brief Play a film instead of the keys and save its pictures (film.hpp). @return The exit code.
+    int shoot(const Film& film);
+    /// @brief The characters alone on a plain ground, for a film's silhouettes.
+    bool drawSilhouettes(double alpha);
     /// @brief Follow the route, when there is one, to where it is after `simulatedSeconds`.
     void followRoute();
     /// @brief Write how play stood after every frame (Options::playLog).
@@ -246,6 +252,8 @@ private:
         std::uint64_t poses{}; ///< Of where every part of every character and seed stands, also out of view.
     };
     std::vector<PlayMark> playMarks;
+    std::function<void(SDL_Renderer*)> photograph; ///< Called with a finished picture before it is shown.
+    bool silhouettes = false;
     /// The frame rate shown in the corner while playing (F3 hides it): the frames since `since` and the work
     /// in them, the text of the last period.
     struct FrameRate {

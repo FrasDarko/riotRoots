@@ -138,6 +138,15 @@ std::future<prkos::paint::VegetationScene> Game::preparePlants(const Options& re
     });
 }
 int Game::run(Options launch) {
+    if (!launch.film.empty()) {
+        const Film film = loadFilm(launch.film);
+        launch.spawn = film.spawn ? film.spawn : launch.spawn;
+        launch.crawlers = film.crawlers;
+        launch.enemies = 0; // the film's own (Game::shoot)
+        launch.width = 2 * film.cellWidth;
+        launch.height = 2 * film.cellHeight;
+        launch.features.quality = false;
+    }
     prkos::platform::VideoSession video;
     prkos::platform::Window display({.title = "Seed & Sprocket",
                                      .width = launch.width,
@@ -615,6 +624,9 @@ int Game::runWorld(LoadingScreen& loading) {
     clicked.reset(); // nothing was shown yet to click on
     for (const auto point : options.explosions) {
         explodeAt(point);
+    }
+    if (!options.film.empty()) {
+        return shoot(loadFilm(options.film));
     }
     struct Probe {
         size_t id, step;
@@ -1231,6 +1243,9 @@ bool Game::draw(double alpha) {
         return true;
     }
     SDL_Renderer* renderer = graphics.renderer();
+    if (silhouettes) {
+        return drawSilhouettes(alpha);
+    }
     if (day) {
         day->drawSky(renderer, viewport);
     } else {
@@ -1399,6 +1414,9 @@ bool Game::draw(double alpha) {
         diagnostics.presenting();
     }
 #endif
+    if (photograph) {
+        photograph(renderer);
+    }
     checkSdl(SDL_RenderPresent(renderer), "Present frame");
     return finished;
 }
