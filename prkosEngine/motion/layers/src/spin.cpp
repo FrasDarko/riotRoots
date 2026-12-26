@@ -74,7 +74,7 @@ void Spin::step(const SpinRules& rules, const SpinInput& in, double seconds) {
     ask(rules, in);
     hopSeconds_ = std::max(0., hopSeconds_ - seconds);
     const bool touches = in.flightSeconds <= 0;
-    if (touches && !touched_) {
+    if (touches && !touched_ && !(in.roll && rolled_)) { // (a roll begun in the air goes on over the ground)
         land(rules);
     }
     touched_ = touches;
@@ -101,7 +101,7 @@ void Spin::step(const SpinRules& rules, const SpinInput& in, double seconds) {
     const double left = target_ - angle_, way = speed_ * seconds;
     if (std::abs(left) <= std::abs(way) && left * way >= 0) { // (there: she does not turn past the upright)
         angle_ = target_;
-        speed_ = 0;
+        speed_ = in.roll ? speed_ : 0; // (one roll goes over into the next)
     } else {
         angle_ += way;
     }

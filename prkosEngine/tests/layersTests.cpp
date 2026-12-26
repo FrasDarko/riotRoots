@@ -452,7 +452,18 @@ void spin() {
             roll.step(rules, {.way = -1, .roll = layers::SpinInput::Roll{1 - left / .5, left}}, dt);
         }
         require(std::abs(roll.angleDeg() + 360 * n) < 30, "a roll is a turn");
+        require(roll.speedDegPerSecond() < -600, "and goes over into the next without a stop");
     }
+    // Off the edge of a slope she rolls at once, a moment before she touches it.
+    layers::Spin over;
+    for (double left = .5; left > 1e-9; left -= dt) {
+        over.step(rules,
+                  {.way = 1,
+                   .flightSeconds = left > .45 ? .1 : 0,
+                   .roll = layers::SpinInput::Roll{1 - left / .5, left}},
+                  dt);
+    }
+    require(std::abs(over.angleDeg() - 360) < 30, "the ground does not take a roll back");
 }
 
 // Half a turn about her own axis takes about a tenth of a second, and it does not go too far.
