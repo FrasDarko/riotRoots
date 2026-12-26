@@ -102,11 +102,11 @@ std::optional<double> JumpCurves::verticalSpeed(JumpState& J, double dt) const {
             J.phase = JumpState::Phase::Free;
             J.u = 1;
             J.height = -J.endSpeed * rest;
-            return (h0 - J.height) / dt;
+            return (h0 - J.height) / dt + J.push;
         }
     }
     J.height = heightOf(J);
-    return (h0 - J.height) / dt;
+    return (h0 - J.height) / dt + J.push;
 }
 
 void JumpCurves::release(JumpState& J, double keeps) const {
@@ -124,6 +124,7 @@ void JumpCurves::bump(JumpState& J) const {
     if (J.phase == JumpState::Phase::Rise) {
         toFall(J, J.height);
     }
+    J.push = std::max(0.0, J.push);
 }
 
 JumpFlight JumpCurves::simulate(JumpKind kind, std::optional<double> releaseAtSeconds, double keeps) const {

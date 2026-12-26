@@ -185,7 +185,8 @@ The sliders act at once, under the pointer as it drags them. "Orb speed" is how 
 her running speed, "Bounce speed" what it keeps of that at a wall. While she runs, jumps or falls, up and down send it
 upright and it takes her own speed sideways, so that it stays above or below her: "Her speed" is how much of it.
 "Standing aim" is the angle while she stands or walks, "Auto aim" how many degrees beside its way another is gone for,
-"Air auto aim" the same for up and down in the air. "H" is her height, and the times count from the press ("Get
+"Air auto aim" the same for up and down in the air. "Recoil" is how much of an orb's
+change of speed pushes her back as she hits it. "H" is her height, and the times count from the press ("Get
 ready") or from when she is ready. "as before" in the corner undoes what they did, and "save" writes it with all other
 play tunings to `play-tuning.json`, or the file given with `--tuning`.
 

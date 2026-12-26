@@ -12,6 +12,9 @@
 /// and comes back to her. If another one stands near the way (`seekDeg`, up and down in the air
 /// `airSeekDeg`; `seekHeights`) and the way there is free, it goes for the nearest such.
 ///
+/// The hit pushes her back (`SwingSettings::recoil`): in the air away from the way the thing goes, on the
+/// ground and on a wall along the ground only. A swing that hits nothing never moves her.
+///
 /// **Seeds** are met by the barrel itself: each drawn frame of a strike's hitting part the plan's barrel (the
 /// swing's `planBat`, which the drawn bat follows within a few cm from `ShotTuning::hitWeight` on) is swept
 /// from where it was in the last frame of the same strike to where it is now (`prkos::strike`), against each
@@ -84,6 +87,7 @@ struct Launch {
     std::uint32_t thing = 0;
     prkos::math::Vec2 from{}, direction{}; ///< Its centre; of length 1.
     double speed = 0;                      ///< Units/s.
+    prkos::math::Vec2 came{};              ///< Its speed before the hit if it was in flight, units/s.
     std::uint32_t target = 0;              ///< The thing it is sent at; 0: none.
     prkos::math::Vec2 targetAt{};          ///< That one's centre.
 };

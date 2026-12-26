@@ -354,6 +354,8 @@ void Session::swingStep(int index) {
                            .speed = batSpeed,
                            .velocity = launch->direction * launch->speed,
                            .swing = swing});
+        prkos::platformer::push(b.body, (launch->came - launch->direction * launch->speed) *
+                                            tuning_->batter.swingSettings.recoil);
     }
 }
 

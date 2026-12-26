@@ -7,7 +7,7 @@ of it as an `Intent` and exposes everything an animation needs in its state.
 
 | Header | Gives you |
 | --- | --- |
-| `prkos/motion/platformer/step.hpp` | `step`: one fixed step of the body; `Intent`, `Level`, `place`, `boxHits`; the climb's cycle (`climbCycle`); how fast a slope is run up (`speedUphill`) |
+| `prkos/motion/platformer/step.hpp` | `step`: one fixed step of the body; `Intent`, `Level`, `place`, `push`, `boxHits`; the climb's cycle (`climbCycle`); how fast a slope is run up (`speedUphill`) |
 | `prkos/motion/platformer/body.hpp` | `Body`: the plain, copyable state between two steps |
 | `prkos/motion/platformer/model.hpp` | `Model`: parameters and curves of one kind of character; `jumpSummary` |
 | `prkos/motion/platformer/params.hpp` | `Params`: every speed, time and angle, with defaults; `paramSliders` (keys, labels, ranges, units for a tool); `crouchDepthForHeight` |

@@ -8,7 +8,7 @@ namespace seedAndSprocket::play {
 namespace {
 /// Times are shown in milliseconds.
 constexpr double ms = .001;
-const std::array<Slider<SwingSettings>, 17> table = {{
+const std::array<Slider<SwingSettings>, 18> table = {{
     slider(&SwingSettings::loadSeconds, "loadSeconds", "Gets ready for", 0, 400, 5, ms, "ms"),
     slider(&SwingSettings::opensSeconds, "opensSeconds", "Hits from", 0, 200, 5, ms, "ms"),
     slider(&SwingSettings::contactSeconds, "contactSeconds", "Contact after", 20, 300, 5, ms, "ms"),
@@ -26,6 +26,7 @@ const std::array<Slider<SwingSettings>, 17> table = {{
     slider(&SwingSettings::seekDeg, "seekDeg", "Goes for another within", 0, 45, 1, 1, "°"),
     slider(&SwingSettings::airSeekDeg, "airSeekDeg", "In the air within", 0, 45, 1, 1, "°"),
     slider(&SwingSettings::seekHeights, "seekHeights", "And as near as", 0, 30, .5, 1, "× height"),
+    slider(&SwingSettings::recoil, "recoil", "Pushed back by a hit", 0, 100, 1, .01, "%"),
     slider(&SwingSettings::seedTempo, "seedTempo", "Bat speed for seeds", .5, 2, .05, 1, "×"),
 }};
 

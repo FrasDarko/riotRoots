@@ -61,6 +61,7 @@ Launch launchOf(const Strikeable& t, const Strikeables& things, const StrikeWay&
                 const StrikeRules& rules) {
     const SwingSettings& s = rules.swing;
     Launch launch{t.id, t.position, way.direction, speedOff(t, rules)};
+    launch.came = t.flying ? t.velocity : Vec2{};
     // (to the nearest that stands by this way, where it will be when the thing is there)
     Vec2 meets{};
     const Strikeable* other = nearest(things, t.position, [&](const Strikeable& o) {

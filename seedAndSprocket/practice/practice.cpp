@@ -23,15 +23,23 @@ constexpr std::array<const char*, 4> rateNames{"1", "1/2", "1/4", "1/10"};
 struct Shown {
     std::string_view key, label, unit;
 };
-constexpr std::array swings{
-    Shown{"aimDeg", "Standing aim", "\u00b0"},    Shown{"carry", "Her speed", "%"},
-    Shown{"seekDeg", "Auto aim", "\u00b0"},       Shown{"airSeekDeg", "Air auto aim", "\u00b0"},
-    Shown{"seekHeights", "Aim reach", " H"},      Shown{"aimKeptSeconds", "Aim kept", " ms"},
-    Shown{"loadSeconds", "Get ready", " ms"},     Shown{"opensSeconds", "Hits from", " ms"},
-    Shown{"contactSeconds", "Contact", " ms"},    Shown{"closesSeconds", "Hits until", " ms"},
-    Shown{"remembersSeconds", "Remember", " ms"}, Shown{"endsSeconds", "Ends", " ms"},
-    Shown{"zoneAhead", "Zone ahead", " H"},       Shown{"zoneBehind", "Zone behind", " H"},
-    Shown{"zoneAside", "Zone height", " H"},      Shown{"zoneInFlight", "Zone flying", "x"}};
+constexpr std::array swings{Shown{"aimDeg", "Standing aim", "\u00b0"},
+                            Shown{"carry", "Her speed", "%"},
+                            Shown{"seekDeg", "Auto aim", "\u00b0"},
+                            Shown{"airSeekDeg", "Air auto aim", "\u00b0"},
+                            Shown{"seekHeights", "Aim reach", " H"},
+                            Shown{"aimKeptSeconds", "Aim kept", " ms"},
+                            Shown{"loadSeconds", "Get ready", " ms"},
+                            Shown{"opensSeconds", "Hits from", " ms"},
+                            Shown{"contactSeconds", "Contact", " ms"},
+                            Shown{"closesSeconds", "Hits until", " ms"},
+                            Shown{"remembersSeconds", "Remember", " ms"},
+                            Shown{"endsSeconds", "Ends", " ms"},
+                            Shown{"zoneAhead", "Zone ahead", " H"},
+                            Shown{"zoneBehind", "Zone behind", " H"},
+                            Shown{"zoneAside", "Zone height", " H"},
+                            Shown{"zoneInFlight", "Zone flying", "x"},
+                            Shown{"recoil", "Recoil", "%"}};
 constexpr std::array flights{
     Shown{"speed", "Orb speed", "x"},       Shown{"keeps", "Bounce speed", "%"},
     Shown{"bounces", "Bounces", ""},        Shown{"again", "Hit again", "x"},

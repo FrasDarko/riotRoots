@@ -174,6 +174,7 @@ std::vector<std::string> record(const Scenario& s, bool strikes = true) {
     tuning.batter.swingSettings.aimDeg = 40;
     tuning.batter.swingSettings.seekDeg = 10;
     tuning.batter.swingSettings.loadSeconds = 0;
+    tuning.batter.swingSettings.recoil = 0; // (nor did a hit move her)
     const play::SeedBehaviours behaviours;
     const play::SeedKinds kinds(behaviours);
     play::Session session(arena, tuning, kinds, behaviours, {.batters = 1, .crawlers = 1});

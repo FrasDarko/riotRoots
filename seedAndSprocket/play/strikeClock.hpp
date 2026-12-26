@@ -57,6 +57,10 @@ struct SwingSettings {
     double airSeekDeg = 5;  ///< or this near when it goes up or down in a jump or a fall,
     double seekHeights = 8; ///< and this near, heights.
 
+    /// She and the thing part as two that ran into each other: her speed changes the other way by this share
+    /// of what the thing's changes by. 0: a hit does not move her.
+    double recoil = .15;
+
     /// The bat's speed when it hits a seed (x the shot's, shot.hpp).
     double seedTempo = 1.25;
     bool showTrail = true; ///< Drawing only: the barrel's trail.

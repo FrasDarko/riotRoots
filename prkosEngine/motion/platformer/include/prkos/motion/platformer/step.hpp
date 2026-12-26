@@ -145,6 +145,13 @@ private:
 void step(Body& body, double dt, const Intent& intent, const Level& level, const Model& model,
           WalkCycleQuery walkCycle);
 
+/// @brief Something hit the body, or it hit something: its speed changes at once, and the next steps go on
+/// from there by the usual rules, back to what is asked of it.
+/// @details A jump keeps its curve and flies it that much faster or slower up or down. On the ground and
+/// sliding down a wall only the part along the ground counts; what it stands on or holds takes the rest.
+/// @param change Added to `Body::velocity`, units/s.
+void push(Body& body, math::Vec2 change);
+
 /// @brief Put a body into the level, in the air and at rest: at `at` (its bottom centre) brought inside
 /// the bounds, then up in whole units until the standing box is free (or the top is reached).
 /// @details Clears the motion (speed, jump, timers, wall, climb, slide, crouch) and sets `jumpsMade` to

@@ -91,6 +91,7 @@ struct JumpState {
     double height = 0;     ///< h now, units above the take-off.
     bool released = false; ///< The rise has been shrunk by a release (once only).
     double endSpeed = 0;   ///< The speed the curve ended with, units/s downwards (set on reaching Free).
+    double push = 0;       ///< A hit's change of speed on top of the curve's, units/s downwards (`push`).
 };
 
 /// @brief A whole flight sampled for a chart, from take-off back to the take-off's height.
@@ -127,13 +128,14 @@ public:
     /// @return A jump at its take-off.
     JumpState start(JumpKind kind) const;
     /// @brief One step along the curve.
-    /// @return The vertical speed (y downwards, units/s) that follows the curve over `dt`; nothing once
-    /// the curve is over (the caller's gravity goes on from `JumpState::endSpeed`).
+    /// @return The vertical speed (y downwards, units/s) that follows the curve over `dt`, with the jump's
+    /// `push`; nothing once the curve is over (the caller's gravity goes on from the speed it had).
     std::optional<double> verticalSpeed(JumpState& jump, double dt) const;
     /// @brief The jump key let go: the rest of the rise shrinks (time by `keeps`, height by its square).
     /// Does nothing after the rise, a second time, or for `keeps` of 1 or more; `keeps` is at least 0.05.
     void release(JumpState& jump, double keeps) const;
-    /// @brief The head against a ceiling: a rise becomes the fall from the height reached.
+    /// @brief The head against a ceiling: a rise becomes the fall from the height reached, and a push up
+    /// is spent.
     void bump(JumpState& jump) const;
 
     /// @brief The whole flight to the take-off's height (for a chart and a summary).

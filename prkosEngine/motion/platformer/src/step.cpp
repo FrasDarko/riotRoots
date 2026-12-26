@@ -471,6 +471,19 @@ bool boxHits(SolidQuery solid, math::Vec2 bottomCentre, double width, double hei
     return solid(x1, y1) || solid(x0, y1);
 }
 
+void push(Body& body, math::Vec2 change) {
+    if (change.x != 0) {
+        body.velocity.x += change.x;
+        body.climbBaseSpeed.reset(); // (a climb goes on with the speed it has now)
+    }
+    if (change.y != 0 && !body.onGround && !body.wallSliding) {
+        body.velocity.y += change.y;
+        if (body.jump) {
+            body.jump->push += change.y;
+        }
+    }
+}
+
 void place(Body& body, const Params& params, const Level& level, math::Vec2 at) {
     const double x =
         math::clamp(at.x, level.bounds.left + params.width / 2, level.bounds.right - params.width / 2);

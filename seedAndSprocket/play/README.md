@@ -77,8 +77,8 @@ both characters sidestep instead.
 hands and the seed collision test all use those keys, including during assisted swings.
 
 A swing runs on a clock of fixed steps (`strikeClock.hpp`): for 100 ms after the press she gets ready, and 70 ms later
-the bat is there, in every state, on the ground, in the air, on a wall or in a roll. It takes nothing from her movement and gives nothing to it; only the way
-she faces waits for its end. The bat follows the clock, not the other way round, and never waits for a seed. Only the
+the bat is there, in every state, on the ground, in the air, on a wall or in a roll. It takes nothing from her movement
+and gives nothing to it but the recoil of a hit; only the way she faces waits for its end. The bat follows the clock, not the other way round, and never waits for a seed. Only the
 press counts: a key held on does nothing more.
 
 What it hits is decided in the fixed steps by a zone about the middle of her box (`strikes.hpp`), never by her pose or
@@ -87,6 +87,11 @@ with the jump's own keys. While she stands or walks, and on a wall, they send it
 While she runs, jumps or falls they send it upright, and it takes her own speed sideways: it stays above or below her
 as she goes on, and comes back to her. Another thing is gone for within 15 degrees of the way, up and down in the air
 within 5.
+
+A hit pushes her back as if the two had run into each other (`SwingSettings::recoil`): her speed changes by 15 % of
+what the thing's does, the other way, so one that flew at her pushes harder. On the ground and on a wall only the part
+along the ground counts. A jump keeps its curve and flies it that much faster or slower. Her own movement takes over
+at once: she stops 8 cm back, or is at a run again. A swing that hits nothing never moves her.
 
 The running gait sets the footprints from distance travelled, from the first lift of the bat through recovery
 (`carriedSteps.cpp`). The supporting boot pivots about its toe until push-off. Braking finishes the last step before

@@ -4,6 +4,7 @@
 #include "prkos/motion/platformer/model.hpp"
 #include "reference.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
 #include <string>
@@ -256,6 +257,21 @@ void checkJumpRules(reference::Check& check) {
     const JumpState once = J;
     curves.release(J, 0.5);
     check.require(J.rate == once.rate && J.scale == once.scale, "a second release changes nothing");
+
+    // Pushed from outside, a jump keeps its curve and flies it that much faster down, to its end.
+    JumpState own = curves.start(JumpKind::Jump);
+    JumpState pushed = own;
+    pushed.push = 30;
+    double most = 0;
+    while (const auto vy = curves.verticalSpeed(own, dt)) {
+        const auto faster = curves.verticalSpeed(pushed, dt);
+        most = std::max(most, faster ? std::abs(*faster - *vy - 30) : 1e9);
+    }
+    check.require(most < 1e-9 && !curves.verticalSpeed(pushed, dt), "a push rides on the curve");
+    pushed = curves.start(JumpKind::Jump);
+    pushed.push = -30;
+    curves.bump(pushed);
+    check.require(pushed.push == 0, "the ceiling takes a push up");
 }
 
 // ---- the climb's rhythm

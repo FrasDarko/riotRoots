@@ -8,6 +8,8 @@
 //              let go 90 ms before it still aims, the later of two pressed wins, left and right never aim
 //   upright    running, jumping and falling, up and down send a thing upright with her own speed sideways; in
 //              the air another is gone for within 5 degrees; walking and on a wall as standing
+//   recoil     a hit changes her speed by a share of the thing's, the other way: on the ground and on a wall
+//              along the ground only; nothing at a share of 0 and by a swing that hits nothing
 //   seek       a struck thing goes for the nearest standing one near its way, never one behind a wall, out of
 //              the way, too far or in flight
 //   zone       what is hit: about her box, not her pose; the nearest, the lower id of two as near, one a
@@ -22,6 +24,7 @@
 #include <cstdio>
 #include <functional>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -352,7 +355,9 @@ void upright() {
                           Case{"falling", 40, 70, 0, false}}) {
         for (const int side : {1, -1}) {
             for (const int aim : {1, -1}) {
-                Play play({side > 0 ? 400. : 800., 599});
+                SessionTuning tuning;
+                tuning.batter.swingSettings.recoil = 0; // (her speed is read after the hit)
+                Play play({side > 0 ? 400. : 800., 599}, ground(), tuning);
                 Vec2 hers{};
                 bool ground = false;
                 play.then = [&](int step) {
@@ -440,6 +445,138 @@ void upright() {
     require(beside(4) && beside(-4) && !beside(6) && !beside(-6), "within 5 degrees");
 }
 
+void recoil() {
+    using B = CharacterButtons;
+    struct Case {
+        const char* what;
+        Vec2 start;
+        int press;   ///< The step.
+        Vec2 thing;  ///< From the middle of her box at the hit.
+        bool upDown; ///< The push up or down counts.
+        Play::Keys keys;
+        std::function<bool(const prkos::platformer::Body&)> holds; ///< At the hit.
+    };
+    const auto jump = [](B keys, int i, int at) {
+        keys.jumpHeld = i >= at;
+        keys.jumpPressed = i == at;
+        return keys;
+    };
+    const std::vector<Case> cases{
+        {"standing",
+         {300, 599},
+         30,
+         {25, 0},
+         false,
+         [](int) { return B{}; },
+         [](const auto& b) { return b.onGround; }},
+        {"standing, up",
+         {300, 599},
+         30,
+         {25, 0},
+         false,
+         [](int) { return B{.up = true}; },
+         [](const auto& b) { return b.onGround; }},
+        {"running",
+         {300, 599},
+         80,
+         {25, 0},
+         false,
+         [](int) { return B{.right = true}; },
+         [](const auto& b) { return b.onGround && b.velocity.x > 200; }},
+        {"rising, up",
+         {300, 599},
+         30,
+         {10, -20},
+         true,
+         [&](int i) { return jump({.right = true, .up = true}, i, 35); },
+         [](const auto& b) { return b.jump && b.velocity.y < -100; }},
+        {"falling, down",
+         {300, 599},
+         70,
+         {10, 0},
+         true,
+         [&](int i) { return jump({.right = true, .down = true}, i, 35); },
+         [](const auto& b) { return b.jump && b.velocity.y > 20; }},
+        {"on a wall",
+         {860, 599},
+         125,
+         {-25, 0},
+         false,
+         [&](int i) { return jump({.right = true}, i, 10); },
+         [](const auto& b) { return b.wallSliding; }},
+    };
+    for (const Case& c : cases) {
+        const int hit = c.press + contact;
+        const std::string at = std::string(c.what) + ": ";
+        struct Way {
+            std::vector<Vec2> places, speeds; ///< After each step.
+            std::optional<PlayEvent> struck;
+        };
+        const auto way = [&](double share, bool thing, Vec2 comes = {}) {
+            SessionTuning tuning;
+            tuning.batter.swingSettings.recoil = share;
+            Play play(c.start, ground(), tuning);
+            play.then = [&](int step) {
+                if (step == hit) {
+                    require(c.holds(play.body()) || share > 0, at + "as it says");
+                }
+            };
+            Way w;
+            for (int i = 0; i <= hit + 60; ++i) {
+                if (thing && i == hit) {
+                    play.session.strikeables().add({.position = play.body().position + Vec2{0, -22} + c.thing,
+                                                    .radius = 3,
+                                                    .velocity = comes,
+                                                    .flying = comes.x != 0});
+                }
+                play.run(i + 1, [&](int step) {
+                    B keys = c.keys(step);
+                    keys.swing = step == c.press;
+                    return keys;
+                });
+                w.places.push_back(play.body().position);
+                w.speeds.push_back(play.body().velocity);
+            }
+            const auto struck =
+                std::ranges::find(play.events, PlayEvent::Kind::ThingStruck, &PlayEvent::kind);
+            if (struck != play.events.end()) {
+                w.struck = *struck;
+            }
+            return w;
+        };
+        const Way none = way(0, true);
+        const Way hers = way(.2, true);
+        const Way missed = way(.2, false);
+        require(none.struck && hers.struck && !missed.struck, at + "hit and missed");
+        if (!none.struck || !hers.struck) {
+            continue;
+        }
+        const auto same = [](Vec2 a, Vec2 b) { return length(a - b) < 1e-9; };
+        const auto step = std::size_t(hit);
+        require(int(hers.struck->value) == hit, at + "at the contact");
+        for (std::size_t i = 0; i < none.places.size(); ++i) {
+            if (!same(none.places[i], missed.places[i])) {
+                require(false, at + "a share of 0 and a miss move her as little");
+                break;
+            }
+        }
+        const Vec2 push = hers.speeds[step] - none.speeds[step];
+        const Vec2 whole = hers.struck->velocity * -.2;
+        require(same(push, {whole.x, c.upDown ? whole.y : 0}), at + "a share of the thing's speed, back");
+        const double later = hers.speeds[step + 5].y - none.speeds[step + 5].y;
+        require(!c.upDown || std::abs(later - whole.y) < 1e-9, at + "the jump's curve goes on under it");
+        require(std::abs(hers.speeds.back().x - none.speeds.back().x) < 1e-6, at + "soon at her own speed");
+        require(std::abs(hers.places.back().x - none.places.back().x) < 12, at + "and not far off");
+
+        // One that flies at her is turned round, which pushes harder.
+        const Vec2 comes{-300, 0};
+        const Way met = way(.2, true, comes);
+        require(met.struck && same(met.speeds[step] - none.speeds[step],
+                                   Vec2{(comes.x - met.struck->velocity.x) * .2,
+                                        c.upDown ? (comes.y - met.struck->velocity.y) * .2 : 0}),
+                at + "one in flight");
+    }
+}
 void seek() {
     const auto turned = [](double far, double degrees) {
         const double a = degrees * std::numbers::pi / 180;
@@ -606,11 +743,12 @@ void pace() {
 int main(int argc, char** argv) {
     const std::string_view rule = argc > 1 ? argv[1] : "";
     const std::vector<std::pair<std::string_view, void (*)()>> rules{
-        {"window", window}, {"presses", presses}, {"aim", aim},   {"upright", upright},
+        {"window", window}, {"presses", presses}, {"aim", aim},   {"upright", upright}, {"recoil", recoil},
         {"seek", seek},     {"zone", zone},       {"side", side}, {"pace", pace}};
     const auto found = std::ranges::find(rules, rule, [](const auto& r) { return r.first; });
     if (found == rules.end()) {
-        std::fprintf(stderr, "usage: swing_clock_tests window|presses|aim|upright|seek|zone|side|pace\n");
+        std::fprintf(stderr,
+                     "usage: swing_clock_tests window|presses|aim|upright|recoil|seek|zone|side|pace\n");
         return 2;
     }
     found->second();
