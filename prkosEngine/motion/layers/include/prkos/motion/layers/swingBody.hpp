@@ -1,0 +1,100 @@
+/// @file
+/// @brief What the rest of the body does in a strike: it bends away, throws itself after the bat, and stays
+/// there until the strike is over.
+/// @details Three shapes for each way of aiming, by the time to the contact. In the air they are the whole
+/// body's; on her feet the torso's and the free arm's, the legs go on with what they do; on a wall the torso
+/// goes only a part of the way, and hand and foot stay where they are. A cartwheel keeps its open legs. The
+/// shapes are drawn for somebody upright who faces what she strikes at. Turned over, what counts is where
+/// that is from her at the contact: the torso bends toward it, backward if it has to, and the free arm goes
+/// the other way.
+///
+/// The shapes change as any other does, by the composer's transition.
+///
+/// @code
+///   layers::SwingBody swing;                                         // one per character
+///   swing.follow(animation.swingBody, strike, turnedOverAtTheContact, /*faces=*/true);
+///   swing.apply(body, animation.swings, animation.swingBody, {.state = state, ...}, pose);
+/// @endcode
+#pragma once
+#include "prkos/motion/layers/batLayer.hpp"
+#include "prkos/motion/layers/shape.hpp"
+#include "prkos/motion/layers/state.hpp"
+
+#include <array>
+#include <optional>
+#include <string_view>
+
+namespace prkos::layers {
+
+enum class SwingPhase { WindUp, Contact, FollowThrough };
+inline constexpr std::size_t swingPhaseCount = 3;
+
+class SwingShapes {
+public:
+    SwingShapes();
+    Shape& at(Aim aim, SwingPhase phase) {
+        return shapes_[std::size_t(aim) * swingPhaseCount + std::size_t(phase)];
+    }
+    const Shape& at(Aim aim, SwingPhase phase) const {
+        return shapes_[std::size_t(aim) * swingPhaseCount + std::size_t(phase)];
+    }
+    bool operator==(const SwingShapes&) const = default;
+
+private:
+    std::array<Shape, aimCount * swingPhaseCount> shapes_;
+};
+/// @return The shape's name for files and tests ("flatWindUp").
+std::string_view nameOf(Aim aim, SwingPhase phase);
+/// @return What a tool calls it ("Straight ahead, wind-up").
+std::string_view labelOf(Aim aim, SwingPhase phase);
+
+struct SwingBodyRules {
+    double contactFrom = -.03; ///< The shape of the contact starts here, seconds from it,
+    double followFrom = .04;   ///< and the one after it here.
+    double wall = .6;          ///< How far the torso goes on a wall.
+    double back = .6;          ///< How far it bends backward, against forward.
+    bool operator==(const SwingBodyRules&) const = default;
+};
+
+class SwingBody {
+public:
+    struct Shown { ///< A change of any of it is a change of shape.
+        int number = 0;
+        bool ready = false;
+        Aim aim = Aim::Flat;
+        SwingPhase phase = SwingPhase::WindUp;
+        bool operator==(const Shown&) const = default;
+    };
+    /// @param turnedRad How far she will be turned over at the contact, clockwise for somebody who strikes to
+    /// the right and mirrored for the other side; now, for a bat that is held back.
+    /// @param faces Whether she faces what she strikes at.
+    void follow(const SwingBodyRules& rules, const std::optional<Strike>& strike, double turnedRad,
+                bool faces);
+    /// @return The shape that is laid on, if she strikes.
+    const std::optional<Shown>& shown() const {
+        return shown_;
+    }
+
+    struct Laid {
+        State state = State::Idle;
+        /// The shape the pose was made of, none for a generator's.
+        const Shape* shape = nullptr;
+        const Shape* open = nullptr; ///< What a salto opens into with its back to the contact.
+        double centreCm = 0;         ///< As `posed` has it.
+        bool batArm = false;         ///< The bat arm goes by the shape too: nothing else carries it.
+        double weight = 1;
+    };
+    /// @brief Lay the shape on a pose in the neutral frame.
+    void apply(const biped::Body& body, const SwingShapes& shapes, const SwingBodyRules& rules,
+               const Laid& how, NeutralPose& pose) const;
+    void reset() {
+        *this = {};
+    }
+
+private:
+    std::optional<Shown> shown_;
+    double turnedRad_ = 0; ///< At the contact; held after it.
+    bool faces_ = true;
+};
+
+} // namespace prkos::layers

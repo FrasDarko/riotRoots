@@ -49,6 +49,25 @@ Quat clavicleFor(const biped::Body& body, Side side, Quat chest, Vec3 arm) {
                              {rhythm.elevationDeg * share, -rhythm.retractionDeg * share, 0});
 }
 
+Vec3 along(double deg, double spreadDeg, Side side) {
+    const double c = std::cos(spreadDeg * d2r), z = std::sin(spreadDeg * d2r);
+    return {std::cos(deg * d2r) * c, std::sin(deg * d2r) * c, side == Side::Right ? z : -z};
+}
+
+void armAlong(Turned& out, Side side, Vec3 upper, Vec3 lower) {
+    const biped::Body& body = out.body();
+    out.setLocal(biped::sided(biped::ClavicleR, side), clavicleFor(body, side, out[biped::Spine3], upper));
+    // The hinge stands across both bones, the forearm bent forward about it. With the arm straight it is
+    // where it hangs.
+    const Vec3 across = math::cross(upper, lower);
+    const Vec3 hinge = math::length(across) > .08 ? math::normalized(across) : Vec3{0, 0, 1};
+    out.set(biped::sided(biped::UpperarmR, side), boneAlong(upper, hinge));
+    out.set(biped::sided(biped::ForearmR, side), boneAlong(lower, hinge));
+    if (side == Side::Left) {
+        out.setLocal(biped::HandL, rig::paramsToQuat(body.bone(biped::HandL), {-16, -5, 0}));
+    }
+}
+
 Vec3 hold(Turned& out, Vec3 bat) {
     const rig::AttachmentSpec& held = *out.body().held(Side::Right);
     const Quat elbow = out[biped::ForearmR];

@@ -117,7 +117,8 @@ void through() {
     int seen = 0;
     for (const unsigned seed : {1u, 2u, 3u, 4u}) {
         Play play({700, 599});
-        for (const Layer layer : {Layer::Transition, Layer::Facing, Layer::Spin, Layer::Bat}) {
+        for (const Layer layer :
+             {Layer::SwingBody, Layer::Transition, Layer::Facing, Layer::Spin, Layer::Bat}) {
             play.tuning.batter.animation.layers[layer].mute = true;
         }
         play.random(seed, 20);

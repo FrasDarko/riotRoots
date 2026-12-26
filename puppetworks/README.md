@@ -64,7 +64,7 @@ tests. Keys: Space, `.`, Up / Down, T, 1 2 3. Its pipeline is `RigBench`'s: a ge
 **Layers.** The batter as the engine's layered animation (`prkos/motion/layers`) puts her together, by the game's own
 code: standing, running or one of the shapes in the air, facing either way. A run is scrubbed by the phase of its
 stride, the air by the vertical speed. The list of the layers has mute, solo and weight; below it are the numbers of
-the shapes, of when they change and how long a change takes. "Strikes" lays a strike over whatever she does, aimed
+the shapes, those of a strike too, of when they change and how long a change takes. "Strikes" lays a strike over whatever she does, aimed
 ahead, up or down, played again and again or held at a time from its contact; the bat's arc is drawn over her with
 its contact, and its keys are dragged with the mouse: elbow, hand and tip. The orbit shows it with the plane of play.
 The numbers are the Course page's and, through the file, a

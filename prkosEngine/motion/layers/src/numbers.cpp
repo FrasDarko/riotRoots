@@ -2,13 +2,15 @@
 
 namespace prkos::layers {
 std::string_view sectionLabel(std::string_view section) {
-    return section == "shapes"   ? "Shapes off her feet"
-           : section == "air"    ? "In the air"
-           : section == "spin"   ? "Turning over"
-           : section == "facing" ? "Facing"
-           : section == "arcs"   ? "The bat's arcs"
-           : section == "strike" ? "The strike's reach"
-                                 : "Changes of shape";
+    return section == "shapes"      ? "Shapes off her feet"
+           : section == "air"       ? "In the air"
+           : section == "spin"      ? "Turning over"
+           : section == "facing"    ? "Facing"
+           : section == "arcs"      ? "The bat's arcs"
+           : section == "strike"    ? "The strike's reach"
+           : section == "swings"    ? "Shapes of a strike"
+           : section == "swingBody" ? "The body in a strike"
+                                    : "Changes of shape";
 }
 
 std::vector<Number> numbersOf(Animation& a) {
@@ -83,6 +85,21 @@ std::vector<Number> numbersOf(Animation& a) {
     time("strike", a.strike.leave, "leave", "Out of it");
     time("strike", a.strike.firmBefore, "firmBefore", "Bound to the box before the contact");
     time("strike", a.strike.firmAfter, "firmAfter", "and after it");
+    for (std::size_t i = 0; i < aimCount * swingPhaseCount; ++i) {
+        const Aim aim = static_cast<Aim>(i / swingPhaseCount);
+        const SwingPhase phase = static_cast<SwingPhase>(i % swingPhaseCount);
+        for (const ShapePart& part : shapeParts()) {
+            out.push_back({&(a.swings.at(aim, phase).*part.member), "swings", nameOf(aim, phase),
+                           labelOf(aim, phase), part.key, part.label, "\u00b0", -360, 360, 1});
+        }
+    }
+    const auto moment = [&](double& value, std::string_view key, std::string_view label) {
+        out.push_back({&value, "swingBody", {}, {}, key, label, "ms", -100, 200, 5, 1000});
+    };
+    moment(a.swingBody.contactFrom, "contactFrom", "The contact's shape from");
+    moment(a.swingBody.followFrom, "followFrom", "The follow-through from");
+    share("swingBody", a.swingBody.wall, "wall", "On a wall the torso goes", 0, 1);
+    share("swingBody", a.swingBody.back, "back", "Bends backward, against forward", 0, 1);
     TransitionTimes& t = a.transitions;
     time("transitions", t.landing, "landing", "Landing");
     time("transitions", t.roll, "roll", "Roll");
@@ -94,6 +111,10 @@ std::vector<Number> numbersOf(Animation& a) {
     time("transitions", t.wall, "wall", "Wall");
     time("transitions", t.idle, "idle", "Standing");
     time("transitions", t.fall, "fall", "Top and way down");
+    time("transitions", t.windUp, "windUp", "Strike, wind-up");
+    time("transitions", t.contact, "contact", "Strike, contact");
+    time("transitions", t.followThrough, "followThrough", "Strike, follow-through");
+    time("transitions", t.afterSwing, "afterSwing", "After a strike");
     return out;
 }
 } // namespace prkos::layers

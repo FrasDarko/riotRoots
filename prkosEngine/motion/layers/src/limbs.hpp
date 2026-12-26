@@ -34,6 +34,12 @@ math::Quat boneAlong(math::Vec3 way, math::Vec3 hinge);
 /// The shoulder goes up and back with the arm, as `biped::solve` has it. `arm`: the way of the upper arm.
 math::Quat clavicleFor(const biped::Body& body, biped::Side side, math::Quat chest, math::Vec3 arm);
 
+/// A direction in the plane of play, turned out of it by `spread` toward the side's outside.
+math::Vec3 along(double deg, double spreadDeg, biped::Side side);
+
+/// The whole arm along two ways, from the shoulder girdle on; an empty hand hangs easily.
+void armAlong(Turned& out, biped::Side side, math::Vec3 upper, math::Vec3 lower);
+
 /// The forearm turned about itself until the bat lies in the plane the wrist bends it in, the wrist as far
 /// as it goes toward it, and the rest in the fingers. `out` has the forearm with its hinge at the elbow.
 /// @return The way the bat points in the hand's frame.

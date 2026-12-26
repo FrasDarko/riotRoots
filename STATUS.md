@@ -25,7 +25,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   `--practice` opens a room to practise moves in; its tunings follow Puppetworks while it runs.
   The batter can be drawn by the engine's layered animation (`prkos::layers`, key L); it is being built and off
   at the start: so far it has shapes of its own in the air, one angle for cartwheel, salto and roll, no jump
-  between any two poses, and the bat at the same place at the contact of every strike. How she moves and strikes does not depend on it.
+  between any two poses, and strikes of the whole body
+  with the bat at the same place at every contact. How she moves and strikes does not depend on it.
   Rooms and tunnels under the ground without windows are lit as at night in the game (`prkos::daylightIn`);
   Foundry still shows them by day.
   A bar shows the stage, the share and the time left while a level loads.

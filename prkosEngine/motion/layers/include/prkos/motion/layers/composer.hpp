@@ -17,6 +17,7 @@
 #include "prkos/motion/layers/batLayer.hpp"
 #include "prkos/motion/layers/neutralPose.hpp"
 #include "prkos/motion/layers/state.hpp"
+#include "prkos/motion/layers/swingBody.hpp"
 #include "prkos/motion/layers/transition.hpp"
 
 #include <optional>
@@ -48,6 +49,7 @@ public:
     /// @brief Forget what was drawn: the next pose has nothing to go over from.
     void reset() {
         last_.reset();
+        swing_.reset();
         bat_.reset();
     }
     /// @return The state of the last moment, if there was one.
@@ -69,8 +71,12 @@ public:
     }
 
 private:
-    NeutralPose base(const Moment& moment) const;
+    /// The shape of a state off her feet; none where the generators pose her.
+    std::optional<Shape> shapeOf(const Moment& moment) const;
     double secondsInto(State state) const;
+    double secondsInto(const std::optional<SwingBody::Shown>& swing) const;
+    bool layStrike(const Moment& moment, const Placement& at, const std::optional<Shape>& shape,
+                   NeutralPose& pose);
     void limitWay(NeutralPose& pose, Placement& at, double weight, double seconds);
     double raisedUnits(const NeutralPose& pose, const Placement& at, const Moment& now);
 
@@ -86,6 +92,7 @@ private:
     double rests_ = 0;  ///< How far the lowest point of her body is held on the ground, 0..1,
     double stands_ = 0; ///< and how far it is only kept out of it.
     Transition change_;
+    SwingBody swing_;
     BatLayer bat_;
     double armStretch_ = 1;
     biped::Solved drawn_{};

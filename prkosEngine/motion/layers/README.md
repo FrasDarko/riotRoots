@@ -17,6 +17,7 @@ how she moves and strikes cannot depend on it.
 | `prkos/motion/layers/batArc.hpp` | `BatArc`: where the arm and the bat point before and after a contact, in the world, one for each `Aim` |
 | `prkos/motion/layers/reach.hpp` | `Reach`: the bat arm along given ways; at a contact from a fixed place against the box, the torso leaning to it |
 | `prkos/motion/layers/batLayer.hpp` | `BatLayer`: a `Strike` laid over any pose, into its arc and out of it |
+| `prkos/motion/layers/swingBody.hpp` | `SwingBody`: wind-up, contact and follow-through of the rest of the body, for each `Aim`; `SwingShapes`: the built-in ones |
 | `prkos/motion/layers/drivers.hpp` | `Drivers`: all of these, stepped with the body; `at` gives the composer its moment |
 | `prkos/motion/layers/layerList.hpp` | `Layer`: the layers in their order; `LayerSettings`: mute, solo and weight of each |
 | `prkos/motion/layers/animation.hpp` | `Animation`: all a designer sets, with its versioned file; `numbersOf` lists every number once for files and sliders |
@@ -44,25 +45,30 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
    the shapes, her centre of mass where it is when she stands. Going up, at the top and coming down the shape goes a
    little toward the next one as the vertical speed changes; while enough of a turn is left the open or the tucked
    shape takes their place.
-2. **Transition.** When the state changes, or a generator goes over to another pose by itself, the turn of each joint
+2. **Swing body.** In a strike the body bends away from the contact until 30 ms before it, then toward it, and from
+   40 ms after it stays thrown forward until the strike is over. In the air these are shapes of the whole body, on her
+   feet of the torso and the free arm; on a wall the torso goes 60 % of the way. A cartwheel keeps its open legs, and a
+   salto with its back to the contact opens. Turned over she bends toward where the contact will be from her, backward
+   if it has to be.
+3. **Transition.** When the state or the shape of a strike changes, or a generator goes over to another pose by itself, the turn of each joint
    from the new pose to the last one drawn is taken once, the short way, and fades. How long that takes is in
    `TransitionTimes`; a long way takes longer.
-3. **Facing.** The turn about her own axis, by way of the viewer's side.
-4. **Spin.** The turn over about her centre of mass. The angle is the world's, clockwise as it is seen: a jump at a
+4. **Facing.** The turn about her own axis, by way of the viewer's side.
+5. **Spin.** The turn over about her centre of mass. The angle is the world's, clockwise as it is seen: a jump at a
    run or off a wall adds one turn the way she travels, one in the air another, and nothing ever sets it back. Its
    speed is what is left over the time she still flies. Steered the other way, or landing, she goes on to the next
    upright or back to the last one, whichever is nearer to being done; a landing with much left is rolled out, which
    the controller knows nothing of.
-5. **Placement.** The pose is put over the box. Rolling and landing her lowest point rests on the ground; near the
+6. **Placement.** The pose is put over the box. Rolling and landing her lowest point rests on the ground; near the
    ground and between two poses she is only kept out of it.
 
-6. **Bat and arm.** While she strikes the upper arm, the forearm and the bat point where the arc says, in the world:
+7. **Bat and arm.** While she strikes the upper arm, the forearm and the bat point where the arc says, in the world:
    the turn over has no part in it. Around the contact the arm no longer starts at her shoulder but at a point fixed
    against the box; the torso bends and turns, the body moves a little and the arm's joints give, so that the bat is
    at the same place at every contact, whatever she is doing. A change before a contact is over by the contact; after
    it the arm takes the time it needs. A bat that would go into the ground turns aside instead.
 
-But for the bat arm around a contact no joint is ever drawn faster than 23 m/s against her centre: what the turn over
+But for 50 ms before and after a contact no joint is ever drawn faster than 23 m/s against her centre: what the turn over
 leaves of that is shared by the pose and the facing.
 
 Whoever draws both ways (the game's `BatterTuning::layered`) keeps the generators running either way: they tell

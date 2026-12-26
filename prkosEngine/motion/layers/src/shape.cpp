@@ -16,6 +16,7 @@ constexpr double d2r = std::numbers::pi / 180;
 constexpr double rad(double deg) {
     return deg * d2r;
 }
+using detail::along;
 
 struct Name {
     std::string_view key, label;
@@ -28,23 +29,6 @@ constexpr std::array<Name, shapeCount> names{{{"rise", "Going up"},
                                               {"tuck", "Salto"},
                                               {"roll", "Roll"},
                                               {"landing", "Landing"}}};
-
-/// A direction in the plane of play, turned out of it by `spread` toward the side's outside.
-Vec3 along(double deg, double spreadDeg, Side side) {
-    const double c = std::cos(rad(spreadDeg)), z = std::sin(rad(spreadDeg));
-    return {std::cos(rad(deg)) * c, std::sin(rad(deg)) * c, side == Side::Right ? z : -z};
-}
-
-void arm(const biped::Body& body, Turned& out, Side side, Vec3 upper, Vec3 lower) {
-    const biped::Bone clavicle = biped::sided(biped::ClavicleR, side);
-    out.setLocal(clavicle, detail::clavicleFor(body, side, out[biped::Spine3], upper));
-    // The hinge stands across both bones, the forearm bent forward about it. With the arm straight it is
-    // where it hangs.
-    const Vec3 across = math::cross(upper, lower);
-    const Vec3 hinge = math::length(across) > .08 ? math::normalized(across) : Vec3{0, 0, 1};
-    out.set(biped::sided(biped::UpperarmR, side), detail::boneAlong(upper, hinge));
-    out.set(biped::sided(biped::ForearmR, side), detail::boneAlong(lower, hinge));
-}
 } // namespace
 
 std::string_view nameOf(ShapeName shape) {
@@ -108,11 +92,10 @@ NeutralPose posed(const biped::Body& body, const Shape& s, double centreCm) {
     out.set(biped::Spine3, upright(s.spineUp));
     out.set(biped::Neck, upright((s.spineUp + s.head) / 2));
     out.set(biped::Head, upright(s.head));
-    arm(body, out, Side::Right, along(s.batArm, s.armSpread, Side::Right),
-        along(s.batForearm, s.forearmSpread, Side::Right));
-    arm(body, out, Side::Left, along(s.freeArm, s.armSpread, Side::Left),
-        along(s.freeForearm, s.forearmSpread, Side::Left));
-    out.setLocal(biped::HandL, rig::paramsToQuat(body.bone(biped::HandL), {-16, -5, 0}));
+    detail::armAlong(out, Side::Right, along(s.batArm, s.armSpread, Side::Right),
+                     along(s.batForearm, s.forearmSpread, Side::Right));
+    detail::armAlong(out, Side::Left, along(s.freeArm, s.armSpread, Side::Left),
+                     along(s.freeForearm, s.forearmSpread, Side::Left));
     for (const Side side : biped::sides) {
         const bool near = side == Side::Right;
         const Quat aside = math::rotX(rad(near ? -s.legSpread : s.legSpread));

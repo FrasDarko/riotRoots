@@ -387,6 +387,61 @@ void everywhere() {
     require(most < .02 * height, "the bat does not come to its place");
 }
 
+// Before the contact she bends away from it and at the contact toward it, upright and on her head, and stays
+// so until the strike is over; on her feet and on a wall the legs know nothing of it.
+void swing() {
+    const biped::Body body(biped::defaultBodySpec());
+    layers::Animation animation;
+    biped::Pose stands;
+    stands.joints = biped::namedPose("stride");
+    for (std::size_t s = 0; s < layers::stateCount; ++s) {
+        const layers::State state = static_cast<layers::State>(s);
+        const bool feet = state <= layers::State::Wall, turns = state == layers::State::Cartwheel ||
+                                                                state == layers::State::Tuck ||
+                                                                state == layers::State::Roll;
+        for (const int angle : {0, 180}) {
+            for (const int side : {1, -1}) {
+                if (!turns && angle != 0) {
+                    continue;
+                }
+                stands.yawDeg = side > 0 ? 0 : -180;
+                const biped::Solved generated = biped::solve(body, biped::grounded(body, stands, 300, 200));
+                layers::Composer composer(body, animation);
+                std::array<double, 3> ahead{}; // of the chest before the hips, the way she strikes
+                for (int step = -40; step <= 32; ++step) {
+                    layers::Moment now{.generated = generated, .state = state, .box = {300, 200}};
+                    now.yawDeg = stands.yawDeg;
+                    now.spinDeg = angle;
+                    now.landsIn = inAir(state) ? std::nullopt : std::optional(0.);
+                    now.seconds = 1. / 120;
+                    if (step >= 0) {
+                        now.strike = {.number = 1, .seconds = (step - 8) / 120., .side = side};
+                    }
+                    const biped::Solved& her = composer.compose(now);
+                    const math::Vec3 up =
+                        math::rotate(her.bones[biped::Spine3].rotation, math::Vec3{0, 1, 0});
+                    if (step == 4 || step == 9 || step == 32) {
+                        ahead[step == 4 ? 0 : step == 9 ? 1 : 2] = up.x * side;
+                    }
+                    for (const biped::Bone leg :
+                         {biped::ThighR, biped::ShankR, biped::ThighL, biped::ShankL}) {
+                        const math::Vec3 way = her.bones[leg].end - her.bones[leg].start,
+                                         was = generated.bones[leg].end - generated.bones[leg].start;
+                        require(!feet || math::length(way - was) < 1e-6, "the legs go on as they were");
+                    }
+                }
+                const std::string where = std::string(labelOf(state)) + ", " + std::to_string(angle) +
+                                          " degrees, side " + std::to_string(side);
+                if (side > 0) {
+                    std::printf("  %s: %.2f, %.2f, %.2f\n", where.c_str(), ahead[0], ahead[1], ahead[2]);
+                }
+                require(ahead[1] - ahead[0] > .3, "she throws herself after the bat: " + where);
+                require(ahead[2] > .3, "and stays there: " + where);
+            }
+        }
+    }
+}
+
 void files() {
     layers::Animation animation;
     animation.layers[Layer::Spin].mute = true;
@@ -437,14 +492,16 @@ int main(int argc, char** argv) try {
         spin();
     } else if (rule == "facing") {
         facing();
+    } else if (rule == "swing") {
+        swing();
     } else if (rule == "everywhere") {
         everywhere();
     } else if (rule == "files") {
         files();
     } else {
-        std::fprintf(
-            stderr,
-            "usage: layers_tests neutral|shapes|transition|flight|spin|facing|everywhere|settings|files\n");
+        std::fprintf(stderr,
+                     "usage: layers_tests "
+                     "neutral|shapes|transition|flight|spin|facing|swing|everywhere|settings|files\n");
         return 2;
     }
     std::printf("engine.layers.%s: passed\n", argv[1]);

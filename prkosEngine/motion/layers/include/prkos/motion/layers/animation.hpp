@@ -22,6 +22,7 @@
 #include "prkos/motion/layers/shape.hpp"
 #include "prkos/motion/layers/spin.hpp"
 #include "prkos/motion/layers/state.hpp"
+#include "prkos/motion/layers/swingBody.hpp"
 
 #include <filesystem>
 #include <string>
@@ -41,7 +42,9 @@ struct TransitionTimes {
     double cartwheel = .14;
     double wall = .15;
     double idle = .16;
-    double fall = .18; ///< The top of a jump and the way down.
+    double fall = .18;                                       ///< The top of a jump and the way down.
+    double windUp = .06, contact = .045, followThrough = .1; ///< The three shapes of a strike,
+    double afterSwing = .18;                                 ///< and back out of it.
     bool operator==(const TransitionTimes&) const = default;
 };
 
@@ -53,6 +56,8 @@ struct Animation {
     FacingRules facing;
     BatArcs arcs;
     StrikeRules strike;
+    SwingShapes swings;
+    SwingBodyRules swingBody;
     TransitionTimes transitions;
     bool operator==(const Animation&) const = default;
 };

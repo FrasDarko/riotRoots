@@ -4,6 +4,7 @@
 #include "prkos/math/quaternion.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <numbers>
 
 namespace prkos::layers {
@@ -12,6 +13,7 @@ namespace {
 constexpr double changedCmPerSecond = 1700; ///< Faster: a generator went over to another pose by itself.
 constexpr double fastestCmPerSecond = 2300; ///< No joint is drawn faster than this.
 constexpr double shortestFrame = 1. / 240;
+constexpr double aroundContact = .05; ///< Seconds before and after a contact without that limit.
 /// How long it takes her to come down on the ground for a roll, and to leave it again.
 constexpr double settleSeconds = .08;
 
@@ -33,15 +35,10 @@ double approach(double value, double target, double by) {
 Composer::Composer(const biped::Body& body, const Animation& animation)
     : body_(&body), animation_(&animation), standingCm_(standingCentreCm(body)) {}
 
-NeutralPose Composer::base(const Moment& now) const {
+std::optional<Shape> Composer::shapeOf(const Moment& now) const {
     const auto shape = [&](ShapeName name, ShapeName next) {
         const double drift = animation_->air.drift * through(animation_->air, now.state, now.risePerJump);
-        NeutralPose pose =
-            posed(*body_, between(animation_->shapes[name], animation_->shapes[next], drift), standingCm_);
-        pose.curl = now.generated.curl;
-        pose.breath = now.generated.breath;
-        pose.hairBend = now.generated.hairBend;
-        return pose;
+        return between(animation_->shapes[name], animation_->shapes[next], drift);
     };
     switch (now.state) {
     case State::PushOff:
@@ -51,17 +48,17 @@ NeutralPose Composer::base(const Moment& now) const {
     case State::Middle:
         return shape(ShapeName::Middle, ShapeName::Reach);
     case State::Reach:
-        return shape(ShapeName::Reach, ShapeName::Reach);
+        return animation_->shapes[ShapeName::Reach];
     case State::Cartwheel:
-        return shape(ShapeName::Cartwheel, ShapeName::Cartwheel);
+        return animation_->shapes[ShapeName::Cartwheel];
     case State::Tuck:
-        return shape(ShapeName::Tuck, ShapeName::Tuck);
+        return animation_->shapes[ShapeName::Tuck];
     case State::Roll:
-        return shape(ShapeName::Roll, ShapeName::Roll);
+        return animation_->shapes[ShapeName::Roll];
     case State::Landing:
-        return shape(ShapeName::Landing, ShapeName::Landing);
+        return animation_->shapes[ShapeName::Landing];
     default:
-        return neutralOf(*body_, now.generated, now.box);
+        return std::nullopt;
     }
 }
 
@@ -93,6 +90,38 @@ double Composer::secondsInto(State state) const {
         return t.fall;
     }
     return 0;
+}
+
+double Composer::secondsInto(const std::optional<SwingBody::Shown>& swing) const {
+    const TransitionTimes& t = animation_->transitions;
+    if (!swing) {
+        return t.afterSwing;
+    }
+    return swing->phase == SwingPhase::WindUp    ? t.windUp
+           : swing->phase == SwingPhase::Contact ? t.contact
+                                                 : t.followThrough;
+}
+
+/// The body's part in a strike. @return Whether it changed its shape for it.
+bool Composer::layStrike(const Moment& now, const Placement& at, const std::optional<Shape>& shape,
+                         NeutralPose& pose) {
+    const double weight = animation_->layers.weight(Layer::SwingBody);
+    const auto before = swing_.shown();
+    const bool faces = now.strike && std::cos(at.yawDeg * std::numbers::pi / 180) * now.strike->side > 0;
+    const double left = now.strike && !now.strike->ready ? -now.strike->seconds : 0;
+    const double turned = at.spinRad + left * now.spinDegPerSecond * animation_->layers.weight(Layer::Spin) *
+                                           std::numbers::pi / 180;
+    swing_.follow(animation_->swingBody, weight > 0 ? now.strike : std::nullopt,
+                  now.strike ? turned * now.strike->side : 0, faces);
+    swing_.apply(*body_, animation_->swings, animation_->swingBody,
+                 {.state = now.state,
+                  .shape = shape ? &*shape : nullptr,
+                  .open = &animation_->shapes[ShapeName::Cartwheel],
+                  .centreCm = standingCm_,
+                  .batArm = animation_->layers.weight(Layer::Bat) < 1,
+                  .weight = weight},
+                 pose);
+    return swing_.shown() != before;
 }
 
 /// No joint is drawn faster than it may go: what the turn over leaves is shared by the pose and the facing.
@@ -133,23 +162,37 @@ double Composer::raisedUnits(const NeutralPose& pose, const Placement& at, const
 
 const biped::Solved& Composer::compose(const Moment& now) {
     const LayerSettings& layers = animation_->layers;
-    NeutralPose pose = base(now);
+    const double facing = layers.weight(Layer::Facing), spin = layers.weight(Layer::Spin);
+    Placement at{.box = now.box,
+                 .yawDeg = now.generated.yawDeg + (now.yawDeg - now.generated.yawDeg) * facing,
+                 .spinRad = now.spinDeg * spin * std::numbers::pi / 180};
+    const std::optional<Shape> shape = shapeOf(now);
+    NeutralPose pose = shape ? posed(*body_, *shape, standingCm_) : neutralOf(*body_, now.generated, now.box);
+    pose.curl = now.generated.curl;
+    pose.breath = now.generated.breath;
+    pose.hairBend = now.generated.hairBend;
     change_.advance(now.seconds);
     const double seconds = std::max(now.seconds, shortestFrame);
     const auto joints = jointsCm(*body_, pose);
     const bool afresh = farthestCm(joints, baseWas_) > changedCmPerSecond * seconds;
     baseWas_ = joints;
-    if (last_ && (now.state != state_ || afresh)) {
+    const bool strikes = layStrike(now, at, shape, pose);
+    if (last_ && strikes) {
+        // (the wind-up and the contact cannot be late: the contact is when it is)
+        const auto& swing = swing_.shown();
+        change_.start(*body_, *last_, pose, secondsInto(swing),
+                      swing && swing->phase != SwingPhase::FollowThrough ? Transition::Pace::InTime
+                                                                         : Transition::Pace::Unhurried);
+    } else if (last_ && (now.state != state_ || afresh)) {
         change_.start(*body_, *last_, pose, secondsInto(now.state));
     }
     state_ = now.state;
-    const double facing = layers.weight(Layer::Facing), spin = layers.weight(Layer::Spin);
-    Placement at{.box = now.box,
-                 .yawDeg = now.generated.yawDeg + (now.yawDeg - now.generated.yawDeg) * facing,
-                 .spinRad = now.spinDeg * spin * std::numbers::pi / 180};
     if (const double weight = layers.weight(Layer::Transition); last_ && weight > 0) {
         change_.apply(pose, weight);
-        limitWay(pose, at, weight, seconds);
+        // (around a contact she is as fast as she is)
+        if (!now.strike || now.strike->ready || std::abs(now.strike->seconds) > aroundContact) {
+            limitWay(pose, at, weight, seconds);
+        }
     }
     last_ = pose;
     lastYawDeg_ = at.yawDeg;
