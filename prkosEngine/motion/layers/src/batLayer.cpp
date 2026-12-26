@@ -32,9 +32,6 @@ constexpr double fastestCmPerSecond = 2150, shortestFrame = 1. / 240; // (as in 
 constexpr double tooLate = 1e-4; ///< Seconds after a contact: nothing is planned for it any more.
 
 double firmAt(const StrikeRules& rules, const Strike& strike) {
-    if (strike.ready) {
-        return 0;
-    }
     const double t = strike.seconds;
     return math::smoothstep(t < 0 ? 1 + t / rules.firmBefore : 1 - t / rules.firmAfter);
 }
@@ -65,6 +62,52 @@ Grasp BatLayer::graspOf(const biped::Body& body, const StrikeRules& rules, const
             .shoulderDeg = now.shoulderDeg};
 }
 
+BatLayer::Ways BatLayer::onArc(const biped::Body& body, const BatArcs& arcs, const StrikeRules& rules,
+                               const Moment& now, const Strike& strike, Vec3 chestFront, bool afresh) {
+    constexpr double d2r = std::numbers::pi / 180;
+    // (all angles as the arc's: 0 the way she strikes, 90 up)
+    ArcAngles angles = arcAt(arcs[strike.aim], strike.seconds);
+    const auto& reach = body.bone(biped::UpperarmR).dof->a;
+    constexpr double easyDeg = 30; // (an arm drawn back as far as it goes is no follow-through)
+    const double front = reach.maxDeg - 90, back = reach.minDeg - 90 + easyDeg;
+    if (strike.seconds < tooLate || afresh) {
+        // Out of its reach, the arm goes back into it at the nearer end.
+        armDeg_ = (front + back) / 2;
+        // The arc comes from the bat's side and goes on to the other: behind her, if she faces the bat's.
+        constexpr double clearly = .6;
+        across_ = chestFront.z * batSide_ > clearly ? -1 : 1;
+    }
+    // (whole turns mean nothing here: it is always the angle next to the last one)
+    const double byHer = angles.upperArm + strike.side * now.at.spinRad / d2r;
+    const double arm = byHer + 360 * std::round((armDeg_ - byHer) / 360);
+    if (strike.seconds <= 0) {
+        return layers::waysOf(arcs, strike.aim, angles, strike.side, batSide_);
+    }
+    armDeg_ = arm;
+    const double share = math::smoothstep(strike.seconds / rules.carry);
+    const double within = std::clamp(arm, back, front);
+    // The elbow and the wrist are bent as the arc has them where it has the arm. If she will be turned so far
+    // at its end that the arm is elsewhere, they stay straight.
+    constexpr double elsewhereDeg = 90;
+    const BatKey& end = arcs[strike.aim].back();
+    const double left = std::max(0., end.ms / 1000 - strike.seconds);
+    const double then = std::clamp(arm - angles.upperArm + end.angles.upperArm +
+                                       strike.side * now.spinDegPerSecond * left,
+                                   back, front);
+    const double bent = 1 - share * math::smoothstep(std::abs(then - end.angles.upperArm) / elsewhereDeg);
+    angles.forearm = angles.upperArm + (angles.forearm - angles.upperArm) * bent;
+    angles.bat = angles.upperArm + (angles.bat - angles.upperArm) * bent;
+    Ways ways = layers::waysOf(arcs, strike.aim, angles, strike.side, batSide_);
+    const math::Quat with = math::rotZ(strike.side * share * (arm - within) * d2r);
+    // (a straight arm goes past her head, not away from the viewer)
+    constexpr double past = .4;
+    const double aside = across_ * std::max(past, bent);
+    for (Vec3* way : {&ways.upperArm, &ways.forearm, &ways.bat}) {
+        *way = math::rotate(with, math::normalized(Vec3{way->x, way->y, way->z * aside}));
+    }
+    return ways;
+}
+
 void BatLayer::change(const StrikeRules& rules, const std::optional<Strike>& strike, const Ways& to) {
     const Ways from = last_.value_or(to);
     off_ = {turnBetween(to.upperArm, from.upperArm), turnBetween(to.forearm, from.forearm),
@@ -74,10 +117,10 @@ void BatLayer::change(const StrikeRules& rules, const std::optional<Strike>& str
     constexpr double steepest = 1.9, fastestRadPerSecond = 20; // (steepest: of `leftAt`)
     const double furthest =
         std::max({math::length(off_.upperArm), math::length(off_.forearm), math::length(off_.bat)});
-    duration_ = strike && !strike->ready && strike->seconds < 0
+    duration_ = strike && strike->seconds < 0
                     ? std::max(1e-3, std::min(rules.enter, -strike->seconds - .005))
                     : std::max(rules.leave, steepest * furthest / fastestRadPerSecond);
-    toContact_ = strike && !strike->ready ? -strike->seconds : 0;
+    toContact_ = strike ? -strike->seconds : 0;
     reach_.letGo();
 }
 
@@ -128,15 +171,15 @@ void BatLayer::apply(const biped::Body& body, const BatArcs& arcs, const StrikeR
         arm_ = joints();
     };
     const std::optional<Strike> strike = now.weight > 0 ? now.strike : std::nullopt;
-    if (strike && (!held_ || held_->number != strike->number || held_->ready != strike->ready)) {
+    if (strike && (!held_ || held_->number != strike->number)) {
         batSide_ = now.batSide;
     }
-    const double onArc = strike ? strike->ready ? rules.readyAt : strike->seconds : 0;
-    const Ways to = strike ? waysAt(arcs, strike->aim, onArc, strike->side, batSide_) : own;
     elapsed_ += now.seconds;
     settles_.advance(now.seconds);
-    const auto held = strike ? std::optional(Held{strike->number, strike->ready, strike->aim}) : std::nullopt;
+    const auto held = strike ? std::optional(Held{strike->number, strike->aim}) : std::nullopt;
     const bool changes = held != held_;
+    const Vec3 chestFront = math::rotate(solved.bones[biped::Spine3].rotation, Vec3{1, 0, 0});
+    const Ways to = strike ? onArc(body, arcs, rules, now, *strike, chestFront, changes) : own;
     if (changes) {
         change(rules, strike, to);
         held_ = held;
@@ -155,11 +198,11 @@ void BatLayer::apply(const biped::Body& body, const BatArcs& arcs, const StrikeR
     };
     Ways ways{drawn(to.upperArm, off_.upperArm, own.upperArm), drawn(to.forearm, off_.forearm, own.forearm),
               drawn(to.bat, off_.bat, own.bat)};
-    if (strike && !strike->ready && (changes || strike->seconds < tooLate)) {
+    if (strike && (changes || strike->seconds < tooLate)) {
         plan(body, arcs, rules, now, *strike, before, changes);
     }
     const double leans = [&] {
-        if (!strike || strike->ready) {
+        if (!strike) {
             return 0.;
         }
         const double t = strike->seconds;
@@ -187,7 +230,7 @@ void BatLayer::apply(const biped::Body& body, const BatArcs& arcs, const StrikeR
     if (changes) {
         settles_ = {};
         reachFor();
-        const bool toContact = strike && !strike->ready && strike->seconds < 0;
+        const bool toContact = strike && strike->seconds < 0;
         settles_.start(body, drawn_.value_or(before), pose, duration_,
                        toContact ? Transition::Pace::InTime : Transition::Pace::Unhurried);
     }
@@ -195,7 +238,7 @@ void BatLayer::apply(const biped::Body& body, const BatArcs& arcs, const StrikeR
     // Around the contact the arm is as fast as it is; else it has a limit, as every joint.
     // (a step that is just as far from it as that is outside, however its time was rounded)
     constexpr double rounding = 1e-6;
-    const bool contact = strike && !strike->ready && std::abs(strike->seconds) < rules.firmBefore - rounding;
+    const bool contact = strike && std::abs(strike->seconds) < rules.firmBefore - rounding;
     behind_ = false;
     const auto farthest = [&] {
         const auto arm = joints();

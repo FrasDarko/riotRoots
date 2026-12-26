@@ -603,6 +603,60 @@ void swing() {
     require(slipped < 1, "her feet stay where they stand");
 }
 
+// After the contact the arm goes on with her, however she is turned over and whichever way she turns: when
+// the arc is all her body's, and until the strike is over, the upper arm is never behind her head, nor
+// further behind her back than a shoulder goes.
+void follows() {
+    const biped::Body body(biped::defaultBodySpec());
+    const layers::Animation animation;
+    biped::Pose stands;
+    stands.joints = biped::namedPose("stride");
+    double raised = 1,
+           lowered = 1; // the least of how far ahead of her the upper arm points, 1 straight ahead
+    for (const layers::State state : {layers::State::Tuck, layers::State::Cartwheel, layers::State::Rise}) {
+        const double speed = state == layers::State::Rise ? 0 : 600;
+        for (const layers::Aim aim : {layers::Aim::Flat, layers::Aim::Down, layers::Aim::Up}) {
+            for (int turn = 0; turn < (speed > 0 ? 360 : 1); turn += 15) {
+                for (const int side : {1, -1}) {
+                    for (const int way : {1, -1}) {
+                        stands.yawDeg = side > 0 ? 0 : -180;
+                        const biped::Solved generated =
+                            biped::solve(body, biped::grounded(body, stands, 300, 200));
+                        layers::Composer composer(body, animation);
+                        for (int step = -40; step <= 32; ++step) {
+                            layers::Moment now{.generated = generated, .state = state, .box = {300, 200}};
+                            now.yawDeg = stands.yawDeg;
+                            now.asideDeg = asideOf(animation.facing, state);
+                            // (once round it is as good as not turned over)
+                            now.spinDeg = std::fmod(720 + turn + way * speed * (step - 8) / 120., 360);
+                            now.spinDegPerSecond = way * speed;
+                            now.seconds = 1. / 120;
+                            if (step >= 0) {
+                                now.strike = {
+                                    .number = 1, .seconds = (step - 8) / 120., .aim = aim, .side = side};
+                            }
+                            const biped::Solved& her = composer.compose(now);
+                            if ((step - 8) / 120. < animation.strike.carry) {
+                                continue;
+                            }
+                            const layers::Placement upright{.yawDeg = her.yawDeg,
+                                                            .spinRad = now.spinDeg * std::numbers::pi / 180};
+                            const math::Vec3 arm =
+                                math::rotate(math::conjugate(layers::frameOf(upright)),
+                                             math::normalized(her.bones[biped::UpperarmR].end -
+                                                              her.bones[biped::UpperarmR].start));
+                            (arm.y > 0 ? raised : lowered) = std::min(arm.y > 0 ? raised : lowered, arm.x);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    std::printf("  the least ahead of her: %.2f raised, %.2f lowered\n", raised, lowered);
+    require(raised > -.2, "the arm is not twisted behind her head");
+    require(lowered > -.75, "nor behind her back");
+}
+
 void files() {
     layers::Animation animation;
     animation.layers[Layer::Spin].mute = true;
@@ -661,6 +715,8 @@ int main(int argc, char** argv) try {
         swing();
     } else if (rule == "everywhere") {
         everywhere();
+    } else if (rule == "follows") {
+        follows();
     } else if (rule == "files") {
         files();
     } else {

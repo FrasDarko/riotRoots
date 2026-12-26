@@ -79,6 +79,10 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
    45 ms, and given back over 140 ms: it is never caught by surprise, not even on her head. A change before a contact
    is over by the contact; after it the arm takes the time it needs. A bat that would go into the ground turns aside
    instead.
+   After the contact the bat carries her arm on, and the arc is no longer the world's: within 120 ms it is turned with
+   her body, as far as her shoulder needs to be within its reach, on the side on which the arm passes in front of her.
+   Upright that changes nothing but the end of a strike upwards. The further the arm is from where the arc was drawn to
+   have it, the straighter it stays: folded, it would end up in her face.
 8. **Joint limits.** A joint that a layer took more than 30 degrees past the end of its range is brought back to there:
    the shapes ask for a little more than a skeleton can, and what is seen is a shape. The spine's joints share what
    is too much for one of them. The bat, the feet and the hand keep their places.

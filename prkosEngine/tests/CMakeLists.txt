@@ -72,7 +72,7 @@ endforeach()
 add_test(NAME engine.input.controls COMMAND input_tests)
 # The swept hits recorded from the animation prototype are in the ballistics fixture.
 add_test(NAME engine.strike.reference COMMAND strike_tests "${fixtures}/motion/ballistics-reference.json")
-foreach(rule neutral shapes transition interrupted flight spin facing swing everywhere limits settings files)
+foreach(rule neutral shapes transition interrupted flight spin facing swing everywhere follows limits settings files)
     add_test(NAME engine.layers.${rule} COMMAND layers_tests ${rule})
 endforeach()
 foreach(rule impact disc stepper aim facing ricochet steering)

@@ -100,6 +100,7 @@ std::vector<Number> numbersOf(Animation& a) {
     time("strike", a.strike.firmAfter, "firmAfter", "and after it");
     time("strike", a.strike.bodyInto, "bodyInto", "The body bends for the contact");
     time("strike", a.strike.bodyBack, "bodyBack", "and back from it");
+    time("strike", a.strike.carry, "carry", "After the contact the arc turns with her within");
     for (std::size_t i = 0; i < aimCount * swingPhaseCount; ++i) {
         const Aim aim = static_cast<Aim>(i / swingPhaseCount);
         const SwingPhase phase = static_cast<SwingPhase>(i % swingPhaseCount);
