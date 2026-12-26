@@ -1,12 +1,15 @@
 /// @file
-/// @brief The swing as the rules know it: a press, a contact 70 ms later, and what may happen in between.
+/// @brief The swing as the rules know it: a press, a moment to get ready, a contact 70 ms after that, and
+/// what may happen in between.
 /// @details The clock counts the session's fixed steps from a press of the swing, so that every swing takes
 /// the same time whatever she does and however fast the pictures come. Nothing here reads a pose; the
 /// animation follows the clock.
 ///
-/// | After the press | |
+/// With the press she gets ready: the bat goes back, and the side she faces is kept for the whole swing.
+/// After `loadSeconds` of that she strikes:
+///
+/// | After getting ready | |
 /// | --- | --- |
-/// | 0 ms | the wind-up starts, the side she faces is kept for the whole swing |
 /// | `opensSeconds` | from here on the zone is looked at (strikes.hpp) |
 /// | `contactSeconds` | the bat passes the contact point: what stood in the zone since it opened is hit |
 /// | `closesSeconds` | until here what comes into the zone is hit as it comes |
@@ -33,6 +36,7 @@ namespace seedAndSprocket::play {
 
 /// @brief The strike's times, its zone and its ways. Lengths are shares of her standing height.
 struct SwingSettings {
+    double loadSeconds = .100; ///< She gets ready; the five times below count from its end.
     double opensSeconds = .045;
     double contactSeconds = .070;
     double closesSeconds = .125;
@@ -82,7 +86,9 @@ public:
         remembered_ = false;
     }
 
-    /// @return Seconds from a press to the step of the contact, and to that of the end.
+    /// @return Seconds from a press to the step in which she is ready, to that of the contact, and to the
+    /// end's.
+    static double readyAt(const SwingSettings& settings, double stepSeconds);
     static double contactAt(const SwingSettings& settings, double stepSeconds);
     static double endAt(const SwingSettings& settings, double stepSeconds);
 

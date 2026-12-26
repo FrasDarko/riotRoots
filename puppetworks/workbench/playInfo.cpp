@@ -65,8 +65,9 @@ std::vector<InfoLine> crawlerInfo(const prkos::crawler::Dimensions& dimensions,
 
 std::string swingInfo(const sp::SwingSettings& s) {
     const auto ms = [](double seconds) { return whole(seconds * 1000) + " ms"; };
-    return "Press J or X: the bat hits " + ms(s.contactSeconds) +
-           " later, whatever she does; the nearest "
+    return "Press J or X: she gets ready for " + ms(s.loadSeconds) + ", and the bat hits " +
+           ms(s.contactSeconds) +
+           " after that, whatever she does; the nearest "
            "enemy in the zone from " +
            ms(s.opensSeconds) + " to " + ms(s.closesSeconds) +
            " flies off. Up or down, read as it hits, send it " + plainNumber(s.aimDeg) +

@@ -11,7 +11,8 @@
 /// The torso twists on top of that, hips first, then the chest, then the bat's shoulder: away from what she
 /// strikes at and round to it.
 ///
-/// The shapes change as any other does, by the composer's transition.
+/// The shapes change as any other does, by the composer's transition. A strike that begins long before its
+/// contact begins with getting ready: the wind-up grows until she strikes.
 ///
 /// @code
 ///   layers::SwingBody swing;                                         // one per character
@@ -68,6 +69,10 @@ struct SwingBodyRules {
     double back = .6;          ///< How far it bends backward, against forward,
     double sideways = .75;     ///< and sideways, turned toward the viewer.
     double sinkCm = 7;         ///< On her feet the hips go down this far at the contact.
+    double strikesFrom = -.07; ///< Before that she only gets ready: so long the wind-up grows, never at rest,
+    double readyFrom = .7, readyTo = 1.15; ///< from this share of its shape to this,
+    double weightBackCm = 9;               ///< and on her feet the hips go back this far, over the rear foot.
+    double readySooner = .015;             ///< Ready, her body goes round this much sooner, ahead of the bat.
     TwistRules twist;
     bool operator==(const SwingBodyRules&) const = default;
 };
@@ -113,7 +118,12 @@ public:
     }
 
 private:
+    /// @return How far her wind-up goes by now, as a share of its shape.
+    double grown(const SwingBodyRules& rules) const;
+
     std::optional<Shown> shown_;
+    double from_ = 0;             ///< When the strike began, seconds from its contact.
+    std::optional<double> ready_; ///< How far she got ready, 0..1; none in a strike without time for it.
     double hipsDeg_ = 0, chestDeg_ = 0, shoulderDeg_ = 0;
     double turnedRad_ = 0; ///< At the contact; held after it.
     bool faces_ = true;

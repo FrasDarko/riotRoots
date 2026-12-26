@@ -89,6 +89,7 @@ prkos::biped::SwingInput Batter::swingInput(double share) const {
     in.cue = prkos::biped::SwingCue{.number = clock.number(),
                                     .striking = clock.striking(),
                                     .seconds = clock.sincePress() - (1 - share) * step,
+                                    .loadSeconds = StrikeClock::readyAt(settings, step),
                                     .contactSeconds = StrikeClock::contactAt(settings, step),
                                     .endSeconds = StrikeClock::endAt(settings, step)};
     return in;

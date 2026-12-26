@@ -360,7 +360,7 @@ void playInfoText() {
                 crawl[1].text.find("on open ground 9.60 m/s, gallop") != std::string::npos,
             "the Crawler's size and gait");
     const std::string swing = swingInfo(sp::SwingSettings{});
-    require(swing.find("the bat hits 70 ms later") != std::string::npos &&
+    require(swing.find("she gets ready for 100 ms, and the bat hits 70 ms after") != std::string::npos &&
                 swing.find("60° up or down") != std::string::npos,
             "the swing's words");
 }
@@ -696,7 +696,7 @@ void layersAsPlayed() {
                 ++struck;
                 require(her.layers().state() == state, "she is in the state to be compared");
                 const biped::Solved &game = her.drawnPose(), &shown = bench.solved();
-                const Vec3 at{her.drawnPosition.x, her.drawnPosition.y, 0};
+                const Vec3 at{her.drawnPosition.x, state == State::Idle ? floorY : her.drawnPosition.y, 0};
                 for (std::size_t bone = 0; bone < std::size_t(biped::boneCount); ++bone) {
                     most = std::max(most, length(game.bones[bone].end - at - shown.bones[bone].end) * 4);
                 }

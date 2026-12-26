@@ -1,8 +1,9 @@
 // game.strike.<rule>: a batter's swing in the fixed steps (play/strikeClock.hpp, play/strikes.hpp).
 //   window     opens, hits and closes on the same steps in every state she can be in, and no change of state
-//              stops it; a jump off a wall may end it once it has struck
-//   presses    one press is remembered from 160 ms on and starts the next swing at once; a key held on does
-//              nothing more, nor does letting it go
+//              stops it; a jump off a wall may end it once it has struck; the time she gets ready for only
+//              puts all of it off
+//   presses    one press is remembered from 160 ms after she got ready and starts the next swing at once; a
+//              key held on does nothing more, nor does letting it go
 //   aim        straight, up and down, on the ground and in the air, to both sides, read at the contact: a key
 //              let go 90 ms before it still aims, the later of two pressed wins, left and right never aim
 //   seek       a struck thing goes for the nearest standing one near its way, never one behind a wall, out of
@@ -35,6 +36,9 @@ void require(bool ok, const std::string& what) {
 }
 constexpr double height = 44, STEP = prkos::platformer::fixedStepSeconds;
 constexpr double floorY = 600;
+constexpr int ready = 12;          ///< Steps she gets ready for before she strikes: 100 ms.
+constexpr int contact = ready + 8; ///< Steps from the press until the bat is there: 70 ms more.
+constexpr int ended = ready + 33;  ///< And until the next swing may start.
 
 // Flat ground, a tall wall hanging over it from x 900 on, a ledge at x 1400 to 1700, a steep hill.
 Course ground() {
@@ -58,8 +62,8 @@ struct Play {
     std::vector<PlayEvent> events; ///< Of all steps, `value` the step they came in.
 
     using Keys = std::function<CharacterButtons(int step)>;
-    explicit Play(Vec2 start, Course course = ground())
-        : map(std::move(course)), arena(at(map, start)),
+    explicit Play(Vec2 start, Course course = ground(), SessionTuning tuned = {})
+        : map(std::move(course)), arena(at(map, start)), tuning(std::move(tuned)),
           session(arena, tuning, kinds, behaviours, {.crawlers = 0, .experiment = true}) {
         session.eachStep = [this](double, std::span<const PlayEvent> now) {
             for (PlayEvent e : now) {
@@ -180,29 +184,41 @@ void window() {
         });
         require(held, at + "the state it is about");
         std::vector<int> every;
-        for (int i = 6; i <= 15; ++i) { // 45 ms to 125 ms
+        for (int i = ready + 6; i <= ready + 15; ++i) { // 45 ms to 125 ms after she got ready
             every.push_back(i);
         }
-        require(open == every, at + "the zone is looked at in steps 6 to 15");
-        const auto contact = play.stepsOf(PlayEvent::Kind::SwingContact);
-        require(contact == std::vector{state.press + 8}, at + "the bat is there 8 steps after the press");
+        require(open == every, at + "the zone is looked at in steps 6 to 15 once she is ready");
+        require(play.stepsOf(PlayEvent::Kind::SwingContact) == std::vector{state.press + contact},
+                at + "the bat is there 20 steps after the press");
         const auto end = play.stepsOf(PlayEvent::Kind::SwingEnd);
-        require(end == std::vector{state.press + 33}, at + "it ends 33 steps after the press");
+        require(end == std::vector{state.press + ended}, at + "it ends 45 steps after the press");
     }
     // A jump off a wall ends a swing that has struck, not one that has not.
-    for (const int after : {4, 25}) {
+    for (const int after : {4, 16, 37}) {
         Play play({860, 599});
-        constexpr int press = 60;
-        play.run(press + 50, [&](int i) {
-            return CharacterButtons{.right = i < 50,
+        constexpr int jump = 80; // (she slides down the wall by then)
+        const int press = jump - after;
+        play.run(press + 60, [&](int i) {
+            return CharacterButtons{.right = i < jump - 10,
                                     .jumpHeld = i >= 10,
-                                    .jumpPressed = i == 10 || i == press + after,
+                                    .jumpPressed = i == 10 || i == jump,
                                     .swing = within(i, press, 3)};
         });
         require(play.body().wallJumpCount == 1, "she jumps off the wall during the swing");
-        require(play.stepsOf(PlayEvent::Kind::SwingEnd) == std::vector{press + (after < 20 ? 33 : after)},
+        require(play.stepsOf(PlayEvent::Kind::SwingEnd) ==
+                    std::vector{press + (after < contact ? ended : after)},
                 "the wall jump ends it only once it has struck");
         require(play.stepsOf(PlayEvent::Kind::SwingContact).size() == 1, "and it always strikes");
+    }
+    // The time she gets ready for is a setting; without it she strikes as she is told to.
+    for (const auto& [seconds, steps] : {std::pair{0., 0}, {.05, 6}, {.2, 24}}) {
+        SessionTuning tuning;
+        tuning.batter.swingSettings.loadSeconds = seconds;
+        Play play({300, 599}, ground(), tuning);
+        play.run(120, [](int i) { return CharacterButtons{.swing = i == 30}; });
+        require(play.stepsOf(PlayEvent::Kind::SwingContact) == std::vector{30 + steps + 8} &&
+                    play.stepsOf(PlayEvent::Kind::SwingEnd) == std::vector{30 + steps + 33},
+                "ready after " + std::to_string(steps) + " steps");
     }
 }
 
@@ -219,13 +235,13 @@ void presses() {
         return play.stepsOf(PlayEvent::Kind::SwingContact);
     };
     using Steps = std::vector<int>;
-    require(strikesAt({{20, 1}}) == Steps{28}, "one press, one strike");
-    require(strikesAt({{20, 1}, {35, 1}}) == Steps{28}, "a press before 160 ms is not remembered");
-    require(strikesAt({{20, 1}, {40, 1}}) == Steps{28, 61}, "one from then on starts the next at the end");
-    require(strikesAt({{20, 1}, {40, 1}, {44, 1}, {48, 1}}) == Steps{28, 61}, "one at the most");
-    require(strikesAt({{20, 1}, {53, 1}}) == Steps{28, 61}, "a press as it ends starts one too");
-    require(strikesAt({{20, 100}}) == Steps{28}, "held on: no second strike, not as it is let go either");
-    require(strikesAt({{20, 60}, {90, 1}}) == Steps{28, 98}, "the next press strikes as the first one did");
+    require(strikesAt({{20, 1}}) == Steps{40}, "one press, one strike");
+    require(strikesAt({{20, 1}, {47, 1}}) == Steps{40}, "a press before 160 ms is not remembered");
+    require(strikesAt({{20, 1}, {52, 1}}) == Steps{40, 85}, "one from then on starts the next at the end");
+    require(strikesAt({{20, 1}, {52, 1}, {56, 1}, {60, 1}}) == Steps{40, 85}, "one at the most");
+    require(strikesAt({{20, 1}, {65, 1}}) == Steps{40, 85}, "a press as it ends starts one too");
+    require(strikesAt({{20, 100}}) == Steps{40}, "held on: no second strike, not as it is let go either");
+    require(strikesAt({{20, 70}, {100, 1}}) == Steps{40, 120}, "the next press strikes as the first one did");
     // The key still down after the swing: she stands as she would without it, and down leaves her upright.
     const auto standsAfter = [&](bool held) {
         Play play({300, 599});
@@ -242,7 +258,8 @@ void presses() {
     }
 }
 
-/// Where a swing sends a thing one height before her. @param extra The keys besides the swing's.
+/// Where a swing sends a thing one height before her. @param extra The keys besides the swing's, by steps
+/// from when she is ready; the bat is there 8 steps later.
 Vec2 launched(int side, bool air, const Play::Keys& extra, std::vector<Vec2> others = {},
               Course course = ground()) {
     Play play({600, 599}, std::move(course));
@@ -260,7 +277,7 @@ Vec2 launched(int side, bool air, const Play::Keys& extra, std::vector<Vec2> oth
         }
     };
     play.run(press + 40, [&](int i) {
-        CharacterButtons b = extra(i - press);
+        CharacterButtons b = extra(i - press - ready);
         b.left |= side < 0 && within(i, 5, 4);
         b.right |= side > 0 && within(i, 5, 4);
         b.jumpHeld = air && i >= press - 15;
@@ -270,7 +287,8 @@ Vec2 launched(int side, bool air, const Play::Keys& extra, std::vector<Vec2> oth
     });
     for (const PlayEvent& e : play.events) {
         if (e.kind == PlayEvent::Kind::ThingStruck) {
-            require(e.value == press + 8 && e.thing == ids[0], "the thing before her is hit at the contact");
+            require(e.value == press + contact && e.thing == ids[0],
+                    "the thing before her is hit at the contact");
             return e.velocity * (1 / length(e.velocity));
         }
     }
@@ -285,7 +303,7 @@ void aim() {
     using B = CharacterButtons;
     struct Case {
         const char* what;
-        Play::Keys keys; ///< By steps from the press; the contact is at 8.
+        Play::Keys keys; ///< By steps from when she is ready; the contact is at 8.
         double up;
     };
     const std::vector<Case> cases{
@@ -401,10 +419,10 @@ void zone() {
     };
     require(atWall(890) == 1 && atWall(945) == 0, "nothing through a wall");
     // One that comes: into the zone after the contact it is hit as it comes, too late it is not.
-    const auto coming = [&](int step) {
+    const auto coming = [&](int step) { // from when she is ready
         Play play({600, 599});
         play.then = [&](int now) {
-            if (now == press + step) {
+            if (now == press + ready + step) {
                 play.session.strikeables().add(
                     {.position = play.body().position + Vec2{30, -22}, .radius = r});
             }
@@ -412,8 +430,8 @@ void zone() {
         play.run(press + 40, [&](int i) { return CharacterButtons{.swing = i == press}; });
         return play.stepsOf(PlayEvent::Kind::ThingStruck);
     };
-    require(coming(3) == Hit{press + 8}, "there before the bat: hit at the contact");
-    require(coming(11) == Hit{press + 12}, "in the window: hit as it comes");
+    require(coming(3) == Hit{press + contact}, "there before the bat: hit at the contact");
+    require(coming(11) == Hit{press + ready + 12}, "in the window: hit as it comes");
     require(coming(15).empty(), "after the window: not at all");
 }
 
@@ -432,10 +450,10 @@ void side() {
             return b;
         });
         require(facing[press] == way, "she faces the way she ran");
-        require(
-            std::all_of(facing.begin() + press, facing.begin() + press + 33, [&](int f) { return f == way; }),
-            "she keeps the side through the swing");
-        require(facing[press + 33] == -way, "and turns when it ends");
+        require(std::all_of(facing.begin() + press, facing.begin() + press + ended,
+                            [&](int f) { return f == way; }),
+                "she keeps the side through the swing");
+        require(facing[press + ended] == -way, "and turns when it ends");
         require(play.body().velocity.x * way < -200, "while she runs the other way all along");
     }
     // The next swing, remembered, goes to the side she would face by then.
@@ -447,7 +465,7 @@ void side() {
         }
     };
     play.run(140, [](int i) {
-        return CharacterButtons{.left = i > 62, .right = i < 60, .swing = i == 60 || i == 85};
+        return CharacterButtons{.left = i > 62, .right = i < 60, .swing = i == 60 || i == 97};
     });
     require(sides == std::vector{1, -1}, "a remembered swing goes the way she runs by then");
 }
@@ -461,11 +479,11 @@ void pace() {
         play.run(
             200,
             [](int i) {
-                return CharacterButtons{.right = i > 20 && i < 90,
-                                        .up = i > 70,
-                                        .jumpHeld = i > 40,
-                                        .jumpPressed = i == 41,
-                                        .swing = i == 45 || (i > 70 && i < 130)};
+                return CharacterButtons{.right = i > 32 && i < 102,
+                                        .up = i > 82,
+                                        .jumpHeld = i > 52,
+                                        .jumpPressed = i == 53,
+                                        .swing = i == 45 || (i > 80 && i < 140)};
             },
             hz);
         std::vector<double>& one = all.emplace_back();

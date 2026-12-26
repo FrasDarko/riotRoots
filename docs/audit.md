@@ -18,7 +18,7 @@ The fixed step is 1/120 s everywhere.
 | Input after a wall jump | ignored for 140 ms | `inputLockSeconds` | only input back to the wall, weakened for 150 ms |
 | Repeated wall jumps | always full height | - | 100, 75, 50 % on one side |
 | Wall slide | falling and pressed against the wall, 3.6 m/s | `verticalSpeed` | stays |
-| Strike | 140 ms load, then a strike of about 100 ms, up to 450 ms of waiting for a seed; stepped per drawn frame | `biped/swing.cpp`, `play/session.cpp` | fixed: contact 70 ms after the press |
+| Strike | 140 ms load, then a strike of about 100 ms, up to 450 ms of waiting for a seed; stepped per drawn frame | `biped/swing.cpp`, `play/session.cpp` | fixed: contact 70 ms after she got ready, which takes 100 ms from the press |
 | Hit test | seeds: the planned barrel (not the drawn bat); enemies: a circle of 2 m before her, all of them | `play/strikes.cpp` | a zone fixed to the box, one enemy |
 | Aim | up and down keys, read when the strike starts | `strikeKeyAimDeg` | read at contact, ±40° |
 | Auto aim | the nearest orb within 10 m, any way before her | `wayToAnother` | within 10° of the chosen way and 8 H |
@@ -70,4 +70,4 @@ The fixed step is 1/120 s everywhere.
 | `AGENTS.md`: no parallel old and new code | The order wins for the animation: the earlier path stays behind a switch until the owner removes it |
 | `AGENTS.md`: no reports in the repository | This file is asked for by the order |
 | The order's tick has the enemies inside the fixed step | `Session::eachStep` steps what lives with it inside every fixed step |
-| 70 ms is 8.4 steps | Contact is on step 8 (66.7 ms), the window on steps 6 to 15, a new press is remembered from step 20, the swing ends on step 33 |
+| 70 ms is 8.4 steps | Counted from when she is ready (12 steps after the press) contact is on step 8 (66.7 ms), the window on steps 6 to 15, a new press is remembered from step 20, the swing ends on step 33 |

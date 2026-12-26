@@ -144,6 +144,12 @@ std::vector<Number> numbersOf(Animation& a) {
     share("swingBody", a.swingBody.sideways, "sideways", "Bends sideways, against forward", 0, 1);
     out.push_back(
         {&a.swingBody.sinkCm, "swingBody", {}, {}, "sink", "The knees give at the contact", "cm", 0, 30, 1});
+    moment(a.swingBody.strikesFrom, "strikesFrom", "Gets ready until");
+    share("swingBody", a.swingBody.readyFrom, "readyFrom", "The wind-up grows from", 0, 1.5);
+    share("swingBody", a.swingBody.readyTo, "readyTo", "to", 0, 1.5);
+    moment(a.swingBody.readySooner, "readySooner", "Ready, she goes round sooner by");
+    out.push_back(
+        {&a.swingBody.weightBackCm, "swingBody", {}, {}, "weightBack", "Leans back on", "cm", 0, 30, 1});
     const auto twist = [&](double& value, std::string_view key, std::string_view label) {
         out.push_back({&value, "swingBody", {}, {}, key, label, "\u00b0", -90, 90, 1});
     };

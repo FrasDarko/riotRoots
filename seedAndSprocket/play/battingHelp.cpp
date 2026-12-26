@@ -271,7 +271,8 @@ Meet BattingHelp::meet(const MeetWorld& W, const MeetQuery& q, const MeetOptions
     const auto contact = [&](const biped::StrikePlan& plan, int n, std::uint32_t seed, double gP, double Wt,
                              double dt0) {
         const double us = LA.a0() + (t0 + dt0 + (n - 1) * h - startOf(q.input, h, STEP)) / STEP;
-        const double Tc = plan.Tc;
+        // (on the caller's clock she gets ready first, whatever the seed does)
+        const double ready = q.input.cue ? plan.D : 0, Tc = ready + plan.Tc;
         const auto geo = [&](double T) {
             const double u = us + T / STEP;
             const State4 qh = LA.her(u);
@@ -282,7 +283,7 @@ Meet BattingHelp::meet(const MeetWorld& W, const MeetQuery& q, const MeetOptions
         };
         const auto copAt = [&](const Geo& g, double D) {
             biped::StrikePlan pd = plan;
-            pd.D = D;
+            pd.D = ready + D;
             return biped::swingPlanBat(W.body, W.swing, pd, g.T,
                                        batFrame(fr,
                                                 {g.q[0] - R0.x - g.q[2] * g.T, g.q[1] - R0.y - g.q[3] * g.T},

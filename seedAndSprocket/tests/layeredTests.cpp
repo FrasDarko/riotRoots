@@ -1185,6 +1185,60 @@ void rolls() {
     require(deepest < 6 && batDeepest < 6, "she rolls through the ground");
 }
 
+// Before she strikes she is ready to: the bat drawn back behind her, high for a strike down and low for one
+// up, and held there without coming to a stop.
+void ready() {
+    struct Aimed {
+        const char* what;
+        const char* key; ///< Held besides; none straight ahead.
+        Vec3 back;       ///< Where the barrel points when she is ready, x with the strike.
+    };
+    double least = 1, slowest = 1e9, fastest = 0;
+    for (const Aimed& aimed : {Aimed{"ahead", nullptr, {-1, 0, 0}}, Aimed{"down", "down", {0, -1, 0}},
+                               Aimed{"up", "up", {0, 1, 0}}}) {
+        for (const bool runs : {false, true}) {
+            for (const bool jumps : {false, true}) {
+                for (const bool right : {true, false}) {
+                    Play play({1300, 599});
+                    constexpr double press = 1;
+                    play.hold(right ? "right" : "left", .1, runs ? 2 : .1);
+                    if (jumps) {
+                        play.hold("jump", press - .25, .3);
+                    }
+                    if (aimed.key) {
+                        play.hold(aimed.key, press - .2, 1);
+                    }
+                    play.hold("swing", press, .05);
+                    Vec3 tipWas{};
+                    int seen = 0;
+                    for (int i = 0; i < 1.3 * 120; ++i) {
+                        const play::Batter& her = play.step();
+                        const auto& bat = her.drawnPose().attachments[0];
+                        const Vec3 tip = (bat.end - her.layers().centre()) * 4;
+                        const double t = fromContact(her);
+                        if (t > -.09 && t < -.068) { // (her last steps before she strikes)
+                            ++seen;
+                            const Vec3 way = prkos::math::normalized(bat.end - bat.start);
+                            const double share =
+                                way.x * her.clock.side() * aimed.back.x + way.y * aimed.back.y;
+                            const double speed = length(tip - tipWas) / tick / 100;
+                            least = std::min(least, share);
+                            slowest = std::min(slowest, speed);
+                            fastest = std::max(fastest, speed);
+                        }
+                        tipWas = tip;
+                    }
+                    require(seen >= 2, "she does not strike");
+                }
+            }
+        }
+    }
+    std::printf("  ready, the bat is within %.0f degrees of its place and moves at %.1f to %.1f m/s\n",
+                std::acos(least) * 180 / std::numbers::pi, slowest, fastest);
+    require(least > std::cos(40 * std::numbers::pi / 180), "the bat is not drawn back in time");
+    require(slowest > 2 && fastest < 25, "she stands still, or is not ready yet");
+}
+
 // She moves and strikes the same, step for step, with the layers and without them.
 void reads() {
     for (const unsigned seed : {11u, 12u, 13u}) {
@@ -1246,6 +1300,8 @@ int main(int argc, char** argv) try {
         rollsOut();
     } else if (rule == "rolls") {
         rolls();
+    } else if (rule == "ready") {
+        ready();
     } else if (rule == "reads") {
         reads();
     } else {

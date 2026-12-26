@@ -74,11 +74,16 @@ void SwingBody::follow(const SwingBodyRules& rules, const std::optional<Strike>&
         return;
     }
     const double t = strike->seconds;
+    from_ = shown_ && shown_->number == strike->number ? from_ : t;
+    const double readies = rules.strikesFrom - from_;
+    ready_ =
+        readies > 1e-6 ? std::optional(math::smoothstep(std::min(1., (t - from_) / readies))) : std::nullopt;
+    const double sooner = ready_ ? rules.readySooner : 0, coils = grown(rules);
     const Shown shown{.number = strike->number,
                       .aim = strike->aim,
-                      .phase = t < rules.contactFrom  ? SwingPhase::WindUp
-                               : t < rules.followFrom ? SwingPhase::Contact
-                                                      : SwingPhase::FollowThrough};
+                      .phase = t < rules.contactFrom - sooner ? SwingPhase::WindUp
+                               : t < rules.followFrom         ? SwingPhase::Contact
+                                                              : SwingPhase::FollowThrough};
     const bool past = shown_ && shown_->number == shown.number && t > 0;
     shown_ = shown;
     if (!past) { // (past the contact her body keeps what it had there)
@@ -87,12 +92,17 @@ void SwingBody::follow(const SwingBodyRules& rules, const std::optional<Strike>&
     }
     const TwistRules& twist = rules.twist;
     const auto round = [&](double back, double through, double later) {
-        const double at = mixed(back, through, math::smoothstep((t - twist.from - later) / twist.takes));
+        const double at =
+            mixed(back * coils, through, math::smoothstep((t + sooner - twist.from - later) / twist.takes));
         return faces_ ? at : -at; // (with her back to it the other way round)
     };
     hipsDeg_ = round(twist.hipsBack, twist.hipsThrough, 0);
     chestDeg_ = round(twist.chestBack, twist.chestThrough, twist.later);
     shoulderTo(round(twist.shoulderBack, twist.shoulderThrough, 2 * twist.later));
+}
+
+double SwingBody::grown(const SwingBodyRules& rules) const {
+    return ready_ ? mixed(rules.readyFrom, rules.readyTo, *ready_) : 1;
 }
 
 void SwingBody::apply(const biped::Body& body, const SwingShapes& shapes, const SwingBodyRules& rules,
@@ -103,7 +113,10 @@ void SwingBody::apply(const biped::Body& body, const SwingShapes& shapes, const 
     const Shape& given = shapes.at(shown_->aim, shown_->phase);
     const double ahead = std::cos(turnedRad_), toward = faces_ ? ahead : -ahead;
     const double sideways = std::abs(std::sin(how.turn.bodyDeg * d2r));
-    const double bends = toward * mixed(toward < 0 ? rules.back : 1, rules.sideways, sideways * sideways);
+    const bool windsUp = shown_->phase == SwingPhase::WindUp;
+    const double grows = windsUp ? grown(rules) : 1;
+    const double bends =
+        grows * toward * mixed(toward < 0 ? rules.back : 1, rules.sideways, sideways * sideways);
     const auto bent = [&](double deg) { return 90 + (deg - 90) * bends; };
     // (a way against the strike, as her body has it: turned over, and mirrored with her back to it)
     const auto limb = [&](double deg) {
@@ -184,8 +197,8 @@ void SwingBody::apply(const biped::Body& body, const SwingShapes& shapes, const 
         pose.pelvisCm + math::rotate(math::conjugate(turned),
                                      betweenLegs(against[biped::Pelvis]) - betweenLegs(out[biped::Pelvis]));
     if (how.feetHeld && !wall) {
-        const double gives = shown_->phase == SwingPhase::WindUp ? .5 : 1;
-        laid.pelvisCm.y -= rules.sinkCm * gives;
+        laid.pelvisCm.y -= rules.sinkCm * (windsUp ? .5 * grows : 1);
+        laid.pelvisCm.x -= windsUp ? rules.weightBackCm * ready_.value_or(0) * (faces_ ? 1 : -1) : 0;
     }
     out.set(biped::ThighR, rightLeg);
     out.set(biped::ThighL, leftLeg);

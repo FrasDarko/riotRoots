@@ -91,18 +91,23 @@ void LayerBench::compose(double seconds) {
     if (!slides) {
         support.feetStand = bench_.feetStand();
     }
+    // (as in play, where her box rests a hair over the ground her feet stand on)
+    constexpr double restsAbove = 1. / 12;
+    const bool stands = !slides && !inAir(controls.state);
+    const auto level = [](double, double) { return 0.; };
     solved_ =
         &composer_.compose({.generated = slides ? slide_.solved : bench_.solved(),
                             .state = controls.state,
                             .risePerJump = controls.risePerJump,
                             .alongPerRun = controls.alongPerRun,
-                            .box = {bench_.walkedX(), 0},
+                            .box = {bench_.walkedX(), stands ? -restsAbove : 0},
                             .yawDeg = bench_.controls.facingDeg,
                             .asideDeg = aside_.yawDeg(),
                             .generatedAsideDeg = bench_.controls.cheat.pelvis,
                             .spinDeg = controls.left ? -controls.spinDeg : controls.spinDeg,
                             .turning = controls.spinDeg != 0,
                             .landsIn = slides || inAir(controls.state) ? std::nullopt : std::optional(0.),
+                            .ground = stands ? std::optional<biped::GroundQuery>(level) : std::nullopt,
                             .support = support,
                             .strike = strike,
                             .seconds = seconds});

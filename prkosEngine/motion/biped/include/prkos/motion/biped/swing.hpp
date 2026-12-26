@@ -113,6 +113,7 @@ struct SwingCue {
     int number = 0;               ///< Which strike it is: a new one starts from wherever the bat is.
     bool striking = false;        ///< From the strike's start to its end.
     double seconds = 0;           ///< Into the strike.
+    double loadSeconds = 0;       ///< So long of it she only gets ready: the bat stays at its load.
     double contactSeconds = 0.07; ///< When the thing passes its contact.
     double endSeconds = 0.27;     ///< When the strike is over; the follow-through lasts until then.
 };

@@ -393,7 +393,7 @@ void pitchScript(const PlayActions& A, int i, std::array<double, input::maxActio
     if (i == 10) {
         value(v, A.throwSeed) = 1;
     }
-    if (i >= 73 && i < 76) {
+    if (i >= 66 && i < 69) {
         value(v, A.swing) = 1;
     }
     if (i >= 110 && i < 160) {
@@ -550,6 +550,13 @@ int kindsRule(const std::filesystem::path& assets) {
 }
 
 // ------------------------------------------------------------------------------------------- strikeables
+/// Without the time she gets ready for, in which the generators only hold the first pose of their swing.
+SessionTuning strikingAtOnce() {
+    SessionTuning tuning;
+    tuning.batter.swingSettings.loadSeconds = 0;
+    return tuning;
+}
+
 // Check the actual rig and the hitting part of the predicted barrel at game speed: a swing by the press,
 // nothing more as long as the key is down, and the swing of the next press.
 void baseballCase(Rules& r, int hz) {
@@ -558,7 +565,7 @@ void baseballCase(Rules& r, int hz) {
     course.spawns.batters = {{300, 559}};
     const CourseMap map(course);
     const Arena arena = map.arena();
-    const SessionTuning tuning;
+    const SessionTuning tuning = strikingAtOnce();
     const Kinds kinds;
     Session s(arena, tuning, kinds.kinds, kinds.behaviours);
     Inputs in(s.actions(), 1);
@@ -635,7 +642,7 @@ void baseballCase(Rules& r, int hz) {
 /// The swing as the generators have it is the earlier animation's; the layered one's rules are
 /// game.layered.*.
 SessionTuning earlierAnimation() {
-    SessionTuning tuning;
+    SessionTuning tuning = strikingAtOnce();
     tuning.batter.layered = false;
     return tuning;
 }
@@ -1854,7 +1861,7 @@ int paceRule() {
         const PlayActions& A = s.actions();
         const auto script = [&A](int step, int, auto& v) {
             value(v, A.throwSeed) = step == 20 ? 1 : 0;
-            value(v, A.swing) = step >= 132 && step < 140 ? 1 : 0;
+            value(v, A.swing) = step >= 120 && step < 128 ? 1 : 0;
             value(v, A.right) = step >= 200 && step < 360 ? 1 : 0;
             value(v, A.jump) = step >= 260 && step < 300 ? 1 : 0;
             value(v, A.left) = step >= 400 && step < 520 ? 1 : 0;

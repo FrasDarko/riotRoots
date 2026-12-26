@@ -286,7 +286,8 @@ SwingEvents followCue(const SwingTuning& P, SwingState& st, const SwingInput& in
         st.aimV = 0;
         st.Q = loadNow(P, st);
         st.strike = *swingStrikePlan(P, st, 1);
-        st.strike.Tc = cue.contactSeconds;
+        st.strike.D = std::max(0., cue.loadSeconds);
+        st.strike.Tc = cue.contactSeconds - st.strike.D;
         st.strike.Tf0 = std::max(0.0, cue.endSeconds - cue.contactSeconds);
         planStrike(P, st.strike);
         st.contactB = st.strike.C.b;

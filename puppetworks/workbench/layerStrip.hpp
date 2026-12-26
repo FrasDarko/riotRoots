@@ -21,7 +21,7 @@ class LayerStrip {
 public:
     static constexpr int pictures = 12;
     /// Which picture of a strike is its contact.
-    static constexpr int contactPicture = 3;
+    static constexpr int contactPicture = 5;
 
     /// @param animation Borrowed. @param shown What the page shows.
     LayerStrip(const prkos::layers::Animation& animation, const LayerControls& shown);

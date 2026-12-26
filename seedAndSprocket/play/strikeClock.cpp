@@ -8,7 +8,8 @@ namespace seedAndSprocket::play {
 namespace {
 /// Times are shown in milliseconds.
 constexpr double ms = .001;
-const std::array<Slider<SwingSettings>, 14> table = {{
+const std::array<Slider<SwingSettings>, 15> table = {{
+    slider(&SwingSettings::loadSeconds, "loadSeconds", "Gets ready for", 0, 400, 5, ms, "ms"),
     slider(&SwingSettings::opensSeconds, "opensSeconds", "Hits from", 0, 200, 5, ms, "ms"),
     slider(&SwingSettings::contactSeconds, "contactSeconds", "Contact after", 20, 300, 5, ms, "ms"),
     slider(&SwingSettings::closesSeconds, "closesSeconds", "Hits until", 20, 400, 5, ms, "ms"),
@@ -56,11 +57,14 @@ void StrikeClock::start(int facing) {
     remembered_ = false;
 }
 
+double StrikeClock::readyAt(const SwingSettings& settings, double seconds) {
+    return nearestStep(settings.loadSeconds, seconds) * seconds;
+}
 double StrikeClock::contactAt(const SwingSettings& settings, double seconds) {
-    return nearestStep(settings.contactSeconds, seconds) * seconds;
+    return readyAt(settings, seconds) + nearestStep(settings.contactSeconds, seconds) * seconds;
 }
 double StrikeClock::endAt(const SwingSettings& settings, double seconds) {
-    return stepFrom(settings.endsSeconds, seconds) * seconds;
+    return readyAt(settings, seconds) + stepFrom(settings.endsSeconds, seconds) * seconds;
 }
 
 int StrikeClock::aim() const {
@@ -84,12 +88,13 @@ StrikeClock::Events StrikeClock::step(const SwingSettings& s, const Keys& keys, 
     follow(down_, keys.down);
 
     Events events;
+    const int ready = nearestStep(s.loadSeconds, seconds);
     if (striking_) {
         ++steps_;
-        const bool struck = steps_ >= stepFrom(s.remembersSeconds, seconds);
+        const bool struck = steps_ - ready >= stepFrom(s.remembersSeconds, seconds);
         remembered_ |= keys.pressed && struck;
-        events.contact = steps_ == nearestStep(s.contactSeconds, seconds);
-        if (steps_ >= stepFrom(s.endsSeconds, seconds) || (keys.wallJumped && struck)) {
+        events.contact = steps_ - ready == nearestStep(s.contactSeconds, seconds);
+        if (steps_ - ready >= stepFrom(s.endsSeconds, seconds) || (keys.wallJumped && struck)) {
             events.ended = true;
             striking_ = false;
             if (remembered_) {
@@ -101,9 +106,9 @@ StrikeClock::Events StrikeClock::step(const SwingSettings& s, const Keys& keys, 
         start(keys.facing);
         events.started = true;
     }
-    open_ = striking() && steps_ >= stepFrom(s.opensSeconds, seconds) &&
-            steps_ <= stepUntil(s.closesSeconds, seconds);
-    arrived_ = striking() && steps_ >= nearestStep(s.contactSeconds, seconds);
+    open_ = striking() && steps_ - ready >= stepFrom(s.opensSeconds, seconds) &&
+            steps_ - ready <= stepUntil(s.closesSeconds, seconds);
+    arrived_ = striking() && steps_ - ready >= nearestStep(s.contactSeconds, seconds);
     return events;
 }
 

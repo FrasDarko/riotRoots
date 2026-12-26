@@ -76,8 +76,8 @@ both characters sidestep instead.
 `battingSwing()` sets the batter's forward reach and barrel angle. The strike planner, the
 hands and the seed collision test all use those keys, including during assisted swings.
 
-A swing runs on a clock of fixed steps (`strikeClock.hpp`): contact 70 ms after the press in every state, on the
-ground, in the air, on a wall or in a roll. It takes nothing from her movement and gives nothing to it; only the way
+A swing runs on a clock of fixed steps (`strikeClock.hpp`): for 100 ms after the press she gets ready, and 70 ms later
+the bat is there, in every state, on the ground, in the air, on a wall or in a roll. It takes nothing from her movement and gives nothing to it; only the way
 she faces waits for its end. The bat follows the clock, not the other way round, and never waits for a seed. Only the
 press counts: a key held on does nothing more.
 

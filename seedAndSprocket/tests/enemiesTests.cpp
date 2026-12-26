@@ -52,6 +52,9 @@ void require(bool ok, const char* what) {
         std::fprintf(stderr, "FAILED %s\n", what);
     }
 }
+/// From her press: when the bat is there, and by when it has hit what stands before her, seconds.
+constexpr double contactAfter = play::SwingSettings{}.loadSeconds + play::SwingSettings{}.contactSeconds,
+                 hitsWithin = play::SwingSettings{}.loadSeconds + .1;
 double distance(Vec2 a, Vec2 b) {
     return std::hypot(a.x - b.x, a.y - b.y);
 }
@@ -226,7 +229,7 @@ void hold() {
                 if (event.kind == play::PlayEvent::Kind::ThingStruck) {
                     ++hits;
                     const int since = frame - hz / 4;
-                    require(event.thing == early && since >= 0 && since <= .1 * hz + 1,
+                    require(event.thing == early && since >= 0 && since <= hitsWithin * hz + 1,
                             "it must strike at the press");
                 }
             }
@@ -280,7 +283,7 @@ void bat() {
                     if (event.kind == enemies::EnemyEvent::Kind::Launched) {
                         ++launched;
                         require(event.enemy == (only ? 2 : 1), "the nearest of those in the zone");
-                        require(frame - pressedAt <= .1 * hz + 1, "the hit comes late");
+                        require(frame - pressedAt <= hitsWithin * hz + 1, "the hit comes late");
                         if (hz == 120) { // (else it may have met a wall in this frame)
                             require(distance(foretold * speed, foes.all()[event.enemy - 1].velocity) < 25,
                                     "it flies where the arrow showed");
@@ -431,10 +434,11 @@ void floorway() {
 }
 
 void again() {
+    constexpr double her = 560; // 5.6 m before the wall
     play::Course course = hall(true);
     const play::CourseMap map(course);
     play::Arena arena = map.arena();
-    arena.spawns.batters = {{610, 559}}; // 3.6 m before the wall
+    arena.spawns.batters = {{her, 559}};
     const play::SeedBehaviours behaviours;
     const play::SeedKinds kinds(behaviours);
     const play::SessionTuning tuning;
@@ -443,13 +447,13 @@ void again() {
     for (const int hz : {120, 60, 30}) {
         play::Session session(arena, tuning, kinds, behaviours, {.crawlers = 0, .experiment = true});
         Foes foes(session, arena);
-        foes.spawn(enemies::EnemyKind::PollenOrb, {650, 537});
+        foes.spawn(enemies::EnemyKind::PollenOrb, {her + 40, 537});
         const enemies::Enemy& orb = foes.all()[0];
         // She strikes when the orb will be before her as the bat comes round, and stays where she is.
         session.commandBy(
             {play::CharacterKind::Batter, 0}, play::CommandSource::Test, [&](const play::CommandMoment& now) {
                 const bool comes = orb.state == enemies::Enemy::State::Launched && orb.velocity.x < 0 &&
-                                   orb.position.x + orb.velocity.x * .07 < 610 + 55;
+                                   orb.position.x + orb.velocity.x * contactAfter < her + 55;
                 return play::CharacterButtons{.swing = now.step == 30 || comes};
             });
         std::vector<double> speeds;

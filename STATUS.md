@@ -21,7 +21,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   running speed and is mirrored by the level six times before it bursts. Hit again
   in flight it is faster each time. One that runs into a standing one sends it off its own way; the physics is the engine's module `prkos::schrodinger`. They are the
   module's first enemy and do no harm yet.
-  The bat hits 70 ms after the press in every state and never moves her; a press is one strike, however long
+  She gets ready for 100 ms and the bat hits 70 ms after that, in every state, and never moves her; a press is one strike, however long
   the key is held. The swing leaves a glowing ribbon.
   `--practice` opens a room to practise moves in; its tunings follow Puppetworks while it runs.
   Game, Puppetworks and Foundry start with the default movement, `assets/movement`, which Puppetworks exports with one

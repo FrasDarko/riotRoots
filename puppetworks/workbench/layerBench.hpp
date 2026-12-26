@@ -58,9 +58,9 @@ public:
     void frame(double seconds);
     /// @brief The run held at a phase of its stride, at the speed set.
     void setRunPhase(double phase);
-    /// What a strike is played and scrubbed over: from its press to when the arm is back, milliseconds from
-    /// the contact.
-    static constexpr double firstMs = -200. / 3, lastMs = 400;
+    /// What a strike is played and scrubbed over: from its press, with the time she gets ready for, to when
+    /// the arm is back, milliseconds from the contact.
+    static constexpr double firstMs = -500. / 3, lastMs = 400;
     static constexpr double spinDegPerSecond = 840; ///< Of a turn that plays: about a jump's off a wall.
 
     /// @return Where the bat's side of her body is: -1 the viewer's, +1 away from it.

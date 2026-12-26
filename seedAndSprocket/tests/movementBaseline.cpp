@@ -170,9 +170,10 @@ std::vector<std::string> record(const Scenario& s, bool strikes = true) {
     arena.spawns.crawlers = {s.crawler ? s.start : Vec2{3100, 599}};
     play::SessionTuning tuning;
     tuning.batter.layered = true; // (which reads how she moves, and must change nothing of it)
-    // (the ways the bat sends things off, as they were when the recordings were made)
+    // (the ways the bat sends things off, and when, as they were when the recordings were made)
     tuning.batter.swingSettings.aimDeg = 40;
     tuning.batter.swingSettings.seekDeg = 10;
+    tuning.batter.swingSettings.loadSeconds = 0;
     const play::SeedBehaviours behaviours;
     const play::SeedKinds kinds(behaviours);
     play::Session session(arena, tuning, kinds, behaviours, {.batters = 1, .crawlers = 1});

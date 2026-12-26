@@ -120,10 +120,13 @@ const prkos::animator::Frame& Playground::advance(double frameSeconds, const in:
     strike_.striking = strike_.striking && strike_.seconds < strike_.endSeconds;
     if (a.pressed(actions_.swing) && !strike_.striking) {
         const seedAndSprocket::play::SwingSettings times;
+        using Clock = seedAndSprocket::play::StrikeClock;
+        constexpr double step = pl::fixedStepSeconds;
         strike_ = {.number = strike_.number + 1,
                    .striking = true,
-                   .contactSeconds = times.contactSeconds,
-                   .endSeconds = times.endsSeconds};
+                   .loadSeconds = Clock::readyAt(times, step),
+                   .contactSeconds = Clock::contactAt(times, step),
+                   .endSeconds = Clock::endAt(times, step)};
     }
     const bool swinging = strike_.striking;
     const double axis = a.axis(actions_.left, actions_.right);

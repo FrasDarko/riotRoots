@@ -58,6 +58,9 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
    salto with its back to the contact opens. Turned over she bends toward where the contact will be from her, backward
    if it has to be. On top of that the trunk twists (`TwistRules`): the hips go round first, then the chest, then the
    bat's shoulder. Where her feet stand the hips sink a little into the strike.
+   A strike that begins more than 70 ms before its contact begins with getting ready: she takes the wind-up's shape at
+   once, and until she strikes it grows, the bat goes farther back and on her feet the hips go over the rear foot, so
+   that she waits without standing still. Having got ready the body goes round 15 ms sooner, ahead of the bat.
 3. **Always moving.** Every joint goes slowly round a small way of its own (`AliveRules`): a sway and a breath on her
    feet, arms and legs for balance in the air, and down a wall the trunk rocks, the arms work against it, and feet and
    hand slip up to 12 cm and take hold again further down. What stands on the ground does not slide, only a heel lifts
