@@ -52,6 +52,7 @@ struct PageContext {
     SharedTuning* tuning = nullptr;                     ///< The tuning the Curves and Course pages share.
     std::string assets;                                 ///< The staged assets folder.
     std::string course;                                 ///< `--course`: what the Course page starts on.
+    std::string strip;                                  ///< `--strip`: where the Layers page saves one.
     bool demo = false;                                  ///< `--demo`: a page plays its scripted demo.
 };
 

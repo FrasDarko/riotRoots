@@ -10,6 +10,9 @@ std::string_view sectionLabel(std::string_view section) {
            : section == "strike"    ? "The strike's reach"
            : section == "swings"    ? "Shapes of a strike"
            : section == "swingBody" ? "The body in a strike"
+           : section == "contacts"  ? "Feet and hands that hold"
+           : section == "hair"      ? "Hair"
+           : section == "limits"    ? "Joint limits"
                                     : "Changes of shape";
 }
 
@@ -96,6 +99,8 @@ std::vector<Number> numbersOf(Animation& a) {
     time("strike", a.strike.leave, "leave", "Out of it");
     time("strike", a.strike.firmBefore, "firmBefore", "Bound to the box before the contact");
     time("strike", a.strike.firmAfter, "firmAfter", "and after it");
+    time("strike", a.strike.bodyInto, "bodyInto", "The body bends for the contact");
+    time("strike", a.strike.bodyBack, "bodyBack", "and back from it");
     for (std::size_t i = 0; i < aimCount * swingPhaseCount; ++i) {
         const Aim aim = static_cast<Aim>(i / swingPhaseCount);
         const SwingPhase phase = static_cast<SwingPhase>(i % swingPhaseCount);
@@ -112,6 +117,8 @@ std::vector<Number> numbersOf(Animation& a) {
     share("swingBody", a.swingBody.wall, "wall", "On a wall the torso goes", 0, 1);
     share("swingBody", a.swingBody.back, "back", "Bends backward, against forward", 0, 1);
     share("swingBody", a.swingBody.sideways, "sideways", "Bends sideways, against forward", 0, 1);
+    out.push_back(
+        {&a.swingBody.sinkCm, "swingBody", {}, {}, "sink", "The knees give at the contact", "cm", 0, 30, 1});
     const auto twist = [&](double& value, std::string_view key, std::string_view label) {
         out.push_back({&value, "swingBody", {}, {}, key, label, "\u00b0", -90, 90, 1});
     };
@@ -125,6 +132,14 @@ std::vector<Number> numbersOf(Animation& a) {
     moment(turn.from, "twistFrom", "The hips turn from");
     moment(turn.takes, "twistTakes", "It takes them");
     moment(turn.later, "twistLater", "The chest and the shoulder later by");
+    time("contacts", a.contacts.takesSeconds, "takes", "A foot to its place");
+    angle("contacts", a.contacts.heelUpDeg, "heelUp", "The heel rises up to", "\u00b0", 90, 1);
+    time("hair", a.hair.lagSeconds, "lag", "Behind the head by");
+    angle("hair", a.hair.degPerSpeed, "bend", "Bends for each m/s", "\u00b0", 20, .5);
+    angle("hair", a.hair.mostDeg, "most", "Bends up to", "\u00b0", 60, 1);
+    out.push_back({&a.hair.hertz, "hair", {}, {}, "hertz", "Swings", "/s", .5, 10, .5});
+    share("hair", a.hair.damping, "damping", "Damped", .05, 1);
+    angle("limits", a.limits.beyondDeg, "beyond", "A joint goes beyond its range by", "\u00b0", 90, 1);
     TransitionTimes& t = a.transitions;
     time("transitions", t.landing, "landing", "Landing");
     time("transitions", t.roll, "roll", "Roll");

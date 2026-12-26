@@ -3,8 +3,10 @@
 ///
 ///     puppetworks_play_tests <case>      runs one case (see `cases` below); no argument runs them all
 #include "play/tuningFile.hpp"
+#include "prkos/input/controls.hpp"
 #include "workbench/courseEditing.hpp"
 #include "workbench/courseView.hpp"
+#include "workbench/layerBench.hpp"
 #include "workbench/movementAnalysis.hpp"
 #include "workbench/playInfo.hpp"
 #include "workbench/players.hpp"
@@ -18,6 +20,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <functional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -596,6 +599,70 @@ void movementExport() {
     analysis.save(tuning, exportTo);
 }
 
+/// The Layers page shows what the game shows: a strike standing and one falling, step beside step.
+void layersAsPlayed() {
+    namespace biped = prkos::biped;
+    using prkos::layers::State;
+    using prkos::math::Vec3;
+    constexpr double tick = 1. / 120, floorY = 600;
+    for (const State state : {State::Idle, State::Reach}) {
+        for (const bool left : {false, true}) {
+            if (left && state == State::Idle) {
+                continue; // (having turned round on the ground her feet stand elsewhere)
+            }
+            sp::Course course;
+            course.polygons = {{{0, floorY}, {1000, floorY}, {1000, 700}, {0, 700}}};
+            const sp::CourseMap map{course};
+            sp::Arena arena = map.arena();
+            arena.spawns.batters = {{500, state == State::Idle ? floorY - 1 : 20}};
+            arena.spawns.crawlers.clear();
+            sp::SessionTuning tuning;
+            tuning.batter.layered = true;
+            const sp::SeedBehaviours behaviours;
+            const sp::SeedKinds kinds{behaviours};
+            sp::Session session(arena, tuning, kinds, behaviours,
+                                sp::SessionSetup{.batters = 1, .crawlers = 0});
+            prkos::input::Controls keys(session.actions().set);
+            prkos::input::ActionScript script;
+            if (left) {
+                script.hold(*session.actions().set.find("left"), .05, .05);
+            }
+            script.hold(*session.actions().set.find("swing"), .4, .05);
+
+            LayerBench bench(tuning.batter.animation);
+            bench.controls = {.state = state, .risePerJump = -1, .left = left};
+            const sp::Batter& her = session.batter(0);
+            double most = 0;
+            int struck = 0;
+            for (int i = 0; i < 84; ++i) {
+                const auto frame = keys.update(script.valuesAt((i + .5) * tick));
+                session.step(tick, std::span(&frame, 1));
+                if (her.clock.striking() && !bench.controls.strikes) {
+                    bench.controls.strikes = true;
+                    // (a picture is between the last two steps)
+                    bench.controls.strikeMs = LayerBench::firstMs - 1000 * tick * (2 - her.blend.alpha);
+                }
+                bench.frame(tick);
+                if (!her.clock.striking()) {
+                    continue;
+                }
+                ++struck;
+                require(her.layers().state() == state, "she is in the state to be compared");
+                const biped::Solved &game = her.drawnPose(), &shown = bench.solved();
+                const Vec3 at{her.drawnPosition.x, her.drawnPosition.y, 0};
+                for (std::size_t bone = 0; bone < std::size_t(biped::boneCount); ++bone) {
+                    most = std::max(most, length(game.bones[bone].end - at - shown.bones[bone].end) * 4);
+                }
+                most = std::max(most, length(game.attachments[0].end - at - shown.attachments[0].end) * 4);
+            }
+            std::printf("  %s %s: %.2f cm apart at most in %d steps\n", prkos::layers::labelOf(state).data(),
+                        left ? "left" : "right", most, struck);
+            require(struck > 25, "she strikes");
+            require(most < .6, "the page and the game show the same pose");
+        }
+    }
+}
+
 struct Case {
     const char* name;
     std::function<void()> run;
@@ -614,6 +681,7 @@ const Case cases[] = {
     {"swing-marks", swingMarks},
     {"movement-analysis", movementAnalysis},
     {"movement-export", movementExport},
+    {"layers-as-played", layersAsPlayed},
 };
 
 } // namespace

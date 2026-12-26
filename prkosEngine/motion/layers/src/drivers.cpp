@@ -89,6 +89,7 @@ Moment Drivers::at(const Animation& animation, const DrawnMoment& m) {
             .turning = spin_.leftDeg() > 0,
             .landsIn = flight_.landsIn(),
             .ground = m.ground,
+            .wallArm = m.frame.wallArm,
             .strike = m.strike,
             .seconds = m.seconds};
 }

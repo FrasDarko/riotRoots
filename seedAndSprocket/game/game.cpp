@@ -842,6 +842,9 @@ int Game::runWorld(LoadingScreen& loading) {
             running = false;
         }
         countFrame(done, static_cast<double>(done - now) * 1e-6);
+        if (practice) {
+            practice->measure();
+        }
         if (playing) { // (a bounded run waits for the rock without playing)
             followLoad(playSeconds, static_cast<double>(done - now) * 1e-6);
         }
@@ -1544,7 +1547,8 @@ void Game::drawFrameRate(SDL_Renderer* renderer) const {
         lines.emplace_back(frameRate.lighting.data());
     }
     if (practice) {
-        lines.push_back(practice->line() + (tuning.batter.layered ? "  L layers on" : "  L layers off"));
+        const auto more = practice->lines();
+        lines.insert(lines.end(), more.begin(), more.end());
     }
     const auto columns = std::ranges::max(lines, {}, &std::string::size).size();
     const float lineHeight = glyph + margin;

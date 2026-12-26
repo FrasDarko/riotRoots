@@ -15,6 +15,9 @@
 #pragma once
 #include "prkos/motion/layers/animation.hpp"
 #include "prkos/motion/layers/batLayer.hpp"
+#include "prkos/motion/layers/contacts.hpp"
+#include "prkos/motion/layers/hair.hpp"
+#include "prkos/motion/layers/layerCosts.hpp"
 #include "prkos/motion/layers/neutralPose.hpp"
 #include "prkos/motion/layers/state.hpp"
 #include "prkos/motion/layers/swingBody.hpp"
@@ -39,7 +42,8 @@ struct Moment {
     bool turning = false; ///< Some of a turn is left.
     std::optional<double> landsIn =
         0; ///< Seconds until she stands on something, if she will; 0 while she does.
-    std::optional<biped::GroundQuery> ground{}; ///< The ground near her; level at the box without one.
+    std::optional<biped::GroundQuery> ground{};        ///< The ground near her; level at the box without one.
+    std::optional<animator::Frame::WallArm> wallArm{}; ///< The arm the generators have on the wall.
     std::optional<Strike> strike{};
     double seconds = 0; ///< Since the last moment; 0 changes nothing.
 };
@@ -51,9 +55,13 @@ public:
     const biped::Solved& compose(const Moment& moment);
     /// @brief Forget what was drawn: the next pose has nothing to go over from.
     void reset() {
-        last_.reset();
-        swing_.reset();
-        bat_.reset();
+        LayerCosts* const costs = costs_;
+        *this = Composer(*body_, *animation_);
+        costs_ = costs;
+    }
+    /// @brief From now on write what each layer of a pose took. @param costs Borrowed; null stops it.
+    void measure(LayerCosts* costs) {
+        costs_ = costs;
     }
     /// @return The state of the last moment, if there was one.
     std::optional<State> state() const {
@@ -68,6 +76,10 @@ public:
         return centre_;
     }
 
+    /// @return Whether a foot or a hand is still on its way to where it stands or holds.
+    bool settling() const {
+        return contacts_.settles() || behind_;
+    }
     /// @return Where the bat's side of her body was in the last pose: -1 the viewer's, +1 away from it.
     int batSide() const {
         return batSide_;
@@ -93,14 +105,22 @@ private:
     double secondsInto(const std::optional<SwingBody::Shown>& swing) const;
     bool layStrike(const Moment& moment, const Stance& stance, const std::optional<Shape>& shape,
                    NeutralPose& pose);
-    void limitWay(NeutralPose& pose, Placement& at, double weight, double seconds);
+    void limitWay(NeutralPose& pose, Placement& at, double weight, double seconds, bool strikes);
     double raisedUnits(const NeutralPose& pose, const Placement& at, const Moment& now);
+    void keepOffWall(const Moment& now, const Placement& at, NeutralPose& pose) const;
+    void lowerHips(const Moment& now, const Placement& at, NeutralPose& pose) const;
+    void holdContacts(const Moment& now, const Placement& at, Contacts& contacts, NeutralPose& pose) const;
+    bool hold(const Moment& now, const Placement& at, NeutralPose& pose) const;
+    void letGo(const Moment& now);
 
     const biped::Body* body_;
     const Animation* animation_;
+    LayerCosts* costs_ = nullptr;
     double standingCm_;
     State state_ = State::Idle;
-    std::optional<NeutralPose> last_;
+    std::optional<NeutralPose> last_;                    ///< Before the bat and the contacts,
+    std::optional<NeutralPose> final_;                   ///< and after all of them.
+    Placement lastAt_{}, finalAt_{};                     ///< And where each of them was.
     std::array<math::Vec3, biped::boneCount> baseWas_{}; ///< The joints of the last base pose, cm,
     std::array<math::Vec3, biped::boneCount> lastWas_{}; ///< and of the last one drawn, from her centre.
     math::Vec3 centre_{};
@@ -110,6 +130,9 @@ private:
     Transition change_;
     SwingBody swing_;
     BatLayer bat_;
+    Contacts contacts_;
+    bool behind_ = false; ///< A limb or the head could not go as fast as the trunk.
+    Hair hair_;
     double armStretch_ = 1;
     int batSide_ = -1;
     biped::Solved drawn_{};

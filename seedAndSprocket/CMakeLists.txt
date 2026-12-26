@@ -81,7 +81,7 @@ file(GLOB game_sources CONFIGURE_DEPENDS app/*.cpp game/*.cpp)
 add_executable(seed-and-sprocket ${game_sources})
 target_include_directories(seed-and-sprocket PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(seed-and-sprocket PRIVATE prkos::engine seedAndSprocket::play seedAndSprocket::arena
-    seedAndSprocket::enemies seedAndSprocket::view seedAndSprocket::stage)
+    seedAndSprocket::enemies seedAndSprocket::view seedAndSprocket::stage nlohmann_json::nlohmann_json)
 add_dependencies(seed-and-sprocket prkos_assets)
 prkos_warnings(seed-and-sprocket)
 prkos_windows_runtime(seed-and-sprocket)

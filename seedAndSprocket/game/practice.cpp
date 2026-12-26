@@ -3,6 +3,7 @@
 #include "prkos/schrodinger/disc.hpp"
 
 #include <array>
+#include <cmath>
 
 namespace seedAndSprocket {
 namespace {
@@ -64,9 +65,37 @@ void Practice::placeEnemies() {
     }
 }
 
-std::string Practice::line() const {
-    return std::string("T enemies ") + (five_ ? "5" : "1") + "  G speed " + rateNames[std::size_t(rate_)] +
-           "  Backspace all back  click: start here";
+Practice::~Practice() {
+    if (session_->batterCount() > 0) {
+        session_->batter(0).measureLayers(nullptr);
+    }
+}
+
+void Practice::measure() {
+    if (session_->batterCount() > 0) {
+        usual_.follow(latest_, .05);
+        session_->batter(0).measureLayers(&latest_);
+    }
+}
+
+std::vector<std::string> Practice::lines() const {
+    const bool layered = session_->tuning().batter.layered;
+    std::vector<std::string> out{
+        std::string("T enemies ") + (five_ ? "5" : "1") + "  G speed " + rateNames[std::size_t(rate_)] +
+        "  Backspace all back  click: start here  L layers " + (layered ? "on" : "off")};
+    if (!layered || session_->batterCount() == 0) {
+        return out;
+    }
+    const auto whole = [](double microseconds) { return std::to_string(std::lround(microseconds)); };
+    out.push_back("pose " + whole(usual_.microseconds()) + " us:");
+    const auto layers = prkos::layers::allLayers();
+    for (std::size_t i = 0; i < layers.size(); ++i) {
+        if (i == (layers.size() + 1) / 2) {
+            out.emplace_back(" ");
+        }
+        out.back() += "  " + std::string(prkos::layers::labelOf(layers[i])) + " " + whole(usual_[layers[i]]);
+    }
+    return out;
 }
 
 bool FileWatch::follow(Uint64 now) {

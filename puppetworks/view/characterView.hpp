@@ -30,6 +30,7 @@
 #include "workbench/viewing.hpp"
 
 #include "prkos/geometry/camera.hpp"
+#include "prkos/platform/sdl.hpp"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -51,6 +52,7 @@ struct ViewScene {
     bool holdStill = false;      ///< The page has the mouse: a drag moves something of its own, not the view.
     /// The ground's top, metres, left to right, for the picture's walk band; empty: flat at `groundY`.
     std::span<const prkos::math::Vec2> groundM{};
+    bool alone = false; ///< Nothing but her, on nothing: for a picture that is taken of her (`photograph`).
 };
 
 /// @brief The Light group of a view's controls (sun direction, ambient, sun), drawn in the current ImGui
@@ -78,6 +80,8 @@ public:
     /// @brief The skin chooser and the Display, Light and View groups.
     /// @param body The bones the joint-range chooser lists.
     void controls(const prkos::biped::Body& body);
+    /// @return The picture last drawn, without the overlay; where nothing was painted it is clear.
+    prkos::platform::SdlOwner<SDL_Surface, SDL_DestroySurface> photograph() const;
 
     /// @return The camera and the drawable extent of the last frame, for a page's own overlay.
     const prkos::Camera& camera() const {

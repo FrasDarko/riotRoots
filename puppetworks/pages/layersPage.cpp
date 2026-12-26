@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
+#include <filesystem>
+#include <vector>
 
 namespace puppetworks {
 namespace {
@@ -45,6 +48,12 @@ LayersPage::LayersPage(PageContext& context)
     if (context.demo) { // a strike in the middle of a salto, over and over
         bench_.controls = {
             .state = State::Tuck, .strikes = true, .strikeMs = LayerBench::firstMs, .rate = .25};
+    }
+    const std::string path =
+        context.strip.empty() ? (std::filesystem::current_path() / "strip.png").string() : context.strip;
+    std::snprintf(stripPath_, sizeof stripPath_, "%s", path.c_str());
+    if (!context.strip.empty()) {
+        strip_.emplace(animation_, bench_.controls);
     }
 }
 
@@ -130,6 +139,64 @@ void LayersPage::strike() {
     hint("Drag the elbow, the hand or the bat's tip of a key over the picture.");
 }
 
+void LayersPage::strip() {
+    if (!ImGui::CollapsingHeader("Strip")) {
+        return;
+    }
+    ImGui::BeginDisabled(strip_.has_value());
+    if (ImGui::Button("Save 12 pictures")) {
+        strip_.emplace(animation_, bench_.controls);
+    }
+    ImGui::EndDisabled();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputText("##strip path", stripPath_, sizeof stripPath_);
+    hint(stripMessage_.empty() ? "Shaded, and below that as black silhouettes: a strike from its press on, "
+                                 "a stride, a turn over, a jump by its vertical speed."
+                               : stripMessage_);
+}
+
+void LayersPage::show(const LayerBench& shown, ImVec2 size, bool alone) {
+    const prkos::biped::Solved& her = shown.solved();
+    const double perMetre = her.unitsPerCm * 100;
+    // Off the ground beside the wall she slides down; its top is out of the picture.
+    std::vector<prkos::math::Vec2> outline;
+    if (const auto wall = shown.wallX()) {
+        constexpr double farM = 60, topM = -30, floorM = 3;
+        const double at = *wall / perMetre;
+        outline =
+            at > 0 ? std::vector<prkos::math::Vec2>{{-farM, floorM}, {at, floorM}, {at, topM}, {farM, topM}}
+                   : std::vector<prkos::math::Vec2>{{-farM, topM}, {at, topM}, {at, floorM}, {farM, floorM}};
+    }
+    view_.draw("##layers view", size,
+               {.body = &shown.body(),
+                .solved = &her,
+                .bat = true,
+                .pivotM = metresOf(her, her.bones[prkos::biped::Pelvis].start),
+                .followM = {shown.walkedX() / perMetre, -1.0},
+                .groundY = 0,
+                .holdStill = bench_.controls.strikes && arcs_.holdsMouse(),
+                .groundM = outline,
+                .alone = alone});
+}
+
+/// The picture just drawn into the sheet; after the last one the file.
+void LayersPage::takeStrip() {
+    try {
+        sheet_.set(strip_->picture(), LayerStrip::pictures, view_.photograph().get(),
+                   strip_->bench().controls.strikes && strip_->picture() == LayerStrip::contactPicture);
+        if (strip_->next()) {
+            return;
+        }
+        sheet_.save(stripPath_);
+        stripMessage_ = std::string("wrote ") + stripPath_;
+        std::printf("%s\n", stripMessage_.c_str());
+    } catch (const std::exception& error) {
+        stripMessage_ = error.what();
+        std::fprintf(stderr, "puppetworks: %s\n", error.what());
+    }
+    strip_.reset();
+}
+
 void LayersPage::frame(const PageFrame& frame) {
     keys(frame);
     bench_.frame(frame.seconds);
@@ -137,18 +204,14 @@ void LayersPage::frame(const PageFrame& frame) {
     const float u = ImGui::GetFontSize() / 16;
     const ImVec2 room = ImGui::GetContentRegionAvail();
     const float panel = std::min(460 * u, room.x * .45f);
+    show(strip_ ? strip_->bench() : bench_, {room.x - panel - ImGui::GetStyle().ItemSpacing.x, room.y},
+         strip_.has_value());
     const prkos::biped::Solved& her = bench_.solved();
     const double perMetre = her.unitsPerCm * 100;
     const prkos::math::Vec3 pivot = metresOf(her, her.bones[prkos::biped::Pelvis].start);
-    view_.draw("##layers view", {room.x - panel - ImGui::GetStyle().ItemSpacing.x, room.y},
-               {.body = &bench_.body(),
-                .solved = &her,
-                .bat = true,
-                .pivotM = pivot,
-                .followM = {bench_.walkedX() / perMetre, -1.0},
-                .groundY = 0,
-                .holdStill = bench_.controls.strikes && arcs_.holdsMouse()});
-    if (const LayerControls& c = bench_.controls; c.strikes) {
+    if (strip_) {
+        takeStrip();
+    } else if (const LayerControls& c = bench_.controls; c.strikes) {
         arcs_.draw(view_, pivot,
                    arcHandles(bench_.body(), animation_, c.aim, c.left ? -1 : 1, bench_.batSide(),
                               {bench_.walkedX() / perMetre, 0}),
@@ -158,7 +221,8 @@ void LayersPage::frame(const PageFrame& frame) {
     ImGui::BeginChild("##layers controls", {panel, room.y});
     drivers();
     strike();
-    panel_.draw();
+    strip();
+    panel_.draw(&bench_.costs());
     panel_.numbers();
     view_.controls(bench_.body());
     ImGui::EndChild();

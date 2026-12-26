@@ -16,7 +16,7 @@ LayersPanel::LayersPanel(SharedTuning& shared) : shared_(shared) {
     std::snprintf(path_, sizeof path_, "%s", path.c_str());
 }
 
-void LayersPanel::draw() {
+void LayersPanel::draw(const prkos::layers::LayerCosts* costs) {
     if (!ImGui::CollapsingHeader("Layered animation", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
@@ -26,23 +26,29 @@ void LayersPanel::draw() {
         ImGui::SetTooltip(
             "off: the earlier animation. She moves and strikes the same either way. In the game: L");
     }
-    list();
+    list(costs);
     file();
     ImGui::PopID();
 }
 
-void LayersPanel::list() {
+void LayersPanel::list(const prkos::layers::LayerCosts* costs) {
+    if (costs) {
+        usual_.follow(*costs, .05);
+    }
     prkos::layers::LayerSettings& layers = shared_.session.batter.animation.layers;
     constexpr ImGuiTableFlags flags = ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg;
-    if (!ImGui::BeginTable("layers", 4, flags)) {
+    if (!ImGui::BeginTable("layers", costs ? 5 : 4, flags)) {
         return;
     }
     ImGui::TableSetupColumn("layer", ImGuiTableColumnFlags_WidthStretch, 1.4f);
     ImGui::TableSetupColumn("mute", ImGuiTableColumnFlags_WidthFixed);
     ImGui::TableSetupColumn("solo", ImGuiTableColumnFlags_WidthFixed);
     ImGui::TableSetupColumn("weight", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+    if (costs) {
+        ImGui::TableSetupColumn("cost", ImGuiTableColumnFlags_WidthFixed);
+    }
     ImGui::TableHeadersRow();
-    for (const prkos::layers::Layer layer : prkos::layers::layersInUse()) {
+    for (const prkos::layers::Layer layer : prkos::layers::allLayers()) {
         prkos::layers::LayerSetting& s = layers[layer];
         ImGui::PushID(int(layer));
         ImGui::TableNextRow();
@@ -64,9 +70,18 @@ void LayersPanel::list() {
         constexpr double none = 0, all = 1;
         ImGui::SliderScalar("##weight", ImGuiDataType_Double, &s.weight, &none, &all, "%.2f");
         ImGui::EndDisabled();
+        if (costs) {
+            ImGui::TableNextColumn();
+            ImGui::Text("%5.1f \u00b5s", usual_[layer]);
+        }
         ImGui::PopID();
     }
     ImGui::EndTable();
+    if (costs) {
+        constexpr double frame = 1e6 / 60;
+        ImGui::Text("The whole pose: %.0f \u00b5s, %.2f %% of a frame", usual_.microseconds(),
+                    100 * usual_.microseconds() / frame);
+    }
 }
 
 void LayersPanel::numbers() {

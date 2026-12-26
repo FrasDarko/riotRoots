@@ -5,10 +5,11 @@
 ///
 /// @code
 ///   LayersPanel panel(*context.tuning);
-///   panel.draw();                                   // every frame, in the page's column of panels
+///   panel.draw(&bench.costs());                     // every frame, in the page's column of panels
 ///   panel.numbers();                                // every number, a heading for each section
 /// @endcode
 #pragma once
+#include "prkos/motion/layers/layerCosts.hpp"
 #include "workbench/sharedTuning.hpp"
 
 #include <string>
@@ -19,14 +20,17 @@ class LayersPanel {
 public:
     /// @param shared Borrowed.
     explicit LayersPanel(SharedTuning& shared);
-    void draw();
+    /// @param costs What the layers of the pose drawn took, to be shown beside them; none where a page has
+    /// not measured any.
+    void draw(const prkos::layers::LayerCosts* costs = nullptr);
     void numbers();
 
 private:
-    void list();
+    void list(const prkos::layers::LayerCosts* costs);
     void file();
 
     SharedTuning& shared_;
+    prkos::layers::LayerCosts usual_; ///< Of the last frames, steady enough to read.
     char path_[512]{};
     bool follows_ = false; ///< The file is written again at every change.
     std::string written_;  ///< Its text as last written or opened.

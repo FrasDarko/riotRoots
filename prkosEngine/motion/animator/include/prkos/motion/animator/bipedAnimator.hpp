@@ -168,6 +168,13 @@ struct Frame {
         double secondsLeft = 0;
     };
     std::optional<Roll> roll{};
+    /// The arm planted on the wall, while `move` is one: only with `Overlay::unswungWanted`. As the generator
+    /// has it, before the style: the springs take the hand off its place.
+    struct WallArm {
+        biped::Side side = biped::Side::Right;
+        std::array<rig::BoneState, 3> bones{}; ///< Upper arm, forearm and hand.
+    };
+    std::optional<WallArm> wallArm{};
     double exertion = 0;                        ///< 0 rested ... 1 after a sprint (the idle's breathing).
     biped::SwingEvents swingEvents{};           ///< The swing's events of this frame (strike, contact, end).
     std::optional<SwingContact> swingContact{}; ///< Set on the frame a contact happened.

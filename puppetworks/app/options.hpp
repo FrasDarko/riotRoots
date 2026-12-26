@@ -4,15 +4,16 @@
 ///
 ///     puppetworks [--page course|layers|rig|curves] [--course name|file.json] [--frames N] [--capture
 ///     file.png]
-///                  [--hidden] [--demo]
+///                  [--strip file.png] [--hidden] [--demo]
 ///     puppetworks --version
 ///
 /// `--page` opens a page's tab (by its name, see pages/page.hpp); `--frames` runs that many frames at a
 /// fixed 1/60 s each and quits; `--capture` saves the window's picture after the last frame (60 frames
-/// unless `--frames` says otherwise); `--hidden` opens no visible window (captures and tests); `--demo`
-/// lets a page play its scripted demo (the Curves page's run, jumps and climb; the Course page's pitch,
-/// swing, run and two shapes drawn into the course; the Layers page's strike in a salto) instead of the
-/// keyboard. `--course` is the course the Course page opens on: a file of `assets/courses` without its
+/// unless `--frames` says otherwise); `--strip` saves twelve pictures of what the Layers page starts with,
+/// shaded and as silhouettes, and quits likewise; `--hidden` opens no visible window (captures and tests);
+/// `--demo` lets a page play its scripted demo (the Curves page's run, jumps and climb; the Course page's
+/// pitch, swing, run and two shapes drawn into the course; the Layers page's strike in a salto) instead of
+/// the keyboard. `--course` is the course the Course page opens on: a file of `assets/courses` without its
 /// `.json`, or a path.
 ///
 /// @code
@@ -31,6 +32,7 @@ struct Options {
     std::string course;  ///< The course the Course page opens on; empty: the default course.
     int frames = 0;      ///< Quit after this many frames; 0: when the window is closed.
     std::string capture; ///< Save the window's picture here after the last frame.
+    std::string strip;   ///< The Layers page saves its strip here.
     bool hidden = false;
     bool demo = false;
     bool version = false;

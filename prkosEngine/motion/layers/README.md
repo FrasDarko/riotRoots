@@ -15,11 +15,15 @@ how she moves and strikes cannot depend on it.
 | `prkos/motion/layers/spin.hpp` | `Spin`: the one angle of cartwheel, salto and roll, only ever added to |
 | `prkos/motion/layers/facing.hpp` | `Facing`: the turn about her own up axis; how far each state turns her toward the viewer |
 | `prkos/motion/layers/batArc.hpp` | `BatArc`: where the arm and the bat point before and after a contact, in the world, one for each `Aim` |
-| `prkos/motion/layers/reach.hpp` | `Reach`: the bat arm along given ways; at a contact from a fixed place against the box, the torso leaning to it |
+| `prkos/motion/layers/reach.hpp` | `Reach`: the bat arm along given ways; at a contact from a fixed place against the box, the torso leaning to it as it was planned from the press on |
 | `prkos/motion/layers/batLayer.hpp` | `BatLayer`: a `Strike` laid over any pose, into its arc and out of it |
 | `prkos/motion/layers/swingBody.hpp` | `SwingBody`: wind-up, contact and follow-through of the rest of the body, for each `Aim`; `SwingShapes`: the built-in ones |
+| `prkos/motion/layers/contacts.hpp` | `Contacts`: feet on the ground and feet and the free hand on a wall, at the places the generators have them |
+| `prkos/motion/layers/hair.hpp` | `Hair`: how far the hair is bent, from the way the head was drawn to go |
+| `prkos/motion/layers/limits.hpp` | `limitLimbs`, `limitTrunk`: joints within their ranges, last of all; `holdBack`: head and limbs no faster than a limb goes |
 | `prkos/motion/layers/drivers.hpp` | `Drivers`: all of these, stepped with the body; `at` gives the composer its moment |
 | `prkos/motion/layers/layerList.hpp` | `Layer`: the layers in their order; `LayerSettings`: mute, solo and weight of each |
+| `prkos/motion/layers/layerCosts.hpp` | `LayerCosts`: what each layer takes of a pose, for a tool that shows it |
 | `prkos/motion/layers/animation.hpp` | `Animation`: all a designer sets, with its versioned file; `numbersOf` lists every number once for files and sliders |
 | `prkos/motion/layers/composer.hpp` | `Composer`: one character's layers, `compose(Moment)` every drawn frame |
 
@@ -50,7 +54,7 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
    feet of the torso and the free arm; on a wall the torso goes 60 % of the way. A cartwheel keeps its open legs, and a
    salto with its back to the contact opens. Turned over she bends toward where the contact will be from her, backward
    if it has to be. On top of that the trunk twists (`TwistRules`): the hips go round first, then the chest, then the
-   bat's shoulder.
+   bat's shoulder. Where her feet stand the hips sink a little into the strike.
 3. **Transition.** When the state or the shape of a strike changes, or a generator goes over to another pose by
    itself, the turn of each joint from the new pose to the last one drawn is taken once and fades: the short way, or, when both are nearly as
    long, the one the joint can go. How
@@ -68,13 +72,27 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
    ground and between two poses she is only kept out of it.
 7. **Bat and arm.** While she strikes the upper arm, the forearm and the bat point where the arc says, in the world:
    the turn over has no part in it. The arc is turned out of the plane of play about the contact's own direction: the
-   bat comes from her side and goes round her, and at the contact it lies exactly in the plane. Around the contact the arm no longer starts at her shoulder but at a point fixed
-   against the box; the torso bends and turns, the body moves a little and the arm's joints give, so that the bat is
-   at the same place at every contact, whatever she is doing. A change before a contact is over by the contact; after
-   it the arm takes the time it needs. A bat that would go into the ground turns aside instead.
+   bat comes from her side and goes round her, and at the contact it lies exactly in the plane. Around the contact the
+   arm no longer starts at her shoulder but at a point fixed against the box; the torso bends and turns, the body moves
+   a little and the arm's joints give, so that the bat is at the same place at every contact, whatever she is doing.
+   How the body will have to lean at the contact is worked out at every moment before it and taken on over the last
+   45 ms, and given back over 140 ms: it is never caught by surprise, not even on her head. A change before a contact
+   is over by the contact; after it the arm takes the time it needs. A bat that would go into the ground turns aside
+   instead.
+8. **Joint limits.** A joint that a layer took more than 30 degrees past the end of its range is brought back to there:
+   the shapes ask for a little more than a skeleton can, and what is seen is a shape. The spine's joints share what
+   is too much for one of them. The bat, the feet and the hand keep their places.
+9. **Contacts.** Standing, running, on a slope and on a wall her feet are where the generators have them, however the
+   body was turned and bent since, and so is the free hand while it is planted on a wall. The knees go with the feet;
+   hips that would be too high for both legs come down. The bat's hand never holds anything: where the generators
+   have it on the wall, the body makes room for it instead.
+10. **Hair.** It trails the head as the head was drawn to go. (The clothes are part of the skin and follow nothing.)
 
-But for 50 ms before and after a contact no joint is ever drawn faster than 21.5 m/s against her centre: what the turn over
-leaves of that is shared by the pose and the facing.
+But for 50 ms before and after a contact no joint is ever drawn faster than 21.5 m/s against her centre: what the turn
+over leaves of that is shared by the pose and the facing, and head and limbs come after a trunk that goes that fast.
+
+`Composer::measure` tells what each layer takes; the whole pose is some 15 to 30 microseconds, 50 in a strike and
+80 in one at a run.
 
 Whoever draws both ways (the game's `BatterTuning::layered`) keeps the generators running either way: they tell
 the body about climbs, and the layers start from what they pose.

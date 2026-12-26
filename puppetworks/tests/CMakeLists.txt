@@ -13,15 +13,15 @@ target_link_libraries(puppetworks_play_tests PRIVATE puppetworks_workbench)
 prkos_warnings(puppetworks_play_tests)
 prkos_windows_runtime(puppetworks_play_tests)
 foreach(case course-editing freehand course-view triangles reaction-test play-info players playfield
-        shared-tuning swing-marks movement-analysis)
+        shared-tuning swing-marks movement-analysis layers-as-played)
     add_test(NAME puppetworks.workbench.${case} COMMAND puppetworks_play_tests ${case})
 endforeach()
 # What Puppetworks exports of the real batter: Foundry's and the game's playground tests read this file.
 add_test(NAME puppetworks.workbench.movement-export
     COMMAND puppetworks_play_tests movement-export "${CMAKE_BINARY_DIR}/movement-profile.json")
 set_tests_properties(puppetworks.workbench.movement-export PROPERTIES FIXTURES_SETUP movement-profile)
-foreach(case movement-tuning speed-chart jump-chart climb-chart rig-bench rig-checks layer-bench viewing
-        playground)
+foreach(case movement-tuning speed-chart jump-chart climb-chart rig-bench rig-checks layer-bench layer-strip
+        viewing playground)
     add_test(NAME puppetworks.workbench.${case} COMMAND puppetworks_workbench_tests ${case})
 endforeach()
 
@@ -38,5 +38,8 @@ foreach(page course layers rig curves)
         ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 endforeach()
 add_test(NAME puppetworks.gui.layers-strike COMMAND puppetworks --page layers --demo --frames 30 --hidden)
-set_tests_properties(puppetworks.gui.layers-strike PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
-    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+add_test(NAME puppetworks.gui.layers-strip COMMAND puppetworks --demo --strip
+    "${CMAKE_CURRENT_BINARY_DIR}/strip.png" --frames 30 --hidden)
+set_tests_properties(puppetworks.gui.layers-strip PROPERTIES FAIL_REGULAR_EXPRESSION "puppetworks: [^s]")
+set_tests_properties(puppetworks.gui.layers-strike puppetworks.gui.layers-strip PROPERTIES SKIP_RETURN_CODE 77
+    LABELS gui ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")

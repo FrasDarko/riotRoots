@@ -373,6 +373,15 @@ const Frame& BipedAnimator::update(const Input& in) {
     if (S.mode == Move::Roll) {
         out.roll = {S.roll.u, S.roll.params.durationSeconds * (1 - S.roll.u)};
     }
+    out.wallArm.reset();
+    if (S.mode == Move::Wall && in.overlay.unswungWanted) {
+        const biped::Side side = S.wall.params.arm;
+        const biped::Solved planted = biped::solve(body_, pose, c.opts);
+        out.wallArm = {side,
+                       {planted.bones[biped::sided(biped::UpperarmR, side)],
+                        planted.bones[biped::sided(biped::ForearmR, side)],
+                        planted.bones[biped::sided(biped::HandR, side)]}};
+    }
     out.exertion = S.exertion;
     out.moveChanged = S.mode != startMove;
     return out;

@@ -81,6 +81,7 @@ int runShell(const Options& options) {
                         .tuning = tuning.get(),
                         .assets = platform::assetRoot().string(),
                         .course = options.course,
+                        .strip = options.strip,
                         .demo = options.demo};
     const std::vector<std::unique_ptr<Page>> pages = makePages(context);
 

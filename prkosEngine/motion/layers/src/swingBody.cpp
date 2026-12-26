@@ -184,6 +184,10 @@ void SwingBody::apply(const biped::Body& body, const SwingShapes& shapes, const 
     laid.pelvisCm =
         pose.pelvisCm + math::rotate(math::conjugate(turned),
                                      betweenLegs(against[biped::Pelvis]) - betweenLegs(out[biped::Pelvis]));
+    if (how.feetHeld && !wall) {
+        const double gives = shown_->phase == SwingPhase::WindUp ? .5 : 1;
+        laid.pelvisCm.y -= rules.sinkCm * gives;
+    }
     out.set(biped::ThighR, rightLeg);
     out.set(biped::ThighL, leftLeg);
     for (const biped::Bone bone : {biped::ClavicleR, biped::UpperarmR, biped::ForearmR, biped::HandR,

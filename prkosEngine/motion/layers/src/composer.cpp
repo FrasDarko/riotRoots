@@ -1,5 +1,6 @@
 #include "prkos/motion/layers/composer.hpp"
 
+#include "limbs.hpp"
 #include "prkos/math/easing.hpp"
 #include "prkos/math/quaternion.hpp"
 
@@ -13,7 +14,6 @@ namespace {
 constexpr double changedCmPerSecond = 1700; ///< Faster: a generator went over to another pose by itself.
 constexpr double fastestCmPerSecond = 2150; ///< No joint is drawn faster than this.
 constexpr double shortestFrame = 1. / 240;
-constexpr double aroundContact = .05; ///< Seconds before and after a contact without that limit.
 /// How long it takes her to come down on the ground for a roll, and to leave it again.
 constexpr double settleSeconds = .08;
 
@@ -26,6 +26,10 @@ std::array<math::Vec3, biped::boneCount> aboutCentre(const biped::Body& body, co
         joint = math::rotate(turned, joint - pose.centreCm);
     }
     return joints;
+}
+/// Where the generators have the free arm on the wall, if they do.
+const std::array<rig::BoneState, 3>* freeHand(const Moment& now) {
+    return now.wallArm && now.wallArm->side == biped::Side::Left ? &now.wallArm->bones : nullptr;
 }
 double approach(double value, double target, double by) {
     return value < target ? std::min(target, value + by) : std::max(target, value - by);
@@ -140,6 +144,7 @@ bool Composer::layStrike(const Moment& now, const Stance& stance, const std::opt
                   .shape = shape ? &*shape : nullptr,
                   .open = &animation_->shapes[ShapeName::Cartwheel],
                   .centreCm = standingCm_,
+                  .feetHeld = footHolds(now.state) && animation_->layers.weight(Layer::Contacts) > 0,
                   .turn = stance.turn,
                   .batArm = animation_->layers.weight(Layer::Bat) < 1,
                   .weight = weight},
@@ -147,13 +152,25 @@ bool Composer::layStrike(const Moment& now, const Stance& stance, const std::opt
     return swing_.shown() != before;
 }
 
-/// No joint is drawn faster than it may go: what the turn over leaves is shared by the pose and the facing.
-void Composer::limitWay(NeutralPose& pose, Placement& at, double weight, double seconds) {
+/// Neither the trunk nor the bat's arm is drawn faster than it may go: what the turn over leaves is shared
+/// by the pose and the facing. In a strike the arm goes its own way, and only what turns all of her counts.
+/// (Head and limbs come after the trunk, see `hold`.)
+void Composer::limitWay(NeutralPose& pose, Placement& at, double weight, double seconds, bool strikes) {
     const NeutralPose wanted = pose;
     const double yaw = at.yawDeg, most = fastestCmPerSecond * seconds / weight;
+    const bool turnsArm = strikes && final_;
+    const auto armWas = turnsArm ? aboutCentre(*body_, *final_, finalAt_) : lastWas_;
     double share = 1;
     for (int tries = 0; tries < 6; ++tries) { // (a joint goes round, not straight: each share is a guess)
-        const double way = farthestCm(aboutCentre(*body_, pose, at), lastWas_);
+        const auto joints = aboutCentre(*body_, pose, at);
+        const auto arm = turnsArm ? aboutCentre(*body_, *final_, at) : joints;
+        double way = 0;
+        for (const biped::Bone bone : {biped::Pelvis, biped::Spine1, biped::Spine2, biped::Spine3}) {
+            way = std::max(way, math::length(joints[bone] - lastWas_[bone]));
+        }
+        for (const biped::Bone bone : {biped::ClavicleR, biped::UpperarmR, biped::ForearmR, biped::HandR}) {
+            way = std::max(way, math::length(arm[bone] - armWas[bone]));
+        }
         if (way <= most) {
             return;
         }
@@ -170,26 +187,129 @@ double Composer::raisedUnits(const NeutralPose& pose, const Placement& at, const
     rests_ = approach(rests_, now.state == State::Roll || now.state == State::Landing ? 1 : 0, by);
     // (coming down the legs reach further than the ground is, and between two poses a foot can too)
     const bool turns = now.turning && animation_->layers.weight(Layer::Spin) > 0;
-    const bool changes = animation_->layers.weight(Layer::Transition) > 0 && change_.left() > 0;
-    const bool near = now.landsIn && *now.landsIn < settleSeconds;
+    const bool changes =
+        animation_->layers.weight(Layer::Transition) > 0 && (change_.left() > 0 || settling());
+    // (on steep ground the generators know best how near she lies to it)
+    const bool near = now.landsIn && *now.landsIn < settleSeconds && now.state != State::Slope;
     stands_ = approach(stands_, near && (turns || changes || inAir(now.state)) ? 1 : 0, 2 * by);
     if (rests_ <= 0 && stands_ <= 0) {
         return 0;
     }
     // (in the air a roll goes with the box)
-    const double deep = biped::depthInGround(*body_, placed(*body_, pose, at),
-                                             now.landsIn == 0. ? now.ground : std::nullopt, at.box.y);
+    const auto depth = [&](const biped::Solved& her) {
+        return biped::depthInGround(*body_, her, now.landsIn == 0. ? now.ground : std::nullopt, at.box.y);
+    };
     const double rests = math::smoothstep(rests_), stands = math::smoothstep(stands_);
-    return rests * deep + (1 - rests) * stands * std::max(0., deep);
+    const double deep = depth(placed(*body_, pose, at));
+    double inGround = deep;
+    if (stands > 0 && footHolds(now.state)) { // (feet that are held are out of it, however low the body is)
+        // (the generators' own feet are a little in it where it is rough)
+        const double usual = std::max(0., depth(now.generated));
+        inGround = 0;
+        for (int round = 0; round < 2; ++round) { // (raised, she still reaches down for her feet's places)
+            NeutralPose held = pose;
+            Contacts tried = contacts_;
+            Placement raised = at;
+            raised.box.y -= inGround;
+            holdContacts(now, raised, tried, held);
+            hold(now, raised, held);
+            inGround += std::max(0., depth(placed(*body_, held, raised)) - usual);
+        }
+    }
+    return rests * deep + (1 - rests) * stands * std::max(0., inGround);
+}
+
+/// On the wall the bat's arm holds nothing by itself. Where the generators have it on the wall, the body
+/// makes room for it: turned further to the viewer, its shoulder is nearer the wall.
+void Composer::keepOffWall(const Moment& now, const Placement& at, NeutralPose& pose) const {
+    const double weight = animation_->layers.weight(Layer::Contacts);
+    if (now.state != State::Wall || !now.wallArm || now.wallArm->side != biped::Side::Right || weight <= 0) {
+        return;
+    }
+    constexpr double mostCm = 10;
+    const double wrist = now.generated.bones[biped::HandR].start.x, away = wrist < now.box.x ? 1 : -1;
+    const double inWall = (wrist - placed(*body_, pose, at).bones[biped::HandR].start.x) * away;
+    const double by = std::clamp(inWall / body_->unitsPerCm(), 0., mostCm) * away * weight;
+    pose.pelvisCm = pose.pelvisCm + math::rotate(math::conjugate(frameOf(at)), {by, 0, 0});
+}
+
+/// Turned against the generators' pose her hips are elsewhere, and a leg that was just long enough no longer
+/// is: the hips come down until both feet can stay where they stand.
+void Composer::lowerHips(const Moment& now, const Placement& at, NeutralPose& pose) const {
+    const double weight = animation_->layers.weight(Layer::Contacts);
+    if (!footHolds(now.state) || now.state == State::Wall || weight <= 0) {
+        return;
+    }
+    constexpr double mostCm = 12, byTheHeel = 1.5; // (the rest the heel does)
+    const biped::Solved own = placed(*body_, pose, at);
+    const double unit = body_->unitsPerCm();
+    double down = 0;
+    for (const biped::Side side : biped::sides) {
+        const biped::Bone thigh = biped::sided(biped::ThighR, side),
+                          shank = biped::sided(biped::ShankR, side);
+        const double leg =
+            math::length(body_->bone(thigh).to) + math::length(body_->bone(shank).to) + byTheHeel;
+        const math::Vec3 way =
+            (now.generated.bones[biped::sided(biped::FootR, side)].start - own.bones[thigh].start) *
+            (1 / unit);
+        down = std::max(down, way.y - std::sqrt(std::max(0., leg * leg - way.x * way.x - way.z * way.z)));
+    }
+    pose.pelvisCm.y -= std::min(down, mostCm) * weight;
+}
+
+/// What stands or holds, back at its place.
+void Composer::holdContacts(const Moment& now, const Placement& at, Contacts& contacts,
+                            NeutralPose& pose) const {
+    contacts.apply(*body_, animation_->contacts,
+                   {.generated = now.generated,
+                    .state = now.state,
+                    .box = now.box,
+                    .hand = freeHand(now),
+                    .ground = now.ground,
+                    .weight = animation_->layers.weight(Layer::Contacts),
+                    .seconds = now.seconds},
+                   at, pose);
+}
+
+/// Head and limbs no faster than they may go. @return Whether one comes behind.
+bool Composer::hold(const Moment& now, const Placement& at, NeutralPose& pose) const {
+    const double weight = animation_->layers.weight(Layer::Transition);
+    const double most = fastestCmPerSecond * std::max(now.seconds, shortestFrame);
+    return final_ && weight > 0 && holdBack(*body_, *final_, finalAt_, at, most / weight, pose);
+}
+
+/// The change of shape in which a limb is let go begins from where it was held.
+void Composer::letGo(const Moment& now) {
+    const auto freed = contacts_.letGo(now.state, freeHand(now) != nullptr);
+    if (freed.none() || !final_ || !last_) {
+        return;
+    }
+    const detail::Turned drawn(*body_, final_->local);
+    const auto asDrawn = [&](NeutralPose& pose) {
+        detail::Turned kept(*body_, pose.local);
+        for (int bone = 0; bone < biped::boneCount; ++bone) { // (a bone comes after its parent)
+            if (freed.test(std::size_t(bone))) {
+                kept.set(bone, drawn[bone]);
+            }
+        }
+        pose.local = kept.local;
+    };
+    asDrawn(*last_);
+    if (bat_.lastPose()) {
+        asDrawn(*bat_.lastPose());
+    }
+    lastWas_ = aboutCentre(*body_, *last_, lastAt_);
 }
 
 const biped::Solved& Composer::compose(const Moment& now) {
+    CostLaps time(costs_);
     const LayerSettings& layers = animation_->layers;
     const double spin = layers.weight(Layer::Spin);
     const Stance stance = stanceAt(now);
     Placement at{
         .box = now.box, .yawDeg = stance.yawDeg, .spinRad = now.spinDeg * spin * std::numbers::pi / 180};
     batSide_ = stance.toLeft ? 1 : -1;
+    time.went(Layer::Facing);
     const std::optional<Shape> shape = shapeOf(now);
     NeutralPose pose =
         shape ? posed(*body_, *shape, standingCm_, stance.turn) : neutralOf(*body_, now.generated, now.box);
@@ -197,7 +317,9 @@ const biped::Solved& Composer::compose(const Moment& now) {
         const math::Quat back = math::rotY(stance.turnedAsideDeg * std::numbers::pi / 180);
         pose.local[biped::Pelvis] = back * pose.local[biped::Pelvis];
         pose.pelvisCm = math::rotate(back, pose.pelvisCm);
+        keepOffWall(now, at, pose);
     }
+    letGo(now);
     pose.curl = now.generated.curl;
     pose.breath = now.generated.breath;
     pose.hairBend = now.generated.hairBend;
@@ -206,7 +328,11 @@ const biped::Solved& Composer::compose(const Moment& now) {
     const auto joints = jointsCm(*body_, pose);
     const bool afresh = farthestCm(joints, baseWas_) > changedCmPerSecond * seconds;
     baseWas_ = joints;
+    time.went(Layer::Base);
     const bool strikes = layStrike(now, stance, shape, pose);
+    time.went(Layer::SwingBody);
+    lowerHips(now, at, pose);
+    time.went(Layer::Contacts);
     if (last_ && strikes) {
         // (the wind-up and the contact cannot be late: the contact is when it is)
         const auto& swing = swing_.shown();
@@ -217,17 +343,23 @@ const biped::Solved& Composer::compose(const Moment& now) {
         change_.start(*body_, *last_, pose, secondsInto(now.state));
     }
     state_ = now.state;
-    if (const double weight = layers.weight(Layer::Transition); last_ && weight > 0) {
-        change_.apply(pose, weight);
-        // (around a contact she is as fast as she is)
-        if (!now.strike || now.strike->ready || std::abs(now.strike->seconds) > aroundContact) {
-            limitWay(pose, at, weight, seconds);
-        }
+    const double changing = last_ ? layers.weight(Layer::Transition) : 0;
+    if (changing > 0) {
+        change_.apply(pose, changing);
+    }
+    time.went(Layer::Transition);
+    limitLimbs(*body_, animation_->limits, layers.weight(Layer::Limits), pose);
+    time.went(Layer::Limits);
+    if (changing > 0) {
+        limitWay(pose, at, changing, seconds, now.strike.has_value());
     }
     last_ = pose;
     lastYawDeg_ = at.yawDeg;
+    lastAt_ = at;
     lastWas_ = aboutCentre(*body_, pose, at);
+    time.went(Layer::Transition);
     at.box.y -= raisedUnits(pose, at, now);
+    time.went(Layer::Contacts);
     bat_.apply(*body_, animation_->arcs, animation_->strike,
                {.at = at,
                 .box = now.box,
@@ -241,8 +373,25 @@ const biped::Solved& Composer::compose(const Moment& now) {
                 .weight = layers.weight(Layer::Bat),
                 .seconds = now.seconds},
                pose);
+    time.went(Layer::Bat);
+    limitTrunk(*body_, animation_->limits, layers.weight(Layer::Limits), pose);
+    time.went(Layer::Limits);
+    holdContacts(now, at, contacts_, pose);
+    time.went(Layer::Contacts);
+    behind_ = hold(now, at, pose);
+    time.went(Layer::Transition);
+    final_ = pose;
+    finalAt_ = at;
     armStretch_ = pose.batArmStretch;
-    drawn_ = placed(*body_, pose, at);
+    drawn_ = placed(*body_, pose, at); // (turned over and put where she is)
+    time.went(Layer::Spin);
+    if (const double weight = layers.weight(Layer::Secondary); weight > 0) {
+        const rig::BoneState& head = drawn_.bones[biped::Head];
+        const double bend = hair_.follow(animation_->hair, head.end * (.01 / body_->unitsPerCm()),
+                                         math::rotate(head.rotation, {1, 0, 0}), now.seconds);
+        drawn_.hairBend = math::lerp(drawn_.hairBend, bend, weight);
+    }
+    time.went(Layer::Secondary);
     const double unit = body_->unitsPerCm();
     centre_ = {at.box.x + pose.centreCm.x * unit, at.box.y - pose.centreCm.y * unit, -pose.centreCm.z * unit};
     return drawn_;

@@ -32,9 +32,14 @@ std::optional<Layer> layerNamed(std::string_view name) {
     return static_cast<Layer>(found - names.begin());
 }
 
-std::span<const Layer> layersInUse() {
-    static constexpr std::array<Layer, 6> all{Layer::Base,   Layer::SwingBody, Layer::Transition,
-                                              Layer::Facing, Layer::Spin,      Layer::Bat};
+std::span<const Layer> allLayers() {
+    static constexpr auto all = [] {
+        std::array<Layer, layerCount> out{};
+        for (std::size_t i = 0; i < layerCount; ++i) {
+            out[i] = static_cast<Layer>(i);
+        }
+        return out;
+    }();
     return all;
 }
 

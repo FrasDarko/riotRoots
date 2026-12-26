@@ -8,7 +8,10 @@
 /// "Strike" plays a strike over any state, again and again, or holds it at a time from its contact, and draws
 /// the bat's arc over her: its keys are dragged with the mouse (pages/arcEditor.hpp).
 ///
-/// `--demo` starts with a slow strike in a salto.
+/// "Strip" saves twelve pictures of what is shown, shaded and as black silhouettes (`LayerStrip`): she is
+/// drawn once for each, so it takes twelve frames.
+///
+/// `--demo` starts with a slow strike in a salto; `--strip` saves the strip of what the page starts with.
 ///
 /// Keys: Space pause / play, . one frame.
 #pragma once
@@ -16,7 +19,12 @@
 #include "pages/layersPanel.hpp"
 #include "pages/page.hpp"
 #include "view/characterView.hpp"
+#include "view/stripSheet.hpp"
 #include "workbench/layerBench.hpp"
+#include "workbench/layerStrip.hpp"
+
+#include <optional>
+#include <string>
 
 namespace puppetworks {
 
@@ -35,12 +43,19 @@ private:
     void keys(const PageFrame& frame);
     void drivers();
     void strike();
+    void strip();
+    void show(const LayerBench& shown, ImVec2 size, bool alone);
+    void takeStrip();
 
     prkos::layers::Animation& animation_; ///< The shared tuning's.
     LayersPanel panel_;
     LayerBench bench_;
     CharacterView view_;
     ArcEditor arcs_;
+    std::optional<LayerStrip> strip_; ///< While one is taken.
+    StripSheet sheet_;
+    char stripPath_[512]{};
+    std::string stripMessage_;
 };
 
 } // namespace puppetworks

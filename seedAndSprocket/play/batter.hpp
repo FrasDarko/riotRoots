@@ -120,6 +120,10 @@ public:
     const prkos::layers::Composer& layers() const {
         return composer_;
     }
+    /// @brief Write what each layer of a pose takes, from now on. @param costs Borrowed; null stops it.
+    void measureLayers(prkos::layers::LayerCosts* costs) {
+        composer_.measure(costs);
+    }
     const prkos::layers::Drivers& drivers() const {
         return drivers_;
     }

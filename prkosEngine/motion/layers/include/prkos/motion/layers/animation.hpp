@@ -17,8 +17,11 @@
 #pragma once
 #include "prkos/motion/layers/batArc.hpp"
 #include "prkos/motion/layers/batLayer.hpp"
+#include "prkos/motion/layers/contacts.hpp"
 #include "prkos/motion/layers/facing.hpp"
+#include "prkos/motion/layers/hair.hpp"
 #include "prkos/motion/layers/layerList.hpp"
+#include "prkos/motion/layers/limits.hpp"
 #include "prkos/motion/layers/shape.hpp"
 #include "prkos/motion/layers/spin.hpp"
 #include "prkos/motion/layers/state.hpp"
@@ -58,6 +61,9 @@ struct Animation {
     StrikeRules strike;
     SwingShapes swings;
     SwingBodyRules swingBody;
+    ContactRules contacts;
+    HairRules hair;
+    LimitRules limits;
     TransitionTimes transitions;
     bool operator==(const Animation&) const = default;
 };

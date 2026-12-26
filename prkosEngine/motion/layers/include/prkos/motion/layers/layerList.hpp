@@ -36,8 +36,8 @@ std::string_view nameOf(Layer layer);
 std::string_view labelOf(Layer layer);
 std::optional<Layer> layerNamed(std::string_view name);
 
-/// @return The layers that do something so far, in their order.
-std::span<const Layer> layersInUse();
+/// @return All of them, in their order.
+std::span<const Layer> allLayers();
 
 struct LayerSetting {
     bool mute = false;

@@ -6,6 +6,7 @@
 #include "workbench/arcHandles.hpp"
 #include "workbench/curveCharts.hpp"
 #include "workbench/layerBench.hpp"
+#include "workbench/layerStrip.hpp"
 #include "workbench/movementTuning.hpp"
 #include "workbench/playground.hpp"
 #include "workbench/rigBench.hpp"
@@ -19,6 +20,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 using namespace puppetworks;
@@ -345,6 +347,26 @@ void layerBench() {
     animation.shapes[prkos::layers::ShapeName::Rise].nearThigh = 60;
     bench.frame(.5);
     require(bench.solved().bones[biped::ThighR].end.y < knee.y - 3, "a changed number moves her knee");
+    // Down a wall her feet and her free hand are on it, whichever side it is on; the bat's hand holds
+    // nothing.
+    animation = {};
+    for (const bool left : {false, true}) {
+        bench.controls = {.state = prkos::layers::State::Wall, .left = left};
+        for (int i = 0; i < 60; ++i) {
+            bench.frame(1. / 60);
+        }
+        const double wall = bench.wallX().value();
+        require(left ? wall > 0 : wall < 0, "the wall is behind her");
+        const auto off = [&](int point) { return std::abs(bench.solved().points[point].x - wall) * 4; };
+        // (the generator has the thick soles' tips a little in the wall)
+        require(off(biped::TipR) < 17 && off(biped::TipL) < 17, "her toes are on the wall");
+        const double wrist = std::abs(bench.solved().bones[biped::HandL].start.x - wall) * 4;
+        require(!left || wrist < 10, "and so is her free hand, on its side");
+    }
+    require(!LayerBench(animation).wallX(), "there is no wall in the other states");
+    // What the layers took is measured, and is the whole of it.
+    require(bench.costs().microseconds() > 0 && bench.costs()[prkos::layers::Layer::Base] > 0,
+            "every layer's cost is told");
     // The same phase of a run is the same pose, from wherever it is asked for.
     bench.setRunPhase(.3);
     const Vec3 toe = bench.solved().points[biped::TipR] - bench.solved().bones[biped::Pelvis].start;
@@ -383,6 +405,52 @@ void layerBench() {
                              {boxM, 0});
             require(off() < .01, "and she strikes where it was dragged to");
             animation.arcs = before;
+        }
+    }
+}
+
+/// A strip is played as the game plays it: its pictures are the poses the bench comes to by itself.
+void layerStrip() {
+    using prkos::layers::State;
+    const prkos::layers::Animation animation;
+    for (const State state : LayerBench::states()) {
+        for (const bool strikes : {false, true}) {
+            const LayerControls shown{.state = state,
+                                      .spinDeg = LayerBench::turnsOver(state) ? 100. : 0.,
+                                      .strikes = strikes,
+                                      .playing = false,
+                                      .rate = .1};
+            LayerStrip strip(animation, shown);
+            std::vector<prkos::biped::Solved> poses{strip.bench().solved()};
+            double contactMs = 1e9, contactSpin = 0;
+            while (strip.next()) {
+                poses.push_back(strip.bench().solved());
+                if (strip.picture() == LayerStrip::contactPicture) {
+                    contactMs = strip.bench().controls.strikeMs;
+                    contactSpin = strip.bench().controls.spinDeg;
+                }
+            }
+            const std::string where(prkos::layers::labelOf(state));
+            require(poses.size() == LayerStrip::pictures && strip.picture() == LayerStrip::pictures - 1,
+                    "a strip has twelve pictures: " + where);
+            const auto apart = [&](std::size_t a, std::size_t b, int bone) {
+                return length(poses[a].bones[bone].end - poses[a].bones[biped::Pelvis].start -
+                              poses[b].bones[bone].end + poses[b].bones[biped::Pelvis].start);
+            };
+            const bool goes = strikes || state == State::Run || state == State::Rise ||
+                              state == State::Middle || state == State::Reach || LayerBench::turnsOver(state);
+            // (the end of a swing is held, and so is the shape that reaches for the ground)
+            const bool flies = inAir(state) && !LayerBench::turnsOver(state);
+            const std::size_t last = strikes ? 8 : flies ? 7 : poses.size();
+            for (std::size_t i = 1; goes && i < last; ++i) {
+                require(apart(i, i - 1, biped::HandR) + apart(i, i - 1, biped::FootR) > .02,
+                        "no two pictures after each other are the same: " + where);
+            }
+            if (strikes) {
+                require(std::abs(contactMs) < 1e-9, "one of them is the contact: " + where);
+                require(!LayerBench::turnsOver(state) || std::abs(contactSpin - 100) < 1e-6,
+                        "with the turn she was asked to be in: " + where);
+            }
         }
     }
 }
@@ -498,7 +566,8 @@ struct Case {
 const Case cases[] = {
     {"movement-tuning", movementTuning}, {"speed-chart", speedChart}, {"jump-chart", jumpChart},
     {"climb-chart", climbChart},         {"rig-bench", rigBench},     {"rig-checks", rigChecks},
-    {"layer-bench", layerBench},         {"viewing", viewing},        {"playground", playground},
+    {"layer-bench", layerBench},         {"layer-strip", layerStrip}, {"viewing", viewing},
+    {"playground", playground},
 };
 
 } // namespace

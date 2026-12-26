@@ -45,6 +45,13 @@ MOVES = {
     "wall-slide": ([29, 0], [key("right", .1, 3), key("jump", .3, .4), key("jump", .75, .4)], (.7, 1.6)),
     "wall-jump": ([29, 0], [key("right", .1, 1.2), key("jump", .3, .4), key("jump", .75, .4), key("jump", 1.3, .3),
                             key("left", 1.3, 1.)], (1.2, 1.75)),
+    # Held on the wall on either side: hand and feet stay where they are on it.
+    "wall-right": ([29, 0], [key("right", .1, 3), key("jump", .3, .4), key("jump", .75, .4)], (1.45, 2.)),
+    "wall-left": ([31.5, 0], [key("left", .1, 3), key("jump", .3, .4), key("jump", .75, .4)], (1.45, 2.)),
+    "strike-wall-left": ([31.5, 0], [key("left", .1, 3), key("jump", .3, .4), key("jump", .75, .4),
+                                     key("swing", 1.55, .05)], (1.55, 1.85)),
+    "strike-wall-jump": ([29, 0], [key("right", .1, 1.2), key("jump", .3, .4), key("jump", .75, .4), key("jump", 1.3, .3),
+                                   key("left", 1.3, 1.), key("swing", 1.38, .05)], (1.38, 1.68)),
     "roll": ([68, -7.8], [key("left", .1, 3)], (.75, 1.6)),
     "strike-standing": ([6, 0], [key("right", .1, .05), key("swing", .6, .05)], (.6, .9)),
     "strike-running": ([4, 0], [key("right", .1, 3), key("swing", .9, .05)], (.9, 1.2)),

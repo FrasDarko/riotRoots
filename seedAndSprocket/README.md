@@ -162,7 +162,8 @@ The game follows the file `play-tuning.json` in the current folder, or the one g
 Puppetworks in the same folder, tick "save every change" under "Settings for the game" on its Course page, and its
 sliders of the wall jump, the swing and the flight act in the game at once (`play/tuningFile.hpp`). In the same way
 it follows `play-animation.json`, or the file given with `--animation`, which the page's "Layered animation" writes
-(`prkos/motion/layers/animation.hpp`).
+(`prkos/motion/layers/animation.hpp`). The corner of the picture shows the keys and what each layer of the batter's
+pose takes, in microseconds.
 
 Right-click to scatter about 175 glowing fragments in two sizes. Each draws its own fading
 trail through the bounce. Larger pieces light the fog and can shed smaller sparks on impact.

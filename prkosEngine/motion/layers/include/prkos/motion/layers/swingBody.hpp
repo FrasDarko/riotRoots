@@ -67,6 +67,7 @@ struct SwingBodyRules {
     double wall = .6;          ///< How far the torso goes on a wall.
     double back = .6;          ///< How far it bends backward, against forward,
     double sideways = .75;     ///< and sideways, turned toward the viewer.
+    double sinkCm = 7;         ///< On her feet the hips go down this far at the contact.
     TwistRules twist;
     bool operator==(const SwingBodyRules&) const = default;
 };
@@ -96,6 +97,7 @@ public:
         const Shape* shape = nullptr;
         const Shape* open = nullptr; ///< What a salto opens into with its back to the contact.
         double centreCm = 0;         ///< As `posed` has it.
+        bool feetHeld = false;       ///< The feet stay where they are, however far the hips go down.
         Turn turn{};                 ///< Of the body against the plane she strikes in.
         bool batArm = false;         ///< The bat arm goes by the shape too: nothing else carries it.
         double weight = 1;

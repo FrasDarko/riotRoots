@@ -36,6 +36,8 @@ struct StrikeRules {
     double leave = .18;    ///< Out of it, and back to where the bat is held; longer when it is far.
     /// How long before and after the contact the bat goes to and from its place against the box.
     double firmBefore = .05, firmAfter = .05;
+    double bodyInto = .045; ///< How long the body takes to bend for the contact,
+    double bodyBack = .14;  ///< and back from it.
     bool operator==(const StrikeRules&) const = default;
 };
 
@@ -56,6 +58,10 @@ public:
     };
     void apply(const biped::Body& body, const BatArcs& arcs, const StrikeRules& rules, const Moment& moment,
                NeutralPose& pose);
+    /// @return The last pose as this layer left it, if there is one: the next change goes on from it.
+    std::optional<NeutralPose>& lastPose() {
+        return drawn_;
+    }
     void reset() {
         *this = {};
     }
@@ -71,8 +77,9 @@ private:
     static Ways waysOf(const biped::Solved& solved);
     Grasp graspOf(const biped::Body& body, const StrikeRules& rules, const Moment& moment,
                   const Placement& at, const NeutralPose& pose, const Ways& ways) const;
-    void change(const biped::Body& body, const BatArcs& arcs, const StrikeRules& rules, const Moment& moment,
-                const std::optional<Strike>& strike, const Ways& to, const NeutralPose& pose);
+    void change(const StrikeRules& rules, const std::optional<Strike>& strike, const Ways& to);
+    void plan(const biped::Body& body, const BatArcs& arcs, const StrikeRules& rules, const Moment& moment,
+              const Strike& strike, const NeutralPose& pose, bool afresh);
     bool clearGround(const biped::Body& body, const Moment& moment, const biped::Solved& solved,
                      math::Vec3& way) const;
 
@@ -82,11 +89,11 @@ private:
     std::optional<Held> held_;
     Ways off_{}; ///< Turns from the new ways to the last ones, as rotation vectors.
     double elapsed_ = 0, duration_ = 0;
+    double toContact_ = 0;             ///< Seconds there were to the contact at the last change.
     std::optional<NeutralPose> drawn_; ///< The last pose.
     bool acts_ = false;                ///< The layer has a part in it.
     Transition settles_; ///< What the ways do not say of a change: the arm's turn about itself, the hand.
-    int bends_ = 1;
-    int batSide_ = -1; ///< Of the strike, kept from its start.
+    int batSide_ = -1;   ///< Of the strike, kept from its start.
     Reach reach_;
 };
 

@@ -3,6 +3,7 @@
 #include "prkos/motion/layers/composer.hpp"
 #include "prkos/motion/layers/facing.hpp"
 #include "prkos/motion/layers/flight.hpp"
+#include "prkos/motion/layers/limits.hpp"
 #include "prkos/motion/layers/neutralPose.hpp"
 #include "prkos/motion/layers/spin.hpp"
 #include "prkos/motion/layers/transition.hpp"
@@ -172,6 +173,146 @@ void transition() {
     }
     std::printf("  the most a joint moves in a step: %.1f cm\n", most);
     require(most < .12 * 176, "no joint jumps on the way");
+}
+
+/// What drives the layers, on every step another state than on the last: a third state on every step of the
+/// way from one to another, with a strike, a turn over and a turn round on the way.
+void interrupted() {
+    const biped::Body body(biped::defaultBodySpec());
+    const layers::Animation animation;
+    const math::Vec2 box{300, 200};
+    const auto generatedAs = [&](const char* name, double yaw) {
+        biped::Pose pose;
+        pose.joints = biped::namedPose(name);
+        pose.yawDeg = yaw;
+        return biped::solve(body, biped::grounded(body, pose, box.x, box.y));
+    };
+    const std::array stands{generatedAs("stand", 0), generatedAs("stand", -180)},
+        strides{generatedAs("stride", 0), generatedAs("stride", -180)};
+    constexpr double step = 1. / 120;
+    double most = 0;
+    int composed = 0;
+    // Draws one play of states; `stateAt` says which on each step. The strike, if any, begins at a step.
+    const auto play = [&](int steps, const std::string& what, auto&& stateAt, std::optional<int> strikesAt,
+                          int side) {
+        layers::Composer composer(body, animation);
+        std::array<math::Vec3, biped::boneCount> last{};
+        double spin = 0;
+        for (int i = 0; i < steps; ++i) {
+            const layers::State state = stateAt(i);
+            const bool idle = state == layers::State::Idle;
+            layers::Moment now{
+                .generated = (idle ? stands : strides)[side > 0 ? 0 : 1], .state = state, .box = box};
+            now.yawDeg = side > 0 ? 0 : -180;
+            now.asideDeg = asideOf(animation.facing, state);
+            // (on the ground what is left of a turn is rolled out, as `Spin` has it)
+            const double left = 360 * std::round(spin / 360) - spin;
+            now.spinDegPerSecond = inAir(state) ? 540 * side : std::clamp(left / step, -540., 540.);
+            spin += now.spinDegPerSecond * step;
+            now.spinDeg = spin;
+            now.landsIn = inAir(state) ? std::nullopt : std::optional(0.);
+            now.seconds = step;
+            double fromContact = 1;
+            if (strikesAt && i >= *strikesAt && i < *strikesAt + 34) {
+                fromContact = (i - *strikesAt - 8) * step;
+                now.strike = {.number = 1, .seconds = fromContact, .aim = layers::Aim::Flat, .side = side};
+            }
+            const biped::Solved& her = composer.compose(now);
+            ++composed;
+            const bool contact = std::abs(fromContact) < .05 + step / 2;
+            for (std::size_t bone = 0; bone < last.size(); ++bone) {
+                const math::Quat& turn = her.bones[bone].rotation;
+                require(std::abs(turn.x * turn.x + turn.y * turn.y + turn.z * turn.z + turn.w * turn.w - 1) <
+                            1e-6,
+                        "a turn is a turn, " + what);
+                const math::Vec3 at = (her.bones[bone].end - composer.centre()) * (1 / body.unitsPerCm());
+                const double way = i == 0 || contact ? 0 : math::length(at - last[bone]);
+                if (way > .12 * 176 && way > most) {
+                    std::printf("  %s, step %d: %s %.1f cm\n", what.c_str(), i,
+                                body.bone(static_cast<biped::Bone>(bone)).id.c_str(), way);
+                }
+                most = std::max(most, way);
+                last[bone] = at;
+            }
+        }
+    };
+    const auto stateOf = [](std::size_t i) { return static_cast<layers::State>(i % layers::stateCount); };
+    for (std::size_t a = 0; a < layers::stateCount; ++a) {
+        for (std::size_t b = 0; b < layers::stateCount; ++b) {
+            for (int cut = 1; cut < 24; ++cut) {
+                const std::size_t c = a + b + std::size_t(cut);
+                const std::string what = std::string(labelOf(stateOf(a))) + " -> " +
+                                         std::string(labelOf(stateOf(b))) + " -> " +
+                                         std::string(labelOf(stateOf(c)));
+                play(
+                    20 + cut + 30, what, [&](int i) { return stateOf(i < 20         ? a
+                                                                     : i < 20 + cut ? b
+                                                                                    : c); },
+                    cut % 3 == 0 ? std::optional(20 + cut / 2) : std::nullopt, cut % 2 ? 1 : -1);
+            }
+        }
+    }
+    for (std::size_t from = 0; from < layers::stateCount; ++from) { // (never the same for two steps)
+        play(
+            120, "another state on every step",
+            [&](int i) { return stateOf(from + std::size_t(i) * (1 + from % 5)); }, 40, from % 2 ? 1 : -1);
+    }
+    std::printf("  the most a joint moves in one of %d steps: %.1f cm\n", composed, most);
+    require(most < .12 * 176, "a joint jumps");
+}
+
+void limits() {
+    const biped::Body body(biped::defaultBodySpec());
+    const layers::LimitRules rules{.beyondDeg = 15};
+    biped::Pose stride;
+    stride.joints = biped::namedPose("stride");
+    const layers::NeutralPose able =
+        layers::neutralOf(body, biped::solve(body, biped::grounded(body, stride, 0, 0)), {});
+    layers::NeutralPose same = able;
+    limitLimbs(body, rules, 1, same);
+    limitTrunk(body, rules, 1, same);
+    require(layers::farthestCm(layers::jointsCm(body, able), layers::jointsCm(body, same)) < 1e-9,
+            "a pose a body can take stays as it is");
+
+    const auto chest = [&](const layers::NeutralPose& pose) {
+        return placed(body, pose, {}).bones[biped::ClavicleR];
+    };
+    const auto worst = [&](const layers::NeutralPose& pose, std::initializer_list<biped::Bone> bones) {
+        double most = 0;
+        for (const biped::Bone bone : bones) {
+            const layers::Excess over = layers::excessOf(body, bone, pose.local[bone]);
+            most = std::max({most, over.way, over.turn});
+        }
+        return most;
+    };
+    for (const double turns : {-1., 1.}) {
+        layers::NeutralPose pose = able;
+        for (const biped::Bone bone : {biped::Spine1, biped::ThighR, biped::FootL, biped::Neck}) {
+            pose.local[bone] = pose.local[bone] * math::expMap({.4 * turns, .5 * turns, 1.4 * turns});
+        }
+        layers::NeutralPose limited = pose;
+        limitLimbs(body, rules, 1, limited);
+        limitTrunk(body, rules, 1, limited);
+        const double before = worst(pose, {biped::Spine1}),
+                     after = worst(limited, {biped::Spine1, biped::Spine2, biped::Spine3});
+        std::printf("  the first joint of the spine %.0f degrees over its range, then none more than %.0f\n",
+                    before, after);
+        require(before > 30 && after < before / 2, "the spine shares what is too much for one joint");
+        // (back to an ellipse: over one end of its range takes a little of the other as well)
+        require(worst(limited, {biped::Neck, biped::Head, biped::ThighR, biped::ShankR, biped::FootL}) <
+                    1.5 * rules.beyondDeg,
+                "no joint goes further than it may");
+        layers::NeutralPose again = limited;
+        limitLimbs(body, rules, 1, again);
+        require(layers::farthestCm(layers::jointsCm(body, limited), layers::jointsCm(body, again)) < 1e-6,
+                "what is within the limits stays");
+        const auto was = chest(pose), is = chest(limited);
+        require(math::length(was.end - is.end) < 1e-9, "the shoulders stay where they are");
+        layers::NeutralPose half = pose;
+        limitLimbs(body, rules, 0, half);
+        limitTrunk(body, rules, 0, half);
+        require(half.local[biped::ThighR].x == pose.local[biped::ThighR].x, "without the layer nothing");
+    }
 }
 
 void settings() {
@@ -372,7 +513,8 @@ void everywhere() {
                     grip = grip.value_or(held);
                     tip = tip.value_or(end);
                     const double off = std::max(math::length(held - *grip), math::length(end - *tip));
-                    if (off > .02 * height || (angle % 90 == 0 && side > 0 && aim == layers::Aim::Flat)) {
+                    if (off > .3 || std::abs(end.z) > .05 ||
+                        (angle % 90 == 0 && side > 0 && aim == layers::Aim::Flat)) {
                         std::printf("  %s, %s, %d degrees, side %d: %.1f cm off, stretch %.2f\n",
                                     std::string(nameOf(aim)).c_str(), std::string(labelOf(state)).c_str(),
                                     angle, side, off, composer.drawnArmStretch());
@@ -397,7 +539,10 @@ void swing() {
     layers::Animation animation;
     biped::Pose stands;
     stands.joints = biped::namedPose("stride");
+    layers::Animation unheld = animation; // (what the swing itself does with the legs)
+    unheld.layers[Layer::Contacts].mute = true;
     double moved = 0; // the bones of the legs on her feet, as a share of their length
+    double slipped = 0;
     for (std::size_t s = 0; s < layers::stateCount; ++s) {
         const layers::State state = static_cast<layers::State>(s);
         const bool feet = state <= layers::State::Wall, turns = state == layers::State::Cartwheel ||
@@ -410,7 +555,8 @@ void swing() {
                 }
                 stands.yawDeg = side > 0 ? 0 : -180;
                 const biped::Solved generated = biped::solve(body, biped::grounded(body, stands, 300, 200));
-                layers::Composer composer(body, animation), idle(body, animation);
+                layers::Composer composer(body, animation), idle(body, animation), loose(body, unheld),
+                    looseIdle(body, unheld);
                 std::array<double, 3> ahead{}; // of the chest before the hips, the way she strikes
                 for (int step = -40; step <= 32; ++step) {
                     layers::Moment now{.generated = generated, .state = state, .box = {300, 200}};
@@ -419,11 +565,11 @@ void swing() {
                     now.spinDeg = angle;
                     now.landsIn = inAir(state) ? std::nullopt : std::optional(0.);
                     now.seconds = 1. / 120;
-                    const biped::Solved& without = idle.compose(now);
+                    const biped::Solved &without = idle.compose(now), &looseWithout = looseIdle.compose(now);
                     if (step >= 0) {
                         now.strike = {.number = 1, .seconds = (step - 8) / 120., .side = side};
                     }
-                    const biped::Solved& her = composer.compose(now);
+                    const biped::Solved &her = composer.compose(now), &looseHer = loose.compose(now);
                     const math::Vec3 up =
                         math::rotate(her.bones[biped::Spine3].rotation, math::Vec3{0, 1, 0});
                     if (step == 4 || step == 9 || step == 32) {
@@ -431,9 +577,14 @@ void swing() {
                     }
                     for (const biped::Bone leg :
                          {biped::ThighR, biped::ShankR, biped::ThighL, biped::ShankL}) {
-                        const math::Vec3 way = her.bones[leg].end - her.bones[leg].start,
-                                         was = without.bones[leg].end - without.bones[leg].start;
+                        const math::Vec3 way = looseHer.bones[leg].end - looseHer.bones[leg].start,
+                                         was = looseWithout.bones[leg].end - looseWithout.bones[leg].start;
                         moved = std::max(moved, feet ? math::length(way - was) / math::length(was) : 0);
+                    }
+                    for (const biped::Bone foot : {biped::FootR, biped::FootL}) {
+                        const double cm = math::length(her.bones[foot].start - without.bones[foot].start) /
+                                          body.unitsPerCm();
+                        slipped = std::max(slipped, feet && step > 0 ? cm : 0);
                     }
                 }
                 const std::string where = std::string(labelOf(state)) + ", " + std::to_string(angle) +
@@ -447,7 +598,9 @@ void swing() {
         }
     }
     std::printf("  the legs on her feet: at most %.3f of their length aside\n", moved);
+    std::printf("  and her feet at most %.2f cm from their places\n", slipped);
     require(moved < .1, "the legs go on as they were");
+    require(slipped < 1, "her feet stay where they stand");
 }
 
 void files() {
@@ -492,6 +645,10 @@ int main(int argc, char** argv) try {
         shapes();
     } else if (rule == "transition") {
         transition();
+    } else if (rule == "interrupted") {
+        interrupted();
+    } else if (rule == "limits") {
+        limits();
     } else if (rule == "settings") {
         settings();
     } else if (rule == "flight") {

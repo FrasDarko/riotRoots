@@ -2,11 +2,12 @@
 /// @brief The Layers page's batter: any state of the layered animation held, played or scrubbed by what
 /// drives it in the game.
 /// @details The pose is put together by the game's own `prkos::layers::Composer`. Standing and running come
-/// from the generators through `RigBench`; the shapes in the air are the animation's. What the controller
-/// would give in the game - the state, the vertical speed, the way she faces, a strike - is set by hand here,
-/// and a run is scrubbed by the phase of its stride, a turn over by its angle, a strike by the time to its
-/// contact. A strike that is held still is played from its press to that moment, so the arm is where the
-/// game would have it. A state that is held is the state alone, with nothing left of the one before.
+/// from the generators through `RigBench`, sliding down a wall from `biped::wall` with a wall right behind
+/// her; the shapes in the air are the animation's. What the controller would give in the game - the state,
+/// the vertical speed, the way she faces, a strike - is set by hand here, and a run is scrubbed by the phase
+/// of its stride, a turn over by its angle, a strike by the time to its contact. A strike that is held still
+/// is played from its press to that moment, so the arm is where the game would have it. A state that is held
+/// is the state alone, with nothing left of the one before.
 ///
 /// @code
 ///   puppetworks::LayerBench bench(tuning.session.batter.animation);
@@ -16,6 +17,7 @@
 ///   const prkos::biped::Solved& her = bench.solved();
 /// @endcode
 #pragma once
+#include "prkos/motion/biped/wall.hpp"
 #include "prkos/motion/layers/composer.hpp"
 #include "workbench/rigBench.hpp"
 
@@ -43,6 +45,8 @@ class LayerBench {
 public:
     /// @param animation Borrowed: the page's sliders edit it.
     explicit LayerBench(const prkos::layers::Animation& animation);
+    LayerBench(const LayerBench&) = delete; // (its composer borrows its body)
+    LayerBench& operator=(const LayerBench&) = delete;
 
     /// The states that can be looked at here.
     static std::span<const prkos::layers::State> states();
@@ -57,6 +61,7 @@ public:
     /// What a strike is played and scrubbed over: from its press to when the arm is back, milliseconds from
     /// the contact.
     static constexpr double firstMs = -200. / 3, lastMs = 400;
+    static constexpr double spinDegPerSecond = 540; ///< Of a turn that plays: that of a jump at a run.
 
     /// @return Where the bat's side of her body is: -1 the viewer's, +1 away from it.
     int batSide() const;
@@ -70,17 +75,31 @@ public:
     double walkedX() const {
         return bench_.walkedX();
     }
+    /// @return Where the wall she slides down is, game units; none in the other states.
+    std::optional<double> wallX() const;
+    /// @return What each layer of the last pose took.
+    const prkos::layers::LayerCosts& costs() const {
+        return costs_;
+    }
 
 private:
     void compose(double seconds);
     void anew();
     void hold();
+    void slide(double seconds);
     double cycleUnits() const;
 
     const prkos::layers::Animation* animation_;
     RigBench bench_;
     prkos::layers::Composer composer_;
+    prkos::layers::LayerCosts costs_;
     prkos::layers::Facing aside_;
+    struct Slide { ///< Down a wall: the generator's, as the animator runs it.
+        prkos::biped::WallState state;
+        prkos::biped::StyleState style;
+        prkos::biped::Solved solved;
+        std::optional<prkos::animator::Frame::WallArm> arm;
+    } slide_;
     const prkos::biped::Solved* solved_ = nullptr;
     int strikes_ = 0; ///< Played so far.
     struct Held {     ///< What the pose held still was made from: it is made anew when that changes.

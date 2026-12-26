@@ -118,7 +118,7 @@ void through() {
     for (const unsigned seed : {1u, 2u, 3u, 4u}) {
         Play play({700, 599});
         for (const Layer layer :
-             {Layer::SwingBody, Layer::Transition, Layer::Facing, Layer::Spin, Layer::Bat}) {
+             {Layer::SwingBody, Layer::Transition, Layer::Facing, Layer::Spin, Layer::Bat, Layer::Contacts}) {
             play.tuning.batter.animation.layers[layer].mute = true;
         }
         play.random(seed, 20);
@@ -144,6 +144,108 @@ double fromContact(const play::Batter& her) {
 }
 
 // No joint jumps from one step to the next, whatever she is doing, but for the moment of a contact.
+// The same keys, the same pose, to the last bit.
+void replay() {
+    int steps = 0;
+    for (const unsigned seed : {51u, 52u, 53u, 54u}) {
+        Play first({700, 599}), again({700, 599});
+        first.random(seed, 30);
+        again.random(seed, 30);
+        for (int i = 0; i < 30 * 120; ++i, ++steps) {
+            const biped::Solved &a = first.step().drawnPose(), &b = again.step().drawnPose();
+            bool same = a.hairBend == b.hairBend && a.attachments[0].end == b.attachments[0].end;
+            for (std::size_t bone = 0; bone < std::size_t(biped::boneCount); ++bone) {
+                const auto &p = a.bones[bone].rotation, &q = b.bones[bone].rotation;
+                same = same && a.bones[bone].start == b.bones[bone].start && p.x == q.x && p.y == q.y &&
+                       p.z == q.z && p.w == q.w;
+            }
+            require(same, "another pose at step " + std::to_string(i));
+        }
+    }
+    std::printf("  %d steps the same\n", steps);
+}
+
+// A while after she came to stand, to run or to hang on a wall, the feet are where the generators have them
+// and do not slide, whatever the body does; so is the free hand on a wall, and never the one with the bat.
+void holds() {
+    struct Seen {
+        double most = 0;
+        int steps = 0;
+    };
+    std::map<State, Seen> feet;
+    Seen hand;
+    double slides = 0;
+    int struck = 0;
+    const auto watch = [&](Play& play, double seconds) {
+        std::array<Vec3, 2> drawnWas{}, placeWas{};
+        int since = 0;
+        State last = State::Idle;
+        for (int i = 0; i < seconds * 120; ++i) {
+            const play::Batter& her = play.step();
+            const State state = *her.layers().state();
+            const bool goesOn =
+                footHolds(state) && footHolds(last) && (state == State::Wall) == (last == State::Wall);
+            since = goesOn ? since + 1 : 0;
+            last = state;
+            const biped::Solved &drawn = her.drawnPose(), &place = her.frame->unswungSolved;
+            for (const std::size_t side : {0u, 1u}) {
+                const auto tip = side ? biped::TipL : biped::TipR;
+                const Vec3 at = drawn.points[tip] * 4, to = place.points[tip] * 4;
+                // (on steep ground a contact can be so high that she comes off it for a moment)
+                const bool lifted =
+                    state == State::Slope && fromContact(her) > -.06 && fromContact(her) < .14;
+                if (since > 30 && !lifted && !her.layers().settling()) {
+                    Seen& seen = feet[state];
+                    seen.most = std::max(seen.most, length(at - to));
+                    ++seen.steps;
+                    struck += her.clock.striking();
+                    if (length(to - placeWas[side]) < .02) {
+                        slides = std::max(slides, length(at - drawnWas[side]));
+                    }
+                }
+                drawnWas[side] = at;
+                placeWas[side] = to;
+            }
+            if (const auto& arm = her.frame->wallArm; arm && state == State::Wall &&
+                                                      arm->side == biped::Side::Left && since > 30 &&
+                                                      !her.layers().settling()) {
+                hand.most =
+                    std::max(hand.most, 4 * length(drawn.bones[biped::HandL].start - arm->bones[2].start));
+                ++hand.steps;
+            }
+        }
+    };
+    for (unsigned seed = 60; seed < 70; ++seed) {
+        Play play({700, 599});
+        play.random(seed, 30);
+        watch(play, 30);
+    }
+    // Standing, running, up a hill, and down the walls of the shaft, always striking.
+    struct Way {
+        Vec2 from;
+        const char* key;
+    };
+    for (const Way& way : {Way{{700, 599}, "down"}, Way{{100, 599}, "right"}, Way{{3000, 599}, "left"},
+                           Way{{1900, 599}, "right"}, Way{{1010, 150}, "right"}, Way{{1010, 150}, "left"}}) {
+        Play play(way.from);
+        play.hold(way.key, 0, 4);
+        for (double at = .6; at < 4; at += .5) {
+            play.hold("swing", at, .05);
+        }
+        watch(play, 4);
+    }
+    for (const auto& [state, seen] : feet) {
+        std::printf("  %s: %d times, at most %.2f cm off\n", std::string(labelOf(state)).c_str(), seen.steps,
+                    seen.most);
+        require(seen.most < 1, "a foot is not where it stands");
+    }
+    std::printf("  the hand on the wall: %d times, at most %.2f cm off\n", hand.steps, hand.most);
+    std::printf("  a foot that stands slides %.3f cm in a step; %d of them in a strike\n", slides, struck);
+    require(feet.size() == 4 && hand.steps > 50 && struck > 200, "too little was seen");
+    require(hand.most < 1, "the hand is not where it holds");
+    require(slides < .1, "a foot slides");
+}
+
 void pops() {
     struct Worst {
         double cm = 0;
@@ -152,7 +254,8 @@ void pops() {
         double contact = 0;
     };
     std::map<std::pair<int, int>, Worst> worst;
-    for (unsigned seed = 20; seed < 26; ++seed) {
+    double soonAfter = 0; // (all but the bat's arm, from two steps after a contact on)
+    for (unsigned seed = 20; seed < 40; ++seed) { // (ten minutes)
         Play play({700, 599});
         play.random(seed, 30);
         std::array<Vec3, biped::boneCount> last{};
@@ -166,6 +269,10 @@ void pops() {
                 const bool contact = std::abs(fromContact(her)) < .05 + tick / 2;
                 if (const double moved = before < 0 || contact ? 0 : length(at - last[b]); moved > w.cm) {
                     w = {moved, int(b), i, seed, fromContact(her)};
+                }
+                const bool batArm = b >= std::size_t(biped::ClavicleR) && b <= std::size_t(biped::HandR);
+                if (contact && fromContact(her) > 1.5 * tick && !batArm) {
+                    soonAfter = std::max(soonAfter, length(at - last[b]));
                 }
                 last[b] = at;
             }
@@ -184,7 +291,9 @@ void pops() {
         }
     }
     std::printf("  the most a joint moves in a step: %.1f cm\n", most);
+    std::printf("  and just after a contact, but for the bat's arm: %.1f cm\n", soonAfter);
     require(most < .12 * 176, "a joint jumps");
+    require(soonAfter < .12 * 176, "her body jumps after a contact");
 }
 
 // Wherever she is, whatever she does and however she is turned, the bat is at the same place against her box
@@ -389,6 +498,10 @@ int main(int argc, char** argv) try {
         through();
     } else if (rule == "pops") {
         pops();
+    } else if (rule == "replay") {
+        replay();
+    } else if (rule == "holds") {
+        holds();
     } else if (rule == "contact") {
         contact();
     } else if (rule == "chain") {
@@ -400,7 +513,8 @@ int main(int argc, char** argv) try {
     } else if (rule == "reads") {
         reads();
     } else {
-        std::fprintf(stderr, "usage: layered_tests through|pops|contact|chain|steer|rolls-out|reads\n");
+        std::fprintf(stderr,
+                     "usage: layered_tests through|pops|replay|holds|contact|chain|steer|rolls-out|reads\n");
         return 2;
     }
     std::printf("game.layered.%s: passed\n", argv[1]);

@@ -10,13 +10,15 @@ build/release/bin/puppetworks                         # the Course page
 build/release/bin/puppetworks --page course --demo    # a scripted pitch, swing, run and two edits
 build/release/bin/puppetworks --page course --course crawler-level
 build/release/bin/puppetworks --page layers           # the Layers page: her layered animation
+build/release/bin/puppetworks --demo --strip strip.png --hidden   # twelve pictures of its strike in a salto
 build/release/bin/puppetworks --page curves --demo    # the Curves page, her scripted run
 build/release/bin/puppetworks --page rig --frames 90 --hidden --capture rig.png
 ```
 
 Options: `--page course|layers|rig|curves`, `--course name|file.json` (a course of `assets/courses`, or a file),
 `--frames N` (that many frames of 1/60 s, then quit), `--capture file.png`
-(the window after the last frame; 60 frames unless `--frames` says), `--hidden`, `--demo`, `--version`.
+(the window after the last frame; 60 frames unless `--frames` says), `--strip file.png` (the Layers page's strip,
+likewise), `--hidden`, `--demo`, `--version`.
 
 ```
 puppetworks/
@@ -24,6 +26,7 @@ puppetworks/
   workbench/  head-less, unit-tested, no SDL or ImGui: what the pages edit and run
                 rigBench       the Rig page's batter: generator, applyStyle, lookAt, solve
                 layerBench     the Layers page's batter: any state of the layered animation, held or scrubbed
+                layerStrip     twelve moments of what that page shows, played one after the other
                 arcHandles     the bat's arc as ways and handles over her, and what a drag does to it
                 rigChecks      its self tests: the body's checks, the gait's quality measures
                 movementTuning everything the Curves page edits, as one plain struct; the engine model of it
@@ -42,7 +45,7 @@ puppetworks/
   view/       the character view: her picture and overlay (characterView); the course view: lit models,
               the course and the overlays on one transform (playView, playOverlay). The skins on the GPU
               (wardrobe, machines) and a session's placement as models (cast) are the game's:
-              `seedAndSprocket/stage`
+              `seedAndSprocket/stage`. stripSheet lays a strip out, shaded and as silhouettes
   pages/      one class per tab (coursePage, layersPage, rigPage, curvesPage), the movement cards both the Course
               and Curves pages show (movementCards), the layered animation's panels (layersPanel), the
               bat's arc over the picture (arcEditor), the page interface and the list of pages
@@ -62,11 +65,15 @@ tests. Keys: Space, `.`, Up / Down, T, 1 2 3. Its pipeline is `RigBench`'s: a ge
 (`biped::grounded`, `idle`, `gait`) -> `applyStyle` -> `lookAt` -> `solve`.
 
 **Layers.** The batter as the engine's layered animation (`prkos/motion/layers`) puts her together, by the game's own
-code: standing, running or one of the shapes in the air, facing either way. A run is scrubbed by the phase of its
-stride, the air by the vertical speed. The list of the layers has mute, solo and weight; below it are the numbers of
+code: standing, running, sliding down a wall or one of the shapes in the air, facing either way. A run is scrubbed by the phase of its
+stride, the air by the vertical speed. The list of the layers has mute, solo, weight and what
+each takes of the time; below it are the numbers of
 the shapes, those of a strike too, of when they change and how long a change takes. "Strikes" lays a strike over whatever she does, aimed
 ahead, up or down, played again and again or held at a time from its contact; the bat's arc is drawn over her with
 its contact, and its keys are dragged with the mouse: elbow, hand and tip. The orbit shows it with the plane of play.
+"Strip" saves twelve pictures side by side, shaded and below that as black silhouettes: a strike from its press on
+with its contact marked, a stride, a turn over, a jump by its vertical speed - as the view is set, orbit too. Steep
+slopes and hopping over somebody are not here: they need a level, which the Course page has.
 The numbers are the Course page's and, through the file, a
 running game's. Keys: Space, `.`.
 

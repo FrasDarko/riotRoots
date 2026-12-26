@@ -26,7 +26,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   The batter can be drawn by the engine's layered animation (`prkos::layers`, key L); it is being built and off
   at the start: so far it has shapes of its own in the air, one angle for cartwheel, salto and roll, no jump
   between any two poses, and strikes of the whole body round her, with the bat at the same place in the plane of
-  play at every contact. How she moves and strikes does not depend on it.
+  play at every contact; feet and the free hand stay where they stand or hold, joints within their ranges. How she
+  moves and strikes does not depend on it.
   Rooms and tunnels under the ground without windows are lit as at night in the game (`prkos::daylightIn`);
   Foundry still shows them by day.
   A bar shows the stage, the share and the time left while a level loads.
@@ -188,7 +189,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   summer dawn light. The sun and moon move when `--day S` supplies a positive period. Lanterns hang
   along the ground and the batter has a lamp on her head that shines where she looks.
 - Puppetworks, the character workbench: a Course page (the course edited with the mouse while
-  playing, players and who drives what, panels of every tuning, the reaction test), a Rig page (poses,
+  playing, players and who drives what, panels of every tuning, the reaction test), a Layers page (the layered
+  animation: its layers and what each takes, every number, the bat's arcs, strips of twelve pictures), a Rig page (poses,
   gaits, style, joint editor, self tests) and a Curves page (speed, jump and climb graphs with live
   markers, the physics sliders).
 - SOKRAT decides what of a level is prepared when and what stands in while it is late

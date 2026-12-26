@@ -12,6 +12,8 @@
 ///   Practice practice(session, foes, levelArena);
 ///   practice.reset();                                  // the enemies in their places
 ///   if (practice.key(event.key.key)) { return; }       // T, G, Backspace
+///   practice.measure();                                // once a frame
+///   for (const std::string& line : practice.lines()) { ... }
 ///   FileWatch watch("play-tuning.json", [&](const auto& path) { play::loadTuning(tuning, path); });
 ///   watch.follow(SDL_GetTicksNS());                    // once a frame
 /// @endcode
@@ -19,12 +21,14 @@
 #include "arena/levelArena.hpp"
 #include "enemies/enemies.hpp"
 #include "play/session.hpp"
+#include "prkos/motion/layers/layerCosts.hpp"
 #include "prkos/platform/sdl.hpp"
 
 #include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace seedAndSprocket {
 class Practice {
@@ -32,12 +36,17 @@ public:
     /// @param session,foes,level Borrowed.
     Practice(play::Session& session, enemies::Enemies& foes, const arena::LevelArena& level)
         : session_(&session), foes_(&foes), level_(&level) {}
+    ~Practice();
+    Practice(const Practice&) = delete;
+    Practice& operator=(const Practice&) = delete;
     /// @return Whether the key is one of the practice's; it is done then.
     bool key(SDL_Keycode key);
     /// @brief Every character at its start, the seeds gone, the enemies whole and in their places.
     void reset();
-    /// @return The keys and how they stand, for the corner of the picture.
-    std::string line() const;
+    /// @brief After every frame: what the layers of the first batter's pose took.
+    void measure();
+    /// @return For the corner of the picture: the keys and how they stand, and what each layer takes.
+    std::vector<std::string> lines() const;
 
 private:
     void placeEnemies();
@@ -46,6 +55,7 @@ private:
     const arena::LevelArena* level_;
     bool five_ = false;
     int rate_ = 0;
+    prkos::layers::LayerCosts latest_, usual_;
 };
 
 class FileWatch {

@@ -6,12 +6,13 @@
 #include <utility>
 
 namespace puppetworks {
+namespace biped = prkos::biped;
 using prkos::layers::State;
 
 std::span<const State> LayerBench::states() {
-    static constexpr std::array<State, 10> all{State::Idle,  State::Run,     State::Rise,      State::Middle,
-                                               State::Reach, State::PushOff, State::Cartwheel, State::Tuck,
-                                               State::Roll,  State::Landing};
+    static constexpr std::array all{State::Idle,   State::Run,   State::Wall,    State::Rise,
+                                    State::Middle, State::Reach, State::PushOff, State::Cartwheel,
+                                    State::Tuck,   State::Roll,  State::Landing};
     return all;
 }
 
@@ -21,7 +22,35 @@ bool LayerBench::turnsOver(State state) {
 
 LayerBench::LayerBench(const prkos::layers::Animation& animation)
     : animation_(&animation), composer_(bench_.body(), animation) {
+    composer_.measure(&costs_);
     compose(0);
+}
+
+std::optional<double> LayerBench::wallX() const {
+    constexpr double halfWidth = 9; // (of her box, as `biped::wall` has it without a level)
+    return controls.state == State::Wall ? std::optional(controls.left ? halfWidth : -halfWidth)
+                                         : std::nullopt;
+}
+
+/// She faces away from the wall and holds it behind her.
+void LayerBench::slide(double seconds) {
+    const RigControls& look = bench_.controls;
+    const auto stand = biped::namedPose("stand");
+    const biped::Pose pose = biped::wall(body(), bench_.tuning(), slide_.state,
+                                         {.side = controls.left ? 1. : -1.,
+                                          .dtSeconds = seconds,
+                                          .yawDeg = look.facingDeg,
+                                          .cheat = look.cheat,
+                                          .base = stand});
+    const biped::Pose styled = biped::applyStyle(body(), bench_.tuning(), {}, slide_.style, pose, seconds,
+                                                 {.level = look.style, .base = stand, .cheat = look.cheat});
+    slide_.solved = biped::solve(body(), styled, bench_.solveOptions());
+    const biped::Solved planted = biped::solve(body(), pose, bench_.solveOptions());
+    const biped::Side side = slide_.state.params.arm;
+    slide_.arm = {side,
+                  {planted.bones[biped::sided(biped::UpperarmR, side)],
+                   planted.bones[biped::sided(biped::ForearmR, side)],
+                   planted.bones[biped::sided(biped::HandR, side)]}};
 }
 
 double LayerBench::cycleUnits() const {
@@ -39,6 +68,12 @@ void LayerBench::compose(double seconds) {
     }
     bench_.controls.rate = 1;
     bench_.frame(seconds);
+    const bool slides = controls.state == State::Wall;
+    if (slides) {
+        slide(seconds);
+    } else {
+        slide_ = {};
+    }
     const prkos::layers::FacingRules& facing = animation_->facing;
     if (const double aside = asideOf(facing, controls.state); controls.playing && seconds > 0) {
         aside_.step(facing, aside, seconds);
@@ -52,18 +87,20 @@ void LayerBench::compose(double seconds) {
                   .aim = controls.aim,
                   .side = controls.left ? -1 : 1};
     }
-    solved_ = &composer_.compose({.generated = bench_.solved(),
-                                  .state = controls.state,
-                                  .risePerJump = controls.risePerJump,
-                                  .box = {bench_.walkedX(), 0},
-                                  .yawDeg = bench_.controls.facingDeg,
-                                  .asideDeg = aside_.yawDeg(),
-                                  .generatedAsideDeg = bench_.controls.cheat.pelvis,
-                                  .spinDeg = controls.left ? -controls.spinDeg : controls.spinDeg,
-                                  .turning = controls.spinDeg != 0,
-                                  .landsIn = inAir(controls.state) ? std::nullopt : std::optional(0.),
-                                  .strike = strike,
-                                  .seconds = seconds});
+    solved_ =
+        &composer_.compose({.generated = slides ? slide_.solved : bench_.solved(),
+                            .state = controls.state,
+                            .risePerJump = controls.risePerJump,
+                            .box = {bench_.walkedX(), 0},
+                            .yawDeg = bench_.controls.facingDeg,
+                            .asideDeg = aside_.yawDeg(),
+                            .generatedAsideDeg = bench_.controls.cheat.pelvis,
+                            .spinDeg = controls.left ? -controls.spinDeg : controls.spinDeg,
+                            .turning = controls.spinDeg != 0,
+                            .landsIn = slides || inAir(controls.state) ? std::nullopt : std::optional(0.),
+                            .wallArm = slide_.arm,
+                            .strike = strike,
+                            .seconds = seconds});
 }
 
 int LayerBench::batSide() const {
@@ -92,8 +129,7 @@ void LayerBench::frame(double seconds) {
     }
     compose(seconds * controls.rate);
     if (turnsOver(controls.state)) {
-        constexpr double degPerSecond = 540; // (a jump at a run)
-        controls.spinDeg = std::fmod(controls.spinDeg + degPerSecond * seconds * controls.rate, 360.);
+        controls.spinDeg = std::fmod(controls.spinDeg + spinDegPerSecond * seconds * controls.rate, 360.);
     }
     if (controls.state == State::Run) {
         const double cycles = std::abs(bench_.walkedX()) / cycleUnits();
@@ -104,7 +140,8 @@ void LayerBench::frame(double seconds) {
 
 void LayerBench::anew() {
     bench_ = RigBench();
-    composer_ = prkos::layers::Composer(bench_.body(), *animation_);
+    slide_ = {};
+    composer_.reset();
 }
 
 void LayerBench::hold() {
