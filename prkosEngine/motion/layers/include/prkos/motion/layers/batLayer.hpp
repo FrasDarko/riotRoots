@@ -95,7 +95,7 @@ private:
     std::optional<Held> held_;
     double armDeg_ = 0; ///< Where the arc has the upper arm by her own body, as the arc's angles.
     int across_ = 1;    ///< -1: after the contact the arc goes back to the side it came from.
-    Ways off_{};          ///< Turns from the new ways to the last ones, as rotation vectors.
+    Ways off_{};        ///< Turns from the new ways to the last ones, as rotation vectors.
     double elapsed_ = 0, duration_ = 0;
     double toContact_ = 0;             ///< Seconds there were to the contact at the last change.
     std::optional<NeutralPose> drawn_; ///< The last pose.

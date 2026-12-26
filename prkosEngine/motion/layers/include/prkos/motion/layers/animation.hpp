@@ -20,6 +20,7 @@
 #include "prkos/motion/layers/contacts.hpp"
 #include "prkos/motion/layers/facing.hpp"
 #include "prkos/motion/layers/hair.hpp"
+#include "prkos/motion/layers/inertia.hpp"
 #include "prkos/motion/layers/layerList.hpp"
 #include "prkos/motion/layers/limits.hpp"
 #include "prkos/motion/layers/shape.hpp"
@@ -65,6 +66,7 @@ struct Animation {
     HairRules hair;
     LimitRules limits;
     TransitionTimes transitions;
+    InertiaRules inertia;
     bool operator==(const Animation&) const = default;
 };
 

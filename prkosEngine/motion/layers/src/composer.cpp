@@ -278,11 +278,11 @@ bool Composer::hold(const Moment& now, const Placement& at, NeutralPose& pose) c
     return final_ && weight > 0 && holdBack(*body_, *final_, finalAt_, at, most / weight, pose);
 }
 
-/// The change of shape in which a limb is let go begins from where it was held.
-void Composer::letGo(const Moment& now) {
+/// The change of shape in which a limb is let go begins from where it was held. @return Whether one is.
+bool Composer::letGo(const Moment& now) {
     const auto freed = contacts_.letGo(now.state, freeHand(now) != nullptr);
     if (freed.none() || !final_ || !last_) {
-        return;
+        return false;
     }
     const detail::Turned drawn(*body_, final_->local);
     const auto asDrawn = [&](NeutralPose& pose) {
@@ -299,6 +299,13 @@ void Composer::letGo(const Moment& now) {
         asDrawn(*bat_.lastPose());
     }
     lastWas_ = aboutCentre(*body_, *last_, lastAt_);
+    for (int bone = 0; bone < biped::boneCount; ++bone) {
+        if (freed.test(std::size_t(bone))) {
+            inertia_.drawn(biped::Bone(bone), last_->local[std::size_t(bone)],
+                           finalSpeeds_[std::size_t(bone)]);
+        }
+    }
+    return true;
 }
 
 const biped::Solved& Composer::compose(const Moment& now) {
@@ -319,7 +326,7 @@ const biped::Solved& Composer::compose(const Moment& now) {
         pose.pelvisCm = math::rotate(back, pose.pelvisCm);
         keepOffWall(now, at, pose);
     }
-    letGo(now);
+    const bool lets = letGo(now);
     pose.curl = now.generated.curl;
     pose.breath = now.generated.breath;
     pose.hairBend = now.generated.hairBend;
@@ -333,14 +340,16 @@ const biped::Solved& Composer::compose(const Moment& now) {
     time.went(Layer::SwingBody);
     lowerHips(now, at, pose);
     time.went(Layer::Contacts);
+    // (the wind-up and the contact cannot be late: the contact is when it is)
+    const auto& swing = swing_.shown();
+    const bool inTime = swing && swing->phase != SwingPhase::FollowThrough;
     if (last_ && strikes) {
-        // (the wind-up and the contact cannot be late: the contact is when it is)
-        const auto& swing = swing_.shown();
         change_.start(*body_, *last_, pose, secondsInto(swing),
-                      swing && swing->phase != SwingPhase::FollowThrough ? Transition::Pace::InTime
-                                                                         : Transition::Pace::Unhurried);
-    } else if (last_ && (now.state != state_ || afresh)) {
+                      inTime ? Transition::Pace::InTime : Transition::Pace::Unhurried);
+        inertia_.restart();
+    } else if (last_ && (now.state != state_ || afresh || lets)) {
         change_.start(*body_, *last_, pose, secondsInto(now.state));
+        inertia_.restart();
     }
     state_ = now.state;
     const double changing = last_ ? layers.weight(Layer::Transition) : 0;
@@ -348,17 +357,25 @@ const biped::Solved& Composer::compose(const Moment& now) {
         change_.apply(pose, changing);
     }
     time.went(Layer::Transition);
-    limitLimbs(*body_, animation_->limits, layers.weight(Layer::Limits), pose);
+    const auto limit = [&] { limitLimbs(*body_, animation_->limits, layers.weight(Layer::Limits), pose); };
+    limit();
     time.went(Layer::Limits);
     if (changing > 0) {
+        InertiaRules rules = animation_->inertia;
+        rules.settleSeconds *= inTime ? .3 : 1;
+        inertia_.apply(*body_, rules, at.yawDeg, now.seconds, changing, pose);
+        limit(); // (what is carried on stops where the joint does)
         limitWay(pose, at, changing, seconds, now.strike.has_value());
     }
     last_ = pose;
     lastYawDeg_ = at.yawDeg;
     lastAt_ = at;
     lastWas_ = aboutCentre(*body_, pose, at);
+    inertia_.drawn(pose, at.yawDeg, now.seconds);
     time.went(Layer::Transition);
-    at.box.y -= raisedUnits(pose, at, now);
+    const double unit = body_->unitsPerCm();
+    at.box.y -=
+        inertia_.lifted(animation_->inertia, raisedUnits(pose, at, now) / unit, now.seconds, changing) * unit;
     time.went(Layer::Contacts);
     bat_.apply(*body_, animation_->arcs, animation_->strike,
                {.at = at,
@@ -380,6 +397,9 @@ const biped::Solved& Composer::compose(const Moment& now) {
     time.went(Layer::Contacts);
     behind_ = hold(now, at, pose);
     time.went(Layer::Transition);
+    for (std::size_t i = 0; i < finalSpeeds_.size() && final_ && now.seconds > 0; ++i) {
+        finalSpeeds_[i] = Inertia::speedOf(final_->local[i], pose.local[i], now.seconds);
+    }
     final_ = pose;
     finalAt_ = at;
     armStretch_ = pose.batArmStretch;
@@ -392,7 +412,6 @@ const biped::Solved& Composer::compose(const Moment& now) {
         drawn_.hairBend = math::lerp(drawn_.hairBend, bend, weight);
     }
     time.went(Layer::Secondary);
-    const double unit = body_->unitsPerCm();
     centre_ = {at.box.x + pose.centreCm.x * unit, at.box.y - pose.centreCm.y * unit, -pose.centreCm.z * unit};
     return drawn_;
 }

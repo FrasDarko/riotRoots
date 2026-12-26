@@ -72,7 +72,7 @@ struct Play {
         script.hold(*action, at, seconds);
     }
     /// Keys at random for so long, each held for a moment.
-    void random(unsigned seed, double seconds) {
+    void random(unsigned seed, double seconds, bool strikes = true) {
         std::mt19937 dice(seed);
         const auto draw = [&](double from, double to) {
             return from + (to - from) * double(dice() % 10000) / 10000;
@@ -83,7 +83,7 @@ struct Play {
         for (double at = .3; at < seconds; at += draw(.15, .9)) {
             hold("jump", at, draw(.03, .4));
         }
-        for (double at = .5; at < seconds; at += draw(.2, 1.1)) {
+        for (double at = .5; strikes && at < seconds; at += draw(.2, 1.1)) {
             hold("swing", at, draw(.03, .2));
         }
         for (double at = 1; at < seconds; at += draw(.6, 4)) {
@@ -294,6 +294,49 @@ void pops() {
     std::printf("  and just after a contact, but for the bat's arm: %.1f cm\n", soonAfter);
     require(most < .12 * 176, "a joint jumps");
     require(soonAfter < .12 * 176, "her body jumps after a contact");
+}
+
+// No change from one motion to another is a jolt: what moves goes on, what stands sets out. (Without strikes:
+// the bat is meant to be sudden.) Counted is the change of a joint's speed against her box from one step to
+// the next.
+void smooth() {
+    constexpr double jolt = 20, most = 45, bodysMost = 25; // m/s
+    int steps = 0, jolts = 0;
+    double worst = 0, body = 0;
+    for (unsigned seed = 100; seed < 112; ++seed) { // (six minutes)
+        Play play({700, 599});
+        play.random(seed, 30, false);
+        std::array<Vec3, biped::boneCount> last{}, speeds{};
+        Vec3 centreWas{}, centreSpeed{};
+        for (int i = 0; i < 30 * 120; ++i) {
+            const play::Batter& her = play.step();
+            const Vec3 box{her.drawnPosition.x, her.drawnPosition.y, 0};
+            constexpr double toSpeed = .04 / tick;
+            double change = 0;
+            for (std::size_t b = 0; b < last.size(); ++b) {
+                const Vec3 at = her.drawnPose().bones[b].end - box, speed = (at - last[b]) * toSpeed;
+                change = std::max(change, length(speed - speeds[b]));
+                last[b] = at;
+                speeds[b] = speed;
+            }
+            const Vec3 centre = her.layers().centre() - box, speed = (centre - centreWas) * toSpeed;
+            const double bodys = length(speed - centreSpeed);
+            centreWas = centre;
+            centreSpeed = speed;
+            if (i < 5) { // (she only comes into being)
+                continue;
+            }
+            ++steps;
+            jolts += change > jolt;
+            worst = std::max(worst, change);
+            body = std::max(body, bodys);
+        }
+    }
+    std::printf("  %d jolts in %d steps, at most %.1f m/s; of her body at most %.1f m/s\n", jolts, steps,
+                worst, body);
+    require(jolts * 400 < steps, "her motions do not run into each other");
+    require(worst < most, "a joint is jolted");
+    require(body < bodysMost, "her body is jolted");
 }
 
 // Wherever she is, whatever she does and however she is turned, the bat is at the same place against her box
@@ -539,6 +582,8 @@ int main(int argc, char** argv) try {
         through();
     } else if (rule == "pops") {
         pops();
+    } else if (rule == "smooth") {
+        smooth();
     } else if (rule == "replay") {
         replay();
     } else if (rule == "holds") {
@@ -556,9 +601,8 @@ int main(int argc, char** argv) try {
     } else if (rule == "reads") {
         reads();
     } else {
-        std::fprintf(
-            stderr,
-            "usage: layered_tests through|pops|replay|holds|contact|jump|chain|steer|rolls-out|reads\n");
+        std::fprintf(stderr, "usage: layered_tests "
+                             "through|pops|smooth|replay|holds|contact|jump|chain|steer|rolls-out|reads\n");
         return 2;
     }
     std::printf("game.layered.%s: passed\n", argv[1]);

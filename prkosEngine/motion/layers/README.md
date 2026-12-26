@@ -11,6 +11,7 @@ how she moves and strikes cannot depend on it.
 | `prkos/motion/layers/state.hpp` | `State`: what she is doing, as the layers tell it apart; in the air by the vertical speed as a share of the jump's |
 | `prkos/motion/layers/shape.hpp` | `Shape`: a pose off her feet as directions of the parts in the plane of play; `Shapes`: the built-in ones; `posed` lays the bones along one |
 | `prkos/motion/layers/transition.hpp` | `Transition`: what a new pose differs from the last picture by, faded away; one mechanism for every change |
+| `prkos/motion/layers/inertia.hpp` | `Inertia`: no joint and not her body starts, stops or turns back from one step to the next |
 | `prkos/motion/layers/flight.hpp` | `Flight`: how long until she touches something, by the engine's own movement on a copy of the body |
 | `prkos/motion/layers/spin.hpp` | `Spin`: the one angle of cartwheel, salto and roll, only ever added to |
 | `prkos/motion/layers/facing.hpp` | `Facing`: the turn about her own up axis; how far each state turns her toward the viewer |
@@ -58,7 +59,10 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
 3. **Transition.** When the state or the shape of a strike changes, or a generator goes over to another pose by
    itself, the turn of each joint from the new pose to the last one drawn is taken once and fades: the short way, or, when both are nearly as
    long, the one the joint can go. How
-   long that takes is in `TransitionTimes`; a long way takes longer.
+   long that takes is in `TransitionTimes`; a long way takes longer. After it comes the inertia: when the speed of a
+   joint changes by more than a body can do (`InertiaRules`), the pose is left for as long as what is too much needs
+   to die away, about a tenth of a second. A change of shape so goes on from the speed she had. A motion that runs
+   steadily is not altered, a strike's wind-up hardly, and the bat and the feet that stand come after it.
 4. **Facing.** The turn about her own axis, by way of the viewer's side, and how far she is turned toward the viewer
    while she faces one way (`FacingRules`): a little on her feet, in the air and on a wall, so that no limb hides
    another, and all the way in a cartwheel. The limbs of a shape stay in the plane of play all the same, only the trunk

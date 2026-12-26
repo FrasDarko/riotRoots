@@ -17,6 +17,7 @@
 #include "prkos/motion/layers/batLayer.hpp"
 #include "prkos/motion/layers/contacts.hpp"
 #include "prkos/motion/layers/hair.hpp"
+#include "prkos/motion/layers/inertia.hpp"
 #include "prkos/motion/layers/layerCosts.hpp"
 #include "prkos/motion/layers/neutralPose.hpp"
 #include "prkos/motion/layers/state.hpp"
@@ -111,15 +112,17 @@ private:
     void lowerHips(const Moment& now, const Placement& at, NeutralPose& pose) const;
     void holdContacts(const Moment& now, const Placement& at, Contacts& contacts, NeutralPose& pose) const;
     bool hold(const Moment& now, const Placement& at, NeutralPose& pose) const;
-    void letGo(const Moment& now);
+    bool letGo(const Moment& now);
 
     const biped::Body* body_;
     const Animation* animation_;
     LayerCosts* costs_ = nullptr;
     double standingCm_;
     State state_ = State::Idle;
-    std::optional<NeutralPose> last_;                    ///< Before the bat and the contacts,
-    std::optional<NeutralPose> final_;                   ///< and after all of them.
+    std::optional<NeutralPose> last_;  ///< Before the bat and the contacts,
+    std::optional<NeutralPose> final_; ///< and after all of them.
+    /// How fast its joints turned then, rad/s.
+    std::array<math::Vec3, biped::boneCount> finalSpeeds_{};
     Placement lastAt_{}, finalAt_{};                     ///< And where each of them was.
     std::array<math::Vec3, biped::boneCount> baseWas_{}; ///< The joints of the last base pose, cm,
     std::array<math::Vec3, biped::boneCount> lastWas_{}; ///< and of the last one drawn, from her centre.
@@ -132,6 +135,7 @@ private:
     BatLayer bat_;
     Contacts contacts_;
     bool behind_ = false; ///< A limb or the head could not go as fast as the trunk.
+    Inertia inertia_;
     Hair hair_;
     double armStretch_ = 1;
     int batSide_ = -1;

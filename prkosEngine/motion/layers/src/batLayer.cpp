@@ -91,9 +91,8 @@ BatLayer::Ways BatLayer::onArc(const biped::Body& body, const BatArcs& arcs, con
     constexpr double elsewhereDeg = 90;
     const BatKey& end = arcs[strike.aim].back();
     const double left = std::max(0., end.ms / 1000 - strike.seconds);
-    const double then = std::clamp(arm - angles.upperArm + end.angles.upperArm +
-                                       strike.side * now.spinDegPerSecond * left,
-                                   back, front);
+    const double then = std::clamp(
+        arm - angles.upperArm + end.angles.upperArm + strike.side * now.spinDegPerSecond * left, back, front);
     const double bent = 1 - share * math::smoothstep(std::abs(then - end.angles.upperArm) / elsewhereDeg);
     angles.forearm = angles.upperArm + (angles.forearm - angles.upperArm) * bent;
     angles.bat = angles.upperArm + (angles.bat - angles.upperArm) * bent;

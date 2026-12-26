@@ -13,6 +13,7 @@ std::string_view sectionLabel(std::string_view section) {
            : section == "contacts"  ? "Feet and hands that hold"
            : section == "hair"      ? "Hair"
            : section == "limits"    ? "Joint limits"
+           : section == "inertia"   ? "Inertia"
                                     : "Changes of shape";
 }
 
@@ -140,6 +141,17 @@ std::vector<Number> numbersOf(Animation& a) {
     out.push_back({&a.hair.hertz, "hair", {}, {}, "hertz", "Swings", "/s", .5, 10, .5});
     share("hair", a.hair.damping, "damping", "Damped", .05, 1);
     angle("limits", a.limits.beyondDeg, "beyond", "A joint goes beyond its range by", "\u00b0", 90, 1);
+    out.push_back({&a.inertia.mostChange,
+                   "inertia",
+                   {},
+                   {},
+                   "mostChange",
+                   "A jolt is more than",
+                   "m/s\u00b2",
+                   50,
+                   2000,
+                   10});
+    time("inertia", a.inertia.settleSeconds, "settle", "What goes on moving dies away in");
     TransitionTimes& t = a.transitions;
     time("transitions", t.landing, "landing", "Landing");
     time("transitions", t.roll, "roll", "Roll");
