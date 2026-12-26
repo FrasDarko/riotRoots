@@ -2,7 +2,8 @@
 /// @brief What enemies look like: an Aether effect that follows each one in view, one for its end
 /// and one for running into another.
 /// @details A kind's look is a row of the table in enemyEffects.cpp. An enemy has an effect only while it is
-/// near the view, so a level full of them costs what is seen. Colour, light and particles are data
+/// near the view (view/followingEffects.hpp), so a level full of them costs what is seen. Colour, light and
+/// particles are data
 /// (`assets/effects/pollen-orb.json`, `pollen-burst.json`).
 ///
 /// @code
@@ -13,10 +14,10 @@
 #pragma once
 #include "arena/levelArena.hpp"
 #include "enemies/enemies.hpp"
+#include "view/followingEffects.hpp"
 
 #include "prkos/aether/system.hpp"
 
-#include <cstdint>
 #include <vector>
 
 namespace seedAndSprocket {
@@ -34,10 +35,7 @@ public:
                 prkos::aether::EffectSystem& effects, const prkos::aether::PlaneRect& near);
 
 private:
-    struct Shown {
-        std::uint32_t enemy = 0;      ///< Whose it is (`Enemy::id`).
-        prkos::aether::Handle effect; ///< Empty while it has none.
-    };
-    std::vector<Shown> shown; ///< By the enemy's index.
+    std::vector<Followed> followed; ///< Of this frame.
+    FollowingEffects shown;
 };
 } // namespace seedAndSprocket

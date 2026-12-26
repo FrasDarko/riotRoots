@@ -99,8 +99,9 @@ endif()
 
 # game.enemies.shown: no picture of an enemy without the enemy.
 if(PRKOS_BUILD_GAME)
-    add_executable(enemy_effects_tests enemyEffectsTests.cpp ../game/enemyEffects.cpp)
-    target_link_libraries(enemy_effects_tests PRIVATE seedAndSprocket::arena seedAndSprocket::enemies prkos::aether)
+    add_executable(enemy_effects_tests enemyEffectsTests.cpp)
+    target_link_libraries(enemy_effects_tests PRIVATE seedAndSprocket::arena seedAndSprocket::enemies
+        seedAndSprocket::view)
     prkos_warnings(enemy_effects_tests)
     prkos_windows_runtime(enemy_effects_tests)
     add_test(NAME game.enemies.shown COMMAND enemy_effects_tests "${PROJECT_SOURCE_DIR}/assets")

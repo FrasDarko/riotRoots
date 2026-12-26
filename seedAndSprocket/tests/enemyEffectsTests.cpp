@@ -1,13 +1,16 @@
 // game.enemies.shown: every enemy near the view has its effect and nothing else has one: not one that was
 // taken away (`Enemies::clear`), of which a picture would hang in the air that no bat can hit. Usage:
 // enemy_effects_tests <assets folder>
-#include "game/enemyEffects.hpp"
+#include "arena/levelArena.hpp"
+#include "enemies/enemies.hpp"
+#include "view/followingEffects.hpp"
 
 #include <cstdio>
 #include <exception>
 #include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace seedAndSprocket;
 using prkos::math::Vec2;
@@ -28,10 +31,17 @@ void shown(const std::filesystem::path& assets) {
     prkos::aether::EffectSystem effects(library);
     enemies::Enemies foes(level.arena());
     play::Strikeables things;
-    EnemyEffects looks;
+    FollowingEffects looks;
     prkos::aether::FrameContext time;
     const auto playing = [&] {
-        looks.follow(foes, level, effects, {0, 0, 40, 20});
+        std::vector<Followed> followed;
+        for (const auto& enemy : foes.all()) {
+            followed.push_back({.id = enemy.id,
+                                .effect = "pollen-orb",
+                                .place = {.position = level.toMetres(enemy.drawnPosition)},
+                                .present = enemy.present()});
+        }
+        looks.follow(followed, effects, {0, 0, 40, 20});
         ++time.frame;
         time.elapsedSeconds = 1. / 60;
         effects.beginFrame(time, {});
