@@ -26,13 +26,10 @@ struct PollenOrbTuning {
     double driftSpeed = .45;         ///< Fastest it floats, m/s.
     double followSpeed = .8;         ///< Fastest it comes to the character in play, m/s.
     double nearM = .95, asideM = .7; ///< It stops this far beside the character, or up to so much further.
-    double reachM = 2;        ///< Every swing this near hits it, from the shoulders of a batter facing it.
-    double launchSpeed = 45;  ///< Off the bat, m/s.
-    double seekM = 10;        ///< Unless the keys aim, it goes for another orb this near.
-    double bounceChance = .8; ///< That it comes back from a wall instead of exploding.
-    int mostBounces = 4;      ///< In one flight.
-    double bounceKeeps = .85; ///< Share of its speed after each.
-    double gravity = 3;       ///< On an orb in flight, m/s²: it is light.
+    double bounceChance = .8;        ///< That it comes back from a wall instead of exploding.
+    int mostBounces = 4;             ///< In one flight.
+    double bounceKeeps = .85;        ///< Share of its speed after each.
+    double gravity = 3;              ///< On an orb in flight, m/s²: it is light.
     double respawnSeconds = 8;
 };
 
@@ -40,8 +37,6 @@ class PollenOrb final : public Behaviour {
 public:
     explicit PollenOrb(const PollenOrbTuning& tuning = {}) : tuning_(tuning) {}
     double radius() const override;
-    double reach() const override;
-    std::optional<play::ThingFlight> flight() const override;
     double gravity() const override;
     void step(Enemy& enemy, const play::Arena& arena, double seconds,
               std::vector<EnemyEvent>& events) const override;

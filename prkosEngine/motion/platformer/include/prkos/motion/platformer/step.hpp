@@ -82,6 +82,9 @@ struct Intent {
     bool aerialPressed = false;
     /// Optional grounded hop this tick, in world units. Carry horizontal speed when moving.
     double hopHeight = 0;
+    /// `Body::facing` stays as it is (a swing keeps its side); the movement goes on as if it did not, and
+    /// `Body::facingAfter` says which way she turns when this ends.
+    bool holdFacing = false;
 };
 
 /// @brief The part of a level the body may be in.

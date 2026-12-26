@@ -1,7 +1,8 @@
 // Movement baselines: fixed input sequences played by the real session, and how the character stood at every
 // fixed step. Two recordings of the same build are equal bit for bit; a recording kept in
 // fixtures/movement/<set> tells whether a change has moved anything it was not meant to move.
-// Usage: movement_baseline record <folder> | compare <folder> [scenario ...] | twice | list
+// Usage: movement_baseline record <folder> | compare <folder> [scenario ...] | twice | strikes | list
+//   strikes  the scenarios with swings move her as they do without them
 #include "play/playState.hpp"
 #include "play/session.hpp"
 #include "prkos/input/controls.hpp"
@@ -122,7 +123,7 @@ std::string number(double v) {
 }
 
 // A line per fixed step: place, speed, state and what happened. The Crawler's whole state is a digest.
-std::vector<std::string> record(const Scenario& s) {
+std::vector<std::string> record(const Scenario& s, bool contacts = true) {
     const play::CourseMap map(ground());
     play::Arena arena = map.arena();
     arena.spawns.batters = {s.crawler ? Vec2{3000, 599} : s.start};
@@ -167,7 +168,7 @@ std::vector<std::string> record(const Scenario& s) {
                                    : ",");
         }
         for (const play::PlayEvent& e : session.events()) {
-            if (e.kind == play::PlayEvent::Kind::SwingContact) {
+            if (contacts && e.kind == play::PlayEvent::Kind::SwingContact) {
                 line += ",contact";
             }
         }
@@ -202,6 +203,13 @@ int main(int argc, char** argv) {
         for (const Scenario& s : scenarios()) {
             parted += !same(s.name, record(s), record(s));
         }
+    } else if (mode == "strikes") {
+        for (Scenario s : scenarios()) {
+            const auto with = record(s, false);
+            if (std::erase_if(s.presses, [](const Press& p) { return p.key == std::string("swing"); })) {
+                parted += !same(s.name, record(s, false), with);
+            }
+        }
     } else if (mode == "record" && argc == 3) {
         std::filesystem::create_directories(argv[2]);
         for (const Scenario& s : scenarios()) {
@@ -228,9 +236,8 @@ int main(int argc, char** argv) {
             parted += !same(s.name, was, record(s));
         }
     } else {
-        std::fprintf(
-            stderr,
-            "usage: movement_baseline record <folder> | compare <folder> [scenario ...] | twice | list\n");
+        std::fprintf(stderr, "usage: movement_baseline record <folder> | compare <folder> [scenario ...] | "
+                             "twice | strikes | list\n");
         return 2;
     }
     return parted ? 1 : 0;

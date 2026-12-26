@@ -18,7 +18,10 @@ Game units: 1 unit = 4 cm, x right, y down, 25 units a metre. The fixed step is 
 | `passing.hpp` | `PassingDepth`: the eased move toward or away from the camera when characters overlap |
 | `crawlerBot.hpp` | `CrawlerBot`: the Crawler (prkos::crawler) steered like a character, and its pitch (`aimThrow`) |
 | `seeds.hpp` | `SeedKind` (data), `SeedBehaviours` (code by name), `Seeds` (the flying, landing, resting and going) |
-| `strikes.hpp` | `strikeFrame`: the bat against the seeds and any other `Strikeable` thing (prkos::strike) |
+| `strikeClock.hpp` | `StrikeClock`: a swing's times in fixed steps, the side it keeps, which way it aims; `SwingSettings` |
+| `strikes.hpp` | What a swing hits: the `Strikeable` things in the zone about her box, and the seeds the barrel meets |
+| `barrelSweep.hpp` | The barrel's way between two moments of a strike (prkos::strike) |
+| `flight.hpp` | `FlightTuning`: how a thing sent off flies |
 | `shot.hpp` | The shot: its levels, its way and speed off the bat, the timing's levels and their windows |
 | `battingHelp.hpp` | The look-ahead, the meet (where and when the swing meets a seed) and the prediction of a release now |
 | `controls.hpp` | The game's actions and bindings (prkos::input), who drives which character, and what writes a character's commands (`CommandSource`) |
@@ -69,17 +72,19 @@ both characters sidestep instead.
 
 `battingSwing()` sets the batter's forward reach and barrel angle. The strike planner, the
 hands and the seed collision test all use those keys, including during assisted swings.
-A short press is a full swing (`SwingSettings::mode`): it loads for 0.14 s and strikes. Held on, she keeps the
-bat back and strikes when the key is let go.
-In the mode `Hold` she strikes on release, as hard as she was loaded, and holding the button at rest
-keeps the barrel moving above the shoulder. The lead knee comes up as she strikes. A grounded running swing alternates between a low pivot and a leaping turn per
-batter. Both take 0.30 s of preparation before the approach. Walking, airborne and stationary
-swings leave the sequence alone. The leap uses the platformer's collision and landing rules.
-The running gait sets the footprints from distance travelled, from the first lift of the bat
-through recovery. The supporting boot pivots about its toe until push-off, while the other
-knee folds and opens toward its next landing. Braking finishes the last step before settling
-into idle. A second press during recovery brings the barrel back across the shoulders. A
-quick release can finish that motion during the turn without delaying contact.
+
+A swing runs on a clock of fixed steps (`strikeClock.hpp`): contact 70 ms after the press in every state, on the
+ground, in the air, on a wall or in a roll. It takes nothing from her movement and gives nothing to it; only the way
+she faces waits for its end. The bat follows the clock, not the other way round, and never waits for a seed. Held on,
+she draws the bat back once the swing is over and strikes, with the same times, when the key is let go.
+
+What it hits is decided in the fixed steps by a zone about the middle of her box (`strikes.hpp`), never by her pose or
+the bat. One swing sends off one thing, the nearest. Up and down only aim, and are read at the contact; a batter jumps
+with the jump's own keys.
+
+The running gait sets the footprints from distance travelled, from the first lift of the bat through recovery
+(`carriedSteps.cpp`). The supporting boot pivots about its toe until push-off. Braking finishes the last step before
+settling into idle.
 After a standing hit the rear boot steps back into place first, followed by the lead boot.
 
 ## Adding things
@@ -90,9 +95,9 @@ After a standing hit the rear boot steps back into place first, followed by the 
   `ThrowTuning::kind` names; a course places seeds of any kind (`Spawns::seeds`). A new behaviour is
   a function registered by name (`SeedBehaviours::addStruck`, `addLanded`, `addResting`) before the
   kinds are loaded.
-- **Something else the bat hits.** `session.strikeables().add(Strikeable{...})` — a disc or a capsule,
-  optionally limited in depth; move it each frame with `move`. A hit is a `ThingStruck` event (where,
-  the bat's speed, the closing speed), once a strike; the seeds are not involved.
+- **Something else the bat hits.** `session.strikeables().add({.position = p, .radius = r})`; move it with `move`,
+  in `Session::eachStep` if it flies. A hit is a `ThingStruck` event with the way it goes; the seeds are not
+  involved.
 - **A player.** `addBatter()` and/or `addCrawler()`, then `controls().assign(source, {...})` and one
   more `ActionFrame` in `step`'s sources. Nothing reads keys: a source is any `prkos::input` frame (a
   keyboard, a pad, a network peer, a script).

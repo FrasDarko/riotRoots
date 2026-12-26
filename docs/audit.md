@@ -68,5 +68,5 @@ The fixed step is 1/120 s everywhere.
 | Collisions of enemies | The owner's answer: changeable in Puppetworks, the order's rule by default |
 | `AGENTS.md`: no parallel old and new code | The order wins for the animation: the earlier path stays behind a switch until the owner removes it |
 | `AGENTS.md`: no reports in the repository | This file is asked for by the order |
-| The order's tick has the enemies inside the fixed step | `Session` calls what lives with it after its own step |
+| The order's tick has the enemies inside the fixed step | `Session::eachStep` steps what lives with it inside every fixed step |
 | 70 ms is 8.4 steps | Contact is on step 8 (66.7 ms), the window on steps 6 to 15, a new press is remembered from step 20, the swing ends on step 33 |

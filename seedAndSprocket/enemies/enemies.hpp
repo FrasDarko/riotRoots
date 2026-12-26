@@ -1,6 +1,7 @@
 /// @file
 /// @brief The enemies of a level: what they are, how they move, and what a bat does to them.
-/// @details `Enemies` owns every enemy and steps them at the session's fixed step of 1/120 s. What a kind
+/// @details `Enemies` owns every enemy and steps them within the session's fixed steps of 1/120 s, after the
+/// batters have moved and struck, so that a hit and a flight are the same at every frame rate. What a kind
 /// does is a `Behaviour` (one class in a file of its own, such as pollenOrb.hpp); the table in enemies.cpp
 /// names the behaviour of each `EnemyKind`. To add an enemy: add its kind, write its behaviour, put it in
 /// that table, and give it a look in game/enemyEffects.cpp.
@@ -25,10 +26,13 @@
 ///   using namespace seedAndSprocket;
 ///   enemies::Enemies foes(levelArena.arena());
 ///   foes.spawn(enemies::EnemyKind::PollenOrb, {400, 300});
-///   // every frame, after the session:
+///   session.eachStep = [&](double seconds, std::span<const play::PlayEvent> hits) {
+///       foes.step(seconds, session.strikeables(), hits);
+///   };
+///   // every frame:
+///   foes.beginFrame(enemies::Quarry{play::shouldersOf(session.batter(0)), viewTopLeft, viewBottomRight});
 ///   session.step(frameSeconds, frames);
-///   foes.step(secondsPlayed, session.strikeables(), session.events(),
-///             enemies::Quarry{play::reachFrom(session.batter(0)), viewTopLeft, viewBottomRight});
+///   foes.endFrame(session.stepShare());
 ///   for (const enemies::EnemyEvent& e : foes.events()) { /* EnemyEvent::Kind::Exploded at e.position */ }
 ///   for (const enemies::Enemy& e : foes.all()) { if (e.present()) { drawAt(e.drawnPosition); } }
 /// @endcode
@@ -84,7 +88,7 @@ struct Enemy {
     double ageSeconds = 0;                ///< How long since it was placed.
     int launches = 0;                     ///< How often it has been sent flying.
     int bouncesLeft = 0;                  ///< In flight: walls it still comes back from.
-    std::uint32_t thing = 0;              ///< Its id among the session's strikeable things; 0: none now.
+    std::uint32_t thing = 0; ///< Its id among the session's strikeable things, from its first step on.
     bool present() const {
         return state != State::Gone;
     }
@@ -94,7 +98,7 @@ struct Enemy {
     }
 };
 
-/// @brief What happened to an enemy in the last `Enemies::step`.
+/// @brief What happened to an enemy in the last frame.
 struct EnemyEvent {
     enum class Kind : std::uint8_t {
         Launched,  ///< A bat, or another enemy in flight, sent it flying.
@@ -120,16 +124,8 @@ struct Hit {
 class Behaviour {
 public:
     virtual ~Behaviour() = default;
-    /// @return Its radius: what the bat has to touch and what meets the level.
+    /// @return Its radius: for the bat's zone, and what meets the level.
     virtual double radius() const = 0;
-    /// @return Every strike hits it that has it this near, units (`play::Strikeable::reach`); 0: aim counts.
-    virtual double reach() const {
-        return 0;
-    }
-    /// @return How it flies off a bat, when it is to go for another enemy (`play::Strikeable::flight`).
-    virtual std::optional<play::ThingFlight> flight() const {
-        return {};
-    }
     /// @return Its pull downwards in flight, units/s².
     virtual double gravity() const {
         return 0;
@@ -156,17 +152,19 @@ public:
     /// @return The new enemy's id.
     std::uint32_t spawn(EnemyKind kind, prkos::math::Vec2 home);
 
-    /// @brief One drawn frame, after `Session::step`: take the hits of its events, run the fixed steps the
-    /// time holds, and place every enemy for the bat's next frame.
-    /// @param seconds Played time since the last call (none while the session is paused).
+    /// @brief Before the steps of a drawn frame: its events start anew, and who sees the character is found.
     /// @param quarry The character in play and the picture; none: every enemy keeps to itself.
-    void step(double seconds, play::Strikeables& things, std::span<const play::PlayEvent> hits,
-              const std::optional<Quarry>& quarry = {});
+    void beginFrame(const std::optional<Quarry>& quarry = {});
+    /// @brief One fixed step (`play::Session::eachStep`): the hits, then what each does, flies and meets.
+    /// @param hits The step's events. @param things Where the bat finds the enemies in the next step.
+    void step(double seconds, play::Strikeables& things, std::span<const play::PlayEvent> hits);
+    /// @brief After the steps of a drawn frame: where each is drawn. @param share `Session::stepShare`.
+    void endFrame(double share);
 
     std::span<const Enemy> all() const {
         return enemies_;
     }
-    /// @return What the last step brought; valid until the next.
+    /// @return What the frame's steps brought; valid until the next `beginFrame`.
     std::span<const EnemyEvent> events() const {
         return events_;
     }
@@ -182,7 +180,6 @@ private:
     std::vector<Room> rooms_;
     std::vector<Enemy> enemies_;
     std::vector<EnemyEvent> events_;
-    double accumulator_ = 0;
     prkos::schrodinger::Stepper stepper_;
     std::vector<prkos::schrodinger::Body> bodies_; ///< Of `fly`: those of `present_`, reused every step.
     std::vector<std::size_t> present_;             ///< The present enemies by index.

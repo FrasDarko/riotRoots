@@ -264,6 +264,9 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
 #endif
 {
     options.lanternHall = options.lanternHall || options.level.filename() == "lantern-hall.json";
+    session.eachStep = [this](double seconds, std::span<const play::PlayEvent> events) {
+        foes.step(seconds, session.strikeables(), events);
+    };
     SDL_Log("Arena of %d x %d cells ready in %.1f ms, %.2f MiB", levelArena.columns(), levelArena.rows(),
             levelArena.buildMs(), static_cast<double>(levelArena.bytes()) / (1024 * 1024));
 
@@ -556,7 +559,7 @@ std::optional<enemies::Quarry> Game::quarry() const {
     if (!who || !prkos::platform::drawable(viewport)) {
         return {};
     }
-    const auto at = who->kind == play::CharacterKind::Batter ? play::reachFrom(session.batter(who->index))
+    const auto at = who->kind == play::CharacterKind::Batter ? play::shouldersOf(session.batter(who->index))
                                                              : levelArena.toUnits(lookPoint(*who));
     const auto corner = [&](double x, double y) {
         return levelArena.toUnits(shown.unproject({x, y}, viewport));
@@ -1070,10 +1073,10 @@ void Game::runSession(double frameSeconds) {
         camera.shows(lookPoint(*before), options.handOverWidths)) {
         session.handOver();
     }
-    const double playedBefore = session.simulatedSeconds();
+    foes.beginFrame(quarry());
     session.step(frameSeconds,
                  std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
-    foes.step(session.simulatedSeconds() - playedBefore, session.strikeables(), session.events(), quarry());
+    foes.endFrame(session.stepShare());
     launchTrails.follow(foes, session.simulatedSeconds());
     batTrails.resize(std::size_t(session.batterCount()));
     for (int i = 0; i < session.batterCount(); ++i) {

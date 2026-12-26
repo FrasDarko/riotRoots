@@ -323,15 +323,15 @@ void playInfoText() {
     const sp::ShotTuning shot;
     auto lines = timingInfo(timing, shot, std::nullopt, 1, 0);
     require(lines.front().lead == "Continuous aiming", "continuous aiming first");
-    bool window = false, lead = false, wait = false;
+    bool window = false, lead = false, shown = false;
     for (const InfoLine& l : lines) {
         window |= l.lead == "Window" &&
                   l.text.find("a usual pitch: ~0.15 s through her reach") != std::string::npos &&
                   l.text.find("ways of") != std::string::npos;
         lead |= l.lead == "Lead" && l.text.find("250 ms (200 reaction + 50 system)") != std::string::npos;
-        wait |= l.lead == "Wait";
+        shown |= l.lead == "Shown";
     }
-    require(window && lead && wait, "window, lead and wait");
+    require(window && lead && !shown, "window and lead; nothing shown of discrete ways");
     timing.discrete = true;
     lines = timingInfo(timing, shot, std::nullopt, 0.25, 40);
     require(lines.front().lead == "Window" && lines.back().text.find("Slowed to 0.25×") == 0,
@@ -352,11 +352,10 @@ void playInfoText() {
     require(crawl.size() == 2 && crawl[0].text.rfind("Height ", 0) == 0 &&
                 crawl[1].text.find("on open ground 9.60 m/s, gallop") != std::string::npos,
             "the Crawler's size and gait");
-    require(
-        swingInfo(sp::SwingSettings{}, 0.5).find("a full swing, however short") != std::string::npos &&
-            swingInfo({.mode = prkos::biped::SwingTuning::Mode::Hold}, 0.5).find("two hands from ~50 %") !=
-                std::string::npos,
-        "the swing's words");
+    const std::string swing = swingInfo(sp::SwingSettings{});
+    require(swing.find("the bat hits 70 ms later") != std::string::npos &&
+                swing.find("40° up or down") != std::string::npos,
+            "the swing's words");
 }
 
 // ---- the players and the playfield -----------------------------------------------------------------

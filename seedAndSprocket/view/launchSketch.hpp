@@ -7,7 +7,7 @@
 /// The shards are the explosion's own: whatever pieces its effect file throws about (textured, not additive,
 /// colliding with the level) are taken from the definition each frame, with their pictures, colours, share of
 /// each colour, sizes, spin and weight. Nothing about them is written down here, so another explosion gives
-/// another sketch. The way itself is the play rules' (play::Session::launchesOf).
+/// another sketch. The way itself is the play rules' (play::Session::launchOf).
 ///
 /// Headless: it lists sprites, which the game gives to the renderer beside those of the playing effects.
 ///

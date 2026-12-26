@@ -22,6 +22,18 @@ def key(name, at, seconds=.05):
 
 # One large picture instead of a sheet of twelve.
 ONE = {"pictures": 1, "columns": 1, "cellWidth": 1600, "cellHeight": 900}
+
+
+def aimed(way, air):
+    """A strike at an orb with a key held, and how the orb flies off: one picture."""
+    held = [key(way, .3, .6)] if way else []
+    jump = [key("jump", .42, .4)] if air else []
+    spot, middle = ([9.1, -3.8], -4.2) if air else ([9.1, -1.], -2.4)
+    return ([8, 0], [key("right", .1, .05), key("swing", .6, .05), *jump, *held], (.76, .76),
+            {"enemies": [spot], "ways": True, "widthM": 9, "focus": [10.5, middle], "pictures": 1, "columns": 1,
+             "cellWidth": 640, "cellHeight": 360})
+
+
 # name: (where she starts, keys, first and last picture, more of the film's own settings)
 MOVES = {
     "idle": ([6, 0], [], (.6, 2.6)),
@@ -47,6 +59,9 @@ MOVES = {
                                                "widthM": 13, "focus": [30.5, -6.5]}),
     "climb-shaft-way": ([30, 0], [], (3.4, 3.4), {"climb": {"from": .1, "to": 3.5}, "path": True, "widthM": 40,
                                                   "focus": [30, -11], **ONE}),
+    # Straight ahead, up and down, on the ground and in a jump.
+    **{f"aim-{where}-{name}": aimed(way, where == "air")
+       for where in ("ground", "air") for name, way in (("ahead", ""), ("up", "up"), ("down", "down"))},
 }
 
 

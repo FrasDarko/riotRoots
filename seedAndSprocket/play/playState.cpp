@@ -11,7 +11,7 @@ std::vector<double> playState(const Session& s) {
         out.insert(out.end(),
                    {b.body.position.x, b.body.position.y, b.body.velocity.x, b.body.velocity.y,
                     static_cast<double>(b.body.facing), b.body.onGround ? 1.0 : 0.0, b.drawnPosition.x,
-                    b.drawnPosition.y, static_cast<double>(b.strikes), b.meet.aimDeg, b.meet.k,
+                    b.drawnPosition.y, static_cast<double>(b.clock.number()), b.meet.aimDeg, b.meet.k,
                     static_cast<double>(b.animator().swingState().phase), b.animator().swingState().t});
     }
     for (int i = 0; i < s.crawlerCount(); ++i) {

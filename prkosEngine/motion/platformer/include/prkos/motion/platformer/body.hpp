@@ -55,6 +55,8 @@ struct Body {
     /// The way the character faces: the last move asked for, or away from the wall after a wall jump.
     /// For the animation.
     int facing = 1;
+    /// While something holds the facing (`Intent::holdFacing`): the way it will be when that ends.
+    std::optional<int> facingAfter;
     /// The box stood on ground at the end of the last step. For the animation.
     bool onGround = false;
 

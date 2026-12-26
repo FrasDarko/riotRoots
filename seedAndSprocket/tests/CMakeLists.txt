@@ -22,13 +22,20 @@ add_test(NAME game.movement.repeats COMMAND movement_baseline twice)
 add_test(NAME game.movement.unchanged
          COMMAND movement_baseline compare "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/movement/before"
                  run-and-stop short-and-full-jump double-jump fall-with-roll hill steep-slide aerial
-                 under-a-ceiling strike-running strike-jumping strike-rolling crawler-runs crawler-climbs)
+                 under-a-ceiling crawler-runs crawler-climbs)
+add_test(NAME game.movement.strikes-change-nothing COMMAND movement_baseline strikes)
+
+# game.strike.*: the swing in the fixed steps: when it hits, what, and where that goes.
+play_test_program(swing_clock_tests swingClockTests.cpp)
+foreach(rule window presses aim seek zone side pace)
+    add_test(NAME game.strike.${rule} COMMAND swing_clock_tests ${rule})
+endforeach()
 
 foreach(part throw seeds shot hits session-pitch session-moves session-timing)
     add_test(NAME game.play.reference.${part}
              COMMAND play_reference_tests ${part} "${play_fixtures}/play-${part}.json")
 endforeach()
-foreach(rule players replay pace crawler kinds strikeables courses presets controls handover commands sliders)
+foreach(rule players replay pace crawler kinds swinging strikeables courses presets controls handover commands sliders)
     add_test(NAME game.play.${rule} COMMAND play_rules_tests ${rule} "${PROJECT_SOURCE_DIR}/assets")
 endforeach()
 

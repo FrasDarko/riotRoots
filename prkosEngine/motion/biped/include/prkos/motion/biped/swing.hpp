@@ -107,6 +107,17 @@ struct SwingEvents {
     }
 };
 
+/// @brief A swing on the caller's own clock: a game whose rules count fixed steps says how far the swing is,
+/// and the state machine follows instead of timing it itself.
+struct SwingCue {
+    int number = 0;               ///< Which strike it is: a new one starts from wherever the bat is.
+    bool striking = false;        ///< From the strike's start to its end.
+    bool ready = false;           ///< Between strikes: the bat is held back, loaded.
+    double seconds = 0;           ///< Into the strike.
+    double contactSeconds = 0.07; ///< When the thing passes its contact.
+    double endSeconds = 0.27;     ///< When the strike is over; the follow-through lasts until then.
+};
+
 /// @brief What the swing's state machine reads each frame. Prototype: `update`'s `inp`.
 struct SwingInput {
     bool held = false; ///< The key is down.
@@ -120,6 +131,8 @@ struct SwingInput {
     double delaySeconds = 0;
     std::optional<double> waitSeconds{}; ///< The most `delaySeconds` counts; unset: `SwingTuning::wait`.
     double setupSeconds = 0; ///< Time for a preparatory step or turn, in addition to the pitch wait.
+    /// The caller's clock; with it only `aim` and `allowed` are read of the rest.
+    std::optional<SwingCue> cue{};
 };
 
 /// @brief A strike: its keys (from the load `L`, to contact `C`, to the finish `F`), its times and speed
@@ -198,6 +211,7 @@ struct SwingState {
     double tw = 0;    ///< The left hand's share on the handle, 0..1.
     double aim = -15; ///< The aim followed by a spring while winding up (deg).
     double aimV = 0;
+    int cued = 0;           ///< The last strike a caller's clock started (`SwingCue::number`).
     double t = 0;           ///< s into the wind-up or the strike.
     double windSeconds = 0; ///< Held time at release, to carry the ready motion through the transition.
     bool held = false;      ///< The key as of the last frame.
@@ -272,7 +286,8 @@ std::optional<StrikePlan> swingStrikePlan(const SwingTuning& swing, const SwingS
 /// @brief The strike the next frames would start (`dtSeconds` each, input as given): from a wind-up a
 /// release in the next frame, from none (or one fading out) a tap - pressed in the next, released in the one
 /// after. `aim` given: held there (where would a strike at that aim go), else the aim's spring as the frames
-/// move it. Prototype: `releasePlan(st, inp, h, aim)`.
+/// move it. Prototype: `releasePlan(st, inp, h, aim)`. On a caller's clock the strike starts in the next
+/// frame.
 struct SwingReleasePlan {
     SwingState state; ///< The state as the strike starts (`state.strike`, `state.frame`, `state.z` ...).
     int frames = 0;   ///< The frames until it starts.

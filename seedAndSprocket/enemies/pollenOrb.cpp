@@ -27,16 +27,6 @@ double PollenOrb::radius() const {
     return tuning_.diameterM / 2 * unitsPerMetre;
 }
 
-double PollenOrb::reach() const {
-    return tuning_.reachM * unitsPerMetre;
-}
-
-std::optional<play::ThingFlight> PollenOrb::flight() const {
-    return play::ThingFlight{.speed = tuning_.launchSpeed * unitsPerMetre,
-                             .gravity = gravity(),
-                             .seeks = tuning_.seekM * unitsPerMetre};
-}
-
 double PollenOrb::gravity() const {
     return tuning_.gravity * unitsPerMetre;
 }
@@ -71,7 +61,7 @@ void PollenOrb::step(Enemy& enemy, const play::Arena& arena, double seconds,
 }
 
 void PollenOrb::struck(Enemy& enemy, const Hit& hit, std::vector<EnemyEvent>& events) const {
-    launch(enemy, physics::withSpeed(hit.velocity, tuning_.launchSpeed * unitsPerMetre, {0, -1}), events);
+    launch(enemy, hit.velocity, events);
 }
 
 void PollenOrb::metLevel(Enemy& enemy, Vec2 normal, std::vector<EnemyEvent>& events) const {

@@ -207,7 +207,144 @@ std::optional<StrikePlan> swingStrikePlan(const SwingTuning& swing, const SwingS
     return o;
 }
 
+namespace {
+
+/// The aim followed by a critically damped spring.
+void followAim(const SwingTuning& P, SwingState& st, double aim, double dt) {
+    const double wA = 1 / P.aim.tau;
+    const int n = std::max(1, static_cast<int>(std::ceil(dt / 0.004)));
+    const double h = dt / n;
+    for (int i = 0; i < n; ++i) {
+        st.aimV += (wA * wA * (aim - st.aim) - 2 * wA * st.aimV) * h;
+        st.aim += st.aimV * h;
+    }
+}
+
+/// A frame of a strike: its quantities, its contact and whether it hits.
+void advanceStrike(const SwingTuning& P, SwingState& st, double t0, double dt, SwingEvents& ev) {
+    const StrikePlan& sp = st.strike;
+    st.tw += clamp((sp.two ? 1.0 : 0.0) - st.tw, -dt / P.twoStrike, dt / P.twoStrike);
+    const double tC = sp.D + sp.Tc;
+    if (t0 < tC && st.t >= tC) {
+        SwingEvent e;
+        e.kind = SwingEvent::Kind::Contact;
+        e.c = sp.cS;
+        e.two = sp.two;
+        e.f = (tC - t0) / (st.t - t0);
+        ev.add(e);
+    }
+    st.Q = swingStrikeAt(P, sp, st.t);
+    st.active = st.t >= sp.D && st.Q->b - sp.C.b >= P.active[0] && st.Q->b - sp.C.b <= P.active[1];
+}
+
+void endStrike(const SwingTuning& P, SwingState& st, SwingEvents& ev) {
+    st.phase = SwingPhase::Off;
+    st.active = false;
+    st.tOut = P.recover[0] + (P.recover[1] - P.recover[0]) * st.strike.cS;
+    SwingEvent e;
+    e.kind = SwingEvent::Kind::End;
+    ev.add(e);
+}
+
+/// The overlay's weight. On release carry the current ramp into the strike. Spread only the unfinished
+/// part of a tap over the approach, reaching the planned grip by the first active frame.
+void rampWeight(const SwingTuning& P, SwingState& st, double dt) {
+    if (st.phase == SwingPhase::Off) {
+        st.z = std::max(0.0, st.z - dt / (st.tOut != 0 ? st.tOut : P.cancel));
+    } else {
+        double advance = dt / P.wIn;
+        if (st.phase == SwingPhase::Strike && st.z < 1 && dt > 0) {
+            // Leave up to one frame for the first active sweep's starting point.
+            // Ease the rate up mid-approach so the wrist settles before the hit.
+            const double approach = std::max(0.34 * st.strike.Tc, 0.44 * st.strike.Tc - dt);
+            const double remaining = std::max(0.0, st.strike.D + approach - st.t);
+            const double rate = 0.8 + 0.5 * smoothstep((st.t - st.strike.D) / (0.5 * approach));
+            const double share = 1 - std::pow(remaining / (remaining + dt), rate);
+            advance = std::max(advance, (1 - st.z) * share);
+        }
+        st.z = st.active ? 1 : std::min(1.0, st.z + advance);
+    }
+    st.w = smoothstep(st.z);
+}
+
+/// The state machine on a caller's clock: a full two-handed swing from the load, at the cue's times.
+SwingEvents followCue(const SwingTuning& P, SwingState& st, const SwingInput& inp, double dt) {
+    SwingEvents ev;
+    const SwingCue& cue = *inp.cue;
+    const bool striking = cue.striking && inp.allowed;
+    if (st.phase == SwingPhase::Strike && (!striking || cue.number != st.cued)) {
+        endStrike(P, st, ev);
+    }
+    if (striking && cue.number != st.cued) {
+        // (a bat held or drawn back strikes from where it is, its ready motion carried on)
+        const bool drawn = st.phase == SwingPhase::Wind && st.Q;
+        st.cued = cue.number;
+        st.windSeconds = drawn ? st.t : 0;
+        st.phase = SwingPhase::Wind;
+        st.runningStrike = false;
+        st.returnSeconds = 0;
+        st.c = st.k = 1;
+        st.frame = st.aim = inp.aim;
+        st.aimV = 0;
+        if (!drawn) {
+            st.Q = loadNow(P, st);
+        }
+        st.strike = *swingStrikePlan(P, st, 1);
+        st.strike.Tc = cue.contactSeconds;
+        st.strike.Tf0 = std::max(0.0, cue.endSeconds - cue.contactSeconds);
+        planStrike(P, st.strike);
+        st.contactB = st.strike.C.b;
+        st.spin0 = st.strike.L.b;
+        st.planPending = true;
+        st.phase = SwingPhase::Strike;
+        st.t = 0;
+        SwingEvent e;
+        e.kind = SwingEvent::Kind::Strike;
+        e.c = st.strike.cS;
+        e.two = st.strike.two;
+        ev.add(e);
+    }
+    if (st.phase == SwingPhase::Strike) {
+        const double t0 = st.t;
+        st.t = std::max(t0, cue.seconds);
+        advanceStrike(P, st, t0, dt, ev);
+    } else if (cue.ready && inp.allowed) {
+        if (st.phase == SwingPhase::Off) {
+            const bool fromFinish = st.w > 1e-3 && st.Q;
+            st.Q0 = fromFinish ? *st.Q : loadNow(P, st);
+            st.phase = SwingPhase::Wind;
+            st.t = st.k = 0;
+            // (it comes back the way it went, and nothing hurries it)
+            st.returnSeconds = fromFinish ? 1.8 * P.coil : P.coil;
+        }
+        followAim(P, st, inp.aim, dt);
+        st.t += dt;
+        st.windSeconds = st.t;
+        st.c = 1;
+        st.k = std::min(1.0, st.k + dt / st.returnSeconds);
+        st.tw += clamp(1 - st.tw, 0.0, dt / P.twoT);
+        st.frame = st.aim;
+        st.Q = windQuantities(P, st);
+    } else {
+        if (st.phase == SwingPhase::Wind) {
+            st.phase = SwingPhase::Off;
+            st.tOut = P.cancel;
+        }
+        followAim(P, st, inp.aim, dt);
+    }
+    if (st.phase != SwingPhase::Strike) {
+        st.active = false;
+    }
+    rampWeight(P, st, dt);
+    return ev;
+}
+
+} // namespace
+
 SwingEvents swingUpdate(const SwingTuning& P, SwingState& st, const SwingInput& inp, double dt) {
+    if (inp.cue) {
+        return followCue(P, st, inp, std::max(0.0, dt));
+    }
     SwingEvents ev;
     const SwingTuning::Mode mode = inp.mode ? *inp.mode : P.mode;
     const double chT = std::max(0.05, inp.chargeSeconds != 0 ? inp.chargeSeconds : P.charge);
@@ -222,13 +359,7 @@ SwingEvents swingUpdate(const SwingTuning& P, SwingState& st, const SwingInput& 
     // The aim: followed by a critically damped spring while winding up (the load turns with it), latched by
     // the strike.
     if (st.phase != SwingPhase::Strike) {
-        const double wA = 1 / P.aim.tau;
-        const int n = std::max(1, static_cast<int>(std::ceil(dt / 0.004)));
-        const double h = dt / n;
-        for (int i = 0; i < n; ++i) {
-            st.aimV += (wA * wA * (inp.aim - st.aim) - 2 * wA * st.aimV) * h;
-            st.aim += st.aimV * h;
-        }
+        followAim(P, st, inp.aim, dt);
     }
     if (!inp.allowed && st.phase != SwingPhase::Off) {
         st.phase = SwingPhase::Off;
@@ -298,51 +429,17 @@ SwingEvents swingUpdate(const SwingTuning& P, SwingState& st, const SwingInput& 
             ev.add(e);
         }
     } else if (st.phase == SwingPhase::Strike) {
-        const StrikePlan& sp = st.strike;
         const double t0 = st.t;
         st.t += dt;
-        st.tw += clamp((sp.two ? 1.0 : 0.0) - st.tw, -dt / P.twoStrike, dt / P.twoStrike);
-        const double tC = sp.D + sp.Tc;
-        if (t0 < tC && st.t >= tC) {
-            SwingEvent e;
-            e.kind = SwingEvent::Kind::Contact;
-            e.c = sp.cS;
-            e.two = sp.two;
-            e.f = (tC - t0) / dt;
-            ev.add(e);
-        }
-        st.Q = swingStrikeAt(P, sp, st.t);
-        st.active = st.t >= sp.D && st.Q->b - sp.C.b >= P.active[0] && st.Q->b - sp.C.b <= P.active[1];
-        if (st.t >= tC + sp.Tf) {
-            st.phase = SwingPhase::Off;
-            st.active = false;
-            st.tOut = P.recover[0] + (P.recover[1] - P.recover[0]) * sp.cS;
-            SwingEvent e;
-            e.kind = SwingEvent::Kind::End;
-            ev.add(e);
+        advanceStrike(P, st, t0, dt, ev);
+        if (st.t >= st.strike.D + st.strike.Tc + st.strike.Tf) {
+            endStrike(P, st, ev);
         }
     }
     if (st.phase != SwingPhase::Strike) {
         st.active = false;
     }
-    // On release carry the current ramp into the strike. Spread only the unfinished
-    // part of a tap over the approach, reaching the planned grip by the first active frame.
-    if (st.phase == SwingPhase::Off) {
-        st.z = std::max(0.0, st.z - dt / (st.tOut != 0 ? st.tOut : P.cancel));
-    } else {
-        double advance = dt / P.wIn;
-        if (st.phase == SwingPhase::Strike && st.z < 1 && dt > 0) {
-            // Leave up to one frame for the first active sweep's starting point.
-            // Ease the rate up mid-approach so the wrist settles before the hit.
-            const double approach = std::max(0.34 * st.strike.Tc, 0.44 * st.strike.Tc - dt);
-            const double remaining = std::max(0.0, st.strike.D + approach - st.t);
-            const double rate = 0.8 + 0.5 * smoothstep((st.t - st.strike.D) / (0.5 * approach));
-            const double share = 1 - std::pow(remaining / (remaining + dt), rate);
-            advance = std::max(advance, (1 - st.z) * share);
-        }
-        st.z = st.active ? 1 : std::min(1.0, st.z + advance);
-    }
-    st.w = smoothstep(st.z);
+    rampWeight(P, st, dt);
     return ev;
 }
 
@@ -358,6 +455,14 @@ std::optional<SwingReleasePlan> swingReleasePlan(const SwingTuning& swing, const
         s.aim = *aim;
         s.aimV = 0;
         i.aim = *aim;
+    }
+    if (i.cue) {
+        i.cue->striking = true;
+        i.cue->number = s.cued + 1;
+        i.cue->seconds = 0;
+        i.allowed = true;
+        swingUpdate(swing, s, i, dtSeconds);
+        return SwingReleasePlan{s, 1};
     }
     int n = 1;
     if (s.phase == SwingPhase::Off) {

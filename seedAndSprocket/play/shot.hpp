@@ -72,8 +72,10 @@ struct TimingTuning {
     double lagMs = 50; ///< ms: the system's delay on top (a frame's wait, the keyboard, the display) [M].
     /// Discrete aiming: the way drawn so that a reaction of the lead lands in the middle of its releases.
     bool mid = true;
-    double waitSeconds = 0.3;     ///< s: the longest a strike waits at its load for a seed.
-    double waitMaxSeconds = 0.45; ///< s: the wait stretched up to this for three ways in a short window.
+    /// s: how long a strike waits at its load for a seed, and how far that is stretched for three ways in a
+    /// short window. None in the game, where every swing takes the same time; the prototype's laws have it.
+    double waitSeconds = 0;
+    double waitMaxSeconds = 0;
     /// The ways a window is split into: 1-4, or 0 for as many as fit with `bandMs` each (three at least).
     int levels = 0;
     /// ms: the shortest way (the time to correct a movement under way is 110-170 ms, Brenner & Smeets
@@ -133,7 +135,7 @@ std::array<double, maxLevels> levelBands(std::span<const WindowSample> profile, 
 /// @brief The ways of a window and the wait for them.
 struct LevelPlan {
     int levels = 3;
-    double waitSeconds = 0.3;
+    double waitSeconds = 0;
 };
 /// @brief Fixed ways: the wait as set; auto: four if each has `bandMs`, else three, the wait stretched
 /// for them up to `waitMaxSeconds`. Prototype: `planLevels`.

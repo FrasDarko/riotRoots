@@ -206,7 +206,7 @@ private:
     play::SeedKinds seedKinds;
     play::SessionTuning tuning;
     play::Session session;
-    enemies::Enemies foes; ///< Stepped after the session, by its time.
+    enemies::Enemies foes; ///< Stepped within the session's fixed steps.
     EnemyEffects enemyEffects;
     stage::Wardrobe wardrobe; ///< The batter's skins on the GPU.
     stage::Machines machines; ///< The Crawler's.

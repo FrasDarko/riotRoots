@@ -460,6 +460,7 @@ void place(Body& body, const Params& params, const Level& level, math::Vec2 at) 
     body.steepWallAhead = false;
     body.slide.reset();
     body.crouching = false;
+    body.facingAfter.reset();
 }
 
 void step(Body& p, double dt, const Intent& intent, const Level& level, const Model& model,
@@ -473,7 +474,11 @@ void step(Body& p, double dt, const Intent& intent, const Level& level, const Mo
         p.aerialBufferSeconds = PL.jumpBufferSeconds;
     }
 
-    // She faces the way that is asked; off a wall she does not look back at it at once.
+    // She faces the way that is asked; off a wall she does not look back at it at once. A facing that is held
+    // is put back at the end: until then the step works with the one she would have.
+    const int heldFacing = p.facing;
+    p.facing = p.facingAfter.value_or(p.facing);
+    p.facingAfter.reset();
     const int dir = (intent.move > 0 ? 1 : 0) - (intent.move < 0 ? 1 : 0);
     p.wallBackSeconds = std::max(0.0, p.wallBackSeconds - dt);
     if (dir != 0 && !(p.wallBackSeconds > 0 && dir == p.wallJumpSide)) {
@@ -541,6 +546,11 @@ void step(Body& p, double dt, const Intent& intent, const Level& level, const Mo
             : 0.0;
     p.position.x =
         math::clamp(p.position.x, level.bounds.left + PL.width / 2, level.bounds.right - PL.width / 2);
+
+    p.facingAfter = intent.holdFacing ? std::optional(p.facing) : std::nullopt;
+    if (intent.holdFacing) {
+        p.facing = heldFacing;
+    }
 }
 
 } // namespace prkos::platformer

@@ -20,9 +20,13 @@ enemies::Enemies foes(levelArena.arena());
 for (prkos::math::Vec2 home : enemies::pollenHomes(levelArena.arena(), walks, {.count = 24})) {
     foes.spawn(enemies::EnemyKind::PollenOrb, home);
 }
-// every frame, after the session:
-foes.step(secondsPlayed, session.strikeables(), session.events(),
-          enemies::Quarry{play::reachFrom(session.batter(0)), viewTopLeft, viewBottomRight});
+session.eachStep = [&](double seconds, std::span<const play::PlayEvent> hits) { // 1/120 s
+    foes.step(seconds, session.strikeables(), hits);
+};
+// every frame:
+foes.beginFrame(enemies::Quarry{play::shouldersOf(session.batter(0)), viewTopLeft, viewBottomRight});
+session.step(frameSeconds, frames);
+foes.endFrame(session.stepShare());
 for (const enemies::EnemyEvent& event : foes.events()) { /* Launched, Bounced, Collided, Deflected, Exploded, Returned */ }
 ```
 
@@ -30,12 +34,10 @@ for (const enemies::EnemyEvent& event : foes.events()) { /* Launched, Bounced, C
 
 A glowing ball 25 cm across. It floats slowly within a metre of its home and turns away from walls. In the
 picture and in the same room (`Quarry`, `Room`) it comes at 0.8 m/s to the character in play, slides along what is in its way and stops about
-a metre beside her; out of the picture it stays where it has come to. Every swing within 2 m hits it when it is
-before the batter (`Strikeable::reach`): the bat goes to it. It
-flies off at 45 m/s where the up and down keys aim. When neither is held it goes for the nearest other orb
-within 10 m that it can reach before her on a free way, so that the two collide (`Strikeable::flight`); without
-one it goes straight ahead. `play::Session::launchesOf()` tells beforehand which way that is (the
-game marks the orb, and the way to the one it would run into, in shards of the explosion, `view/launchSketch.hpp`).
+a metre beside her; out of the picture it stays where it has come to. A swing sends off the nearest orb in the
+zone before the batter, at the speed and in the direction of `play/strikes.hpp`. `play::Session::launchOf()` tells
+beforehand which way that is (the game marks the orb, and the way to the one it would run into, in shards of the
+explosion, `view/launchSketch.hpp`).
 From each wall, floor or ceiling it comes back four
 times in five, at most four times in one flight; then it explodes there. It returns to its home after 8 s. It does no harm yet.
 
@@ -60,5 +62,5 @@ where they touch: those of its explosion, `assets/effects/pollen-burst.json` wit
 ## Rules
 
 - **The same steps and hits give the same enemies**: fixed steps of 1/120 s, no clock, no randomness.
-- **One swing hits an enemy once**, and may hit a seed as well. With a seed to meet, the bat goes to the seed.
+- **One swing hits one enemy, once**, and may hit seeds as well.
 - **Play does not know enemies.** They are strikeable things to it, and `ThingStruck` is all it reports.

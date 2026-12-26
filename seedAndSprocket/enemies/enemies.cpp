@@ -1,7 +1,6 @@
 #include "enemies/enemies.hpp"
 
 #include "enemies/pollenOrb.hpp"
-#include "prkos/motion/platformer/step.hpp"
 #include "prkos/schrodinger/impact.hpp"
 
 #include <algorithm>
@@ -101,19 +100,8 @@ void Enemies::fly(double seconds) {
     }
 }
 
-void Enemies::step(double seconds, play::Strikeables& things, std::span<const play::PlayEvent> hits,
-                   const std::optional<Quarry>& quarry) {
+void Enemies::beginFrame(const std::optional<Quarry>& quarry) {
     events_.clear();
-    for (const play::PlayEvent& hit : hits) {
-        if (hit.kind != play::PlayEvent::Kind::ThingStruck) {
-            continue;
-        }
-        const auto found = std::ranges::find(enemies_, hit.thing, &Enemy::thing);
-        if (hit.thing != 0 && found != enemies_.end()) {
-            behaviourOf(found->kind).struck(*found, {hit.point, hit.velocity}, events_);
-        }
-    }
-
     const int quarryRoom = quarry ? roomAt(quarry->position) : -1;
     for (Enemy& enemy : enemies_) {
         enemy.quarry.reset();
@@ -123,38 +111,45 @@ void Enemies::step(double seconds, play::Strikeables& things, std::span<const pl
             enemy.quarry = quarry->position;
         }
     }
-    constexpr double fixed = prkos::platformer::fixedStepSeconds;
-    accumulator_ += std::max(0., seconds);
-    // (as Session::step: several frames may add up to a step within rounding)
-    while (accumulator_ + 1e-12 >= fixed) {
-        for (Enemy& enemy : enemies_) {
-            enemy.previousPosition = enemy.position;
-            enemy.stateSeconds += fixed;
-            enemy.ageSeconds += fixed;
-            behaviourOf(enemy.kind).step(enemy, *arena_, fixed, events_);
-        }
-        fly(fixed);
-        accumulator_ = std::max(0., accumulator_ - fixed);
-    }
+}
 
-    const double share = accumulator_ / fixed;
+void Enemies::step(double seconds, play::Strikeables& things, std::span<const play::PlayEvent> hits) {
+    for (const play::PlayEvent& hit : hits) {
+        if (hit.kind != play::PlayEvent::Kind::ThingStruck) {
+            continue;
+        }
+        const auto found = std::ranges::find(enemies_, hit.thing, &Enemy::thing);
+        if (hit.thing != 0 && found != enemies_.end()) {
+            behaviourOf(found->kind).struck(*found, {hit.point, hit.velocity}, events_);
+        }
+    }
     for (Enemy& enemy : enemies_) {
-        enemy.drawnPosition = enemy.previousPosition + (enemy.position - enemy.previousPosition) * share;
+        enemy.previousPosition = enemy.position;
+        enemy.stateSeconds += seconds;
+        enemy.ageSeconds += seconds;
+        behaviourOf(enemy.kind).step(enemy, *arena_, seconds, events_);
+    }
+    fly(seconds);
+    for (Enemy& enemy : enemies_) {
+        const bool known = things.find(enemy.thing);
         if (!enemy.present()) {
-            if (enemy.thing) {
+            if (known) {
                 things.remove(enemy.thing);
-                enemy.thing = 0;
             }
-        } else if (!enemy.thing) {
-            enemy.thing = things.add({.shape = prkos::strike::TargetShape::Round,
-                                      .position = enemy.drawnPosition,
+        } else if (!known) { // (with the id it had: of two as near, the bat takes the lower)
+            enemy.thing = things.add({.id = enemy.thing,
+                                      .position = enemy.position,
                                       .radius = behaviourOf(enemy.kind).radius(),
-                                      .reach = behaviourOf(enemy.kind).reach(),
-                                      .flight = behaviourOf(enemy.kind).flight(),
                                       .velocity = enemy.velocity});
         } else {
-            things.move(enemy.thing, enemy.drawnPosition, enemy.velocity);
+            things.move(enemy.thing, enemy.position, enemy.velocity, enemy.state == Enemy::State::Launched);
         }
+    }
+}
+
+void Enemies::endFrame(double share) {
+    for (Enemy& enemy : enemies_) {
+        enemy.drawnPosition = enemy.previousPosition + (enemy.position - enemy.previousPosition) * share;
     }
 }
 } // namespace seedAndSprocket::enemies

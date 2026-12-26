@@ -22,13 +22,11 @@ const std::array<Slider<ShotTuning>, 4> shotSliderTable = {{
     slider(&ShotTuning::pathsDrawnMetres, "pathsDrawnMetres", "Paths drawn", 2, 40, 1, 1, "m"),
 }};
 
-const std::array<Slider<TimingTuning>, 6> timingSliderTable = {{
+const std::array<Slider<TimingTuning>, 4> timingSliderTable = {{
     slider(&TimingTuning::reactMs, "reactMs", "Reaction time", 0, 600, 10, 1, "ms"),
     slider(&TimingTuning::lagMs, "lagMs", "System delay", 0, 150, 5, 1, "ms"),
     wholeSlider(&TimingTuning::levels, "levels", "Ways", 0, 4, ""),
     slider(&TimingTuning::bandMs, "bandMs", "Shortest way", 60, 250, 10, 1, "ms"),
-    slider(&TimingTuning::waitSeconds, "waitSeconds", "Wait at the load", 0.1, 0.6, 0.05, 1, "s"),
-    slider(&TimingTuning::waitMaxSeconds, "waitMaxSeconds", "Stretched up to", 0.1, 0.6, 0.05, 1, "s"),
 }};
 
 const std::array<Toggle<TimingTuning>, 4> timingToggleTable = {{
@@ -60,22 +58,17 @@ void applyTimingPreset(TimingTuning& t, TimingPreset preset) {
     case TimingPreset::Lenient:
         t.levels = 0;
         t.bandMs = 170;
-        t.waitSeconds = 0.4;
-        t.waitMaxSeconds = 0.6;
         t.ghosts = true;
         t.click = true;
         break;
     case TimingPreset::Standard:
         t.levels = 0;
         t.bandMs = 120;
-        t.waitSeconds = 0.3;
-        t.waitMaxSeconds = 0.45;
         t.ghosts = true;
         t.click = false;
         break;
     case TimingPreset::Demanding:
         t.levels = 4;
-        t.waitSeconds = 0.3;
         t.ghosts = false;
         t.click = false;
         break;
@@ -97,19 +90,15 @@ std::string_view timingPresetName(TimingPreset preset) {
 std::string_view timingPresetText(TimingPreset preset) {
     switch (preset) {
     case TimingPreset::Lenient:
-        return "three ways (four in a slow lob) of 170 ms or more, the wait stretched for them up to 0.6 s: "
-               "picked "
-               "comfortably by timing, and by reacting with a lead the test measured; the strike can come "
-               "well "
-               "after the release; a click at each change.";
+        return "three ways (four in a slow lob), 170 ms each where the pitch allows it: picked comfortably "
+               "by "
+               "timing, and by reacting with a lead the test measured; a click at each change.";
     case TimingPreset::Standard:
-        return "three or four ways of 120 ms or more - the shortest one seeing it can still correct -, the "
-               "wait "
-               "stretched up to 0.45 s for a fast pitch; every way and the window's bar drawn.";
+        return "three or four ways, 120 ms or more each where the pitch allows it - the shortest one seeing "
+               "it "
+               "can still correct; every way and the window's bar drawn.";
     case TimingPreset::Demanding:
-        return "always four ways in the 0.3 s wait's window, ~80-100 ms each for a 12 m pitch, only the one "
-               "a "
-               "release now gives drawn: a learned rhythm.";
+        return "always four ways, however short, only the one a swing now gives drawn: a learned rhythm.";
     }
     return "";
 }

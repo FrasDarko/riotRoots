@@ -14,13 +14,14 @@ One page: what works, what is in progress, what is missing. Update it when that 
   pressure front follows the characters’ collision bitmap. Plasma shards leave trails through bounces and shed sparks
   on impact. Optical flashes appear over the scenery.
   Particles, rays and fog are drawn at the window's resolution; only light, shadows and smoke are coarser.
-  Pollen orbs float in the hall (`seedAndSprocket/enemies`): every swing in reach launches them, at another
-  orb with a free way to it unless the up or down key aims. They explode in their own colour and rainbow shards. A struck one leaves a glowing streak that lights its way. Those in the
-  picture and in her room come slowly to the batter, and only those before her are hit. An orb in flight that runs
+  Pollen orbs float in the hall (`seedAndSprocket/enemies`): a swing launches the nearest one in the zone before
+  her, straight ahead or, with the up or down key, 40° up or down, and at another orb that stands near that way. They explode in their own colour and rainbow shards. A struck one leaves a glowing streak that lights its way. Those in the
+  picture and in her room come slowly to the batter. An orb in flight that runs
   into another sends it off as fast as it came, at the angles of the law of momentum; the physics is the engine's
   new module `prkos::schrodinger`. They are the
   module's first enemy and do no harm yet.
-  A short press is a full swing, a key held on keeps the bat back, and the swing leaves a glowing ribbon.
+  The bat hits 70 ms after the press in every state and never moves her; a key held on past the swing keeps the
+  bat back for the next one. The swing leaves a glowing ribbon.
   Rooms and tunnels under the ground without windows are lit as at night in the game (`prkos::daylightIn`);
   Foundry still shows them by day.
   A bar shows the stage, the share and the time left while a level loads.

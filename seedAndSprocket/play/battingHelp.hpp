@@ -8,9 +8,9 @@
 ///   the state before the last one - her physics on a copy of her with this frame's intent, the seeds
 ///   flown as `Seeds::step` flies them. Kept while no fixed step runs and the intent stays.
 /// - **The meet** (`BattingHelp::meet`): with a seed in reach the swing's aim goes to it - the aim whose
-///   centre of percussion is at the seed's angle about her shoulders when they meet - and the strike a
-///   release starts waits at its load for it. Over the window of releases that reach the seed the release's
-///   place (0 the earliest .. 1 the latest) gives the shot's level (shot.hpp).
+///   centre of percussion is at the seed's angle about her shoulders when they meet. The strike never waits
+///   for it: its times are the clock's (strikeClock.hpp). Over the window of strikes that reach the seed the
+///   strike's place (0 the earliest .. 1 the latest) gives the shot's level (shot.hpp).
 /// - **The prediction** (`BattingHelp::predict`): where a strike the player could start on seeing this
 ///   frame - after the lead, `TimingTuning::reactMs + lagMs` - would send a seed.
 ///
@@ -27,6 +27,7 @@
 ///   const Prediction* p = help.predict(world, ...);         // after the frame's hits
 /// @endcode
 #pragma once
+#include "play/barrelSweep.hpp"
 #include "play/seeds.hpp"
 #include "play/shot.hpp"
 #include "play/sliders.hpp"
@@ -140,10 +141,9 @@ private:
 
 // ---- the meet
 
-/// @brief What the meet answers: the swing's aim and the strike's wait for this frame.
+/// @brief What the meet answers: the swing's aim for this frame, and what a strike started in it gives.
 struct Meet {
     double aimDeg = 0;
-    double delaySeconds = 0;
     double k = 0;            ///< How much it is on a seed, 0..1 (0: the keys' aim).
     std::uint32_t seed = 0;  ///< The seed met (when k > 0).
     std::optional<double> u; ///< The release's place in its window, 0..1 (none: no way through her reach).
@@ -178,7 +178,7 @@ struct MeetWorld {
     const SeedKinds& kinds;
     prkos::collision::SolidQuery solid;
     double fixedStepSeconds = 1.0 / 120;
-    double tempo = 1; ///< The swing's tempo (`SwingSettings::speed`).
+    double tempo = 1; ///< The bat's speed, x the shot's (`SwingSettings::seedTempo`).
 };
 
 /// @brief One question to the meet. Prototype: `meetAim(st, keyAim, inp, h, fr, R0, t0, o)`.
@@ -230,8 +230,7 @@ struct Prediction {
     double charge = 0;
     double herMps = 0;
     double seedMps = 0;
-    double delaySeconds = 0;
-    bool tap = false;                                ///< From the swing out: a tap.
+    bool tap = false;                                ///< Not from a bat held back: by a press.
     double leadSeconds = 0;                          ///< The frames before the strike starts, s.
     std::optional<prkos::ballistics::BallPath> path; ///< Discrete aiming: the path that way.
     std::vector<PredictedGhost> ghosts;
@@ -285,18 +284,13 @@ private:
     // Scratch reused from frame to frame (no allocation once grown): the reach's envelope a meet measures,
     // a contact's fallback scan [time, distance], a predicted strike frame by frame.
     struct StrikeStep {
-        double t = 0; // into the strike, s
-        double w = 0; // its weight
-        prkos::biped::SwingFrame frame{};
+        BarrelMoment barrel{};
+        double w = 0; // the strike's weight
     };
     std::vector<std::array<double, 2>> envelope_;
     std::vector<std::array<double, 2>> scan_;
     std::vector<StrikeStep> strikeSteps_;
 };
-
-/// @return The swing's aim from the arrows held with it: none forward, up / down straight up / down, with
-/// left or right the diagonals; down on the ground not into it. Prototype: `swingAim`.
-double keyAim(const prkos::biped::SwingTuning& swing, bool up, bool down, bool sideways, bool onGround);
 
 // ---- Track's template
 

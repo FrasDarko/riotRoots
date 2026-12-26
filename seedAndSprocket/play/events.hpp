@@ -28,11 +28,11 @@ struct PlayEvent {
         Struck,  ///< A bat hit a seed (`character` the batter, `seed`, `point`, `speed` off the bat in m/s,
                  ///< `value` the shot's level: 0 the ideal way, + higher, - lower).
         Burst,   ///< A struck seed whose kind bursts (`seed`, `point`).
-        ThingStruck,  ///< A bat hit a registered strikeable thing (`thing`, `character`, `point`, `speed` the
-                      ///< bat's speed there in m/s, `value` the closing speed in m/s).
-        SwingStrike,  ///< A batter's strike started (`value` the charge).
-        SwingContact, ///< A batter's bat passed its contact point (`value` the charge, `speed` m/s).
-        SwingEnd,     ///< A batter's swing ended (`value` 1 when it was cut off).
+        ThingStruck,  ///< A swing sent off a registered strikeable thing (`thing`, `character`, `swing`,
+                      ///< `point` its centre, `speed` the bat's in m/s, `velocity` the way it goes).
+        SwingStrike,  ///< A batter's swing started (`swing`: which of hers it is, from 1).
+        SwingContact, ///< A batter's bat passed its contact point (`swing`, `speed` m/s).
+        SwingEnd,     ///< A batter's swing ended (`swing`).
         BatterLanded, ///< A batter landed from a fall (`value` 1 when rolling out of it).
         TookOff,      ///< A batter left the ground.
         WayChanged, ///< Discrete aiming: the way drawn for the seed met changed (`value` its level): a tick.
@@ -44,8 +44,9 @@ struct PlayEvent {
     prkos::math::Vec2 point{};
     double speed = 0;
     double value = 0;
-    /// `ThingStruck`: how the bat sends a thing it meets there, as a seed's shot (shot.hpp), units/s.
+    /// `ThingStruck`: units/s.
     prkos::math::Vec2 velocity{};
+    int swing = 0; ///< Which of the batter's swings it is, or did it, where one did.
 };
 
 } // namespace seedAndSprocket::play

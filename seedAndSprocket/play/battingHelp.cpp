@@ -2,7 +2,6 @@
 
 #include "play/course.hpp"
 #include "prkos/math/easing.hpp"
-#include "prkos/strike/strike.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -34,18 +33,10 @@ const std::array<Slider<MeetTuning>, 13> meetSliderTable = {{
     slider(&MeetTuning::backGoneDeg, "backGoneDeg", "Gone behind her at", 60, 180, 5, 1, "°"),
 }};
 
-// (the prototype's sweepHit: the barrel's projection swept against a disc of `radius` moving from p0 to p1)
-std::optional<Vec2> sweepHit(const biped::SwingBatPlan& e0, const biped::SwingBatPlan& e1, Vec2 p0, Vec2 p1,
-                             double radius, const prkos::math::ObliqueProjection& projection) {
-    prkos::strike::Striker bat{{e0.a, e0.b}, {e1.a, e1.b}, 0, 0, projection};
-    prkos::strike::Target pod;
-    pod.start = p0;
-    pod.end = p1;
-    pod.radius = radius;
-    if (const auto c = prkos::strike::firstContact(bat, pod)) {
-        return c->targetPoint;
-    }
-    return std::nullopt;
+/// Into the strike at the first drawn frame that has it: the press came with that frame's first step, and the
+/// swing is drawn as late as the body. (Below 0: it starts so much later.)
+double startOf(const biped::SwingInput& input, double frameSeconds, double fixedStepSeconds) {
+    return input.cue && input.cue->striking ? input.cue->seconds : frameSeconds - 2 * fixedStepSeconds;
 }
 
 // The meet's answer about one strike plan against one seed's track. Prototype: `contact`'s result.
@@ -67,16 +58,6 @@ struct ContactResult {
 
 std::span<const Slider<MeetTuning>> meetSliders() {
     return meetSliderTable;
-}
-
-double keyAim(const biped::SwingTuning& swing, bool up, bool down, bool sideways, bool onGround) {
-    const auto& A = swing.aim;
-    const int v = (down ? 1 : 0) - (up ? 1 : 0);
-    return v < 0   ? (sideways ? A.fwdUp : A.up)
-           : v > 0 ? (sideways   ? A.fwdDown
-                      : onGround ? A.groundDown
-                                 : A.down)
-                   : A.fwd;
 }
 
 // ---- the look-ahead
@@ -216,7 +197,7 @@ void BattingHelp::dropGone(const Seeds& seeds) {
 Meet BattingHelp::meet(const MeetWorld& W, const MeetQuery& q, const MeetOptions& opt) {
     const auto& A = W.swing.aim;
     const MeetTuning& M = W.meet;
-    const Meet none{q.keyAimDeg, 0, 0, 0, std::nullopt, 0, std::nullopt};
+    const Meet none{q.keyAimDeg, 0, 0, std::nullopt, 0, std::nullopt};
     const biped::SwingState& st = q.state;
     if (!q.frame || !q.input.allowed ||
         (st.phase != biped::SwingPhase::Wind && st.phase != biped::SwingPhase::Off) || W.seeds.empty()) {
@@ -289,10 +270,8 @@ Meet BattingHelp::meet(const MeetWorld& W, const MeetQuery& q, const MeetOptions
     };
     const auto contact = [&](const biped::StrikePlan& plan, int n, std::uint32_t seed, double gP, double Wt,
                              double dt0) {
-        const double us = LA.a0() + (t0 + dt0 + (n - 1) * h) / STEP;
-        // A running turn takes place before the approach. Only the additional
-        // wait for a pitch is adjustable by the assist.
-        const double Tc = q.input.setupSeconds + plan.Tc;
+        const double us = LA.a0() + (t0 + dt0 + (n - 1) * h - startOf(q.input, h, STEP)) / STEP;
+        const double Tc = plan.Tc;
         const auto geo = [&](double T) {
             const double u = us + T / STEP;
             const State4 qh = LA.her(u);
@@ -303,7 +282,7 @@ Meet BattingHelp::meet(const MeetWorld& W, const MeetQuery& q, const MeetOptions
         };
         const auto copAt = [&](const Geo& g, double D) {
             biped::StrikePlan pd = plan;
-            pd.D = q.input.setupSeconds + D;
+            pd.D = D;
             return biped::swingPlanBat(W.body, W.swing, pd, g.T,
                                        batFrame(fr,
                                                 {g.q[0] - R0.x - g.q[2] * g.T, g.q[1] - R0.y - g.q[3] * g.T},
@@ -462,36 +441,18 @@ Meet BattingHelp::meet(const MeetWorld& W, const MeetQuery& q, const MeetOptions
         return result(*T, std::nullopt, std::nullopt, false);
     };
 
-    // A seed's window, winding up on: every 3 frames from now the strike a release then would make, against
-    // its way through her reach -> its profile [t, Tc - Ta, Tc - Tb] while that release has a way to meet.
+    // A seed's window: every 3 frames from now the strike started then, against the seed's way through her
+    // reach -> its profile [t, Tc - Ta, Tc - Tb] while that strike has a way to meet.
     const auto winProfile = [&](double aim, std::uint32_t seed, double gP, double Wt) {
-        biped::SwingState s1 = st;
-        biped::SwingInput i1 = q.input;
-        i1.aim = aim;
-        i1.held = true;
-        i1.delaySeconds = 0;
         std::vector<WindowSample> P;
-        double t = 0;
-        if (s1.phase == biped::SwingPhase::Off) {
-            s1.held = false;
-            biped::swingUpdate(W.swing, s1, i1, h);
-            t = h;
-        }
-        for (int j = 0; j * h < 1 && s1.phase == biped::SwingPhase::Wind; ++j) {
-            if (j % 3 == 0) {
-                const auto r = biped::swingReleasePlan(W.swing, s1, i1, h, aim);
-                std::optional<ContactResult> c;
-                if (r) {
-                    c = contact(r->state.strike, r->frames, seed, gP, Wt, t);
-                }
-                if (c && c->uR) {
-                    P.push_back({t, c->Tc - *c->Ta, c->Tc - *c->Tb});
-                } else if (!P.empty()) {
-                    break;
-                }
+        const auto r = biped::swingReleasePlan(W.swing, st, q.input, h, aim);
+        for (int j = 0; r && j * h < 1; j += 3) {
+            const ContactResult c = contact(r->state.strike, r->frames, seed, gP, Wt, j * h);
+            if (c.uR) {
+                P.push_back({j * h, c.Tc - *c.Ta, c.Tc - *c.Tb});
+            } else if (!P.empty()) {
+                break;
             }
-            biped::swingUpdate(W.swing, s1, i1, h);
-            t += h;
         }
         return P;
     };
@@ -537,11 +498,11 @@ Meet BattingHelp::meet(const MeetWorld& W, const MeetQuery& q, const MeetOptions
             opt.memo->set(b.id, al);
         }
         if (k > best.k) {
-            best = {q.keyAimDeg + (al - q.keyAimDeg) * k, 0, k, b.id, std::nullopt, 0, std::nullopt};
+            best = {q.keyAimDeg + (al - q.keyAimDeg) * k, k, b.id, std::nullopt, 0, std::nullopt};
             bestSeed = &b;
         }
     }
-    // The wait for the strike the update would start - at the aim its spring will have then - and its level.
+    // The level of the strike the update would start.
     if (best.k > 0 && !opt.aimOnly) {
         biped::SwingInput in = q.input;
         in.aim = best.aimDeg;
@@ -551,7 +512,7 @@ Meet BattingHelp::meet(const MeetWorld& W, const MeetQuery& q, const MeetOptions
             SeedMeetMemory& mem = remember(b.id);
             ContactResult m = contact(rp->state.strike, rp->frames, b.id, gP,
                                       mem.waitSeconds ? *mem.waitSeconds : wait0, 0);
-            // (the levels and the seed's wait: planned on its first whole window - whichever asks first, the
+            // (the levels: planned on its first whole window - whichever asks first, the
             // game or a prediction - and kept till a hit)
             if (!mem.levels && m.full) {
                 const std::vector<WindowSample> P = winProfile(best.aimDeg, b.id, gP, wait0);
@@ -565,7 +526,6 @@ Meet BattingHelp::meet(const MeetWorld& W, const MeetQuery& q, const MeetOptions
                 }
             }
             const int n = mem.levels ? *mem.levels : (W.timing.levels != 0 ? W.timing.levels : 3);
-            best.delaySeconds = m.D * best.k;
             best.u = m.u;
             best.levels = n;
             best.level = levelAt(m.u, n, W.timing.discrete);
@@ -607,58 +567,40 @@ const Prediction* BattingHelp::predict(const MeetWorld& W, const biped::SwingSta
             return nullptr;
         }
     }
-    const bool winding = st.phase == biped::SwingPhase::Wind;
-    // (winding up: held for the lead, then released; with the swing out a tap - pressed, released after)
-    const auto key = [&](int j) { return winding ? j < nR : j == nR; };
     biped::SwingState s = st;
     memo_.aims.clear();
-    const auto mode = inp.mode ? *inp.mode : W.swing.mode;
-    const double charge = inp.chargeSeconds != 0 ? inp.chargeSeconds : W.swing.charge;
-    // (mode press: released before the charge is full, the strike comes by itself once it is)
-    const bool press = mode == biped::SwingTuning::Mode::Press;
-    const int count =
-        (winding ? nR + 1 : nR + 2) + (press ? int(std::ceil(std::max(0.05, charge) / h)) + 1 : 0);
     Meet mtS;
-    int n0 = 0;
-    for (int j = 0; j < count; ++j) {
-        // (the whole meet where the update may strike: the release, or a full charge in modes jump and press)
-        const bool full =
-            j == count - 1 || (s.phase == biped::SwingPhase::Wind &&
-                               (press ? !key(j) : key(j) && mode == biped::SwingTuning::Mode::Jump) &&
-                               s.c + h / std::max(0.05, charge) >= 1);
+    // (the strike starts in the frame after the lead; until then the aim follows the seed)
+    const int n0 = nR + 1;
+    biped::SwingInput in = inp;
+    const double start = startOf(inp, h, STEP);
+    for (int j = 0; j < n0; ++j) {
+        const bool last = j + 1 == n0;
         MeetOptions o;
         o.memo = &memo_;
-        if (!full) {
+        if (!last) {
             o.iterations = 1;
             o.aimOnly = true;
             o.reach = &reach;
         }
         const Meet mt = meet(W, {s, keyAimDeg, inp, h, &fr, R0, (j + 1) * h}, o);
-        if (key(j) && s.phase == biped::SwingPhase::Off) {
-            s.held = false;
-        }
-        biped::SwingInput in = inp;
-        in.held = key(j);
         in.aim = mt.aimDeg;
-        in.delaySeconds = mt.delaySeconds;
-        biped::swingUpdate(W.swing, s, in, h);
-        // (mode jump: at a full charge it strikes by itself, maybe before the release)
-        if (s.phase == biped::SwingPhase::Strike) {
+        if (last) {
+            in.cue->striking = true;
+            in.cue->number = s.cued + 1;
+            in.cue->seconds = start;
             mtS = mt;
-            n0 = j + 1;
-            break;
         }
-    }
-    if (s.phase != biped::SwingPhase::Strike) {
-        return nullptr;
+        biped::swingUpdate(W.swing, s, in, h);
     }
     LookAhead& LA = lookAhead;
     biped::SwingState plan = s;
     const auto uOf = [&](int n) { return LA.a0() + n * h / STEP; };
-    // (the frame n frames on, the strike (n - n0) h s in)
+    // (the frame n frames on, and how far in the strike is then)
+    const auto intoAt = [&](int n) { return std::max(0.0, start + (n - n0) * h); };
     const auto frameAt = [&](int n) {
         const State4 q = LA.her(uOf(n));
-        const double t = (n - n0) * h;
+        const double t = intoAt(n);
         return batFrame(fr, {q[0] - R0.x - q[2] * t, q[1] - R0.y - q[3] * t}, {q[2], q[3]});
     };
     // (on the ground the strike's first frame shortens its follow-through as the pose will)
@@ -667,94 +609,86 @@ const Prediction* BattingHelp::predict(const MeetWorld& W, const biped::SwingSta
     }
     auto& seq = strikeSteps_;
     seq.clear();
-    seq.push_back({0, plan.w, frameAt(n0)});
-    {
-        biped::SwingState sq = plan;
-        biped::SwingInput inq = inp;
-        inq.held = false;
-        for (int n = n0 + 1; n < n0 + 600; ++n) {
-            biped::swingUpdate(W.swing, sq, inq, h);
-            if (sq.phase != biped::SwingPhase::Strike) {
-                break;
-            }
-            seq.push_back({sq.t, sq.w, frameAt(n)});
-        }
+    seq.push_back({{intoAt(n0), frameAt(n0)}, plan.w});
+    biped::SwingState sq = plan;
+    for (int n = n0 + 1; intoAt(n) < in.cue->endSeconds; ++n) {
+        in.cue->seconds = intoAt(n);
+        biped::swingUpdate(W.swing, sq, in, h);
+        seq.push_back({{sq.t, frameAt(n)}, sq.w});
     }
     const TimingTuning& T = W.timing;
     std::optional<Prediction> P;
-    for (const Seed& b0 : W.seeds) {
-        const SeedKind& kind = W.kinds[b0.kind];
-        const double rad = kind.sizeCm / 8 + W.shot.barrelRadius + W.shot.reachCm * 0.25;
-        biped::SwingBatPlan e0 = biped::swingPlanBat(W.body, W.swing, plan.strike, 0, seq[0].frame);
-        State4 p0 = LA.seed(b0.id, uOf(n0));
-        for (std::size_t i = 1; i < seq.size(); ++i) {
-            const int n = n0 + static_cast<int>(i);
-            const StrikeStep& S1 = seq[i];
-            const biped::SwingBatPlan e1 = biped::swingPlanBat(W.body, W.swing, plan.strike, S1.t, S1.frame);
+    // (the first frame of the strike whose barrel meets a seed, and the first such seed)
+    for (std::size_t i = 1; i < seq.size() && !P; ++i) {
+        const StrikeStep& S1 = seq[i];
+        if (!(S1.w >= W.shot.hitWeight)) {
+            continue;
+        }
+        const BarrelSweep sweep(W.body, W.swing, plan.strike, seq[i - 1].barrel, S1.barrel, W.projection);
+        const int n = n0 + static_cast<int>(i);
+        for (const Seed& b0 : W.seeds) {
+            const SeedKind& kind = W.kinds[b0.kind];
+            const double rad = kind.sizeCm / 8 + W.shot.barrelRadius + W.shot.reachCm * 0.25;
+            const State4 p0 = LA.seed(b0.id, uOf(n - 1));
             const State4 p1 = LA.seed(b0.id, uOf(n));
-            const auto hit = e1.active && S1.w >= W.shot.hitWeight
-                                 ? sweepHit(e0, e1, {p0[0], p0[1]}, {p1[0], p1[1]}, rad, W.projection)
-                                 : std::nullopt;
-            if (hit) {
-                if (!P || S1.t < P->strikeSeconds) {
-                    // (uS: the place drawn - discrete aiming with mid half a level before the release's; the
-                    // way lit never steps back within a window)
-                    const bool met = mtS.k > 0 && mtS.seed == b0.id && mtS.u.has_value();
-                    const bool dis = T.discrete;
-                    const std::optional<double> uS =
-                        met ? std::optional(*mtS.u - (dis && T.mid ? 0.5 / mtS.levels : 0)) : std::nullopt;
-                    const bool same = met && M0 && M0->seed == b0.id && M0->levels == mtS.levels &&
-                                      M0->tap == (st.phase == biped::SwingPhase::Off);
-                    std::optional<int> j;
-                    if (met && dis) {
-                        j = std::max(same ? M0->index : 0,
-                                     std::min(mtS.levels - 1,
-                                              static_cast<int>(std::floor(clamp(*uS, 0, 1) * mtS.levels))));
-                    }
-                    std::optional<double> lv;
-                    if (met) {
-                        lv = dis ? std::optional<double>(levelsOf(mtS.levels)[static_cast<std::size_t>(*j)])
-                                 : levelAt(mtS.u, mtS.levels, false);
-                    }
-                    const Vec3 c{S1.frame.C0.x + S1.frame.v.x * S1.t, S1.frame.C0.y + S1.frame.v.y * S1.t,
-                                 S1.frame.C0.z + 0};
-                    const double vHer = S1.frame.v.x / 25;
-                    const double vPod = std::hypot(p1[2], p1[3]) / 25;
-                    const ShotRules rules{W.body,      W.swing, W.shot, W.timing, W.tempo, kind.batEfficiency,
-                                          W.projection};
-                    const Shot sh = shot(rules, plan.strike, fr, *hit, c, vHer, vPod, lv);
-                    Prediction pr;
-                    pr.seed = b0.id;
-                    pr.at = *hit;
-                    pr.strikeSeconds = S1.t;
-                    pr.speed = sh.speed;
-                    pr.direction = sh.direction;
-                    pr.level = sh.level;
-                    pr.u = met ? mtS.u : std::nullopt;
-                    pr.uShown = uS;
-                    pr.dim = dis && met && *uS < 0 && !same;
-                    if (met) {
-                        pr.levels = mtS.levels;
-                    }
-                    pr.facing = facingOf(fr);
-                    pr.charge = plan.strike.cS;
-                    pr.herMps = vHer;
-                    pr.seedMps = vPod;
-                    pr.delaySeconds = plan.strike.D;
-                    pr.tap = st.phase == biped::SwingPhase::Off;
-                    pr.leadSeconds = n0 * h;
-                    if (dis) {
-                        const auto nb = prkos::ballistics::makeBall(
-                            *hit, {sh.direction.x * sh.speed * 25, sh.direction.y * sh.speed * 25});
-                        pr.path = prkos::ballistics::predictPath(nb, W.shot.pathSeconds, STEP, W.solid,
-                                                                 W.kinds.ball(b0.kind), W.shot.pathBounces);
-                    }
-                    P = std::move(pr);
-                }
-                break;
+            const auto hit = sweep.meets({p0[0], p0[1]}, {p1[0], p1[1]}, rad);
+            if (!hit) {
+                continue;
             }
-            e0 = e1;
-            p0 = p1;
+            // (uS: the place drawn - discrete aiming with mid half a level before the release's; the
+            // way lit never steps back within a window)
+            const bool met = mtS.k > 0 && mtS.seed == b0.id && mtS.u.has_value();
+            const bool dis = T.discrete;
+            const std::optional<double> uS =
+                met ? std::optional(*mtS.u - (dis && T.mid ? 0.5 / mtS.levels : 0)) : std::nullopt;
+            const bool same = met && M0 && M0->seed == b0.id && M0->levels == mtS.levels &&
+                              M0->tap == (st.phase == biped::SwingPhase::Off);
+            std::optional<int> j;
+            if (met && dis) {
+                j = std::max(
+                    same ? M0->index : 0,
+                    std::min(mtS.levels - 1, static_cast<int>(std::floor(clamp(*uS, 0, 1) * mtS.levels))));
+            }
+            std::optional<double> lv;
+            if (met) {
+                lv = dis ? std::optional<double>(levelsOf(mtS.levels)[static_cast<std::size_t>(*j)])
+                         : levelAt(mtS.u, mtS.levels, false);
+            }
+            const Vec3 c{S1.barrel.frame.C0.x + S1.barrel.frame.v.x * S1.barrel.seconds,
+                         S1.barrel.frame.C0.y + S1.barrel.frame.v.y * S1.barrel.seconds,
+                         S1.barrel.frame.C0.z + 0};
+            const double vHer = S1.barrel.frame.v.x / 25;
+            const double vPod = std::hypot(p1[2], p1[3]) / 25;
+            const ShotRules rules{W.body,      W.swing, W.shot, W.timing, W.tempo, kind.batEfficiency,
+                                  W.projection};
+            const Shot sh = shot(rules, plan.strike, fr, *hit, c, vHer, vPod, lv);
+            Prediction pr;
+            pr.seed = b0.id;
+            pr.at = *hit;
+            pr.strikeSeconds = S1.barrel.seconds;
+            pr.speed = sh.speed;
+            pr.direction = sh.direction;
+            pr.level = sh.level;
+            pr.u = met ? mtS.u : std::nullopt;
+            pr.uShown = uS;
+            pr.dim = dis && met && *uS < 0 && !same;
+            if (met) {
+                pr.levels = mtS.levels;
+            }
+            pr.facing = facingOf(fr);
+            pr.charge = plan.strike.cS;
+            pr.herMps = vHer;
+            pr.seedMps = vPod;
+            pr.tap = st.phase == biped::SwingPhase::Off;
+            pr.leadSeconds = n0 * h;
+            if (dis) {
+                const auto nb = prkos::ballistics::makeBall(
+                    *hit, {sh.direction.x * sh.speed * 25, sh.direction.y * sh.speed * 25});
+                pr.path = prkos::ballistics::predictPath(nb, W.shot.pathSeconds, STEP, W.solid,
+                                                         W.kinds.ball(b0.kind), W.shot.pathBounces);
+            }
+            P = std::move(pr);
+            break;
         }
     }
     prediction = std::move(P);

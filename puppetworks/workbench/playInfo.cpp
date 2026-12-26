@@ -63,41 +63,38 @@ std::vector<InfoLine> crawlerInfo(const prkos::crawler::Dimensions& dimensions,
     return {{"", a}, {"", b}};
 }
 
-std::string swingInfo(const sp::SwingSettings& s, double twoHandsFrom) {
-    if (s.mode == prkos::biped::SwingTuning::Mode::Hold) {
-        return "Hold J or X: winds up, stronger the longer (two hands from ~" + whole(twoHandsFrom * 100) +
-               " %); release: the strike. Held at full it waits.";
-    }
-    if (s.mode == prkos::biped::SwingTuning::Mode::Press) {
-        return "Press J or X: a full swing, however short the press (two hands). Held on: the bat stays back "
-               "until release.";
-    }
-    return "Press J or X: winds up at once, stronger the longer it is held; release: the strike - at full "
-           "charge it strikes by itself.";
+std::string swingInfo(const sp::SwingSettings& s) {
+    const auto ms = [](double seconds) { return whole(seconds * 1000) + " ms"; };
+    return "Press J or X: the bat hits " + ms(s.contactSeconds) +
+           " later, whatever she does; the nearest "
+           "enemy in the zone from " +
+           ms(s.opensSeconds) + " to " + ms(s.closesSeconds) +
+           " flies off. Up or down, read as it hits, send it " + plainNumber(s.aimDeg) +
+           "° up or down. Held on: she draws the bat back and strikes when the key is let go.";
 }
 
 std::string podInfo(const sp::ThrowTuning& pitch, const sp::ShotTuning& shot,
                     const sp::TimingTuning& timing) {
     const std::string step = plainNumber(shot.shotStepDeg);
-    std::string out = "B: the Crawler throws a seed pod from where it is (Tab drives it) to " +
-                      plainNumber(pitch.aheadUnits / sp::unitsPerMetre) + " m ahead of her at " +
-                      plainNumber(pitch.highUnits / sp::unitsPerMetre) + " m, " +
-                      plainNumber(pitch.flightSeconds) + " s in the air - not from farther than " +
-                      plainNumber(pitch.maxDistanceUnits / sp::unitsPerMetre) +
-                      " m. In reach the swing aims at it by itself (the arrows aim with none near) and waits "
-                      "for it at its load; it goes off by when the release came: the earliest release that "
-                      "reaches it meets it first on its way past her and sends it highest, the latest lowest";
+    std::string out =
+        "B: the Crawler throws a seed pod from where it is (Tab drives it) to " +
+        plainNumber(pitch.aheadUnits / sp::unitsPerMetre) + " m ahead of her at " +
+        plainNumber(pitch.highUnits / sp::unitsPerMetre) + " m, " + plainNumber(pitch.flightSeconds) +
+        " s in the air - not from farther than " + plainNumber(pitch.maxDistanceUnits / sp::unitsPerMetre) +
+        " m. In reach the swing aims at it by itself (the arrows aim with none near) and never waits "
+        "for it at its load; it goes off by when the press came: the earliest that "
+        "reaches it meets it first on its way past her and sends it highest, the latest lowest";
     if (timing.discrete) {
         out += " - discrete aiming: one of up to four ways, " + step +
-               "° apart (the ideal shot, one below, two above), the releases split into as many parts (how "
+               "° apart (the ideal shot, one below, two above), the presses split into as many parts (how "
                "many and how long: Hit timing). The yellow path is where it goes";
     } else {
         out += " - continuously, over up to " + plainNumber(3 * shot.shotStepDeg) + "° (from two " + step +
                "° steps above the ideal shot to one below; the range: Hit timing). The yellow arrow is the "
                "way it goes";
     }
-    out += " if you release now (winding up, J / X) - or tap now, with the bat not wound up - reacting with "
-           "the lead set there. Off the bat at (1 + q) x the charge's bat speed + q x the pod's.";
+    out += " if you press J or X now - or let it go, with the bat held back - reacting with the lead set "
+           "there. Off the bat at (1 + q) x the charge's bat speed + q x the pod's.";
     return out;
 }
 
@@ -137,11 +134,7 @@ std::vector<InfoLine> timingInfo(const sp::TimingTuning& T, const sp::ShotTuning
     const std::string windowText = fixed(win, 2) + " s (" +
                                    (window ? "the last pod: " + fixed(pass, 2) + " s through her reach"
                                            : std::string("a usual pitch: ~0.15 s through her reach")) +
-                                   " and the " + fixed(plan.waitSeconds, 2) + " s wait" +
-                                   (plan.waitSeconds > T.waitSeconds + 1e-6
-                                        ? ", stretched from " + fixed(T.waitSeconds, 2) + " for three ways"
-                                        : "") +
-                                   ", at the charge's pace) → ";
+                                   ") → ";
     const std::string ways = std::to_string(n) + (n == 1 ? " way" : " ways") + " of " +
                              (hi - band > 5 ? whole(band) + "-" + whole(hi) : "~" + whole(band)) + " ms";
     const std::string how =
@@ -168,13 +161,12 @@ std::vector<InfoLine> timingInfo(const sp::TimingTuning& T, const sp::ShotTuning
         const double rg = double(levels.front() - levels.back()) * shot.shotStepDeg;
         const double dpm = rg / std::max(1.0, win * 1000);
         const auto spread = [&](double sd) { return fixed(dpm * sd, 0) + "°"; };
-        std::string head =
-            std::string("the way off the bat turns evenly over the window, ") +
-            (rg > 0 ? "from " + plainNumber(levels.front() * shot.shotStepDeg) + "° to " +
-                          plainNumber(levels.back() * shot.shotStepDeg) +
-                          "° about the ideal shot (the levels below set the range and the wait)"
-                    : "the ideal shot alone (one level)") +
-            "; the arrow shows a release now's.";
+        std::string head = std::string("the way off the bat turns evenly over the window, ") +
+                           (rg > 0 ? "from " + plainNumber(levels.front() * shot.shotStepDeg) + "° to " +
+                                         plainNumber(levels.back() * shot.shotStepDeg) +
+                                         "° about the ideal shot (the levels below set the range)"
+                                   : "the ideal shot alone (one level)") +
+                           "; the arrow shows a release now's.";
         P.insert(P.begin(), {"Continuous aiming", ": " + head});
         if (rg > 0) {
             std::string t = ": " + fixed(dpm * 10, 1) +
@@ -202,16 +194,17 @@ std::vector<InfoLine> timingInfo(const sp::TimingTuning& T, const sp::ShotTuning
                     "lead - half of them - lands a way early.";
     }
     P.push_back({"Lead", leadText});
-    std::string wait = ": after the release she may hold at the load up to " + fixed(plan.waitSeconds, 2) +
-                       " s before the strike" +
-                       (plan.waitSeconds > 0.35 ? " - long: the strike can come well after the key." : ".");
-    if (T.discrete && T.ghosts) {
-        wait += " The other ways as short arrows and the window's bar: the order seen ahead, for timing.";
+    if (T.discrete && (T.ghosts || T.click)) {
+        std::string shown = ":";
+        if (T.ghosts) {
+            shown +=
+                " the other ways as short arrows and the window's bar: the order seen ahead, for timing.";
+        }
+        if (T.click) {
+            shown += " A click as the way changes: timing to a sound is steadier than to a flash.";
+        }
+        P.push_back({"Shown", shown});
     }
-    if (T.discrete && T.click) {
-        wait += " A click as the way changes: timing to a sound is steadier than to a flash.";
-    }
-    P.push_back({"Wait", wait});
     if (timeScale < 1) {
         P.push_back({"", "Slowed to " + plainNumber(timeScale) + "×: in your time each way shows ~" +
                              whole(band / timeScale) + " ms."});

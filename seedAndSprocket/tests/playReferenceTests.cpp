@@ -5,8 +5,7 @@
 //   seeds          pods stepped at the fixed step and drawn between steps, until they go
 //   shot           the levels, a window's edges and bands, the levels planned, the shot's way and speed
 //   hits           the plan's barrel swept against a seed's way: where the bat meets it
-//   session-*      whole sessions: her, the Crawler, the pods, the meet, the hits and the predictions, frame
-//                  by frame from the keys
+//   session-*      whole sessions: her, the Crawler and the pods no bat has met, frame by frame from the keys
 // Usage: play_reference_tests <part> <fixture>
 #include "motion/reference.hpp"
 #include "play/session.hpp"
@@ -16,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -285,7 +285,7 @@ int hitsPart(reference::Check& check) {
     for (const Json& h : doc["hits"]) {
         const std::string at =
             h["run"].get<std::string>() + " frame " + std::to_string(h["frame"].get<int>());
-        // (as strikeFrame tests a seed: the plan's barrel from the last frame to this one, the seed's drawn
+        // (as strikeSeeds tests a seed: the plan's barrel from the last frame to this one, the seed's drawn
         // way)
         const prkos::strike::Striker bat{{reference::vec3(h["e0"][0]), reference::vec3(h["e0"][1])},
                                          {reference::vec3(h["e1"][0]), reference::vec3(h["e1"][1])},
@@ -341,11 +341,9 @@ TimingTuning timingOf(const Json& j) {
     return t;
 }
 
-int phaseOf(prkos::biped::SwingPhase p) {
-    return p == prkos::biped::SwingPhase::Off ? 0 : p == prkos::biped::SwingPhase::Wind ? 1 : 2;
-}
-
-void sessionRun(reference::Check& check, const Json& run, int& hits, int& predictions) {
+// The swing has left the prototype (game.strike has its rules): what a recorded run still says is how she and
+// the Crawler move with those keys, and how every seed flies that neither bat has met.
+void sessionRun(reference::Check& check, const Json& run) {
     const std::string name = run["name"].get<std::string>();
     const TestLevel level(run["level"]);
     Arena arena = arenaOf(level);
@@ -354,11 +352,6 @@ void sessionRun(reference::Check& check, const Json& run, int& hits, int& predic
         arena.spawns.crawlers = {reference::vec2(run["crawler"])};
     }
     SessionTuning tuning;
-    // The recorded pitch windows and seed trajectories use the prototype's contact keys.
-    tuning.batter.swing = prkos::biped::SwingTuning{};
-    // (and its swing: loaded as long as the key is held)
-    tuning.batter.swingSettings = {
-        .mode = prkos::biped::SwingTuning::Mode::Hold, .chargeSeconds = 0.6, .speed = 1};
     tuning.timing = timingOf(run["timing"]);
     const SeedBehaviours behaviours;
     SeedKinds kinds(behaviours);
@@ -368,10 +361,15 @@ void sessionRun(reference::Check& check, const Json& run, int& hits, int& predic
     const Json& frames = run["frames"];
     const Json& recs = run["rec"];
     int before = 0;
-    int ticks = 0;
+    bool upJumps = false;
+    std::set<std::uint32_t> struck; // by either bat
     for (std::size_t i = 0; i < frames.size(); ++i) {
         const std::string at = name + " frame " + std::to_string(i);
-        const int bits = frames[i][1].get<int>();
+        // (the prototype's up jumps too, unless the swing is held)
+        constexpr int jump = 4, swing = 64, up = 128;
+        const int keys = frames[i][1].get<int>();
+        upJumps = (keys & up) != 0 && (upJumps || ((before & up) == 0 && (keys & swing) == 0));
+        const int bits = keys | (upJumps ? jump : 0);
         const prkos::input::ActionFrame f = actionFrame(session.actions(), bits, before);
         before = bits;
         // In slow motion the original launcher settled on fractional ticks. Feed the
@@ -408,71 +406,26 @@ void sessionRun(reference::Check& check, const Json& run, int& hits, int& predic
             check.near(cp.position.y, r[1][1], at + " crawler y");
         }
         check.near(cp.pitchRad, r[1][2], at + " crawler pitch");
-        // the swing and the meet
-        const Json& sw = r[2];
-        check.equal(phaseOf(b.animator().swingState().phase), sw[0].get<int>(), at + " swing phase");
-        check.equal(b.strikes, sw[1].get<int>(), at + " strikes");
-        check.near(b.keyAimDeg, sw[2], at + " key aim");
-        check.near(b.meet.aimDeg, sw[3], at + " meet aim");
-        check.near(b.meet.delaySeconds, sw[4], at + " meet wait");
-        check.near(b.meet.k, sw[5], at + " meet k");
-        nearOptional(check, b.meet.level, sw[6], at + " meet level");
-        nearOptional(check, b.meet.u, sw[7], at + " meet u");
-        if (!sw[8].is_null()) {
-            check.equal(b.meet.levels, sw[8].get<int>(), at + " meet levels");
-        }
-        check.equal(static_cast<int>(b.meet.k > 0 ? b.meet.seed : 0), sw[9].get<int>(), at + " meet seed");
         // the seeds
         const Json& list = r[3];
         const auto seeds = session.seeds().all();
-        check.equal(static_cast<int>(seeds.size()), static_cast<int>(list.size()), at + " seeds");
-        for (std::size_t k = 0; k < list.size() && k < seeds.size(); ++k) {
-            const Seed& s = seeds[k];
-            const Json& e = list[k];
-            const std::string sat = at + " seed " + std::to_string(s.id);
+        if (struck.empty()) {
+            check.equal(static_cast<int>(seeds.size()), static_cast<int>(list.size()), at + " seeds");
+        }
+        for (const Json& e : list) {
+            const auto id = static_cast<std::uint32_t>(e[0].get<int>());
+            const Seed* found = session.seeds().find(id);
+            if (!e[13].is_null() || (found && found->hit)) {
+                struck.insert(id);
+            }
+            const std::string sat = at + " seed " + std::to_string(id);
+            check.require(found || struck.contains(id), sat + " is there");
+            if (struck.contains(id) || !found) {
+                continue;
+            }
+            const Seed& s = *found;
             compareSeed(check, s, e, sat);
             check.near(s.ball.spinRadPerSecond, e[12], sat + " spin");
-            check.require(s.hit.has_value() == !e[13].is_null(), sat + " hit");
-            if (s.hit && !e[13].is_null()) {
-                check.equal(s.hit->strike, e[13].get<int>(), sat + " hit by strike");
-            }
-            const SeedMeetMemory* m = nullptr;
-            for (const SeedMeetMemory& q : b.help.memory) {
-                if (q.seed == s.id) {
-                    m = &q;
-                }
-            }
-            const bool levelsKept = m && m->levels.has_value();
-            check.require(levelsKept == !e[14].is_null(), sat + " levels kept");
-            if (levelsKept && !e[14].is_null()) {
-                check.equal(*m->levels, e[14].get<int>(), sat + " levels kept");
-            }
-            nearOptional(check, m ? m->waitSeconds : std::nullopt, e[15], sat + " wait kept");
-            nearOptional(check, m ? m->aimDeg : std::nullopt, e[16], sat + " aim kept");
-        }
-        // what a release now would do
-        const Json& pr = r[4];
-        const std::optional<Prediction>& P = b.help.prediction;
-        check.require(P.has_value() == !pr.is_null(), at + " prediction");
-        if (P && !pr.is_null()) {
-            ++predictions;
-            check.equal(static_cast<int>(P->seed), pr[0].get<int>(), at + " prediction seed");
-            check.near(P->at, Json::array({pr[1], pr[2]}), at + " prediction at");
-            check.near(P->strikeSeconds, pr[3], at + " prediction time");
-            check.near(P->speed, pr[4], at + " prediction speed");
-            check.near(P->level, pr[5], at + " prediction level");
-            nearOptional(check, P->u, pr[6], at + " prediction u");
-            check.require(P->levels.has_value() == !pr[7].is_null(), at + " prediction levels");
-            if (P->levels && !pr[7].is_null()) {
-                check.equal(*P->levels, pr[7].get<int>(), at + " prediction levels");
-            }
-            check.equal(P->dim, pr[8].get<int>() != 0, at + " prediction dim");
-            check.near(P->leadSeconds, pr[9], at + " prediction lead");
-            check.equal(static_cast<int>(P->ghosts.size()), pr[10].get<int>(), at + " prediction ghosts");
-            check.equal(P->path ? static_cast<int>(P->path->points.size()) : 0, pr[11].get<int>(),
-                        at + " prediction path");
-            check.near(P->direction, Json::array({pr[12], pr[13]}), at + " prediction direction");
-            nearOptional(check, P->uShown, pr[14], at + " prediction place shown");
         }
         // the look-ahead the frame used
         const Json& la = r[5];
@@ -480,33 +433,31 @@ void sessionRun(reference::Check& check, const Json& run, int& hits, int& predic
             const auto id = static_cast<std::uint32_t>(la[2].get<int>());
             const auto h1 = b.help.lookAhead.her(0.5);
             const auto h2 = b.help.lookAhead.her(3.25);
-            const auto s1 = b.help.lookAhead.seed(id, 2.5);
-            const auto s2 = b.help.lookAhead.seed(id, -1.5);
             for (std::size_t q = 0; q < 4; ++q) {
                 check.near(h1[q], la[0][q], at + " look-ahead her(0.5)");
                 check.near(h2[q], la[1][q], at + " look-ahead her(3.25)");
-                check.near(s1[q], la[3][q], at + " look-ahead seed(2.5)");
-                check.near(s2[q], la[4][q], at + " look-ahead seed(-1.5)");
+            }
+            if (!struck.contains(id)) {
+                const auto s1 = b.help.lookAhead.seed(id, 2.5);
+                const auto s2 = b.help.lookAhead.seed(id, -1.5);
+                for (std::size_t q = 0; q < 4; ++q) {
+                    check.near(s1[q], la[3][q], at + " look-ahead seed(2.5)");
+                    check.near(s2[q], la[4][q], at + " look-ahead seed(-1.5)");
+                }
             }
         }
         bool refused = false;
         for (const PlayEvent& e : session.events()) {
             refused = refused || e.kind == PlayEvent::Kind::ThrowRefused;
-            ticks += e.kind == PlayEvent::Kind::WayChanged ? 1 : 0;
-            hits += e.kind == PlayEvent::Kind::Struck ? 1 : 0;
         }
         check.equal(refused, r[6].get<int>() != 0, at + " throw refused");
-        check.equal(ticks, r[7].get<int>(), at + " ticks");
     }
 }
 
 int sessionPart(reference::Check& check, const std::string& part) {
-    int hits = 0;
-    int predictions = 0;
     for (const Json& run : check.doc()["runs"]) {
-        sessionRun(check, run, hits, predictions);
+        sessionRun(check, run);
     }
-    std::printf("%d hits, %d frames with a prediction\n", hits, predictions);
     return check.finish(("game.play.reference." + part).c_str());
 }
 
