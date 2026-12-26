@@ -38,15 +38,6 @@ struct WindowSite {
 /// @return The window, without frames where none fits.
 CastWindow castWindow(const Window& window, size_t index, const WindowSite& site,
                       std::span<const CastWindow> before, std::span<const CastWindow* const> previous);
-/// @return How high a line from left to right lies at `x`, level beyond its ends.
-inline double heightOn(std::span<const WorldPoint> line, double x) {
-    size_t k = 1;
-    while (k + 1 < line.size() && line[k].x < x) {
-        ++k;
-    }
-    const auto a = line[k - 1], b = line[k];
-    return a.y + (b.y - a.y) * std::clamp((x - a.x) / (b.x - a.x), 0., 1.);
-}
 /// @brief Cast the roof windows of a room into its finished building (src/roofWindows.cpp).
 /// @param room Which of `rooms`' windows: those with Window::roof. @param hollow The room's exact hollow.
 /// @param built Every building: none may stand on the roof. @param previous As castWindow takes them.

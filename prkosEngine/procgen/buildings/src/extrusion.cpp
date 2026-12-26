@@ -12,7 +12,6 @@
 
 namespace prkos::buildings {
 namespace {
-using detail::heightOn;
 using Normal = std::array<float, 3>;
 constexpr Normal towardsViewer{0, 0, 1};
 using detail::roundestM;

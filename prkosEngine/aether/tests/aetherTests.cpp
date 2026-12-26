@@ -1195,6 +1195,15 @@ void worldMasks() {
                 room.front.sample({4.15, 5}) > .95 && room.collision.sample({4.15, 5}) > .95,
             "subtract envelope then restore the building walls");
     require(room.sun.sample({6, 6}) < .01 && room.sun.sample({2, 2}) > .99, "roof shadows in open air");
+    // A pane in the roof: light passes, characters and the front of the building stay.
+    const std::array panes{prkos::Ring{{6, 2}, {7, 2}, {7, 2.3}, {6, 2.3}}};
+    WorldMasks glazed({terrain, cuts, structures, nullptr, walks, panes});
+    const auto glass = glazed.prepare(plan, 1, {}, sky);
+    require(glass.light.sample({6.5, 2.15}) < .05 && glass.light.sample({5, 2.15}) > .95 &&
+                glass.collision.sample({6.5, 2.15}) > .95 &&
+                std::ranges::equal(glass.front.values, room.front.values),
+            "light passes a pane that is solid otherwise");
+    require(glass.sun.sample({6.5, 6}) > .95 && glass.sun.sample({5, 6}) < .05, "the sun shines through it");
     ObstacleShape actor{
         .kind = ObstacleKind::Segment, .centre = {2, .5}, .to = {2, 1.3}, .radius = .2, .collides = false};
     auto active = masks.prepare(plan, 2, {&actor, 1}, sky);

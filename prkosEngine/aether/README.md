@@ -144,6 +144,8 @@ sun or moon sweep supplies direct visibility independently of the method used fo
 `shadowMethods` lists the stable method keys. `selectShadows` chooses a supported method before
 `planGpu` allocates its passes. An explicit unsupported request reports a fallback and keeps all
 sources. New methods need a capability check, a plan and matching renderer passes.
+Where the geometry has `panes` (the openings of roof windows, `prkos::BuiltGround::panes`) light passes, but
+nothing else does.
 
 The painter can defer the camera-facing cut until after upsampling. `fogEdgeMap` snaps a padded
 region to the world lattice. During a pan the leading edges gain up to four frames of travel,

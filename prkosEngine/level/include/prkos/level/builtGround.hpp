@@ -43,6 +43,9 @@ public:
     /// Each building's mass as it is cast (Building::section): solid on the right, non-zero winding; solid
     /// whatever the rock and `taken` say.
     std::vector<std::vector<Ring>> structures;
+    /// Where light passes through the structures: the openings of their roof windows, as the plane characters
+    /// move in cuts them. Solid all the same: one walks over them.
+    std::vector<Ring> panes;
     /// @return Whether a point is solid: in the terrain's solid and not taken by a building, or in a
     /// building as it is cast.
     bool solid(WorldPoint point) const;

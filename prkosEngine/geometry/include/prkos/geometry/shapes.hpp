@@ -14,6 +14,8 @@
 #include "prkos/core/id.hpp"
 #include "prkos/geometry/worldScale.hpp"
 #include <algorithm>
+#include <cstddef>
+#include <span>
 
 namespace prkos {
 /// Ordered metric vertices. Contour and aperture rings close implicitly from last to first.
@@ -26,6 +28,17 @@ struct Path {
     Ring points;
     bool operator==(const Path&) const = default;
 };
+
+/// @return The height of a line at an x: of its nearer end beyond them.
+/// @pre At least two points, x increasing.
+inline double heightOn(std::span<const WorldPoint> line, double x) {
+    std::size_t k = 1;
+    while (k + 1 < line.size() && line[k].x < x) {
+        ++k;
+    }
+    const auto a = line[k - 1], b = line[k];
+    return a.y + (b.y - a.y) * std::clamp((x - a.x) / (b.x - a.x), 0., 1.);
+}
 
 /// @brief Axis-aligned metric bounds. Left precedes right and top precedes bottom.
 struct Bounds {

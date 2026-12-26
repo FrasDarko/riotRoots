@@ -1,4 +1,5 @@
 #include "prkos/level/builtGround.hpp"
+#include "prkos/geometry/perspective.hpp"
 #include "prkos/geometry/polygonBooleans.hpp"
 #include <algorithm>
 
@@ -43,6 +44,51 @@ std::vector<geometry::LabelledRing> labelledAll(std::span<const Ring> rings) {
     }
     return region;
 }
+/// What of a roof window's openings the plane characters move in cuts, from the roof's outer face to its
+/// ceiling. The openings are laid out flat over the front, where that plane is the line walkFrontM over the
+/// outer face (buildings::CastWindow::roof).
+void addPanes(const buildings::Building& building, std::vector<Ring>& panes) {
+    constexpr double stepM = .04;
+    for (const auto& window : building.windows) {
+        for (const auto& frame : window.frames) {
+            for (const auto& pane : frame.panes) {
+                if (!window.roof) {
+                    continue;
+                }
+                const Bounds box = boundsOf({&pane.ring, 1});
+                const auto roof = std::ranges::find_if(building.roofs, [&](const auto& r) {
+                    const double x = (box.left + box.right) / 2;
+                    // (roofs over each other: the pane lies over the front of its own, no further than it is
+                    // deep)
+                    return x > r.top.front().x && x < r.top.back().x && box.top < heightOn(r.ceiling, x) &&
+                           box.bottom > heightOn(r.top, x) - Perspective{}.rise * r.depthM;
+                });
+                if (roof == building.roofs.end()) {
+                    continue;
+                }
+                std::vector<WorldPoint> top, ceiling;
+                const auto close = [&] {
+                    if (top.size() > 1) {
+                        panes.push_back(top);
+                        panes.back().insert(panes.back().end(), ceiling.rbegin(), ceiling.rend());
+                    }
+                    top.clear();
+                    ceiling.clear();
+                };
+                for (double x = box.left; x <= box.right; x += stepM) {
+                    const double outside = heightOn(roof->top, x);
+                    if (insidePolygon({x, outside - walkFrontM}, pane.ring)) {
+                        top.push_back({x, outside});
+                        ceiling.push_back({x, heightOn(roof->ceiling, x)});
+                    } else {
+                        close();
+                    }
+                }
+                close();
+            }
+        }
+    }
+}
 } // namespace
 
 BuiltGround::BuiltGround(const GroundSurvey& terrain, std::span<const buildings::Building> buildings) {
@@ -55,6 +101,7 @@ BuiltGround::BuiltGround(const GroundSurvey& terrain, std::span<const buildings:
             structure.push_back(part.ring);
         }
         structureBoxes.push_back(boundsOf(structure));
+        addPanes(building, panes);
     }
     takenBox = boundsOf(taken);
     const auto region = labelledAll(taken);

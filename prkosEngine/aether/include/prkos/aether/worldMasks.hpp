@@ -69,9 +69,11 @@ struct WorldGeometry {
     std::span<const std::vector<Ring>> structures{};
     const geometry::Daylight* daylight{};
     std::span<const Path> rockWalks{}; ///< Walkable rock tops, excluding building floors.
+    std::span<const Ring> panes{};     ///< Of the structures, what light passes and nothing else does.
 };
-/// Gameplay for light and collision, Front for the final cut against the visible faces.
-enum class SolidProjection { Gameplay, Front };
+/// Gameplay for collision, Optical for light (the same less the panes), Front for the final cut against the
+/// visible faces.
+enum class SolidProjection { Gameplay, Optical, Front };
 /// Visit half-open horizontal spans in contour compositing order (row, left, right, solid).
 /// Optical and display masks share the same clipping, winding and building cut rules.
 void projectSolids(const WorldGeometry& geometry, GridMap map, SolidProjection projection,
@@ -97,7 +99,8 @@ public:
 private:
     WorldGeometry geometry;
     GridMap map;
-    Grid<float> solid, light, collision, staticFront, front, sky, daylight, sun;
+    Grid<float> solid, optical, ///< The level for characters, and for light where it has panes.
+        light, collision, staticFront, front, sky, daylight, sun;
     void rasterise(const GridMap& next);
     void stamp(const ObstacleShape& shape);
     void castSun(WorldPoint direction);

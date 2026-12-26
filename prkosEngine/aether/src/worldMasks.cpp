@@ -79,10 +79,17 @@ void WorldMasks::rasterise(const GridMap& next) {
             }
         }
     }
-    projectSolids(geometry, map, SolidProjection::Gameplay, [&](int y, int left, int right, bool covered) {
-        auto line = solid.cells.begin() + y * w;
-        std::fill(line + left, line + right, covered ? 1.f : 0.f);
-    });
+    const auto project = [&](Grid<float>& field, SolidProjection projection) {
+        projectSolids(geometry, map, projection, [&](int y, int left, int right, bool covered) {
+            auto line = field.cells.begin() + y * w;
+            std::fill(line + left, line + right, covered ? 1.f : 0.f);
+        });
+    };
+    project(solid, SolidProjection::Gameplay);
+    if (!geometry.panes.empty()) {
+        optical.reset(map.size);
+        project(optical, SolidProjection::Optical);
+    }
 }
 
 CoverageMask WorldMasks::frontCover() {
@@ -184,6 +191,12 @@ void projectSolids(const WorldGeometry& geometry, GridMap map, SolidProjection p
         }
         fill(false, true);
     }
+    if (projection == SolidProjection::Optical) {
+        for (const auto& pane : geometry.panes) {
+            trace(pane);
+        }
+        fill(false, false);
+    }
 }
 
 void WorldMasks::stamp(const ObstacleShape& shape) {
@@ -282,7 +295,7 @@ Obstacles WorldMasks::prepare(const TargetPlan& plan, std::uint64_t frame,
     // Geometry switches in the shadow panel affect visibility to lamps, never particle collisions.
     collision = solid;
     if (settings.level) {
-        light = solid;
+        light = geometry.panes.empty() ? solid : optical;
     } else {
         light.reset(map.size);
     }
@@ -305,7 +318,7 @@ Obstacles WorldMasks::prepare(const TargetPlan& plan, std::uint64_t frame,
         for (int j = int(p.y) - r; j <= int(p.y) + r; ++j) {
             for (int i = int(p.x) - r; i <= int(p.x) + r; ++i) {
                 if (light.inside(i, j)) {
-                    light.at(i, j) = settings.level ? collision.at(i, j) : 0.f;
+                    light.at(i, j) = settings.level ? std::min(light.at(i, j), collision.at(i, j)) : 0.f;
                 }
             }
         }
