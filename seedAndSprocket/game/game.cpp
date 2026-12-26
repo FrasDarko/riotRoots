@@ -1,6 +1,8 @@
 #include "game/game.hpp"
 
 #include "enemies/pollenOrb.hpp"
+#include "game/aimDrawing.hpp"
+#include "game/cornerDrawing.hpp"
 #include "play/defaultMovement.hpp"
 #include "play/playState.hpp"
 #include "play/tuningFile.hpp"
@@ -12,6 +14,7 @@
 #include <cstring>
 #include <fstream>
 #include <future>
+#include <iterator>
 #include <span>
 #include <stdexcept>
 
@@ -608,7 +611,8 @@ void Game::followMovement() {
 
 void Game::placeEnemies() {
     if (options.practice && options.film.empty()) {
-        practice.emplace(session, foes, levelArena);
+        practice.emplace(session, foes, levelArena.arena(), tuning,
+                         options.tuning.empty() ? "play-tuning.json" : options.tuning);
         practice->reset();
         return;
     }
@@ -1004,7 +1008,7 @@ bool Game::handleEvents() {
             if (event.key.key == SDLK_ESCAPE) {
                 return false;
             }
-            if (practice && !event.key.repeat && practice->key(event.key.key)) {
+            if (practice && practiceKey(event.key.key, event.key.repeat)) {
                 break;
             }
             if (options.grassLab && !event.key.repeat && labKey(event.key.key)) {
@@ -1071,8 +1075,11 @@ bool Game::handleEvents() {
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             if (const prkos::Viewport viewport = window.viewport(); prkos::platform::drawable(viewport)) {
-                const auto point =
-                    shown.unproject(viewport.toPixels(event.button.x, event.button.y), viewport);
+                const auto pixel = viewport.toPixels(event.button.x, event.button.y);
+                if (event.button.button == SDL_BUTTON_LEFT && frameRate.shown && cornerPanel.press(pixel)) {
+                    break;
+                }
+                const auto point = shown.unproject(pixel, viewport);
                 if (event.button.button == SDL_BUTTON_LEFT) {
                     clicked = point;
                 } else if (event.button.button == SDL_BUTTON_RIGHT && frameId && options.aether &&
@@ -1087,6 +1094,24 @@ bool Game::handleEvents() {
         default:
             break;
         }
+    }
+    return true;
+}
+
+/// @param repeat The key is held on: only the enemies go on.
+bool Game::practiceKey(SDL_Keycode key, bool repeat) {
+    using Act = Practice::Act;
+    constexpr std::array<std::pair<SDL_Keycode, Act>, 5> keys{{{SDLK_N, Act::More},
+                                                               {SDLK_T, Act::Few},
+                                                               {SDLK_H, Act::Aim},
+                                                               {SDLK_G, Act::Slower},
+                                                               {SDLK_BACKSPACE, Act::Reset}}};
+    const auto found = std::ranges::find(keys, key, &std::pair<SDL_Keycode, Act>::first);
+    if (found == keys.end()) {
+        return false;
+    }
+    if (!repeat || found->second == Act::More) {
+        practice->act(found->second);
     }
     return true;
 }
@@ -1463,13 +1488,21 @@ bool Game::draw(double alpha) {
     if (options.grassLab && lab.help) {
         labOverlay();
     }
-    if (frameRate.shown && options.frames == 0 &&
+    if (options.frames == 0 &&
 #ifdef PRKOS_ATLAS
         !diagnostics.active() &&
 #endif
 
         !route) { // a measurement's frames and captures stay as they were
-        drawFrameRate(renderer);
+        if (practice && practice->showsAim() && session.batterCount() > 0) {
+            drawAim(renderer, session.aimPictureOf(0), [&](prkos::math::Vec2 units) {
+                const auto pixel = view.project(levelArena.toMetres(units), viewport);
+                return SDL_FPoint{float(pixel.x), float(pixel.y)};
+            });
+        }
+        if (frameRate.shown) {
+            drawFrameRate(renderer);
+        }
     }
 
 #ifdef PRKOS_ATLAS
@@ -1556,36 +1589,21 @@ void Game::countFrame(Uint64 now, double workMs) {
     f.workMs = f.worstMs = 0;
 }
 
-void Game::drawFrameRate(SDL_Renderer* renderer) const {
+void Game::drawFrameRate(SDL_Renderer* renderer) {
     const char* text = frameRate.text.data();
     if (!*text) {
         return; // the first period has not ended yet
     }
-    constexpr float scale = 2, margin = 4, glyph = SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE;
-    std::vector<std::string> lines{text};
+    std::vector<CornerRow> rows{{.text = text}};
     if (*frameRate.lighting.data()) {
-        lines.emplace_back(frameRate.lighting.data());
+        rows.push_back({.text = frameRate.lighting.data()});
     }
     if (practice) {
-        const auto more = practice->lines();
-        lines.insert(lines.end(), more.begin(), more.end());
+        auto more = practice->rows();
+        std::ranges::move(more, std::back_inserter(rows));
     }
-    const auto columns = std::ranges::max(lines, {}, &std::string::size).size();
-    const float lineHeight = glyph + margin;
-    const SDL_FRect back{0, 0, glyph * static_cast<float>(columns) + 2 * margin,
-                         lineHeight * static_cast<float>(lines.size()) + margin};
-    checkSdl(SDL_SetRenderScale(renderer, scale, scale), "Scale the frame rate");
-    checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND), "Blend the frame rate");
-    checkSdl(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 170), "Colour the frame rate's ground");
-    checkSdl(SDL_RenderFillRect(renderer, &back), "Draw the frame rate's ground");
-    checkSdl(SDL_SetRenderDrawColor(renderer, 235, 240, 235, 255), "Colour the frame rate");
-    for (std::size_t i = 0; i < lines.size(); ++i) {
-        checkSdl(SDL_RenderDebugText(renderer, margin, margin + lineHeight * static_cast<float>(i),
-                                     lines[i].c_str()),
-                 "Write the frame rate");
-    }
-    checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE), "Blend no more");
-    checkSdl(SDL_SetRenderScale(renderer, 1, 1), "Scale back");
+    cornerPanel.place(std::move(rows));
+    drawCorner(renderer, cornerPanel);
 }
 
 void Game::reportTimings() const {

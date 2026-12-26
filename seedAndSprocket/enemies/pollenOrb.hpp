@@ -57,7 +57,8 @@ std::vector<prkos::math::Vec2> pollenHomes(const play::Arena& arena,
 /// @brief Homes anywhere in a room, at any height, spread over all of it.
 /// @param start None is closer to it than `fromSpawnM`.
 /// @param draw Another number gives other places; the same one the same.
-/// @param placement Its `heightM` says nothing here. A room too small for `count` gets fewer.
+/// @param placement Its `heightM` says nothing here. In a room too small for `count` they hang closer
+/// together; none in a room without a free place. More of them are the same ones and others.
 std::vector<prkos::math::Vec2> pollenHomesIn(const play::Arena& arena, const Room& room,
                                              prkos::math::Vec2 start, std::uint32_t draw,
                                              const PollenPlacement& placement);

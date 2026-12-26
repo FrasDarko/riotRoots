@@ -24,17 +24,18 @@
 #include "game/batTrail.hpp"
 #include "game/dayCycle.hpp"
 #include "game/enemyEffects.hpp"
+#include "game/fileWatch.hpp"
 #include "game/film.hpp"
 #include "game/lanterns.hpp"
 #include "game/launchTrail.hpp"
 #include "game/loadingScreen.hpp"
 #include "game/options.hpp"
-#include "game/practice.hpp"
 #include "game/quality.hpp"
 #include "game/route.hpp"
 #include "game/runReport.hpp"
 #include "game/world.hpp"
 #include "play/session.hpp"
+#include "practice/practice.hpp"
 #include "prkos/input/controls.hpp"
 #include "prkos/platform/graphicsDevice.hpp"
 #include "prkos/platform/inputDevices.hpp"
@@ -99,6 +100,7 @@ private:
     void runSession(double frameSeconds);
     /// @brief The character the keyboard drives starts at this point of the level from now on, and stands
     /// there; the camera follows it again. Nothing happens over the pit.
+    bool practiceKey(SDL_Keycode key, bool repeat);
     void startAt(prkos::WorldPoint point);
     /// @return What the camera looks at to show a character: a little above its feet, within the level.
     prkos::WorldPoint lookPoint(play::CharacterRef who) const;
@@ -136,7 +138,7 @@ private:
     /// `now`, for the frame rate in the corner.
     void countFrame(Uint64 now, double workMs);
     /// @brief Write the frame rate in the top left corner.
-    void drawFrameRate(SDL_Renderer* renderer) const;
+    void drawFrameRate(SDL_Renderer* renderer);
     void reportTimings() const;
 
     bool labKey(SDL_Keycode key);
@@ -212,6 +214,7 @@ private:
     play::Session session;
     enemies::Enemies foes;            ///< Stepped within the session's fixed steps.
     std::optional<Practice> practice; ///< With Options::practice.
+    CornerPanel cornerPanel;          ///< The text over the picture's corner.
     std::vector<FileWatch> watches;   ///< The files of her movement (followMovement).
     EnemyEffects enemyEffects;
     stage::Wardrobe wardrobe; ///< The batter's skins on the GPU.

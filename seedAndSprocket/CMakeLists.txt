@@ -4,6 +4,7 @@
 #   puppetMaster/  what characters can do, measured on the play library or read off its tunings (headless)
 #   arena/  a level's ground as the arena they are played in, and where characters start (headless)
 #   enemies/  a level's enemies: how each kind moves, what a bat does to it and what it runs into (headless)
+#   practice/  what --practice adds: any number of enemies, slow motion, the aim's numbers (headless)
 #   view/   the camera: flown, following or on its way to another character; how far loading is (headless)
 #   stage/  a session shown with the renderer: skins on the GPU, characters and seeds as model instances
 #   app/    process entry point
@@ -78,11 +79,21 @@ target_compile_features(seedAndSprocket_view PUBLIC cxx_std_20)
 target_link_libraries(seedAndSprocket_view PUBLIC prkos::geometry prkos::sokrat prkos::aether)
 prkos_warnings(seedAndSprocket_view)
 
+# Practising in the running game (--practice): headless.
+file(GLOB practice_sources CONFIGURE_DEPENDS practice/*.cpp)
+add_library(seedAndSprocket_practice STATIC ${practice_sources})
+add_library(seedAndSprocket::practice ALIAS seedAndSprocket_practice)
+target_include_directories(seedAndSprocket_practice PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_features(seedAndSprocket_practice PUBLIC cxx_std_20)
+target_link_libraries(seedAndSprocket_practice
+    PUBLIC seedAndSprocket::play seedAndSprocket::enemies seedAndSprocket::view)
+prkos_warnings(seedAndSprocket_practice)
+
 file(GLOB game_sources CONFIGURE_DEPENDS app/*.cpp game/*.cpp)
 add_executable(seed-and-sprocket ${game_sources})
 target_include_directories(seed-and-sprocket PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(seed-and-sprocket PRIVATE prkos::engine seedAndSprocket::play seedAndSprocket::arena
-    seedAndSprocket::enemies seedAndSprocket::view seedAndSprocket::stage nlohmann_json::nlohmann_json)
+    seedAndSprocket::enemies seedAndSprocket::practice seedAndSprocket::view seedAndSprocket::stage nlohmann_json::nlohmann_json)
 add_dependencies(seed-and-sprocket prkos_assets)
 prkos_warnings(seed-and-sprocket)
 prkos_windows_runtime(seed-and-sprocket)

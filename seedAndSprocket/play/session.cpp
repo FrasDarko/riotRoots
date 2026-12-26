@@ -360,6 +360,10 @@ std::optional<Launch> Session::launchOf(int index, std::optional<int> aim) const
     return launchNow(things_, batter(index), strikeRules(), aim);
 }
 
+AimPicture Session::aimPictureOf(int index) const {
+    return aimPicture(things_, batter(index), strikeRules());
+}
+
 bool Session::waiting(int source) const {
     return source == sourceThatWaits_ && gate_.closed();
 }

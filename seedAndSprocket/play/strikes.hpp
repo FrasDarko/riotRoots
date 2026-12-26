@@ -97,6 +97,27 @@ std::optional<Launch> strikeThing(Batter& batter, const Strikeables& things, con
 std::optional<Launch> launchNow(const Strikeables& things, const Batter& batter, const StrikeRules& rules,
                                 std::optional<int> aim = {});
 
+/// @brief How a batter's swing aims now, for a tool that draws it: the zone, the three ways a thing can go
+/// and where the others stand from there. Places in units, angles in degrees up from straight ahead.
+struct AimPicture {
+    int side = 1, aim = 0;                     ///< To the right (+1) or left; the way the keys say now.
+    prkos::math::Vec2 zoneLeast{}, zoneMost{}; ///< Corners of the zone, but for a thing's radius.
+    std::uint32_t thing = 0;                   ///< What a swing now would hit; 0: nothing.
+    prkos::math::Vec2 from{};                  ///< Its centre, or the middle of her box.
+    double aimDeg = 0, seekDeg = 0, reach = 0; ///< `SwingSettings`, the reach in units.
+    struct Other {
+        std::uint32_t thing = 0;
+        prkos::math::Vec2 at{};
+        double deg = 0, far = 0;  ///< Seen from `from`; over 90 is behind her.
+        std::optional<int> way{}; ///< The way it lies in, up (+1), straight ahead or down (-1).
+        bool sentAt = false;      ///< It is the one the thing would be sent at that way.
+    };
+    std::vector<Other> others{}; ///< Those standing within reach, the nearest first.
+    /// @return The way's direction, turned up by so much, of length 1.
+    prkos::math::Vec2 direction(int way, double upDeg = 0) const;
+};
+AimPicture aimPicture(const Strikeables& things, const Batter& batter, const StrikeRules& rules);
+
 /// @brief The world a frame's seed hits happen in.
 struct SeedStrikeWorld {
     const prkos::biped::SwingTuning& swing;

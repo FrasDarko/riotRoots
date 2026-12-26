@@ -161,7 +161,9 @@ still somewhere in the room she starts in, at any height.
 
 | Key | What it does |
 | --- | --- |
+| N | one enemy more, held on as many as one likes; the buttons beside it add 10 or 100 at once |
 | T | one enemy or five, each time somewhere else in the room, high or low |
+| H | how a swing aims: the zone it hits in, the three ways with their angles and reach, and by each enemy its angle and distance |
 | Backspace | everybody back at the start, the enemies whole |
 | G | full speed, a half, a quarter, a tenth: only for looking, the results stay the same |
 | L | the batter drawn by the layered animation, as at the start, or by the earlier one (in every level); she plays the same |
@@ -172,8 +174,13 @@ given with `--tuning`; whichever was written last is in force. Start
 Puppetworks in the same folder, tick "save every change" under "Settings for the game" on its Course page, and its
 sliders of the wall jump, the swing and the flight act in the game at once (`play/tuningFile.hpp`). In the same way
 it follows `play-animation.json`, or the file given with `--animation`, which the page's "Layered animation" writes
-(`prkos/motion/layers/animation.hpp`). The corner of the picture shows the keys and what each layer of the batter's
-pose takes, in microseconds.
+(`prkos/motion/layers/animation.hpp`). The corner of the picture has the keys as buttons to click, and shows what each
+layer of the batter's pose takes, in microseconds; F3 hides it.
+
+While the aim is shown (H) a green ring marks the enemy a struck one would be sent at, a yellow one those that lie by a
+way without being the one, and a grey one the others. The corner then has buttons for the angle up and down, how many
+degrees beside a way another is still gone for, the reach and the zone. They act at once; "as before" undoes them, and
+"save" writes them with all other play tunings to `play-tuning.json`, or the file given with `--tuning`.
 
 Right-click to scatter about 175 glowing fragments in two sizes. Each draws its own fading
 trail through the bounce. Larger pieces light the fog and can shed smaller sparks on impact.
@@ -258,13 +265,16 @@ seedAndSprocket/
   game/batTrail.*     the glowing ribbon a swing leaves in the air, and its light
   game/launchTrail.*  the way a struck enemy has flown, given to its streak effect
   game/enemyEffects.* the effects that draw the enemies and their end
-  game/practice.*     practising: enemies on a switch, all back at once, slow motion, tunings read while it runs
+  game/fileWatch.*    tunings that are read again whenever their file changes
+  game/aimDrawing.*   how a swing aims, drawn over the picture (with --practice)
+  game/cornerDrawing.*  the text and the buttons in the corner
   game/loadingScreen.* the bar while a level loads
   game/quality.*      how finely the rock and the shadows are drawn, by how long the frames take
   game/glow.*         a round patch of light drawn on the SDL renderer (the sun, the moon, a lamp's glow)
   game/game.*         window, renderer, input, the play session, the frame loop
   play/               the play rules, headless: batters, Crawlers, seeds, hits, the batting help,
                       the session that steps them (see play/README.md)
+  practice/           what --practice adds: any number of enemies, slow motion, the aim's numbers (headless)
   enemies/            what floats about a level and what a bat does to it (headless, see enemies/README.md)
   puppetMaster/       what characters can do: measured on the play rules, or read off their tunings
                       (headless, not in the game; see puppetMaster/README.md)

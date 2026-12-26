@@ -6,6 +6,7 @@
 #include "prkos/schrodinger/disc.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 
@@ -119,6 +120,55 @@ std::optional<Launch> strikeThing(Batter& batter, const Strikeables& things, con
     batter.launchedIn = clock.number();
     batter.passing.clear();
     return launchOf(*hit, things, clock.side(), clock.aim(), rules);
+}
+
+Vec2 AimPicture::direction(int way, double upDeg) const {
+    const double angle = (way * aimDeg + upDeg) * degrees;
+    return {side * std::cos(angle), -std::sin(angle)};
+}
+
+AimPicture aimPicture(const Strikeables& things, const Batter& batter, const StrikeRules& rules) {
+    const SwingSettings& s = rules.swing;
+    const StrikeClock& clock = batter.clock;
+    AimPicture out{.side = clock.striking() ? clock.side() : batter.body.facing,
+                   .aim = clock.aim(),
+                   .from = middleOf(batter, rules),
+                   .aimDeg = s.aimDeg,
+                   .seekDeg = s.seekDeg,
+                   .reach = s.seekHeights * rules.height};
+    const double ahead = s.zoneAhead * rules.height, behind = s.zoneBehind * rules.height;
+    const double left = out.side > 0 ? behind : ahead, right = out.side > 0 ? ahead : behind;
+    out.zoneLeast = out.from - Vec2{left, s.zoneAside * rules.height};
+    out.zoneMost = out.from + Vec2{right, s.zoneAside * rules.height};
+    std::array<std::uint32_t, 3> sentAt{};
+    if (const Strikeable* t = thingInZone(things, batter, out.side, rules)) {
+        out.thing = t->id;
+        out.from = t->position;
+        for (const int way : {-1, 0, 1}) {
+            sentAt[std::size_t(way + 1)] = launchOf(*t, things, out.side, way, rules).target;
+        }
+    }
+    for (const Strikeable& o : things.all()) {
+        const Vec2 there = o.position - out.from;
+        const double far = length(there);
+        if (o.id == out.thing || o.flying || far < 1e-6 || far > out.reach) {
+            continue;
+        }
+        AimPicture::Other other{.thing = o.id,
+                                .at = o.position,
+                                .deg = std::atan2(-there.y, there.x * out.side) / degrees,
+                                .far = far};
+        for (const int way : {0, 1, -1}) {
+            if (std::abs(other.deg - way * s.aimDeg) <= s.seekDeg &&
+                (!other.way || sentAt[std::size_t(way + 1)] == o.id)) {
+                other.way = way;
+                other.sentAt = sentAt[std::size_t(way + 1)] == o.id;
+            }
+        }
+        out.others.push_back(other);
+    }
+    std::ranges::stable_sort(out.others, {}, &AimPicture::Other::far);
+    return out;
 }
 
 std::optional<Launch> launchNow(const Strikeables& things, const Batter& batter, const StrikeRules& rules,

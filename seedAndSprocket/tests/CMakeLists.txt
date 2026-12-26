@@ -102,6 +102,17 @@ if(PRKOS_BUILD_GAME)
              COMMAND launch_sketch_tests "${PROJECT_SOURCE_DIR}/assets/effects/pollen-burst.json")
 endif()
 
+# game.practice.*: what --practice adds to the running game, without its window.
+if(PRKOS_BUILD_GAME)
+    add_executable(practice_tests practiceTests.cpp)
+    target_link_libraries(practice_tests PRIVATE seedAndSprocket::practice)
+    prkos_warnings(practice_tests)
+    prkos_windows_runtime(practice_tests)
+    foreach(rule enemies aim corner)
+        add_test(NAME game.practice.${rule} COMMAND practice_tests ${rule})
+    endforeach()
+endif()
+
 # game.enemies.shown: no picture of an enemy without the enemy.
 if(PRKOS_BUILD_GAME)
     add_executable(enemy_effects_tests enemyEffectsTests.cpp)

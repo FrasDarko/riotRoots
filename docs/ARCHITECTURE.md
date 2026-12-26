@@ -176,6 +176,7 @@ seedAndSprocket/
               the batting help, controls, sessions of any number of players   ← head-less, unit-tested
   puppetMaster/  what characters can do, measured or read off the tunings   ← head-less, unit-tested
   enemies/    what lives in a level besides the characters, and what a bat does to it  ← head-less, unit-tested
+  practice/   what --practice adds to a session: enemies, slow motion, the aim       ← head-less, unit-tested
   arena/      a loaded level as the arena a session plays in                   ← head-less, unit-tested
   stage/      what shows a session: skins, models, the instances of a frame
   game/       the program: world loading, camera, fixed-step loop, drawing

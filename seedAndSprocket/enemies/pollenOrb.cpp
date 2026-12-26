@@ -120,7 +120,17 @@ std::vector<Vec2> pollenHomesIn(const play::Arena& arena, const Room& room, Vec2
     constexpr int tries = 400;
     const Vec2 size = room.max - room.min;
     std::vector<Vec2> homes;
-    for (int i = 0; i < tries && int(homes.size()) < placement.count; ++i) {
+    double spacingM = placement.spacingM;
+    std::size_t before = 0; // (as many there were when these tries began)
+    for (int i = 0; int(homes.size()) < placement.count; ++i) {
+        if (i > 0 && i % tries == 0) { // (the room is full so: closer together, in the end side by side)
+            if (spacingM == 0 && homes.size() == before) {
+                break;
+            }
+            constexpr double closest = .1;
+            spacingM = spacingM > closest ? spacingM / 2 : 0;
+            before = homes.size();
+        }
         const double n = double(draw) * tries + i;
         const auto share = [n](double step) { return .5 + n * step - std::floor(.5 + n * step); };
         const Vec2 home =
@@ -129,7 +139,7 @@ std::vector<Vec2> pollenHomesIn(const play::Arena& arena, const Room& room, Vec2
             return [=](Vec2 other) { return length(home - other) < limitM * unitsPerMetre; };
         };
         if (!physics::discTouches(arena.solid, home, placement.clearM * unitsPerMetre) &&
-            !near(placement.fromSpawnM)(start) && std::ranges::none_of(homes, near(placement.spacingM))) {
+            !near(placement.fromSpawnM)(start) && std::ranges::none_of(homes, near(spacingM))) {
             homes.push_back(home);
         }
     }

@@ -108,8 +108,8 @@ struct Options {
     /// Enemies in the level, at most. Unless given, only the lantern hall has them, and there an automated
     /// run (`frames`, `route`) has none, so that its pictures and counts stay comparable.
     int enemies = 160;
-    /// Practise a move (game/practice.hpp): enemies on a switch, everything back at once, slow motion. Opens
-    /// the mechanics room unless a level is given.
+    /// Practise a move (practice/practice.hpp): enemies on a switch, everything back at once, slow motion.
+    /// Opens the mechanics room unless a level is given.
     bool practice = false;
     /// The build's own numbers instead of the default movement (play/defaultMovement.hpp): a test must not
     /// depend on what somebody exported.
