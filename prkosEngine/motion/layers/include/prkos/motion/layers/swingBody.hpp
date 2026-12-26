@@ -8,6 +8,9 @@
 /// that is from her at the contact: the torso bends toward it, backward if it has to, and the free arm goes
 /// the other way.
 ///
+/// The torso twists on top of that, hips first, then the chest, then the bat's shoulder: away from what she
+/// strikes at and round to it.
+///
 /// The shapes change as any other does, by the composer's transition.
 ///
 /// @code
@@ -48,11 +51,23 @@ std::string_view nameOf(Aim aim, SwingPhase phase);
 /// @return What a tool calls it ("Straight ahead, wind-up").
 std::string_view labelOf(Aim aim, SwingPhase phase);
 
+/// @brief Turns about the body's own up axis, degrees: minus draws the bat's shoulder back.
+struct TwistRules {
+    double hipsBack = -35, hipsThrough = 25;
+    double chestBack = -60, chestThrough = 45;
+    double shoulderBack = -15, shoulderThrough = 20;
+    double from = -.055, takes = .045; ///< When the hips go round, seconds from the contact, and how long;
+    double later = .025;               ///< the chest that much after the hips, the shoulder after the chest.
+    bool operator==(const TwistRules&) const = default;
+};
+
 struct SwingBodyRules {
     double contactFrom = -.03; ///< The shape of the contact starts here, seconds from it,
     double followFrom = .04;   ///< and the one after it here.
     double wall = .6;          ///< How far the torso goes on a wall.
-    double back = .6;          ///< How far it bends backward, against forward.
+    double back = .6;          ///< How far it bends backward, against forward,
+    double sideways = .75;     ///< and sideways, turned toward the viewer.
+    TwistRules twist;
     bool operator==(const SwingBodyRules&) const = default;
 };
 
@@ -69,7 +84,7 @@ public:
     /// the right and mirrored for the other side; now, for a bat that is held back.
     /// @param faces Whether she faces what she strikes at.
     void follow(const SwingBodyRules& rules, const std::optional<Strike>& strike, double turnedRad,
-                bool faces);
+                bool faces, double seconds);
     /// @return The shape that is laid on, if she strikes.
     const std::optional<Shown>& shown() const {
         return shown_;
@@ -81,18 +96,24 @@ public:
         const Shape* shape = nullptr;
         const Shape* open = nullptr; ///< What a salto opens into with its back to the contact.
         double centreCm = 0;         ///< As `posed` has it.
+        Turn turn{};                 ///< Of the body against the plane she strikes in.
         bool batArm = false;         ///< The bat arm goes by the shape too: nothing else carries it.
         double weight = 1;
     };
     /// @brief Lay the shape on a pose in the neutral frame.
     void apply(const biped::Body& body, const SwingShapes& shapes, const SwingBodyRules& rules,
                const Laid& how, NeutralPose& pose) const;
+    /// @return How far the bat's shoulder is drawn forward, degrees.
+    double shoulderDeg() const {
+        return shoulderDeg_;
+    }
     void reset() {
         *this = {};
     }
 
 private:
     std::optional<Shown> shown_;
+    double hipsDeg_ = 0, chestDeg_ = 0, shoulderDeg_ = 0;
     double turnedRad_ = 0; ///< At the contact; held after it.
     bool faces_ = true;
 };

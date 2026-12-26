@@ -149,10 +149,10 @@ void LayersPage::frame(const PageFrame& frame) {
                 .groundY = 0,
                 .holdStill = bench_.controls.strikes && arcs_.holdsMouse()});
     if (const LayerControls& c = bench_.controls; c.strikes) {
-        arcs_.draw(
-            view_, pivot,
-            arcHandles(bench_.body(), animation_, c.aim, c.left ? -1 : 1, {bench_.walkedX() / perMetre, 0}),
-            c.strikeMs / 1000, animation_);
+        arcs_.draw(view_, pivot,
+                   arcHandles(bench_.body(), animation_, c.aim, c.left ? -1 : 1, bench_.batSide(),
+                              {bench_.walkedX() / perMetre, 0}),
+                   c.strikeMs / 1000, animation_);
     }
     ImGui::SameLine();
     ImGui::BeginChild("##layers controls", {panel, room.y});

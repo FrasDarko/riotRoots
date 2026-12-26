@@ -31,7 +31,10 @@ struct Moment {
     double risePerJump = 0; ///< The speed upwards as a share of the jump's speed.
     math::Vec2 box{};       ///< The middle of the bottom of her box.
     double yawDeg = 0;      ///< The way she faces: 0 the level's right, -180 its left, -90 the viewer.
-    double spinDeg = 0;     ///< How far she is turned over, clockwise as it is seen; whole turns count too.
+    std::optional<double> turnsToDeg{}; ///< The way she will face, while she is turning.
+    double asideDeg = 0;                ///< How far she is turned from there toward the viewer,
+    double generatedAsideDeg = 0;       ///< and how much of that `generated` has already.
+    double spinDeg = 0; ///< How far she is turned over, clockwise as it is seen; whole turns count too.
     double spinDegPerSecond = 0;
     bool turning = false; ///< Some of a turn is left.
     std::optional<double> landsIn =
@@ -65,6 +68,10 @@ public:
         return centre_;
     }
 
+    /// @return Where the bat's side of her body was in the last pose: -1 the viewer's, +1 away from it.
+    int batSide() const {
+        return batSide_;
+    }
     /// @return How many times as long as it is the bat arm was drawn last.
     double drawnArmStretch() const {
         return armStretch_;
@@ -73,9 +80,18 @@ public:
 private:
     /// The shape of a state off her feet; none where the generators pose her.
     std::optional<Shape> shapeOf(const Moment& moment) const;
+    /// How the body stands to the plane its limbs are laid in.
+    struct Stance {
+        double planeDeg = 0;       ///< The way the plane's forward goes: 0 the level's right, -180 its left.
+        double yawDeg = 0;         ///< Of the body, all in all.
+        bool toLeft = false;       ///< The plane's forward goes left, once she has turned.
+        Turn turn{};               ///< Of the body against the plane.
+        double turnedAsideDeg = 0; ///< What a generator's pose has of it already.
+    };
+    Stance stanceAt(const Moment& moment) const;
     double secondsInto(State state) const;
     double secondsInto(const std::optional<SwingBody::Shown>& swing) const;
-    bool layStrike(const Moment& moment, const Placement& at, const std::optional<Shape>& shape,
+    bool layStrike(const Moment& moment, const Stance& stance, const std::optional<Shape>& shape,
                    NeutralPose& pose);
     void limitWay(NeutralPose& pose, Placement& at, double weight, double seconds);
     double raisedUnits(const NeutralPose& pose, const Placement& at, const Moment& now);
@@ -95,6 +111,7 @@ private:
     SwingBody swing_;
     BatLayer bat_;
     double armStretch_ = 1;
+    int batSide_ = -1;
     biped::Solved drawn_{};
 };
 

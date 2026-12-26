@@ -9,16 +9,17 @@
 ///   { "spawn": [4, 0], "widthM": 8, "columns": 4,
 ///     "keys": [ {"key": "right", "at": 0.1, "for": 1.5}, {"key": "jump", "at": 0.6, "for": 0.3} ],
 ///     "from": 0.6, "to": 1.4, "pictures": 12,
-///     "enemies": [[7, -1.2]], "ways": true, "silhouette": false }
+///     "enemies": [[7, -1.2]], "ways": true, "silhouette": false, "above": false }
 ///
 ///   seed-and-sprocket level.json --film jump.json --film-to jump.png --hidden
 /// @endcode
 ///
 /// `keys` name the actions of play (`play::PlayActions`), times are seconds. Without `focus` the camera
 /// follows the character. `ways` draws how the enemies flew, `path` how she went. `silhouette` paints the
-/// characters black on a plain ground. `"climb": {"from": 0.2, "to": 3, "walls": 2}` has her jump up between
-/// two walls by herself in that time (or up one wall, holding toward it): presses that no list of times would
-/// hit.
+/// characters black on a plain ground. `above` shows them from above, on a plain ground with the plane of
+/// play as a line across it, the viewer's side at the bottom. `"climb": {"from": 0.2, "to": 3, "walls": 2}`
+/// has her jump up between two walls by herself in that time (or up one wall, holding toward it): presses
+/// that no list of times would hit.
 #pragma once
 #include "prkos/geometry/shapes.hpp"
 #include "prkos/platform/sdl.hpp"
@@ -51,6 +52,7 @@ struct Film {
     bool ways = false;
     bool path = false;
     bool silhouette = false;
+    bool above = false;
     bool drivesCrawler = false;
     std::string look = "layered"; ///< Which animation is shown: "layered" or "earlier".
 };

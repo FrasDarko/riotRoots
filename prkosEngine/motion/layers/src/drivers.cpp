@@ -40,6 +40,7 @@ void Drivers::reset(const platformer::Body& body) {
     flight_.reset();
     spin_.reset();
     facing_.reset(body.facing < 0 ? -180 : 0);
+    aside_.reset(0);
     sincePushOff_ = 1e9;
     state_ = State::Idle;
 }
@@ -55,6 +56,7 @@ void Drivers::step(const Animation& animation, const DriverStep& s) {
         input.roll = {s.frame->roll->share, s.frame->roll->secondsLeft};
     }
     spin_.step(animation.spin, input, s.seconds);
+    aside_.step(animation.facing, asideOf(animation.facing, state_), s.seconds);
     if (!input.roll && !spin_.rollsOut()) { // (a roll goes on the way it began)
         const bool ownWay = s.frame == nullptr || !s.body.onGround;
         facing_.step(animation.facing, ownWay ? (s.body.facing < 0 ? -180 : 0) : s.frame->yawTargetDeg,
@@ -79,6 +81,9 @@ Moment Drivers::at(const Animation& animation, const DrawnMoment& m) {
             .risePerJump = rise,
             .box = m.box,
             .yawDeg = facing_.yawDeg(m.share),
+            .turnsToDeg = facing_.targetDeg(),
+            .asideDeg = aside_.yawDeg(m.share),
+            .generatedAsideDeg = m.generatedAsideDeg,
             .spinDeg = spin_.angleDeg(m.share),
             .spinDegPerSecond = spin_.speedDegPerSecond(),
             .turning = spin_.leftDeg() > 0,

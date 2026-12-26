@@ -5,12 +5,17 @@
 /// are plain numbers and may go on past a whole turn: in between they are interpolated as numbers, through
 /// every key, and only then made directions. Neither her turn over nor her pose has a part in it, which is
 /// what makes a strike work upside down. Time zero is the contact; the table's times are fixed, the values
-/// are a designer's.
+/// are /// a designer's.
+///
+/// The arc does not stay in the plane: all of it is turned about its own contact (`BatArcs::depthDeg`), so it
+/// comes from the bat's side of the body and goes round to the other, and the contact alone lies exactly in
+/// the plane.
+///
 ///
 /// @code
 ///   layers::BatArcs arcs;                                             // the built-in ones
 ///   layers::ArcAngles now = layers::arcAt(arcs[layers::Aim::Flat], -.02);   // 20 ms before the contact
-///   const math::Vec2 way = layers::directionOf(now.bat, side);        // side: +1 right, -1 left
+///   const layers::ArcWays ways = layers::waysAt(arcs, layers::Aim::Flat, -.02, /*side=*/1, /*bat's=*/-1);
 /// @endcode
 #pragma once
 #include "prkos/math/vector.hpp"
@@ -50,17 +55,31 @@ public:
     const BatArc& operator[](Aim aim) const {
         return arcs_[static_cast<std::size_t>(aim)];
     }
+    /// How far the arc is turned about its contact, out of the plane of play.
+    double& depthDeg(Aim aim) {
+        return depths_[static_cast<std::size_t>(aim)];
+    }
+    double depthDeg(Aim aim) const {
+        return depths_[static_cast<std::size_t>(aim)];
+    }
     bool operator==(const BatArcs&) const = default;
 
 private:
     std::array<BatArc, aimCount> arcs_;
+    std::array<double, aimCount> depths_{60, 25, 25};
 };
 
 /// @return The angles at a time from the contact, seconds; past its ends the arc is held.
 ArcAngles arcAt(const BatArc& arc, double seconds);
 
+/// @brief Unit vectors in the level: x right, y down, z away.
+struct ArcWays {
+    math::Vec3 upperArm, forearm, bat;
+};
 /// @param side +1 she strikes to the right, -1 to the left: the angles are mirrored.
-/// @return The angle's direction in the level: x right, y down.
-math::Vec2 directionOf(double deg, int side);
+/// @param from The side the bat comes from: +1 away from the viewer, -1 toward the viewer.
+ArcWays waysOf(const BatArcs& arcs, Aim aim, const ArcAngles& angles, int side, int from);
+/// @return `waysOf` the angles at a time from the contact, seconds.
+ArcWays waysAt(const BatArcs& arcs, Aim aim, double seconds, int side, int from);
 
 } // namespace prkos::layers

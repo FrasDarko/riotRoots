@@ -221,7 +221,8 @@ void contact() {
                 std::max(length(grip - meet.grip.value_or(grip)), length(tip - meet.tip.value_or(tip)));
             meet.grip = meet.grip.value_or(grip);
             meet.tip = meet.tip.value_or(tip);
-            meet.most = std::max(meet.most, cm);
+            meet.most =
+                std::max({meet.most, cm, std::abs(grip.z), std::abs(tip.z)}); // (in the plane of play)
             ++meet.seen;
             meet.turned += std::abs(std::remainder(her.drivers().spin().angleDeg(), 360)) > 30;
             double& worst = off[*her.layers().state()];

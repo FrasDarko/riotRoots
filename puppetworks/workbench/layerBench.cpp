@@ -39,6 +39,12 @@ void LayerBench::compose(double seconds) {
     }
     bench_.controls.rate = 1;
     bench_.frame(seconds);
+    const prkos::layers::FacingRules& facing = animation_->facing;
+    if (const double aside = asideOf(facing, controls.state); controls.playing && seconds > 0) {
+        aside_.step(facing, aside, seconds);
+    } else {
+        aside_.reset(aside);
+    }
     std::optional<prkos::layers::Strike> strike;
     if (constexpr double endsMs = 200; controls.strikes && controls.strikeMs < endsMs) {
         strike = {.number = strikes_,
@@ -51,6 +57,8 @@ void LayerBench::compose(double seconds) {
                                   .risePerJump = controls.risePerJump,
                                   .box = {bench_.walkedX(), 0},
                                   .yawDeg = bench_.controls.facingDeg,
+                                  .asideDeg = aside_.yawDeg(),
+                                  .generatedAsideDeg = bench_.controls.cheat.pelvis,
                                   .spinDeg = controls.left ? -controls.spinDeg : controls.spinDeg,
                                   .turning = controls.spinDeg != 0,
                                   .landsIn = inAir(controls.state) ? std::nullopt : std::optional(0.),
@@ -58,15 +66,23 @@ void LayerBench::compose(double seconds) {
                                   .seconds = seconds});
 }
 
+int LayerBench::batSide() const {
+    return composer_.batSide();
+}
+
 void LayerBench::frame(double seconds) {
-    if (controls.strikes && !controls.playing) {
-        if (const Held now{controls, *animation_}; held_ != now) {
-            holdStrike();
+    const auto asShown = [&] {
+        Held now{controls, *animation_};
+        now.controls.playing = false;
+        return now;
+    };
+    if (!controls.playing) {
+        if (const Held now = asShown(); held_ != now) {
+            hold();
             held_ = now;
         }
         return;
     }
-    held_.reset();
     if (controls.strikes) {
         controls.strikeMs += seconds * controls.rate * 1000;
         if (controls.strikeMs > lastMs) {
@@ -74,15 +90,16 @@ void LayerBench::frame(double seconds) {
             ++strikes_;
         }
     }
-    compose(controls.playing ? seconds * controls.rate : 0);
-    if (turnsOver(controls.state) && controls.playing) {
+    compose(seconds * controls.rate);
+    if (turnsOver(controls.state)) {
         constexpr double degPerSecond = 540; // (a jump at a run)
         controls.spinDeg = std::fmod(controls.spinDeg + degPerSecond * seconds * controls.rate, 360.);
     }
-    if (controls.state == State::Run && controls.playing) {
+    if (controls.state == State::Run) {
         const double cycles = std::abs(bench_.walkedX()) / cycleUnits();
         controls.runPhase = cycles - std::floor(cycles);
     }
+    held_ = asShown(); // (pausing changes nothing)
 }
 
 void LayerBench::anew() {
@@ -90,8 +107,7 @@ void LayerBench::anew() {
     composer_ = prkos::layers::Composer(bench_.body(), *animation_);
 }
 
-void LayerBench::holdStrike() {
-    // From the press, step by step: the arm is where the steps before have brought it.
+void LayerBench::hold() {
     const LayerControls wanted = controls;
     if (controls.state == State::Run) {
         setRunPhase(controls.runPhase);
@@ -101,6 +117,10 @@ void LayerBench::holdStrike() {
         compose(0);
     }
     controls = wanted;
+    if (!controls.strikes) {
+        return;
+    }
+    // From the press, step by step: the arm is where the steps before have brought it.
     ++strikes_;
     constexpr double stepMs = 1000. / 120;
     const int steps = std::max(0, int(std::lround((wanted.strikeMs - firstMs) / stepMs)));

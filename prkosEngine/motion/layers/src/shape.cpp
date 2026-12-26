@@ -1,6 +1,7 @@
 #include "prkos/motion/layers/shape.hpp"
 
 #include "limbs.hpp"
+#include "prkos/math/easing.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -44,7 +45,8 @@ Shapes::Shapes() {
     (*this)[ShapeName::Middle] = {78, 62, 64, 212, 190, 20, 60, 20, -100, -50, -80, -150, -110, 160};
     (*this)[ShapeName::Reach] = {84, 76, 72, 195, 175, 20, 50, -48, -72, 0, -85, -118, -60, 150};
     (*this)[ShapeName::PushOff] = {56, 46, 42, 205, 185, 25, 50, -25, -120, -70, -142, -150, -115, 165};
-    (*this)[ShapeName::Cartwheel] = {90, 90, 90, 140, 135, 40, 45, -52, -58, -15, -128, -130, -165, 130};
+    // (her chest to the viewer: the right leg is the one behind)
+    (*this)[ShapeName::Cartwheel] = {90, 90, 90, 140, 135, 40, 45, -128, -130, -165, -52, -58, -15, 130};
     (*this)[ShapeName::Tuck] = {62, 25, 0, 235, 205, -55, 15, 38, -112, -80, 28, -122, -90, 165};
     (*this)[ShapeName::Roll] = (*this)[ShapeName::Tuck];
     (*this)[ShapeName::Roll].batSpread = 70;
@@ -82,27 +84,39 @@ Shape between(const Shape& from, const Shape& to, double share) {
     return out;
 }
 
-NeutralPose posed(const biped::Body& body, const Shape& s, double centreCm) {
+NeutralPose posed(const biped::Body& body, const Shape& s, double centreCm, const Turn& turn) {
+    // Laid out against the plane of play; the neutral frame is turned against it at the end.
     Turned out(body);
-    const auto upright = [](double deg) { return math::rotZ((deg - 90) * d2r); };
+    const double hips = turn.bodyDeg + turn.hipsDeg, chest = turn.bodyDeg + turn.chestDeg;
+    const auto part = [](double leanDeg, double yawDeg) {
+        return math::rotZ(rad(leanDeg - 90)) * math::rotY(rad(yawDeg));
+    };
     // The hips go a third of the bend further than the low spine, against the upper.
-    out.set(biped::Pelvis, upright(s.spineLow + (s.spineLow - s.spineUp) / 3));
-    out.set(biped::Spine1, upright(s.spineLow));
-    out.set(biped::Spine2, upright((s.spineLow + s.spineUp) / 2));
-    out.set(biped::Spine3, upright(s.spineUp));
-    out.set(biped::Neck, upright((s.spineUp + s.head) / 2));
-    out.set(biped::Head, upright(s.head));
+    out.set(biped::Pelvis, part(s.spineLow + (s.spineLow - s.spineUp) / 3, hips));
+    out.set(biped::Spine1, part(s.spineLow, math::lerp(hips, chest, 1. / 3)));
+    out.set(biped::Spine2, part((s.spineLow + s.spineUp) / 2, math::lerp(hips, chest, 2. / 3)));
+    out.set(biped::Spine3, part(s.spineUp, chest));
+    out.set(biped::Neck, part((s.spineUp + s.head) / 2, (chest + turn.headDeg) / 2));
+    out.set(biped::Head, part(s.head, turn.headDeg));
+    const Vec3 shoulders = math::rotate(math::rotY(rad(chest)), {0, 0, 1});
     detail::armAlong(out, Side::Right, along(s.batArm, s.armSpread, Side::Right),
-                     along(s.batForearm, s.forearmSpread, Side::Right));
+                     along(s.batForearm, s.forearmSpread, Side::Right), shoulders);
     detail::armAlong(out, Side::Left, along(s.freeArm, s.armSpread, Side::Left),
-                     along(s.freeForearm, s.forearmSpread, Side::Left));
+                     along(s.freeForearm, s.forearmSpread, Side::Left), shoulders);
     for (const Side side : biped::sides) {
         const bool near = side == Side::Right;
-        const Quat aside = math::rotX(rad(near ? -s.legSpread : s.legSpread));
-        const auto leg = [&](double deg) { return math::rotZ((deg + 90) * d2r) * aside; };
-        out.set(biped::sided(biped::ThighR, side), leg(near ? s.nearThigh : s.farThigh));
-        out.set(biped::sided(biped::ShankR, side), leg(near ? s.nearShin : s.farShin));
-        const Quat foot = math::rotZ((near ? s.nearFoot : s.farFoot) * d2r) * aside;
+        const double thigh = near ? s.nearThigh : s.farThigh, shin = near ? s.nearShin : s.farShin;
+        // The knee bends across the two bones; a straight leg is turned as the hips are.
+        constexpr double bent = 25;
+        const double bends = math::smoothstep(std::abs(std::remainder(shin - thigh, 360)) / bent);
+        const Vec3 across = math::rotate(math::rotY(rad(hips)), {0, 0, 1});
+        const Vec3 hinge = math::normalized(math::lerp(across, {0, 0, 1}, bends));
+        const Quat shank = detail::boneAlong(along(shin, s.legSpread, side), hinge);
+        // (the toes go to the knee's side of the shin, wherever that is turned)
+        const double ankle = std::abs(std::remainder((near ? s.nearFoot : s.farFoot) - shin, 360));
+        const Quat foot = shank * math::rotZ(rad(ankle - 90));
+        out.set(biped::sided(biped::ThighR, side), detail::boneAlong(along(thigh, s.legSpread, side), hinge));
+        out.set(biped::sided(biped::ShankR, side), shank);
         out.set(biped::sided(biped::FootR, side), foot);
         out.set(biped::sided(biped::ToesR, side), foot);
     }
@@ -111,9 +125,10 @@ NeutralPose posed(const biped::Body& body, const Shape& s, double centreCm) {
         pose.held[std::size_t(held)] = detail::hold(out, along(s.bat, s.batSpread, Side::Right));
     }
     pose.local = out.local;
+    pose.local[biped::Pelvis] = math::rotY(rad(-turn.bodyDeg)) * pose.local[biped::Pelvis];
     const math::Vec3 mass = centreOfMassCm(body, pose);
     pose.centreCm = {0, centreCm, 0};
-    pose.pelvisCm = {pose.centreCm.x - mass.x, pose.centreCm.y - mass.y, 0};
+    pose.pelvisCm = pose.centreCm - mass;
     return pose;
 }
 } // namespace prkos::layers

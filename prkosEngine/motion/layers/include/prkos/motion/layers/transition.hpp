@@ -2,9 +2,10 @@
 /// @brief Takes the jump out of any change of shape: the new pose counts from its first moment, and what it
 /// differs from the last picture by fades away.
 /// @details For each joint the turn from the new pose to the last one drawn is taken once, the short way
-/// round, and laid on the new pose with a weight that goes from 1 to 0 with neither a jump nor a jerk.
-/// Starting again before the end starts from what is drawn then. The way round is never chosen again in
-/// between: a joint does not change its mind on the way.
+/// round (or, where both ways are nearly as long, the one the joint can go), and laid on the new pose with a
+/// weight that goes from 1 to 0 with neither a jump nor a jerk. Starting again before the end starts from
+/// what is drawn then. The way round is never chosen again in between: a joint does not change its mind on
+/// the way.
 ///
 /// @code
 ///   layers::Transition change;
@@ -34,6 +35,11 @@ public:
     double left() const;
 
 private:
+    /// Lays the difference on a pose with this weight, 1 the pose it began from.
+    void lay(NeutralPose& pose, double weight) const;
+    /// How far a joint goes for the whole weight where it goes farthest, cm: round, not straight across.
+    double steepestCm(const biped::Body& body, const NeutralPose& to) const;
+
     std::array<math::Vec3, biped::boneCount> turns_{};
     std::array<math::Vec3, rig::maxAttachments> held_{};
     math::Vec3 pelvisCm_{}, centreCm_{};

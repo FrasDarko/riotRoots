@@ -6,6 +6,10 @@
 /// turned to where the two directions put it, the bat is turned by the forearm, then the wrist, then in the
 /// fingers - and the centre of mass stays over the middle of the box, as high as when she stands.
 ///
+/// The trunk can be turned about its own up axis (`Turn`), toward the viewer above all, while the limbs keep
+/// their directions in the plane: the outline stays, and no limb hides another. A cartwheel is that: the
+/// chest to the viewer, legs and arms apart in the plane.
+///
 /// @code
 ///   layers::Shapes shapes;                                              // the built-in ones
 ///   shapes[layers::ShapeName::Rise].nearThigh = 20;
@@ -77,8 +81,16 @@ struct ShapePart {
 };
 std::span<const ShapePart> shapeParts();
 
+/// @brief Turns of the trunk about its own up axis against the plane its limbs are laid in, degrees: 0 she
+/// faces along it, -90 her right.
+struct Turn {
+    double bodyDeg = 0;               ///< Of the neutral frame itself: she is placed that much further round.
+    double headDeg = 0;               ///< Where the head looks.
+    double hipsDeg = 0, chestDeg = 0; ///< On top of the body's.
+};
+
 /// @param centreCm How high over the bottom of the box her centre of mass is: she turns over about it.
 /// @return The pose of a shape, in the neutral frame.
-NeutralPose posed(const biped::Body& body, const Shape& shape, double centreCm);
+NeutralPose posed(const biped::Body& body, const Shape& shape, double centreCm, const Turn& turn = {});
 
 } // namespace prkos::layers

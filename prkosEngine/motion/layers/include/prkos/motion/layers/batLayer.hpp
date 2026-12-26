@@ -46,6 +46,9 @@ public:
         math::Vec2 box{}; ///< The box itself: the contact goes by it, not by where she is drawn.
         std::optional<Strike> strike{};
         double spinDegPerSecond = 0;
+        int batSide = -1;       ///< Where the bat's side of her body is: -1 the viewer's, +1 away from it.
+        double turnDeg = 0;     ///< Of her body against the plane of play, as `Turn::bodyDeg`.
+        double shoulderDeg = 0; ///< The bat's shoulder drawn forward, or back.
         bool legsFree = true;
         std::optional<biped::GroundQuery> ground{};
         double weight = 1;
@@ -58,9 +61,7 @@ public:
     }
 
 private:
-    struct Ways {
-        math::Vec3 upperArm, forearm, bat; ///< Unit vectors, world.
-    };
+    using Ways = ArcWays;
     struct Held { ///< What the ways go by: a change starts afresh.
         int number = 0;
         bool ready = false;
@@ -70,14 +71,13 @@ private:
     static Ways waysOf(const biped::Solved& solved);
     Grasp graspOf(const biped::Body& body, const StrikeRules& rules, const Moment& moment,
                   const Placement& at, const NeutralPose& pose, const Ways& ways) const;
-    static Ways onArc(const BatArcs& arcs, const Strike& strike, double seconds);
     void change(const biped::Body& body, const BatArcs& arcs, const StrikeRules& rules, const Moment& moment,
                 const std::optional<Strike>& strike, const Ways& to, const NeutralPose& pose);
     bool clearGround(const biped::Body& body, const Moment& moment, const biped::Solved& solved,
                      math::Vec3& way) const;
 
     std::optional<Ways> last_;        ///< As drawn,
-    std::array<math::Vec3, 3> arm_{}; ///< and the arm's joints from her centre, world.
+    std::array<math::Vec3, 4> arm_{}; ///< and the arm's joints from her centre, world.
     bool behind_ = false;             ///< The arm was held back: it is not yet where it should be.
     std::optional<Held> held_;
     Ways off_{}; ///< Turns from the new ways to the last ones, as rotation vectors.
@@ -86,7 +86,7 @@ private:
     bool acts_ = false;                ///< The layer has a part in it.
     Transition settles_; ///< What the ways do not say of a change: the arm's turn about itself, the hand.
     int bends_ = 1;
-    int side_ = 1;
+    int batSide_ = -1; ///< Of the strike, kept from its start.
     Reach reach_;
 };
 

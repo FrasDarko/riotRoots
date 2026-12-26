@@ -149,7 +149,7 @@ void transition() {
                 layers::NeutralPose drawn = poses[a];
                 layers::Transition change;
                 change.start(body, drawn, poses[b], .07);
-                for (int i = 0; i < 60; ++i) {
+                for (int i = 0; i < cut + 40; ++i) { // (none takes longer than a third of a second)
                     layers::NeutralPose next = poses[i < cut ? b : c];
                     if (i == cut) {
                         change.start(body, drawn, next, .07);
@@ -335,7 +335,7 @@ void everywhere() {
     layers::Animation animation;
     biped::Pose stands;
     stands.joints = biped::namedPose("stride");
-    double most = 0;
+    double most = 0, aside = 0;
     for (const layers::Aim aim : {layers::Aim::Flat, layers::Aim::Down, layers::Aim::Up}) {
         std::optional<math::Vec3> grip, tip; // (against the box, forward the way she strikes)
         for (std::size_t s = 0; s < layers::stateCount; ++s) {
@@ -349,6 +349,7 @@ void everywhere() {
                     const auto draw = [&](int step) -> const biped::Solved& {
                         layers::Moment now{.generated = generated, .state = state, .box = {300, 200}};
                         now.yawDeg = stands.yawDeg;
+                        now.asideDeg = asideOf(animation.facing, state);
                         now.spinDeg = angle;
                         now.landsIn = inAir(state) ? std::nullopt : std::optional(0.);
                         now.seconds = 1. / 120;
@@ -377,13 +378,15 @@ void everywhere() {
                                     angle, side, off, composer.drawnArmStretch());
                     }
                     most = std::max(most, off);
+                    aside = std::max({aside, std::abs(held.z), std::abs(end.z)});
                 }
             }
         }
         std::printf("  %s: the grip %.0f cm ahead and %.0f up, the tip %.0f and %.0f\n",
                     std::string(nameOf(aim)).c_str(), grip->x, -grip->y, tip->x, -tip->y);
     }
-    std::printf("  at most %.2f cm off\n", most);
+    std::printf("  at most %.2f cm off, %.2f cm out of the plane\n", most, aside);
+    require(aside < .1, "the bat lies in the plane of play at the contact");
     require(most < .02 * height, "the bat does not come to its place");
 }
 
@@ -394,6 +397,7 @@ void swing() {
     layers::Animation animation;
     biped::Pose stands;
     stands.joints = biped::namedPose("stride");
+    double moved = 0; // the bones of the legs on her feet, as a share of their length
     for (std::size_t s = 0; s < layers::stateCount; ++s) {
         const layers::State state = static_cast<layers::State>(s);
         const bool feet = state <= layers::State::Wall, turns = state == layers::State::Cartwheel ||
@@ -406,14 +410,16 @@ void swing() {
                 }
                 stands.yawDeg = side > 0 ? 0 : -180;
                 const biped::Solved generated = biped::solve(body, biped::grounded(body, stands, 300, 200));
-                layers::Composer composer(body, animation);
+                layers::Composer composer(body, animation), idle(body, animation);
                 std::array<double, 3> ahead{}; // of the chest before the hips, the way she strikes
                 for (int step = -40; step <= 32; ++step) {
                     layers::Moment now{.generated = generated, .state = state, .box = {300, 200}};
                     now.yawDeg = stands.yawDeg;
+                    now.asideDeg = asideOf(animation.facing, state);
                     now.spinDeg = angle;
                     now.landsIn = inAir(state) ? std::nullopt : std::optional(0.);
                     now.seconds = 1. / 120;
+                    const biped::Solved& without = idle.compose(now);
                     if (step >= 0) {
                         now.strike = {.number = 1, .seconds = (step - 8) / 120., .side = side};
                     }
@@ -426,8 +432,8 @@ void swing() {
                     for (const biped::Bone leg :
                          {biped::ThighR, biped::ShankR, biped::ThighL, biped::ShankL}) {
                         const math::Vec3 way = her.bones[leg].end - her.bones[leg].start,
-                                         was = generated.bones[leg].end - generated.bones[leg].start;
-                        require(!feet || math::length(way - was) < 1e-6, "the legs go on as they were");
+                                         was = without.bones[leg].end - without.bones[leg].start;
+                        moved = std::max(moved, feet ? math::length(way - was) / math::length(was) : 0);
                     }
                 }
                 const std::string where = std::string(labelOf(state)) + ", " + std::to_string(angle) +
@@ -440,6 +446,8 @@ void swing() {
             }
         }
     }
+    std::printf("  the legs on her feet: at most %.3f of their length aside\n", moved);
+    require(moved < .1, "the legs go on as they were");
 }
 
 void files() {

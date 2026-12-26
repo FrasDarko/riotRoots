@@ -312,7 +312,10 @@ void layerBench() {
                     "she is upright: " + std::string(prkos::layers::labelOf(state)));
             const auto& bones = bench.solved().bones;
             const Vec3 forward = prkos::math::rotate(bones[biped::Pelvis].rotation, {1, 0, 0});
-            require(left ? forward.x < -.5 : forward.x > .5, "and faces the way she is told to");
+            require(state == prkos::layers::State::Cartwheel ? forward.z < -.9
+                    : left                                   ? forward.x < -.5
+                                                             : forward.x > .5,
+                    "and faces the way she is told to, in a cartwheel the viewer");
         }
     }
     // Turned over she is on her head, whichever way she faces; played, she goes round.
@@ -361,21 +364,23 @@ void layerBench() {
                               .playing = false};
             bench.frame(1. / 60);
             const double boxM = bench.walkedX() * .04;
-            ArcHandles arc =
-                arcHandles(bench.body(), animation, bench.controls.aim, left ? -1 : 1, {boxM, 0});
+            ArcHandles arc = arcHandles(bench.body(), animation, bench.controls.aim, left ? -1 : 1,
+                                        bench.batSide(), {boxM, 0});
             const ArcHandle contact{.key = prkos::layers::contactKey, .part = ArcPart::Bat};
             const auto off = [&] {
                 const Vec3 apart = tipM() - placeOf(arc, contact);
-                return std::hypot(apart.x, apart.y);
+                return length(apart);
             };
             require(off() < .01,
                     "the bat is on the arc at its contact: " + std::string(prkos::layers::labelOf(state)));
             const prkos::layers::BatArcs before = animation.arcs;
             const Vec3 hand = placeOf(arc, {.key = contact.key, .part = ArcPart::Forearm});
-            dragHandle(animation, arc, contact, {hand.x + arc.side * .3, hand.y - .3});
+            dragHandle(animation, arc, contact, {hand.x + arc.side * .3, hand.y - .3},
+                       [](Vec3 m) { return prkos::math::Vec2{m.x, m.y}; });
             require(animation.arcs[arc.aim][contact.key].angles.bat == 45, "the bat points at the mouse");
             bench.frame(1. / 60);
-            arc = arcHandles(bench.body(), animation, bench.controls.aim, left ? -1 : 1, {boxM, 0});
+            arc = arcHandles(bench.body(), animation, bench.controls.aim, left ? -1 : 1, bench.batSide(),
+                             {boxM, 0});
             require(off() < .01, "and she strikes where it was dragged to");
             animation.arcs = before;
         }

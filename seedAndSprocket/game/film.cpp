@@ -45,6 +45,7 @@ Film loadFilm(const std::filesystem::path& path) {
         film.ways = j.value("ways", film.ways);
         film.path = j.value("path", film.path);
         film.silhouette = j.value("silhouette", film.silhouette);
+        film.above = j.value("above", film.above);
         film.drivesCrawler = j.value("drivesCrawler", film.drivesCrawler);
         film.look = j.value("look", film.look);
         if (film.look != "layered" && film.look != "earlier") {

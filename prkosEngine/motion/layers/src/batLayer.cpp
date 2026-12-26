@@ -28,7 +28,7 @@ double leftAt(double u) {
     const double v = 1 - std::clamp(u, 0., 1.);
     return v * v * v * (1 + 3 * u + 6 * u * u);
 }
-constexpr double fastestCmPerSecond = 2300, shortestFrame = 1. / 240; // (as in the composer)
+constexpr double fastestCmPerSecond = 2150, shortestFrame = 1. / 240; // (as in the composer)
 
 double firmAt(const StrikeRules& rules, const Strike& strike) {
     if (strike.ready) {
@@ -53,22 +53,16 @@ Grasp BatLayer::graspOf(const biped::Body& body, const StrikeRules& rules, const
     const Vec3 origin = into(box);
     const auto way = [&](Vec3 w) { return math::normalized(into(box + w) - origin); };
     const double unit = body.unitsPerCm();
-    const Vec3 hub{now.box.x, now.box.y - rules.reach.hubUpCm * unit, -side_ * rules.reach.hubSideCm * unit};
+    const Vec3 hub{now.box.x, now.box.y - rules.reach.hubUpCm * unit,
+                   batSide_ * rules.reach.hubSideCm * unit};
     return {.upperArm = way(ways.upperArm),
             .forearm = way(ways.forearm),
             .bat = way(ways.bat),
             .hubCm = into(hub),
             .bends = bends_,
-            .legsFree = now.legsFree};
-}
-
-BatLayer::Ways BatLayer::onArc(const BatArcs& arcs, const Strike& strike, double seconds) {
-    const ArcAngles angles = arcAt(arcs[strike.aim], seconds);
-    const auto way = [&](double deg) {
-        const math::Vec2 flat = directionOf(deg, strike.side);
-        return Vec3{flat.x, flat.y, 0};
-    };
-    return {way(angles.upperArm), way(angles.forearm), way(angles.bat)};
+            .legsFree = now.legsFree,
+            .turnDeg = now.turnDeg,
+            .shoulderDeg = now.shoulderDeg};
 }
 
 void BatLayer::change(const biped::Body& body, const BatArcs& arcs, const StrikeRules& rules,
@@ -86,10 +80,10 @@ void BatLayer::change(const biped::Body& body, const BatArcs& arcs, const Strike
                     ? std::max(1e-3, std::min(rules.enter, -strike->seconds - .005))
                     : std::max(rules.leave, steepest * furthest / fastestRadPerSecond);
     if (strike && !strike->ready) {
-        side_ = strike->side;
         Placement there = now.at;
         there.spinRad -= strike->seconds * now.spinDegPerSecond * std::numbers::pi / 180;
-        const Grasp contact = graspOf(body, rules, now, there, pose, onArc(arcs, *strike, 0));
+        const Grasp contact =
+            graspOf(body, rules, now, there, pose, waysAt(arcs, strike->aim, 0, strike->side, batSide_));
         bends_ = Reach::betterBend(body, rules.reach, contact, pose);
     }
 }
@@ -107,7 +101,8 @@ bool BatLayer::clearGround(const biped::Body& body, const Moment& now, const bip
     }
     const double down = std::clamp((*ground - thick - solved.attachments[0].grip.y) / length, -.9, 1.);
     const double y = std::min(way.y, down);
-    way = math::normalized(Vec3{way.x, y, -side_ * std::sqrt(std::max(0., 1 - way.x * way.x - y * y))});
+    const double aside = std::abs(way.z) > .02 ? std::copysign(1., way.z) : batSide_;
+    way = math::normalized(Vec3{way.x, y, aside * std::sqrt(std::max(0., 1 - way.x * way.x - y * y))});
     return true;
 }
 
@@ -119,9 +114,9 @@ void BatLayer::apply(const biped::Body& body, const BatArcs& arcs, const StrikeR
     const double unit = body.unitsPerCm();
     const Vec3 centre{now.at.box.x + pose.centreCm.x * unit, now.at.box.y - pose.centreCm.y * unit, 0};
     const auto joints = [&] {
-        return std::array{solved.bones[biped::UpperarmR].end - centre,
-                          solved.bones[biped::ForearmR].end - centre,
-                          solved.bones[biped::HandR].end - centre};
+        return std::array{
+            solved.bones[biped::ClavicleR].end - centre, solved.bones[biped::UpperarmR].end - centre,
+            solved.bones[biped::ForearmR].end - centre, solved.bones[biped::HandR].end - centre};
     };
     const auto keep = [&] {
         drawn_ = pose;
@@ -129,7 +124,11 @@ void BatLayer::apply(const biped::Body& body, const BatArcs& arcs, const StrikeR
         arm_ = joints();
     };
     const std::optional<Strike> strike = now.weight > 0 ? now.strike : std::nullopt;
-    const Ways to = strike ? onArc(arcs, *strike, strike->ready ? rules.readyAt : strike->seconds) : own;
+    if (strike && (!held_ || held_->number != strike->number || held_->ready != strike->ready)) {
+        batSide_ = now.batSide;
+    }
+    const double onArc = strike ? strike->ready ? rules.readyAt : strike->seconds : 0;
+    const Ways to = strike ? waysAt(arcs, strike->aim, onArc, strike->side, batSide_) : own;
     elapsed_ += now.seconds;
     settles_.advance(now.seconds);
     const auto held = strike ? std::optional(Held{strike->number, strike->ready, strike->aim}) : std::nullopt;

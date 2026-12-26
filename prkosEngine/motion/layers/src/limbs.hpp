@@ -38,7 +38,8 @@ math::Quat clavicleFor(const biped::Body& body, biped::Side side, math::Quat che
 math::Vec3 along(double deg, double spreadDeg, biped::Side side);
 
 /// The whole arm along two ways, from the shoulder girdle on; an empty hand hangs easily.
-void armAlong(Turned& out, biped::Side side, math::Vec3 upper, math::Vec3 lower);
+/// @param loose The elbow's hinge while the arm is straight.
+void armAlong(Turned& out, biped::Side side, math::Vec3 upper, math::Vec3 lower, math::Vec3 loose);
 
 /// The forearm turned about itself until the bat lies in the plane the wrist bends it in, the wrist as far
 /// as it goes toward it, and the rest in the fingers. `out` has the forearm with its hinge at the elbow.

@@ -54,13 +54,12 @@ Vec3 along(double deg, double spreadDeg, Side side) {
     return {std::cos(deg * d2r) * c, std::sin(deg * d2r) * c, side == Side::Right ? z : -z};
 }
 
-void armAlong(Turned& out, Side side, Vec3 upper, Vec3 lower) {
+void armAlong(Turned& out, Side side, Vec3 upper, Vec3 lower, Vec3 loose) {
     const biped::Body& body = out.body();
     out.setLocal(biped::sided(biped::ClavicleR, side), clavicleFor(body, side, out[biped::Spine3], upper));
-    // The hinge stands across both bones, the forearm bent forward about it. With the arm straight it is
-    // where it hangs.
+    // The hinge stands across both bones, the forearm bent forward about it.
     const Vec3 across = math::cross(upper, lower);
-    const Vec3 hinge = math::length(across) > .08 ? math::normalized(across) : Vec3{0, 0, 1};
+    const Vec3 hinge = math::length(across) > .08 ? math::normalized(across) : loose;
     out.set(biped::sided(biped::UpperarmR, side), boneAlong(upper, hinge));
     out.set(biped::sided(biped::ForearmR, side), boneAlong(lower, hinge));
     if (side == Side::Left) {

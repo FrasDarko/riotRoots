@@ -6,7 +6,7 @@
 /// would give in the game - the state, the vertical speed, the way she faces, a strike - is set by hand here,
 /// and a run is scrubbed by the phase of its stride, a turn over by its angle, a strike by the time to its
 /// contact. A strike that is held still is played from its press to that moment, so the arm is where the
-/// game would have it.
+/// game would have it. A state that is held is the state alone, with nothing left of the one before.
 ///
 /// @code
 ///   puppetworks::LayerBench bench(tuning.session.batter.animation);
@@ -58,6 +58,8 @@ public:
     /// the contact.
     static constexpr double firstMs = -200. / 3, lastMs = 400;
 
+    /// @return Where the bat's side of her body is: -1 the viewer's, +1 away from it.
+    int batSide() const;
     const prkos::biped::Solved& solved() const {
         return *solved_;
     }
@@ -72,15 +74,16 @@ public:
 private:
     void compose(double seconds);
     void anew();
-    void holdStrike();
+    void hold();
     double cycleUnits() const;
 
     const prkos::layers::Animation* animation_;
     RigBench bench_;
     prkos::layers::Composer composer_;
+    prkos::layers::Facing aside_;
     const prkos::biped::Solved* solved_ = nullptr;
     int strikes_ = 0; ///< Played so far.
-    struct Held {     ///< What a strike held still was made from.
+    struct Held {     ///< What the pose held still was made from: it is made anew when that changes.
         LayerControls controls;
         prkos::layers::Animation animation;
         bool operator==(const Held&) const = default;

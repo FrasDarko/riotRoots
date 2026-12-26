@@ -48,6 +48,8 @@ struct DrawnMoment {
     double share = 1; ///< 0 the step before the last, 1 the last one.
     double seconds = 0;
     bool over = false;
+    /// How far the generators have turned her toward the viewer by themselves.
+    double generatedAsideDeg = animator::Overlay{}.cheat.pelvis;
 };
 
 /// @return What left the ground, or began anew in the air, in a step.
@@ -70,7 +72,7 @@ public:
 private:
     Flight flight_;
     Spin spin_;
-    Facing facing_;
+    Facing facing_, aside_;
     double sincePushOff_ = 1e9;
     State state_ = State::Idle;
 };

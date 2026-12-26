@@ -22,8 +22,8 @@ namespace prkos::layers {
 inline constexpr double handCm = 7.5;
 
 struct ReachRules {
-    double hubUpCm = 107;  ///< The hub over the box's bottom,
-    double hubSideCm = 15; ///< and to the side of the bat arm.
+    double hubUpCm = 107; ///< The hub over the box's bottom,
+    double hubSideCm = 0; ///< and to the side of the bat arm.
     double bendForwardDeg = 80, bendBackDeg = 50;
     double twistDeg = 50;
     double shiftCm = 25;   ///< How far the body may move against its box.
@@ -38,6 +38,8 @@ struct Grasp {
     double firm = 0;                   ///< 0 from her own shoulder, 1 from the hub.
     int bends = 1;                     ///< The way the torso bends first: 1 forward, -1 back.
     bool legsFree = true;              ///< The hips turn with the torso.
+    double turnDeg = 0;                ///< Of the frame against the plane of play: she bends in the plane.
+    double shoulderDeg = 0;            ///< The bat's shoulder drawn forward, or back.
 };
 
 class Reach {

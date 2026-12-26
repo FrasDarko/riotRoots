@@ -1283,8 +1283,8 @@ bool Game::draw(double alpha) {
         return true;
     }
     SDL_Renderer* renderer = graphics.renderer();
-    if (silhouettes) {
-        return drawSilhouettes(alpha);
+    if (alone != Alone::No) {
+        return drawAlone(alpha);
     }
     if (day) {
         day->drawSky(renderer, viewport);

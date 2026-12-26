@@ -119,8 +119,8 @@ private:
     bool draw(double alpha);
     /// @brief Play a film instead of the keys and save its pictures (film.hpp). @return The exit code.
     int shoot(const Film& film);
-    /// @brief The characters alone on a plain ground, for a film's silhouettes.
-    bool drawSilhouettes(double alpha);
+    /// @brief The characters alone on a plain ground, for a film's silhouettes and its view from above.
+    bool drawAlone(double alpha);
     /// @brief Follow the route, when there is one, to where it is after `simulatedSeconds`.
     void followRoute();
     /// @brief Write how play stood after every frame (Options::playLog).
@@ -256,7 +256,7 @@ private:
     };
     std::vector<PlayMark> playMarks;
     std::function<void(SDL_Renderer*)> photograph; ///< Called with a finished picture before it is shown.
-    bool silhouettes = false;
+    enum class Alone { No, Silhouettes, Above } alone = Alone::No; ///< How a film shows the characters.
     /// The frame rate shown in the corner while playing (F3 hides it): the frames since `since` and the work
     /// in them, the text of the last period.
     struct FrameRate {

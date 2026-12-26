@@ -88,16 +88,47 @@ private:
     int side_;
     double nextPress_ = 0;
 };
+
+/// The characters turned for a view from above: what is away from the viewer is drawn further up.
+/// @param planeY Where in the picture the plane of play is drawn, metres.
+void lookDown(stage::Cast& cast, double planeY) {
+    for (stage::Placement& placement : cast.placements()) {
+        for (std::size_t i = 0; i < placement.count; ++i) {
+            for (prkos::model::JointMatrix& m : placement.poses[i].palette) {
+                for (std::size_t c = 0; c < 4; ++c) {
+                    const float down = m[4 + c], away = m[8 + c];
+                    m[4 + c] = -away;
+                    m[8 + c] = down;
+                }
+            }
+        }
+    }
+    for (prkos::paint::ModelInstance& drawn : cast.instances()) {
+        const double height = drawn.origin.y;
+        drawn.origin.y = planeY - drawn.depthM;
+        drawn.depthM = float(height - planeY);
+    }
+}
 } // namespace
 
-bool Game::drawSilhouettes(double alpha) {
+bool Game::drawAlone(double alpha) {
     SDL_Renderer* renderer = graphics.renderer();
-    const auto& g = silhouetteGround;
+    const bool above = alone == Alone::Above;
+    const SDL_Color g = above ? SDL_Color{46, 54, 60, 255} : silhouetteGround;
     checkSdl(SDL_SetRenderDrawColor(renderer, g.r, g.g, g.b, g.a), "Set the ground's colour");
     checkSdl(SDL_RenderClear(renderer), "Clear frame");
     shown = camera.interpolated(alpha);
-    cast.dress(session, levelArena.originM());
-    painter.drawModels(cast.instances(), shown, window.viewport(), {});
+    cast.dress(session, levelArena.originM(), {.seeds = !above});
+    prkos::paint::PlainLight light{};
+    if (above) {
+        const auto from = shown.project(shown.center, window.viewport());
+        SDL_SetRenderDrawColor(renderer, 230, 110, 90, 255);
+        const SDL_FRect plane{0, float(from.y) - 1, float(window.viewport().pixelWidth), 2};
+        SDL_RenderFillRect(renderer, &plane);
+        lookDown(cast, shown.center.y);
+        light.rise = 0;
+    }
+    painter.drawModels(cast.instances(), shown, window.viewport(), light);
     if (photograph) {
         photograph(renderer);
     }
@@ -122,7 +153,7 @@ int Game::shoot(const Film& film) {
     if (film.drivesCrawler) {
         session.controls().drive(0, {play::CharacterKind::Crawler, 0});
     }
-    silhouettes = film.silhouette;
+    alone = film.above ? Alone::Above : film.silhouette ? Alone::Silhouettes : Alone::No;
     tuning.batter.layered = film.look == "layered";
     std::map<std::uint32_t, std::vector<FlownWay>> ways;
     std::map<std::uint32_t, std::vector<FlownWay>> path{{0, {FlownWay{}}}};
@@ -179,7 +210,7 @@ int Game::shoot(const Film& film) {
                 }
                 SDL_Delay(2);
             }
-            if (film.silhouette) {
+            if (alone == Alone::Silhouettes) {
                 sheet.add(FilmSheet::blackened(picture.get(), silhouetteGround).get());
             } else {
                 sheet.add(picture.get());

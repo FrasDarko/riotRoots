@@ -26,10 +26,14 @@ struct Arm {
     const biped::Body& body;
     const NeutralPose& pose;
     bool legsFree;
+    Vec3 across; ///< The axis she bends about: the plane's normal.
+    Quat shoulderTurn;
     double upperCm, foreCm;
 
-    Arm(const biped::Body& b, const NeutralPose& p, bool legs)
-        : body(b), pose(p), legsFree(legs), upperCm(math::length(b.bone(biped::UpperarmR).to)),
+    Arm(const biped::Body& b, const NeutralPose& p, const Grasp& g)
+        : body(b), pose(p), legsFree(g.legsFree),
+          across(math::rotate(math::rotY(-g.turnDeg * d2r), Vec3{0, 0, 1})),
+          shoulderTurn(math::rotY(g.shoulderDeg * d2r)), upperCm(math::length(b.bone(biped::UpperarmR).to)),
           foreCm(math::length(b.bone(biped::ForearmR).to)) {}
 
     /// The pose's bones with the torso leant and the shoulder with the arm.
@@ -43,7 +47,8 @@ struct Arm {
         const std::array<int, 4> parts{biped::Pelvis, biped::Spine1, biped::Spine2, biped::Spine3};
         std::array<Quat, 4> as;
         for (std::size_t i = 0; i < parts.size(); ++i) {
-            as[i] = math::rotZ(-lean.bend * shares[i]) * out[parts[i]] * math::rotY(lean.twist * twists[i]);
+            as[i] = math::expMap(across * (-lean.bend * shares[i])) * out[parts[i]] *
+                    math::rotY(lean.twist * twists[i]);
         }
         for (std::size_t i = 0; i < parts.size(); ++i) {
             out.set(parts[i], as[i]);
@@ -52,9 +57,10 @@ struct Arm {
         out.set(biped::ThighL, left);
         for (const Side side : biped::sides) {
             const int clavicle = biped::sided(biped::ClavicleR, side);
-            out.setLocal(clavicle, side == Side::Right
-                                       ? detail::clavicleFor(body, side, out[biped::Spine3], upperArm)
-                                       : pose.local[std::size_t(clavicle)]);
+            out.setLocal(clavicle,
+                         side == Side::Right
+                             ? shoulderTurn * detail::clavicleFor(body, side, out[biped::Spine3], upperArm)
+                             : pose.local[std::size_t(clavicle)]);
         }
         return out;
     }
@@ -135,7 +141,7 @@ Vec3 batAt(const Arm& arm, const Grasp& g, Vec3 shoulder) {
 
 int Reach::betterBend(const biped::Body& body, const ReachRules& rules, const Grasp& g,
                       const NeutralPose& pose) {
-    const Arm arm(body, pose, g.legsFree);
+    const Arm arm(body, pose, g);
     const Vec3 wrist = g.hubCm + g.upperArm * arm.upperCm + g.forearm * arm.foreCm;
     const double long_ = arm.upperCm + arm.foreCm;
     const auto effort = [&](int bends) {
@@ -148,7 +154,7 @@ int Reach::betterBend(const biped::Body& body, const ReachRules& rules, const Gr
 }
 
 void Reach::apply(const biped::Body& body, const ReachRules& rules, const Grasp& g, NeutralPose& pose) {
-    const Arm arm(body, pose, g.legsFree);
+    const Arm arm(body, pose, g);
     const double full = arm.upperCm + arm.foreCm;
     const double least = math::lerp(0, straight, g.firm) * full, most = math::lerp(1, longer, g.firm) * full;
     const Vec3 grip = batAt(arm, g, arm.shoulder({}, g.upperArm));

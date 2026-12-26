@@ -69,8 +69,23 @@ ArcAngles arcAt(const BatArc& arc, double seconds) {
     return {at(&ArcAngles::upperArm), at(&ArcAngles::forearm), at(&ArcAngles::bat)};
 }
 
-math::Vec2 directionOf(double deg, int side) {
-    const double a = deg * std::numbers::pi / 180;
-    return {std::cos(a) * side, -std::sin(a)};
+ArcWays waysOf(const BatArcs& arcs, Aim aim, const ArcAngles& angles, int side, int from) {
+    constexpr double d2r = std::numbers::pi / 180;
+    const ArcAngles &contact = arcs[aim][contactKey].angles, &before = arcs[aim][contactKey - 1].angles;
+    // (a strike upwards comes from below: its arc is turned the other way for the bat to come from her side)
+    const double turned = std::sin((before.upperArm - contact.upperArm) * d2r) < 0 ? -from : from;
+    const double depth = arcs.depthDeg(aim) * d2r;
+    const auto way = [&](double ArcAngles::* part) {
+        const double axis = contact.*part * d2r, off = (angles.*part - contact.*part) * d2r;
+        const double along = std::cos(off), across = std::sin(off) * std::cos(depth);
+        return math::Vec3{(along * std::cos(axis) - across * std::sin(axis)) * side,
+                          -(along * std::sin(axis) + across * std::cos(axis)),
+                          std::sin(off) * std::sin(depth) * turned};
+    };
+    return {way(&ArcAngles::upperArm), way(&ArcAngles::forearm), way(&ArcAngles::bat)};
+}
+
+ArcWays waysAt(const BatArcs& arcs, Aim aim, double seconds, int side, int from) {
+    return waysOf(arcs, aim, arcAt(arcs[aim], seconds), side, from);
 }
 } // namespace prkos::layers

@@ -11,7 +11,7 @@ namespace prkos::layers {
 namespace {
 // How fast a joint goes against the middle of the box. The feet of a sprint stay well below both.
 constexpr double changedCmPerSecond = 1700; ///< Faster: a generator went over to another pose by itself.
-constexpr double fastestCmPerSecond = 2300; ///< No joint is drawn faster than this.
+constexpr double fastestCmPerSecond = 2150; ///< No joint is drawn faster than this.
 constexpr double shortestFrame = 1. / 240;
 constexpr double aroundContact = .05; ///< Seconds before and after a contact without that limit.
 /// How long it takes her to come down on the ground for a roll, and to leave it again.
@@ -62,6 +62,27 @@ std::optional<Shape> Composer::shapeOf(const Moment& now) const {
     }
 }
 
+Composer::Stance Composer::stanceAt(const Moment& now) const {
+    const FacingRules& rules = animation_->facing;
+    const double weight = animation_->layers.weight(Layer::Facing);
+    const double facing = now.generated.yawDeg + (now.yawDeg - now.generated.yawDeg) * weight;
+    // (toward the viewer from either side, and not at all while she faces the viewer in the middle of a turn)
+    const double toViewer = -weight * std::cos(facing * std::numbers::pi / 180);
+    Stance out{.planeDeg = facing,
+               .yawDeg = facing + toViewer * now.asideDeg,
+               .toLeft = now.turnsToDeg.value_or(facing) < -90};
+    // Her chest to the viewer she is the same whichever way she goes: the plane is the picture's.
+    constexpr double chestToViewer = 45;
+    if (now.state == State::Cartwheel && rules.cartwheel > chestToViewer) {
+        out.planeDeg = 0;
+        out.toLeft = false;
+    }
+    out.turn = {.bodyDeg = out.yawDeg - out.planeDeg,
+                .headDeg = facing + toViewer * std::min(now.asideDeg, rules.head) - out.planeDeg};
+    out.turnedAsideDeg = -toViewer * now.generatedAsideDeg;
+    return out;
+}
+
 double Composer::secondsInto(State state) const {
     const TransitionTimes& t = animation_->transitions;
     switch (state) {
@@ -103,21 +124,23 @@ double Composer::secondsInto(const std::optional<SwingBody::Shown>& swing) const
 }
 
 /// The body's part in a strike. @return Whether it changed its shape for it.
-bool Composer::layStrike(const Moment& now, const Placement& at, const std::optional<Shape>& shape,
+bool Composer::layStrike(const Moment& now, const Stance& stance, const std::optional<Shape>& shape,
                          NeutralPose& pose) {
     const double weight = animation_->layers.weight(Layer::SwingBody);
     const auto before = swing_.shown();
-    const bool faces = now.strike && std::cos(at.yawDeg * std::numbers::pi / 180) * now.strike->side > 0;
+    constexpr double d2r = std::numbers::pi / 180;
+    const bool faces = now.strike && stance.toLeft == (now.strike->side < 0);
     const double left = now.strike && !now.strike->ready ? -now.strike->seconds : 0;
-    const double turned = at.spinRad + left * now.spinDegPerSecond * animation_->layers.weight(Layer::Spin) *
-                                           std::numbers::pi / 180;
+    const double turned =
+        (now.spinDeg + left * now.spinDegPerSecond) * d2r * animation_->layers.weight(Layer::Spin);
     swing_.follow(animation_->swingBody, weight > 0 ? now.strike : std::nullopt,
-                  now.strike ? turned * now.strike->side : 0, faces);
+                  now.strike ? turned * now.strike->side : 0, faces, now.seconds);
     swing_.apply(*body_, animation_->swings, animation_->swingBody,
                  {.state = now.state,
                   .shape = shape ? &*shape : nullptr,
                   .open = &animation_->shapes[ShapeName::Cartwheel],
                   .centreCm = standingCm_,
+                  .turn = stance.turn,
                   .batArm = animation_->layers.weight(Layer::Bat) < 1,
                   .weight = weight},
                  pose);
@@ -162,12 +185,19 @@ double Composer::raisedUnits(const NeutralPose& pose, const Placement& at, const
 
 const biped::Solved& Composer::compose(const Moment& now) {
     const LayerSettings& layers = animation_->layers;
-    const double facing = layers.weight(Layer::Facing), spin = layers.weight(Layer::Spin);
-    Placement at{.box = now.box,
-                 .yawDeg = now.generated.yawDeg + (now.yawDeg - now.generated.yawDeg) * facing,
-                 .spinRad = now.spinDeg * spin * std::numbers::pi / 180};
+    const double spin = layers.weight(Layer::Spin);
+    const Stance stance = stanceAt(now);
+    Placement at{
+        .box = now.box, .yawDeg = stance.yawDeg, .spinRad = now.spinDeg * spin * std::numbers::pi / 180};
+    batSide_ = stance.toLeft ? 1 : -1;
     const std::optional<Shape> shape = shapeOf(now);
-    NeutralPose pose = shape ? posed(*body_, *shape, standingCm_) : neutralOf(*body_, now.generated, now.box);
+    NeutralPose pose =
+        shape ? posed(*body_, *shape, standingCm_, stance.turn) : neutralOf(*body_, now.generated, now.box);
+    if (!shape) {
+        const math::Quat back = math::rotY(stance.turnedAsideDeg * std::numbers::pi / 180);
+        pose.local[biped::Pelvis] = back * pose.local[biped::Pelvis];
+        pose.pelvisCm = math::rotate(back, pose.pelvisCm);
+    }
     pose.curl = now.generated.curl;
     pose.breath = now.generated.breath;
     pose.hairBend = now.generated.hairBend;
@@ -176,7 +206,7 @@ const biped::Solved& Composer::compose(const Moment& now) {
     const auto joints = jointsCm(*body_, pose);
     const bool afresh = farthestCm(joints, baseWas_) > changedCmPerSecond * seconds;
     baseWas_ = joints;
-    const bool strikes = layStrike(now, at, shape, pose);
+    const bool strikes = layStrike(now, stance, shape, pose);
     if (last_ && strikes) {
         // (the wind-up and the contact cannot be late: the contact is when it is)
         const auto& swing = swing_.shown();
@@ -203,6 +233,9 @@ const biped::Solved& Composer::compose(const Moment& now) {
                 .box = now.box,
                 .strike = now.strike,
                 .spinDegPerSecond = now.spinDegPerSecond * spin,
+                .batSide = batSide_,
+                .turnDeg = stance.turn.bodyDeg,
+                .shoulderDeg = swing_.shoulderDeg(),
                 .legsFree = inAir(now.state),
                 .ground = now.ground,
                 .weight = layers.weight(Layer::Bat),

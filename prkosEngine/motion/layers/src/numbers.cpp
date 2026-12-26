@@ -46,6 +46,15 @@ std::vector<Number> numbersOf(Animation& a) {
     angle("spin", a.spin.shapeUntilDeg, "shapeUntil", "Holds its shape until", "\u00b0 left", 180, 1);
     angle("spin", a.spin.rollAboveDeg, "rollAbove", "Rolls out a landing with over", "\u00b0 left", 180, 1);
     angle("facing", a.facing.fastestDegPerSecond, "fastest", "Fastest", "\u00b0/s", 2400, 50);
+    const auto aside = [&](double& value, std::string_view key, std::string_view label) {
+        angle("facing", value, key, label, "\u00b0", 90, 1);
+    };
+    aside(a.facing.ground, "ground", "To the viewer on her feet");
+    aside(a.facing.air, "air", "in the air");
+    aside(a.facing.cartwheel, "cartwheel", "in a cartwheel");
+    aside(a.facing.tuck, "tuck", "in a salto and a roll");
+    aside(a.facing.wall, "wall", "on a wall");
+    aside(a.facing.head, "head", "The head no further than");
     struct Column {
         double ArcAngles::* angle;
         std::array<std::string_view, 5> keys, labels;
@@ -63,6 +72,8 @@ std::vector<Number> numbersOf(Animation& a) {
           {"Start, bat", "Wind-up, bat", "Contact, bat", "Past, bat", "End, bat"}}}};
     for (std::size_t i = 0; i < aimCount; ++i) {
         const Aim aim = static_cast<Aim>(i);
+        out.push_back({&a.arcs.depthDeg(aim), "arcs", nameOf(aim), labelOf(aim), "depth",
+                       "Turned out of the plane", "\u00b0", 0, 90, 1});
         for (std::size_t k = 0; k < a.arcs[aim].size(); ++k) {
             for (const Column& column : columns) {
                 out.push_back({&(a.arcs[aim][k].angles.*column.angle), "arcs", nameOf(aim), labelOf(aim),
@@ -100,6 +111,20 @@ std::vector<Number> numbersOf(Animation& a) {
     moment(a.swingBody.followFrom, "followFrom", "The follow-through from");
     share("swingBody", a.swingBody.wall, "wall", "On a wall the torso goes", 0, 1);
     share("swingBody", a.swingBody.back, "back", "Bends backward, against forward", 0, 1);
+    share("swingBody", a.swingBody.sideways, "sideways", "Bends sideways, against forward", 0, 1);
+    const auto twist = [&](double& value, std::string_view key, std::string_view label) {
+        out.push_back({&value, "swingBody", {}, {}, key, label, "\u00b0", -90, 90, 1});
+    };
+    TwistRules& turn = a.swingBody.twist;
+    twist(turn.hipsBack, "hipsBack", "Hips, wind-up");
+    twist(turn.hipsThrough, "hipsThrough", "Hips, contact");
+    twist(turn.chestBack, "chestBack", "Chest, wind-up");
+    twist(turn.chestThrough, "chestThrough", "Chest, contact");
+    twist(turn.shoulderBack, "shoulderBack", "Shoulder, wind-up");
+    twist(turn.shoulderThrough, "shoulderThrough", "Shoulder, contact");
+    moment(turn.from, "twistFrom", "The hips turn from");
+    moment(turn.takes, "twistTakes", "It takes them");
+    moment(turn.later, "twistLater", "The chest and the shoulder later by");
     TransitionTimes& t = a.transitions;
     time("transitions", t.landing, "landing", "Landing");
     time("transitions", t.roll, "roll", "Roll");

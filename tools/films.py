@@ -2,7 +2,7 @@
 """Film the batter's moves in the mechanics room: the same keys and the same moments every time, so that two
 builds can be laid side by side.
 
-    tools/films.py build/release/bin/seed-and-sprocket out/ [move ...] [--silhouette] [--look earlier]
+    tools/films.py build/release/bin/seed-and-sprocket out/ [move ...] [--silhouette | --above] [--look earlier]
 
 Writes one sheet of twelve pictures per move. The moves and their keys are below; `seed-and-sprocket --film`
 plays any other film (seedAndSprocket/game/film.hpp).
@@ -93,6 +93,7 @@ def main():
     parser.add_argument("out", type=pathlib.Path)
     parser.add_argument("moves", nargs="*", help="all of them when none is named")
     parser.add_argument("--silhouette", action="store_true")
+    parser.add_argument("--above", action="store_true", help="from above, the plane of play a line")
     parser.add_argument("--look", default="layered", choices=["layered", "earlier"])
     parser.add_argument("--width", type=float, default=5.6, help="metres of the level a picture shows")
     parser.add_argument("--day", default=".2", help="the hour, as --day-start")
@@ -103,12 +104,13 @@ def main():
         more = dict(more[0]) if more else {}
         level = LEVELS / more.pop("level", ROOM)
         film = {"spawn": spawn, "widthM": options.width, "keys": keys, "from": first, "to": last,
-                "pictures": 12, "silhouette": options.silhouette, "look": options.look,
+                "pictures": 12, "silhouette": options.silhouette, "above": options.above, "look": options.look,
                 **more}
         with tempfile.NamedTemporaryFile("w", suffix=".json") as file:
             json.dump(film, file)
             file.flush()
-            sheet = options.out / f"{name}{'-silhouette' if options.silhouette else ''}.png"
+            kind = "-silhouette" if options.silhouette else "-above" if options.above else ""
+            sheet = options.out / f"{name}{kind}.png"
             done = subprocess.run([options.game, level, "--film", file.name, "--film-to", sheet, "--hidden",
                                    "--day-start", options.day], capture_output=True, text=True, timeout=900)
             if done.returncode:

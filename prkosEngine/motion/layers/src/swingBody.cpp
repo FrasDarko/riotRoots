@@ -1,6 +1,8 @@
 #include "prkos/motion/layers/swingBody.hpp"
 
 #include "limbs.hpp"
+#include "prkos/math/easing.hpp"
+#include "prkos/math/quaternion.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -60,9 +62,15 @@ SwingShapes::SwingShapes() {
 }
 
 void SwingBody::follow(const SwingBodyRules& rules, const std::optional<Strike>& strike, double turnedRad,
-                       bool faces) {
+                       bool faces, double seconds) {
+    const auto shoulderTo = [&](double deg) { // (the bat's layer goes by it as it is: no jumps)
+        constexpr double fastestDegPerSecond = 700;
+        const double by = fastestDegPerSecond * seconds;
+        shoulderDeg_ += std::clamp(deg - shoulderDeg_, -by, by);
+    };
     if (!strike) {
         shown_.reset();
+        shoulderTo(0);
         return;
     }
     const double t = strike->ready ? -1 : strike->seconds;
@@ -78,6 +86,14 @@ void SwingBody::follow(const SwingBodyRules& rules, const std::optional<Strike>&
         faces_ = faces;
         turnedRad_ = turnedRad;
     }
+    const TwistRules& twist = rules.twist;
+    const auto round = [&](double back, double through, double later) {
+        const double at = mixed(back, through, math::smoothstep((t - twist.from - later) / twist.takes));
+        return faces_ ? at : -at; // (with her back to it the other way round)
+    };
+    hipsDeg_ = round(twist.hipsBack, twist.hipsThrough, 0);
+    chestDeg_ = round(twist.chestBack, twist.chestThrough, twist.later);
+    shoulderTo(round(twist.shoulderBack, twist.shoulderThrough, 2 * twist.later));
 }
 
 void SwingBody::apply(const biped::Body& body, const SwingShapes& shapes, const SwingBodyRules& rules,
@@ -87,9 +103,9 @@ void SwingBody::apply(const biped::Body& body, const SwingShapes& shapes, const 
     }
     const Shape& given = shapes.at(shown_->aim, shown_->phase);
     const double ahead = std::cos(turnedRad_), toward = faces_ ? ahead : -ahead;
-    const auto bent = [&](double deg) {
-        return 90 + (deg - 90) * (toward < 0 ? toward * rules.back : toward);
-    };
+    const double sideways = std::abs(std::sin(how.turn.bodyDeg * d2r));
+    const double bends = toward * mixed(toward < 0 ? rules.back : 1, rules.sideways, sideways * sideways);
+    const auto bent = [&](double deg) { return 90 + (deg - 90) * bends; };
     // (a way against the strike, as her body has it: turned over, and mirrored with her back to it)
     const auto limb = [&](double deg) {
         const double turned = deg + turnedRad_ / d2r;
@@ -119,7 +135,10 @@ void SwingBody::apply(const biped::Body& body, const SwingShapes& shapes, const 
         } else if (!keeps && how.open && shown_->phase != SwingPhase::WindUp) {
             legs(*how.open, -toward);
         }
-        NeutralPose laid = posed(body, shape, how.centreCm);
+        Turn turn = how.turn;
+        turn.hipsDeg += hipsDeg_;
+        turn.chestDeg += chestDeg_;
+        NeutralPose laid = posed(body, shape, how.centreCm, turn);
         laid.curl = pose.curl;
         laid.breath = pose.breath;
         laid.hairBend = pose.hairBend;
@@ -131,45 +150,58 @@ void SwingBody::apply(const biped::Body& body, const SwingShapes& shapes, const 
     const bool wall = how.state == State::Wall;
     const double share = wall ? rules.wall : 1;
     NeutralPose laid = pose;
-    Turned out(body, pose.local);
+    const Quat turned = math::rotY(how.turn.bodyDeg * d2r); // (laid out against the plane, as a shape is)
+    rig::Rotations against = pose.local;
+    against[biped::Pelvis] = turned * against[biped::Pelvis];
+    Turned out(body, against);
     constexpr double hips = .45;
     const Quat rightLeg = out[biped::ThighR], leftLeg = out[biped::ThighL];
-    const std::array<std::pair<int, double>, 6> torso{{{biped::Pelvis, mixed(90, shape.spineLow, hips)},
-                                                       {biped::Spine1, shape.spineLow},
-                                                       {biped::Spine2, (shape.spineLow + shape.spineUp) / 2},
-                                                       {biped::Spine3, shape.spineUp},
-                                                       {biped::Neck, (shape.spineUp + shape.head) / 2},
-                                                       {biped::Head, shape.head}}};
+    struct Part {
+        int bone;
+        double leanDeg, twistDeg;
+    };
+    const double hipsTwist = wall ? 0 : hipsDeg_, chestTwist = chestDeg_ * share;
+    const std::array<Part, 6> torso{
+        {{biped::Pelvis, mixed(90, shape.spineLow, hips), hipsTwist},
+         {biped::Spine1, shape.spineLow, mixed(hipsTwist, chestTwist, 1. / 3)},
+         {biped::Spine2, (shape.spineLow + shape.spineUp) / 2, mixed(hipsTwist, chestTwist, 2. / 3)},
+         {biped::Spine3, shape.spineUp, chestTwist},
+         {biped::Neck, (shape.spineUp + shape.head) / 2, chestTwist / 2},
+         {biped::Head, shape.head, 0}}};
     std::array<Quat, torso.size()> as;
     for (std::size_t i = 0; i < torso.size(); ++i) {
-        const auto [bone, deg] = torso[i];
+        const auto [bone, deg, twist] = torso[i];
         const Vec3 up = math::rotate(out[bone], {0, 1, 0});
         const double turn = std::remainder(deg - std::atan2(up.y, up.x) / d2r, 360) * share;
-        as[i] = math::rotZ(turn * d2r) * out[bone];
+        as[i] = math::rotZ(turn * d2r) * out[bone] * math::rotY(twist * d2r);
     }
     for (std::size_t i = 0; i < torso.size(); ++i) {
-        out.set(torso[i].first, as[i]);
+        out.set(torso[i].bone, as[i]);
     }
     const auto betweenLegs = [&](const Quat& pelvis) {
         return math::rotate(pelvis, (body.bone(biped::ThighR).at + body.bone(biped::ThighL).at) * .5);
     };
-    laid.pelvisCm = pose.pelvisCm + betweenLegs(pose.local[biped::Pelvis]) - betweenLegs(out[biped::Pelvis]);
+    laid.pelvisCm =
+        pose.pelvisCm + math::rotate(math::conjugate(turned),
+                                     betweenLegs(against[biped::Pelvis]) - betweenLegs(out[biped::Pelvis]));
     out.set(biped::ThighR, rightLeg);
     out.set(biped::ThighL, leftLeg);
     for (const biped::Bone bone : {biped::ClavicleR, biped::UpperarmR, biped::ForearmR, biped::HandR,
                                    biped::ClavicleL, biped::UpperarmL, biped::ForearmL, biped::HandL}) {
         out.setLocal(bone, pose.local[std::size_t(bone)]);
     }
+    const Vec3 shoulders = math::rotate(out[biped::Spine3], {0, 0, 1});
     if (!wall) {
         detail::armAlong(out, Side::Left, along(shape.freeArm, shape.armSpread, Side::Left),
-                         along(shape.freeForearm, shape.forearmSpread, Side::Left));
+                         along(shape.freeForearm, shape.forearmSpread, Side::Left), shoulders);
     }
     if (const int held = body.heldIndex(Side::Right); how.batArm && held >= 0) {
         detail::armAlong(out, Side::Right, along(shape.batArm, shape.armSpread, Side::Right),
-                         along(shape.batForearm, shape.forearmSpread, Side::Right));
+                         along(shape.batForearm, shape.forearmSpread, Side::Right), shoulders);
         laid.held[std::size_t(held)] = detail::hold(out, along(shape.bat, shape.batSpread, Side::Right));
     }
     laid.local = out.local;
+    laid.local[biped::Pelvis] = math::conjugate(turned) * laid.local[biped::Pelvis];
     pose = how.weight < 1 ? between(pose, laid, how.weight) : laid;
 }
 } // namespace prkos::layers

@@ -21,8 +21,8 @@ constexpr std::array<const char*, 3> partLabels{"upper arm", "forearm", "bat"};
 
 std::size_t nearestKey(const ArcHandles& arc, double seconds) {
     std::size_t nearest = 0;
-    for (std::size_t k = 1; k < arc.arc.size(); ++k) {
-        if (std::abs(arc.arc[k].ms - seconds * 1000) < std::abs(arc.arc[nearest].ms - seconds * 1000)) {
+    for (std::size_t k = 1; k < arc.arc().size(); ++k) {
+        if (std::abs(arc.arc()[k].ms - seconds * 1000) < std::abs(arc.arc()[nearest].ms - seconds * 1000)) {
             nearest = k;
         }
     }
@@ -105,9 +105,8 @@ void ArcEditor::draw(const CharacterView& view, Vec3 pivotM, const ArcHandles& a
         }
         held_ = hot_ && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
     } else if (const ImVec2 moved = ImGui::GetIO().MouseDelta; moved.x != 0 || moved.y != 0) {
-        const Vec3 place = placeOf(arc, *hot_);
-        const Vec2 depth = project(view.view, pivotM, {0, 0, place.z}), picture = view.toPicture(mouse);
-        dragHandle(animation, arc, *hot_, {picture.x - depth.x, picture.y - depth.y});
+        dragHandle(animation, arc, *hot_, view.toPicture(mouse),
+                   [&](Vec3 m) { return project(view.view, pivotM, m); });
     }
     for (const ArcPart part : parts) {
         const ImVec2 p = screen(placeOf(arc, {shown, part}));
@@ -116,7 +115,7 @@ void ArcEditor::draw(const CharacterView& view, Vec3 pivotM, const ArcHandles& a
     }
     if (hot_) {
         const ImVec2 p = screen(placeOf(arc, *hot_));
-        const prkos::layers::BatKey& key = arc.arc[hot_->key];
+        const prkos::layers::BatKey& key = arc.arc()[hot_->key];
         list->AddCircle(p, 8 * u, tipWay, 0, 2 * u);
         ImGui::SetTooltip("%s at %+.0f ms: %.0f\u00b0", partLabels[std::size_t(hot_->part)], key.ms,
                           angleOf(key.angles, hot_->part));

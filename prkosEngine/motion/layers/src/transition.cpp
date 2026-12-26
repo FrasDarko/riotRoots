@@ -8,10 +8,30 @@
 
 namespace prkos::layers {
 namespace {
-constexpr double fastestCmPerSecond = 1300; ///< Of a joint, at the steepest place of the change.
+constexpr double fastestCmPerSecond = 1900; ///< Of a joint, at the steepest place of the change.
 constexpr double steepest = 1.9; ///< How steep the weight is there: times the change over its time.
+constexpr int parts = 6;         ///< The way is measured in so many.
 
 using math::Vec3;
+
+/// How far a joint is turned past what it can do, radians.
+double strain(const rig::Bone& bone, const math::Quat& turn) {
+    return math::length(math::logMap(math::normalized(turn * math::conjugate(rig::clampQuat(bone, turn)))));
+}
+
+/// The turn of a joint from one rotation to another: the short way, or, when the two ways are nearly as
+/// long, the one the joint can go. (A folded thigh is stretched past the front, not over the back.)
+Vec3 between(const rig::Bone& bone, const math::Quat& from, const math::Quat& to) {
+    constexpr double nearlyHalf = 2.4, clearly = .2;
+    const Vec3 brief = math::logMap(math::normalized(to * math::conjugate(from)));
+    const double angle = math::length(brief);
+    if (angle < nearlyHalf) {
+        return brief;
+    }
+    const Vec3 round = brief * (1 - 2 * std::numbers::pi / angle);
+    const auto halfWay = [&](Vec3 way) { return math::expMap(way * .5) * from; };
+    return strain(bone, halfWay(round)) + clearly < strain(bone, halfWay(brief)) ? round : brief;
+}
 
 /// The shortest turn from one direction to another.
 Vec3 between(Vec3 from, Vec3 to) {
@@ -27,8 +47,7 @@ Vec3 between(Vec3 from, Vec3 to) {
 void Transition::start(const biped::Body& body, const NeutralPose& from, const NeutralPose& to,
                        double seconds, Pace pace) {
     for (std::size_t i = 0; i < turns_.size(); ++i) {
-        // (logMap: the short way round)
-        turns_[i] = math::logMap(math::normalized(from.local[i] * math::conjugate(to.local[i])));
+        turns_[i] = between(body.bone(static_cast<biped::Bone>(i)), to.local[i], from.local[i]);
     }
     for (std::size_t i = 0; i < held_.size(); ++i) {
         held_[i] = between(from.held[i], to.held[i]);
@@ -38,9 +57,21 @@ void Transition::start(const biped::Body& body, const NeutralPose& from, const N
     elapsed_ = 0;
     duration_ = seconds;
     if (pace == Pace::Unhurried) {
-        const double farthest = farthestCm(jointsCm(body, from), jointsCm(body, to));
-        duration_ = std::max(seconds, steepest * farthest / fastestCmPerSecond);
+        duration_ = std::max(seconds, steepest * steepestCm(body, to) / fastestCmPerSecond);
     }
+}
+
+double Transition::steepestCm(const biped::Body& body, const NeutralPose& to) const {
+    auto was = jointsCm(body, to);
+    double most = 0;
+    for (int i = 1; i <= parts; ++i) {
+        NeutralPose pose = to;
+        lay(pose, double(i) / parts);
+        const auto is = jointsCm(body, pose);
+        most = std::max(most, farthestCm(was, is));
+        was = is;
+    }
+    return most * parts;
 }
 
 double Transition::left() const {
@@ -52,10 +83,12 @@ double Transition::left() const {
 }
 
 void Transition::apply(NeutralPose& pose, double weight) const {
-    const double w = left() * weight;
-    if (w <= 0) {
-        return;
+    if (const double w = left() * weight; w > 0) {
+        lay(pose, w);
     }
+}
+
+void Transition::lay(NeutralPose& pose, double w) const {
     for (std::size_t i = 0; i < turns_.size(); ++i) {
         pose.local[i] = math::normalized(math::expMap(turns_[i] * w) * pose.local[i]);
     }
