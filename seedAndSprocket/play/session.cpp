@@ -229,9 +229,9 @@ void Session::animateBatter(int index, double dt, double a) {
     const SessionTuning& T = *tuning_;
     // (drawn between its last two steps: the place and the speed)
     b.blend.alpha = a;
-    const Vec2 p0 = b.blend.previousPosition;
+    const Vec2 p0{b.blend.previousPosition.x, b.blend.previousPosition.y + b.blend.previousDrawnBelow};
     const Vec2 v0 = b.blend.previousVelocity;
-    b.drawnPosition = {p0.x + (b.body.position.x - p0.x) * a, p0.y + (b.body.position.y - p0.y) * a};
+    b.drawnPosition = b.blend.drawn(b.body);
     b.drawnVelocity = {v0.x + (b.body.velocity.x - v0.x) * a, v0.y + (b.body.velocity.y - v0.y) * a};
     b.frameSeconds = dt;
     // (the look-ahead: a copy of her stepped with the intent as it is - the edges still to be stepped)

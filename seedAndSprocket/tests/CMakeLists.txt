@@ -18,14 +18,18 @@ play_test_program(play_rules_tests playRulesTests.cpp)
 # game.movement.*: fixed input sequences against the recordings kept in fixtures/movement.
 play_test_program(movement_baseline movementBaseline.cpp)
 add_test(NAME game.movement.repeats COMMAND movement_baseline twice)
-# What the new wall jump and strike were not meant to change: step for step as before them.
+# What the new wall jump and strike were not meant to change: step for step as before them, up to a slope.
 add_test(NAME game.movement.unchanged
-         COMMAND movement_baseline compare "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/movement/before"
+         COMMAND movement_baseline to-slopes "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/movement/before"
                  run-and-stop short-and-full-jump double-jump fall-with-roll hill steep-slide aerial
                  under-a-ceiling crawler-runs crawler-climbs)
 # The build the layered animation began on: it reads how she moves and strikes, and changes none of it.
 add_test(NAME game.movement.animation-only-reads
-         COMMAND movement_baseline compare "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/movement/mechanics")
+         COMMAND movement_baseline to-slopes "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/movement/mechanics")
+# And from the slope on, as she goes over it since she runs up and down any of them.
+add_test(NAME game.movement.slopes
+         COMMAND movement_baseline compare "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/movement/slopes"
+                 fall-with-roll hill steep-slide strike-rolling)
 add_test(NAME game.movement.strikes-change-nothing COMMAND movement_baseline strikes)
 
 # game.strike.*: the swing in the fixed steps: when it hits, what, and where that goes.
@@ -36,9 +40,11 @@ endforeach()
 
 # game.layered.*: the batter's layered animation in play.
 play_test_program(layered_tests layeredTests.cpp)
-foreach(rule through pops smooth alive replay holds contact jump chain steer rolls-out reads)
+foreach(rule through pops smooth slopes alive replay holds contact jump chain steer rolls-out reads)
     add_test(NAME game.layered.${rule} COMMAND layered_tests ${rule})
 endforeach()
+add_test(NAME game.layered.course
+         COMMAND layered_tests course "${PROJECT_SOURCE_DIR}/assets/courses/movement-level.json")
 
 foreach(part throw seeds shot hits session-pitch session-moves session-timing)
     add_test(NAME game.play.reference.${part}

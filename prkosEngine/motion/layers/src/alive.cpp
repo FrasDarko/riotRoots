@@ -106,8 +106,9 @@ void Alive::apply(const AliveRules& rules, double weight, NeutralPose& pose) con
 
 std::array<Contacts::Shift, Contacts::limbCount> Alive::shifts(const AliveRules& rules, double awayFromWall,
                                                                double weight) const {
-    constexpr double rollDeg = .8, toesDeg = 2, mostLift = .4;
-    constexpr std::array<double, Contacts::limbCount> behind{0, .5, .28}, pace{1, 1, .77}, reach{1, 1, .8};
+    constexpr double rollDeg = 1.4, toesDeg = 2, mostLift = .4;
+    constexpr std::array<double, Contacts::limbCount> behind{0, .5, .28}, pace{1, 1, .77},
+        reach{1, 1, .8}; // (the bat's arm: none)
     std::array<Contacts::Shift, Contacts::limbCount> out{};
     const double heels = heels_ * rules.ground * weight, wall = slips_ * rules.wall * weight;
     for (std::size_t limb = 0; limb < out.size(); ++limb) {
@@ -117,8 +118,9 @@ std::array<Contacts::Shift, Contacts::limbCount> Alive::shifts(const AliveRules&
                      hold = down - .6 * std::cos(down), off = std::max(0., std::sin(hold)),
                      slip = rules.slipCm * reach[limb] * wall;
         out[limb].cm = {awayFromWall * mostLift * slip * off * off, -slip * (.5 + .5 * std::cos(hold)), 0};
-        if (limb != Contacts::FreeArm) {
-            const double at = (phases_.ground - behind[limb]) * whole;
+        if (limb < Contacts::FreeArm) {
+            // (twice while the hips go once: never do both turn back at the same time, and no shank rests)
+            const double at = (phases_.ground * 2 - behind[limb]) * whole;
             out[limb].heelDeg = rules.heelDeg * heels * (.5 + .5 * std::sin(at));
             out[limb].rollDeg = rollDeg * heels * std::cos(at);
             out[limb].toesDeg = toesDeg * heels * std::sin(at);

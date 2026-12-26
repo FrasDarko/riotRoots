@@ -259,8 +259,10 @@ void checkJumpRules(reference::Check& check) {
 }
 
 // ---- the climb's rhythm
+// The prototype climbs steadily at every speed; ours runs up faster than `steadySpeed`.
+constexpr double alwaysSteady = 1e9;
 ClimbRhythmParams rhythmParams(const Json& j) {
-    return {number(j["tc"]), number(j["duty"]), number(j["c"]), number(j["m"]), number(j["k"])};
+    return {number(j["tc"]), number(j["duty"]), number(j["c"]), number(j["m"]), number(j["k"]), alwaysSteady};
 }
 void checkRhythm(reference::Check& check, const Json& r) {
     const std::string name = "rhythm '" + r["name"].get<std::string>() + "'";
@@ -302,10 +304,35 @@ void checkRhythm(reference::Check& check, const Json& r) {
                       std::abs(rhythm.distanceShare(0.5) - 0.5) < 1e-12,
                   name + ": a step covers half the cycle");
 }
+// Faster than the steady climb it is a run, with rules of its own.
+void checkRun(reference::Check& check) {
+    const ClimbRhythm rhythm;
+    const double steady = rhythm.params().steadySpeed, average = 7;
+    check.require(rhythm.pushShare(steady) == 1 && rhythm.pushShare(2.5 * steady) == 0,
+                  "the whole push in a steady climb, none in a run");
+    double before = 1;
+    for (double speed = .25; speed <= 12; speed += .25) {
+        const auto cycle = rhythm.cycle(speed, average, std::nullopt);
+        const std::string at = "at " + std::to_string(speed) + " m/s ";
+        check.require(std::abs(cycle.lengthCm * cycle.frequencyHz - speed * 100) < 1e-9,
+                      at + "the steps cover the way");
+        check.require(speed > steady ? cycle.duty < before : cycle.duty == rhythm.params().duty,
+                      at + "the feet stand for less of a faster run");
+        before = cycle.duty;
+        constexpr double room = 60; // cm: a stance covers no more than the leg reaches
+        const auto near = rhythm.cycle(speed, average, room);
+        const double push = rhythm.pushShare(speed);
+        const double covers = near.duty + (rhythm.ahead(0, near.duty) - near.duty) * push;
+        check.require(covers * near.lengthCm < room - 16 + 1e-6, at + "a foot stands within the leg's reach");
+        check.require(near.lengthCm <= cycle.lengthCm && near.duty <= cycle.duty,
+                      at + "for a short leg the steps get no longer");
+    }
+}
 void checkClimb(reference::Check& check, const Json& doc) {
     const ClimbRhythmParams defaults;
     const Json& d = doc["defaults"];
-    check.near(defaults.cycleSeconds, d["tc"], "default cycle time");
+    // (the cycle's time is our own: the climb is a sprint, not two steps a second)
+    check.require(defaults.cycleSeconds < number(d["tc"]), "she climbs faster than the prototype");
     check.near(defaults.duty, d["duty"], "default duty");
     check.near(defaults.pushPhase, d["c"], "default push phase");
     check.near(defaults.betweenShare, d["m"], "default share between pushes");
@@ -313,6 +340,7 @@ void checkClimb(reference::Check& check, const Json& doc) {
     for (const auto& r : doc["rhythms"]) {
         checkRhythm(check, r);
     }
+    checkRun(check);
     const auto presets = climbRhythmPresets();
     check.equal(presets.size() == doc["presets"].size(), true, "as many rhythm presets as the prototype");
     for (std::size_t i = 0; i < presets.size() && i < doc["presets"].size(); ++i) {

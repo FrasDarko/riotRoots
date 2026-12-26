@@ -1,8 +1,11 @@
 // Movement baselines: fixed input sequences played by the real session, and how the character stood at every
 // fixed step. Two recordings of the same build are equal bit for bit; a recording kept in
 // fixtures/movement/<set> tells whether a change has moved anything it was not meant to move.
-// Usage: movement_baseline record <folder> | compare <folder> [scenario ...] | twice | strikes | list
-//   strikes  the scenarios with swings move her as they do without them; only her facing is held by a swing
+// Usage: movement_baseline record|compare|to-slopes <folder> [scenario ...] | twice | strikes | list
+//   to-slopes  as compare, but up to where she comes to a slope: she goes over them by other rules than when
+//              fixtures/movement/before and mechanics were recorded (engine.platformer.hills has the rules,
+//              fixtures/movement/slopes the same scenarios since)
+//   strikes    the scenarios with swings move her as they do without them; only her facing is held by a swing
 #include "play/playState.hpp"
 #include "play/session.hpp"
 #include "prkos/input/controls.hpp"
@@ -14,6 +17,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -221,6 +225,10 @@ std::vector<std::string> record(const Scenario& s, bool strikes = true) {
     return lines;
 }
 
+// The first step on a slope, of the scenarios that have one: at the foot of the hill, or off its top.
+const std::map<std::string, std::size_t> slopeFrom = {
+    {"fall-with-roll", 212}, {"hill", 72}, {"steep-slide", 50}, {"strike-rolling", 212}};
+
 // The difference that matters first: where two recordings part, and by how much.
 bool same(const std::string& name, const std::vector<std::string>& was, const std::vector<std::string>& is) {
     for (std::size_t i = 0; i < std::max(was.size(), is.size()); ++i) {
@@ -233,6 +241,18 @@ bool same(const std::string& name, const std::vector<std::string>& was, const st
     }
     std::printf("%s: %zu steps the same\n", name.c_str(), is.size());
     return true;
+}
+
+// The scenarios named after the folder; all without a name.
+std::vector<Scenario> chosen(int argc, char** argv) {
+    const std::vector<std::string> only(argv + 3, argv + argc);
+    std::vector<Scenario> out;
+    for (const Scenario& s : scenarios()) {
+        if (only.empty() || std::ranges::find(only, s.name) != only.end()) {
+            out.push_back(s);
+        }
+    }
+    return out;
 }
 } // namespace
 
@@ -254,9 +274,9 @@ int main(int argc, char** argv) {
                 parted += !same(s.name, record(s, false), with);
             }
         }
-    } else if (mode == "record" && argc == 3) {
+    } else if (mode == "record" && argc >= 3) {
         std::filesystem::create_directories(argv[2]);
-        for (const Scenario& s : scenarios()) {
+        for (const Scenario& s : chosen(argc, argv)) {
             std::ofstream out(std::filesystem::path(argv[2]) / (std::string(s.name) + ".csv"));
             for (const std::string& line : record(s)) {
                 out << line << '\n';
@@ -266,21 +286,22 @@ int main(int argc, char** argv) {
                 return 1;
             }
         }
-    } else if (mode == "compare" && argc >= 3) {
-        const std::vector<std::string> only(argv + 3, argv + argc);
-        for (const Scenario& s : scenarios()) {
-            if (!only.empty() && std::ranges::find(only, s.name) == only.end()) {
-                continue;
-            }
+    } else if ((mode == "compare" || mode == "to-slopes") && argc >= 3) {
+        for (const Scenario& s : chosen(argc, argv)) {
             std::ifstream in(std::filesystem::path(argv[2]) / (std::string(s.name) + ".csv"));
             std::vector<std::string> was;
             for (std::string line; std::getline(in, line);) {
                 was.push_back(line);
             }
-            parted += !same(s.name, was, record(s));
+            auto is = record(s);
+            if (const auto slope = slopeFrom.find(s.name); mode == "to-slopes" && slope != slopeFrom.end()) {
+                was.resize(std::min(was.size(), slope->second));
+                is.resize(std::min(is.size(), slope->second));
+            }
+            parted += !same(s.name, was, is);
         }
     } else {
-        std::fprintf(stderr, "usage: movement_baseline record <folder> | compare <folder> [scenario ...] | "
+        std::fprintf(stderr, "usage: movement_baseline record|compare|to-slopes <folder> [scenario ...] | "
                              "twice | strikes | list\n");
         return 2;
     }

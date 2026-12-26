@@ -397,18 +397,14 @@ void handOverClimb(Context& c) {
         const double duty = S.climb.params.duty != 0 ? S.climb.params.duty : 0.5;
         const double phi = S.climb.phase;
         std::array<std::optional<double>, 2> sw{};
-        int swings = 0;
-        bool allInSwing = true;
+        bool byPhase = true; // (a run has both feet in the air by turns)
         for (const Side s : biped::sides) {
             const auto& f = cs[biped::index(s)];
             if (S.climb.feetPlaced && !f.stance) {
                 sw[biped::index(s)] = std::min(0.99, f.drawnU ? *f.drawnU : f.u);
-                ++swings;
-                allInSwing =
-                    allInSwing && std::fmod(phi + (s == Side::Right ? 0.0 : 0.5), 1.0) >= duty - 0.05;
+                byPhase = byPhase && std::fmod(phi + (s == Side::Right ? 0.0 : 0.5), 1.0) >= duty - 0.05;
             }
         }
-        const bool byPhase = swings < 2 && allInSwing;
         const biped::Pose last = S.lastPose.value_or(biped::Pose{});
         biped::GaitLanding land;
         land.pose = last;

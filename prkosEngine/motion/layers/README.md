@@ -20,7 +20,7 @@ how she moves and strikes cannot depend on it.
 | `prkos/motion/layers/reach.hpp` | `Reach`: the bat arm along given ways; at a contact from a fixed place against the box, the torso leaning to it as it was planned from the press on |
 | `prkos/motion/layers/batLayer.hpp` | `BatLayer`: a `Strike` laid over any pose, into its arc and out of it |
 | `prkos/motion/layers/swingBody.hpp` | `SwingBody`: wind-up, contact and follow-through of the rest of the body, for each `Aim`; `SwingShapes`: the built-in ones |
-| `prkos/motion/layers/contacts.hpp` | `Contacts`: feet on the ground and feet and the free hand on a wall, at the places the generators have them |
+| `prkos/motion/layers/contacts.hpp` | `Contacts`: feet on the ground, feet and the free hand on a wall, both hands on steep ground, at the places the generators have them, and still there |
 | `prkos/motion/layers/hair.hpp` | `Hair`: how far the hair is bent, from the way the head was drawn to go |
 | `prkos/motion/layers/limits.hpp` | `limitLimbs`, `limitTrunk`: joints within their ranges, last of all; `holdBack`: head and limbs no faster than a limb goes |
 | `prkos/motion/layers/drivers.hpp` | `Drivers`: all of these, stepped with the body; `at` gives the composer its moment |
@@ -76,7 +76,8 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
    off the ground does not turn her, one off a wall adds one turn the way she travels, one in the air another, and
    nothing ever sets it back. Its speed is what is left over the time she still flies. Steered the other way, or
    landing, she goes on to the next upright or back to the last one, whichever is nearer to being done; a landing with
-   much left is rolled out, which the controller knows nothing of.
+   much left is rolled out, which the controller knows nothing of. The controller's own roll is one turn, begun in the
+   air or on the ground, and down a slope one goes over into the next.
 7. **Placement.** The pose is put over the box. Rolling and landing her lowest point rests on the ground; near the
    ground and between two poses she is only kept out of it.
 8. **Bat and arm.** While she strikes the upper arm, the forearm and the bat point where the arc says, in the world:
@@ -96,9 +97,12 @@ const biped::Solved& drawn = composer.compose(drivers.at(animation, drawnMoment)
    the shapes ask for a little more than a skeleton can, and what is seen is a shape. The spine's joints share what
    is too much for one of them. The bat, the feet and the hand keep their places.
 10. **Contacts.** Standing, running, on a slope and on a wall her feet are where the generators have them, however the
-   body was turned and bent since, and so is the free hand while it is planted on a wall. The knees go with the feet;
-   hips that would be too high for both legs come down. The bat's hand never holds anything: where the generators
-   have it on the wall, the body makes room for it instead.
+   body was turned and bent since, and so are the free hand planted on a wall and both hands on steep ground (the
+   bat's hand on the knob, and not in a strike). What stands does not slide: a foot stays where it came down until its
+   next step, even a little beside the generators' place, and lies along the ground; one that is far from its place
+   steps there. The knees go with the feet, over a tenth of a second; hips that would be too high for both legs come
+   down, and a shoulder goes after a hand that holds farther away than the arm is long. On a wall the bat's hand holds
+   nothing: where the generators have it there, the body makes room for it instead.
 11. **Hair.** It trails the head as the head was drawn to go. (The clothes are part of the skin and follow nothing.)
 
 But for 50 ms before and after a contact no joint is ever drawn faster than 21.5 m/s against her centre: what the turn

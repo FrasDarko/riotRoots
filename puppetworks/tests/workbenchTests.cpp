@@ -176,20 +176,21 @@ void climbChart() {
     for (const toolkit::GraphLane& lane : graph.lanes) {
         require(lane.areas.size() >= 1 && lane.areas.size() <= 2, "one swing a cycle (split where it wraps)");
     }
-    require(near(graph.handles[ClimbChart::Peak].at.y, 2 * model.climbRhythm.peak()),
-            "the peak at V times peak");
+    require(
+        near(graph.handles[ClimbChart::Peak].at.y, tuning.params.climbSpeed / 25 * model.climbRhythm.peak()),
+        "the peak at V times peak");
 
     chart.drag(ClimbChart::Average, {1, 3.14}, tuning, model);
     require(near(tuning.params.climbSpeed, 3.1 * 25), "the average sets the climb speed, in tenths");
     chart.drag(ClimbChart::Duty, {0.999, 0}, tuning, model);
     require(tuning.climb.duty == 0.92, "the stance is held to 92 %");
     refreshModel(model, tuning);
-    const double average = tuning.params.climbSpeed / 25;
-    chart.drag(ClimbChart::Peak, {0.2, average * 1.8}, tuning, model);
+    const double average = tuning.params.climbSpeed / 25, cycle = tuning.climb.cycleSeconds;
+    chart.drag(ClimbChart::Peak, {0.2 * cycle, average * 1.8}, tuning, model);
     refreshModel(model, tuning);
     require(near(model.climbRhythm.peak(), 1.8, 1e-3) && near(tuning.climb.pushPhase, 0.4),
             "the peak's height gives the sharpness, its time the phase");
-    chart.drag(ClimbChart::Trough, {0.7, average * 0.3}, tuning, model);
+    chart.drag(ClimbChart::Trough, {0.7 * cycle, average * 0.3}, tuning, model);
     refreshModel(model, tuning);
     require(near(model.climbRhythm.trough(), 0.3, 1e-3),
             "the trough's height gives the share between pushes");
@@ -205,7 +206,7 @@ void climbChart() {
     body.climbPhase = 3.25;
     body.velocity = {25, -40};
     const std::optional<LivePoint> live = chart.live(body, tuning);
-    require(live && near(live->seconds, 0.25) && near(live->value, 2, 1e-9),
+    require(live && near(live->seconds, 0.25 * cycle) && near(live->value, 2, 1e-9),
             "the phase's place, the speed along");
 }
 

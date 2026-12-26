@@ -39,8 +39,7 @@
 ///                             SlopeInput{.x = x, .y = y, .side = +1, .surface = surface, .dtSeconds = dt,
 ///                                        .cheat = cheat, .cycle = cycle});
 ///   Pose pose = found.pose;
-///   // report to the physics: found.climbShare, found.groundAngleDeg, found.legRoomCm; state.feet for the
-///   // next generator
+///   // state.feet for the next generator
 /// @endcode
 #pragma once
 
@@ -95,6 +94,9 @@ struct SlopeInput {
     std::optional<math::ObliqueProjection> projection{};
     std::optional<double> gripK{}; ///< The bat's grip share the last pose had (`Pose::gripK`); unset: none.
     std::optional<SlopeCycle> cycle{};
+    /// The ground's angle under her, positive up to `side`, as the physics averages it: chips of rough rock
+    /// do not rock the trunk. Unset: the angle of the smoothed surface at x.
+    std::optional<double> angleDeg{};
     double styleLevel = 0; ///< 0..1, upper-body drive on the push to the next hold.
 };
 
@@ -136,6 +138,8 @@ struct SlopeFoot {
     bool wrapped = false;                     ///< The phase has wrapped since it left.
     bool early = false; ///< Landed early in the cycle: not let go before the phase wraps.
     bool entry = false; ///< A move taken over from the last generator.
+    bool joins =
+        false; ///< And it goes on in the swing it would be in had the last step been one up this slope.
     std::optional<math::Vec3> kneeDirection{}; ///< The knee's direction last frame (`kDir`).
     double toeDeg = 0; ///< The toes' bend at the start (`toe0`), straightened over `toeT`.
     std::optional<math::Vec3> ankleAtStart{}; ///< The drawn ankle at the start (`ank0`).

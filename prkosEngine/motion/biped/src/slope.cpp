@@ -1,6 +1,7 @@
 #include "prkos/motion/biped/slope.hpp"
 
 #include "follow.hpp"
+#include "gaitSetup.hpp"
 #include "prkos/motion/biped/bat.hpp"
 #include "slopeInternal.hpp"
 
@@ -112,6 +113,7 @@ void SlopeFrame::rhythm() {
     const std::optional<SlopeCycle>& cyc = in.cycle;
     v = cyc ? cyc->speedMs : *st.speedMs;
     mv = smoothstep(v / 0.4);
+    haste = smoothstep((v - C.haste[0]) / (C.haste[1] - C.haste[0]));
     Lc = cyc ? cyc->lengthCm : lerpTable(C.cycle, v);
     duty = cyc ? cyc->duty : std::min(lerpTable(C.duty, v), C.stanceMax / Lc);
     kA = smoothstep((aP - C.walkA[0]) / (C.walkA[1] - C.walkA[0]));
@@ -213,6 +215,34 @@ void SlopeFrame::trunk() {
     st.latDeg = latSum;
 }
 
+// How far the arms are a run's: not a steady climb's, nor on ground so steep that the hands help.
+double SlopeFrame::runArms() const {
+    return haste * (1 - smoothstep((aP - C.runArms[0]) / (C.runArms[1] - C.runArms[0])));
+}
+
+// How the arm of side `s` swings on level ground at `speed` m/s: a walk's, by haste into a run's with the
+// elbow bent - the bat's arm lower (Tuning::Gait::BatLow), as in the gait.
+SlopeFrame::ArmSwing SlopeFrame::levelArm(Side s, double speed) const {
+    const double k = armShare(body_, tuning_, s, 0);
+    const GaitCycle W = gaitCycle(body_, tuning_, speed);
+    const ArmSwing walk{W.armMeanDeg, k * W.armAmpDeg, W.elbowDeg, k * W.elbowAmpDeg, 0};
+    if (haste <= 0) {
+        return walk;
+    }
+    const ModeSetup R = modeSetup(body_, tuning_, roundHalfUp(speed * 50) / 50, true, 0);
+    ArmSwing run{R.armMean, k * R.armA, R.el, k * R.elAmp, 0};
+    if (body_.held(s) != nullptr && body_.heldIndex(s) == body_.attachment("bat")) {
+        const Tuning::Gait::BatLow& low = tuning_.gait.batLow;
+        const double w = smoothstep((speed - low.v[0]) / (low.v[1] - low.v[0]));
+        const auto mix = [w](double a, double b) { return a + (b - a) * w; };
+        run = {mix(run.mean, low.armMean), run.amp * mix(1, low.swing), mix(run.elbow, low.elbow),
+               run.elbowAmp * mix(1, low.swing * low.elSwing), low.abd * w};
+    }
+    const auto mix = [this](double a, double b) { return a + (b - a) * haste; };
+    return {mix(walk.mean, run.mean), mix(walk.amp, run.amp), mix(walk.elbow, run.elbow),
+            mix(walk.elbowAmp, run.elbowAmp), mix(walk.out, run.out)};
+}
+
 // The arms swing with the legs, forward toward the slope as it steepens; the walk's swing below them by kA.
 void SlopeFrame::armsSwing() {
     const double am = lerpTable(C.arm, aP);
@@ -224,24 +254,25 @@ void SlopeFrame::armsSwing() {
         pose.joints[sided(ForearmR, s)] = {el + 8 * mv * c, 0, base[sided(ForearmR, s)].z};
     }
     // (the walk's below them - kA -: the gait's swing at the walk's speed, loaded as the hands are (armShare)
-    // - the climb's elbow 90 deg stood the bat up at the chest within a step onto the slope)
-    if (kA < 1) {
-        const GaitCycle W =
-            gaitCycle(body_, tuning_, in.cycle ? in.cycle->lengthCm * in.cycle->frequencyHz / 100 : v);
+    // - the climb's elbow 90 deg stood the bat up at the chest within a step onto the slope; and a run's go
+    // on through it: the arms drive the legs)
+    const double own = kA * (1 - runArms());
+    if (own < 1) {
+        const double speed = in.cycle ? in.cycle->lengthCm * in.cycle->frequencyHz / 100 : v;
         for (const Side s : sides) {
             const double c = std::cos(twoPi * (phi + (s == Side::Right ? 0.5 : 0)));
-            const double k = armShare(body_, tuning_, s, 0);
+            const ArmSwing swing = levelArm(s, speed);
             const rig::JointParams ua = base[sided(UpperarmR, s)];
             const rig::JointParams fa = base[sided(ForearmR, s)];
-            const std::array<double, 3> wU{ua.x + W.armMeanDeg + k * W.armAmpDeg * c, ua.y, ua.z};
-            const std::array<double, 3> wF{W.elbowDeg + k * W.elbowAmpDeg * c, fa.y, fa.z};
+            const std::array<double, 3> wU{ua.x + swing.mean + swing.amp * c, ua.y + swing.out, ua.z};
+            const std::array<double, 3> wF{swing.elbow + swing.elbowAmp * c, fa.y, fa.z};
             rig::JointParams& ju = pose.joints[sided(UpperarmR, s)];
             rig::JointParams& jf = pose.joints[sided(ForearmR, s)];
             const rig::JointParams cu = ju;
             const rig::JointParams cf = jf;
             for (std::size_t i = 0; i < 3; ++i) {
-                ju[i] = wU[i] + (cu[i] - wU[i]) * kA;
-                jf[i] = wF[i] + (cf[i] - wF[i]) * kA;
+                ju[i] = wU[i] + (cu[i] - wU[i]) * own;
+                jf[i] = wF[i] + (cf[i] - wF[i]) * own;
             }
         }
     }
@@ -335,7 +366,8 @@ void SlopeFrame::pelvisPlace() {
     shiftZ = Bd.shift * mv * wR(phi) * (std::cos(yaw * d2r) >= 0 ? -1 : 1) * S;
     pose.root = rootAt(st.lift);
     // (the entry: the last pose's pelvis carried in over enterT - or, on an axis where it was ahead or higher
-    // than the slope's own place, waiting there: C.waitT, C.waitK)
+    // than the slope's own place, waiting there: C.waitT, C.waitK. A run does not wait: she is up the slope
+    // before the slope's place comes)
     if (st.from && !st.entered) {
         const Vec3 P0 = Vec3{x, y, 0} + st.from->offset;
         st.carry = P0 - pose.root;
@@ -344,8 +376,8 @@ void SlopeFrame::pelvisPlace() {
         W.from = P0;
         W.bob = nU * (bob * S);
         W.velocity = st.from->velocity;
-        W.along = st.carry->x * side > 0;
-        W.up = st.carry->y < 0;
+        W.along = haste < 0.5 && st.carry->x * side > 0;
+        W.up = haste < 0.5 && st.carry->y < 0;
         W.seconds = 0;
         st.wait = W;
         if (W.along) {
@@ -367,14 +399,14 @@ void SlopeFrame::pelvisPlace() {
 
 SlopeResult SlopeFrame::run() {
     // THE SURFACE
-    ang = angleAt(x);
+    ang = in.angleDeg ? std::clamp(*in.angleDeg, -20.0, 80.0) : angleAt(x);
     aP = std::max(0.0, ang);
     const Frame fr = frameOf(ang);
     tU = fr.along;
     nU = fr.normal;
     B = {x, smoothed(x), 0};
     rhythm();
-    kE = st.from ? smoothstep(st.seconds / C.enterT) : 1;
+    kE = st.from ? smoothstep(st.seconds / (C.enterT * (1 - C.hasteEnter * haste))) : 1;
     // THE POSE OF THE TRUNK
     pose.joints = base;
     pose.yawDeg = yaw;

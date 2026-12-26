@@ -1,12 +1,15 @@
 // game.layered.<rule>: the batter's layered animation in play, over fixed and random inputs.
 #include "play/session.hpp"
 #include "prkos/input/controls.hpp"
+#include "prkos/motion/animator/levelProbes.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <random>
 #include <stdexcept>
@@ -46,9 +49,34 @@ play::Course ground() {
     return c;
 }
 
+// Level ground to x 600, and up 12 m from there; rough by so many units either way.
+constexpr double slopeFoot = 600, slopeHigh = 300;
+double slopeRun(double deg) {
+    return slopeHigh / std::tan(deg * std::numbers::pi / 180);
+}
+play::Course slope(double deg, double rough = 0) {
+    constexpr double foot = slopeFoot, high = slopeHigh, below = 700;
+    play::Course c;
+    c.name = "a slope";
+    const double run = slopeRun(deg), rise = high / run;
+    std::vector<Vec2> line{{0, floorY}, {foot, floorY}};
+    std::mt19937 dice(3);
+    const int chips = std::max(1, int(std::hypot(high, run) / 10));
+    for (int i = 1; i < chips; ++i) {
+        const double x = foot + run * i / chips, off = rough * (double(dice() % 1000) / 500 - 1);
+        line.push_back({x, floorY - (x - foot) * rise + off});
+    }
+    c.width = foot + run + 900;
+    c.height = below;
+    line.insert(line.end(),
+                {{foot + run, floorY - high}, {c.width, floorY - high}, {c.width, below}, {0, below}});
+    c.polygons = {line};
+    return c;
+}
+
 /// Her alone on the course, played by keys held or let go tick by tick.
 struct Play {
-    play::CourseMap map{ground()};
+    play::CourseMap map;
     play::Arena arena = map.arena();
     play::SessionTuning tuning;
     play::SeedBehaviours behaviours;
@@ -58,7 +86,7 @@ struct Play {
     std::unique_ptr<prkos::input::Controls> keys;
     int ticks = 0;
 
-    explicit Play(Vec2 start, bool layered = true) {
+    explicit Play(Vec2 start, const play::Course& course = ground(), bool layered = true) : map(course) {
         arena.spawns.batters = {start};
         arena.spawns.crawlers.clear();
         tuning.batter.layered = layered;
@@ -90,9 +118,9 @@ struct Play {
             hold(std::array{"up", "down", "walk"}[dice() % 3], at, draw(.1, .8));
         }
     }
-    play::Batter& step() {
-        const auto frame = keys->update(script.valuesAt((ticks + .5) * tick));
-        session->step(tick, std::span(&frame, 1));
+    play::Batter& step(double seconds = tick) {
+        const auto frame = keys->update(script.valuesAt((ticks + .5) * seconds));
+        session->step(seconds, std::span(&frame, 1));
         ++ticks;
         return her();
     }
@@ -165,25 +193,40 @@ void replay() {
     std::printf("  %d steps the same\n", steps);
 }
 
-// A while after she came to stand, to run or to hang on a wall, the feet are where the generators have them
-// and do not slide, whatever the body does; so is the free hand on a wall, and never the one with the bat.
-// Down a wall she slips a little and takes hold again, up along it and never into it.
+// What stands stands: a while after she came to the ground no foot slides that the generators have standing,
+// whatever the body does; it is on the ground, neither in it nor over it, and not far from where they have
+// it. So with a hand on steep ground. Down a wall feet and the free hand are where the generators have them;
+// she slips a little, takes hold again, up along it and never into it.
 void holds() {
     struct Seen {
-        double most = 0;
+        double off = 0, slid = 0, over = 0, in = 0;
         int steps = 0;
     };
     std::map<State, Seen> feet;
-    Seen hand;
-    double slides = 0, slips = 0;
+    std::vector<double> slid; // (in one step, cm: of every foot that stands)
+    Seen wallHand, groundHands;
+    double slips = 0;
     int struck = 0;
     const auto slipOf = [](const play::Batter& her, std::size_t limb) {
         return her.layers().shifts()[limb].cm;
     };
     const auto watch = [&](Play& play, double seconds) {
-        std::array<Vec3, 2> drawnWas{}, placeWas{};
+        std::array<std::array<Vec3, 3>, 2> solesWas{};
+        std::array<Vec3, 2> handsSet{};
+        std::array<int, 4> stood{}; // (steps on end, of the feet and the hands)
         int since = 0;
         State last = State::Idle;
+        const prkos::animator::SmoothProbe line{play.arena.solid, play.arena.solidCellsPerUnit, 10, 10};
+        const auto over = [&](const Vec3& at) { // cm
+            const auto y = line(at.x, at.y);
+            return y ? (*y - at.y) * 4 : 0;
+        };
+        // How far something went along the ground, cm: rolled over or lifted off it, it does not slide.
+        const auto slide = [&](const Vec3& was, const Vec3& is) {
+            const double rise = line(is.x + 3, is.y).value_or(is.y) - line(is.x - 3, is.y).value_or(is.y);
+            const Vec3 along = normalized(Vec3{6, std::abs(rise) < 18 ? rise : 0, 0}), way = is - was;
+            return std::hypot(dot(way, along), way.z) * 4;
+        };
         for (int i = 0; i < seconds * 120; ++i) {
             const play::Batter& her = play.step();
             const State state = *her.layers().state();
@@ -192,35 +235,70 @@ void holds() {
             since = goesOn ? since + 1 : 0;
             last = state;
             const biped::Solved &drawn = her.drawnPose(), &place = her.frame->unswungSolved;
-            for (const std::size_t side : {0u, 1u}) {
-                const auto tip = side ? biped::TipL : biped::TipR;
-                const Vec3 slip = slipOf(her, side), at = drawn.points[tip] * 4,
-                           to = place.points[tip] * 4 + slip;
-                slips = std::max(slips, length(slip));
-                // (on steep ground a contact can be so high that she comes off it for a moment)
-                const bool lifted =
-                    state == State::Slope && fromContact(her) > -.06 && fromContact(her) < .14;
-                if (since > 30 && !lifted && !her.layers().settling()) {
-                    Seen& seen = feet[state];
-                    seen.most = std::max(seen.most, length(at - to));
-                    require(state != State::Wall ||
-                                (slip.y <= 0 && slip.x * (her.drawnPosition.x * 4 - to.x) >= 0),
-                            "she slips into the wall");
+            // (on steep ground a contact can be so high that she comes off it for a moment)
+            const bool lifted = state == State::Slope && fromContact(her) > -.06 && fromContact(her) < .14;
+            // (up a slope a hand is always on its way)
+            const bool settled = since > 30 && !lifted && (state == State::Slope || !her.layers().settling());
+            for (const biped::Side side : biped::sides) {
+                const std::size_t n = biped::index(side);
+                const auto point = [&](const biped::Solved& of, biped::Point p) {
+                    return of.points[std::size_t(biped::sided(p, side))];
+                };
+                std::array<Vec3, 3> sole;
+                double moved = 1e9, highest = -1e9, lowest = 1e9;
+                for (std::size_t k = 0; k < sole.size(); ++k) {
+                    sole[k] = point(drawn, std::array{biped::HeelR, biped::BallR, biped::TipR}[k]);
+                    moved = std::min(moved, slide(solesWas[n][k], sole[k]));
+                    highest = std::max(highest, over(sole[k]));
+                    lowest = std::min(lowest, over(sole[k]));
+                }
+                solesWas[n] = sole;
+                if (!footHolds(state)) {
+                    continue;
+                }
+                Seen& seen = feet[state];
+                if (state == State::Wall) {
+                    const Vec3 slip = slipOf(her, n), at = point(drawn, biped::TipR) * 4,
+                               to = point(place, biped::TipR) * 4 + slip;
+                    slips = std::max(slips, length(slip));
+                    if (settled) {
+                        seen.off = std::max(seen.off, length(at - to));
+                        require(slip.y <= 0 && slip.x * (her.drawnPosition.x * 4 - to.x) >= 0,
+                                "she slips into the wall");
+                        ++seen.steps;
+                    }
+                    continue;
+                }
+                stood[n] = settled && her.frame->support.feetStand[n] ? stood[n] + 1 : 0;
+                if (stood[n] > 6) {
+                    const Vec3 way = point(drawn, biped::BallR) - point(place, biped::BallR);
+                    seen.off = std::max(seen.off, std::hypot(way.x, way.z) * 4);
+                    seen.over = std::max(seen.over, lowest);
+                    seen.in = std::max(seen.in, -lowest);
+                    seen.slid = std::max(seen.slid, moved);
+                    slid.push_back(moved);
                     ++seen.steps;
                     struck += her.clock.striking();
-                    if (length(to - placeWas[side]) < .02) {
-                        slides = std::max(slides, length(at - drawnWas[side]));
-                    }
                 }
-                drawnWas[side] = at;
-                placeWas[side] = to;
             }
-            if (const auto& arm = her.frame->wallArm; arm && state == State::Wall &&
-                                                      arm->side == biped::Side::Left && since > 30 &&
-                                                      !her.layers().settling()) {
-                hand.most = std::max(hand.most, length(drawn.bones[biped::HandL].start * 4 -
-                                                       arm->bones[2].start * 4 - slipOf(her, 2)));
-                ++hand.steps;
+            for (const biped::Side side : biped::sides) {
+                const std::size_t n = biped::index(side);
+                const auto& arm = her.frame->support.arms[n];
+                const Vec3 wrist = drawn.bones[std::size_t(biped::sided(biped::HandR, side))].start;
+                if (arm && state == State::Wall && side == biped::Side::Left && settled) {
+                    wallHand.off =
+                        std::max(wallHand.off, length(wrist * 4 - arm->bones[2].start * 4 - slipOf(her, 2)));
+                    ++wallHand.steps;
+                }
+                const bool holds = arm && arm->stands && state == State::Slope && settled &&
+                                   (side == biped::Side::Left || !her.clock.striking());
+                stood[2 + n] = holds ? stood[2 + n] + 1 : 0;
+                if (stood[2 + n] == 7) {
+                    handsSet[n] = wrist;
+                } else if (stood[2 + n] > 7) {
+                    groundHands.slid = std::max(groundHands.slid, slide(handsSet[n], wrist));
+                    ++groundHands.steps;
+                }
             }
         }
     };
@@ -243,18 +321,44 @@ void holds() {
         }
         watch(play, 4);
     }
-    for (const auto& [state, seen] : feet) {
-        std::printf("  %s: %d times, at most %.2f cm off\n", std::string(labelOf(state)).c_str(), seen.steps,
-                    seen.most);
-        require(seen.most < 1, "a foot is not where it stands");
+    // Over smooth and rough slopes, up them and down, and up steep ones on hands and feet.
+    for (const double deg : {15., 30., 45., 60., 66.}) {
+        for (const double rough : {0., 1.5}) {
+            Play up({300, 599}, slope(deg, rough));
+            up.hold("right", 0, 5);
+            up.hold("walk", 1.6, 5);
+            watch(up, 5);
+            Play down({slopeFoot + slopeRun(deg) + 200, floorY - slopeHigh - 1}, slope(deg, rough));
+            down.hold("left", 0, 5);
+            down.hold("walk", 1.2, 5);
+            watch(down, 5);
+        }
     }
-    std::printf("  the hand on the wall: %d times, at most %.2f cm off\n", hand.steps, hand.most);
-    std::printf("  a foot that stands slides %.3f cm in a step; %d of them in a strike\n", slides, struck);
+    std::sort(slid.begin(), slid.end());
+    const double usual = slid[slid.size() * 99 / 100];
+    for (const auto& [state, seen] : feet) {
+        std::printf("  %s: %d times, at most %.2f cm beside its place, %.2f over the ground, %.2f in it; "
+                    "slides %.2f cm in a step\n",
+                    std::string(labelOf(state)).c_str(), seen.steps, seen.off, seen.over, seen.in, seen.slid);
+    }
+    std::printf("  99 of 100 feet that stand slide less than %.3f cm in a step; %d of them in a strike\n",
+                usual, struck);
+    std::printf("  the hand on the wall: %d times, at most %.2f cm off; on steep ground %d times, slides "
+                "%.2f cm from where it came down\n",
+                wallHand.steps, wallHand.off, groundHands.steps, groundHands.slid);
     std::printf("  on a wall they slip up to %.1f cm\n", slips);
     require(slips > 8 && slips < 13, "she slips on a wall, and not far");
-    require(feet.size() == 4 && hand.steps > 50 && struck > 200, "too little was seen");
-    require(hand.most < 1, "the hand is not where it holds");
-    require(slides < .1, "a foot slides");
+    require(feet.size() == 4 && wallHand.steps > 50 && groundHands.steps > 50 && struck > 200,
+            "too little was seen");
+    require(feet[State::Wall].off < 1 && wallHand.off < 1, "on a wall she is not where she holds");
+    require(usual < .02, "a foot slides");
+    require(groundHands.slid < 1, "a hand on the ground slides");
+    for (const State state : {State::Idle, State::Run, State::Slope}) {
+        const Seen& seen = feet[state];
+        require(seen.off < 17, "a foot is far from where it stands");
+        require(seen.over < 1.5 && seen.in < 1.5, "a foot that stands is not on the ground");
+        require(seen.slid < .1, "a foot slides away");
+    }
 }
 
 void pops() {
@@ -348,6 +452,150 @@ void smooth() {
     require(jolts * 400 < steps, "her motions do not run into each other");
     require(worst < most, "a joint is jolted");
     require(body < bodysMost, "her body is jolted");
+}
+
+// Over a slope of any angle she goes without a jolt, smooth or rough, up or down; in the same time whatever
+// the frame rate; and running her hips bob over it no more than over level ground. One she comes down on
+// from a jump she goes on along.
+void slopes() {
+    constexpr double jolt = 20, most = 45; // m/s, of a joint against her box, as in `smooth`
+    struct Way {
+        double seconds = 0, worst = 0;
+        double lowest = 1e9, highest = -1e9; ///< Her hips over the slope, cm.
+        int jolts = 0, steps = 0;
+    };
+    const auto cross = [&](double deg, double rough, bool up, double seconds) {
+        const double top = slopeFoot + slopeRun(deg), rise = slopeHigh / slopeRun(deg);
+        Play play(up ? Vec2{300, floorY - 1} : Vec2{top + 300, floorY - slopeHigh - 1}, slope(deg, rough));
+        play.hold(up ? "right" : "left", 0, 20);
+        Way way;
+        std::array<Vec3, biped::boneCount> last{}, speeds{};
+        for (int i = 0; i < 20 / seconds; ++i) {
+            const play::Batter& her = play.step(seconds);
+            const Vec3 box{her.drawnPosition.x, her.drawnPosition.y, 0};
+            double change = 0;
+            for (std::size_t b = 0; b < last.size(); ++b) {
+                const Vec3 at = her.drawnPose().bones[b].end - box, speed = (at - last[b]) * (.04 / seconds);
+                change = std::max(change, length(speed - speeds[b]));
+                last[b] = at;
+                speeds[b] = speed;
+            }
+            if (up ? box.x > top + 25 : box.x < slopeFoot - 25) {
+                return way;
+            }
+            if (up ? box.x > slopeFoot - 25 : box.x < top + 25) {
+                way.seconds += seconds;
+                way.worst = std::max(way.worst, change);
+                way.jolts += change > jolt;
+                ++way.steps;
+            }
+            constexpr double margin = 90; // (on level ground and just off it her hips are elsewhere)
+            if (const Vec3 hips = her.drawnPose().bones[biped::Pelvis].start;
+                box.x > slopeFoot + margin && box.x < top - margin) {
+                const double over = (floorY - (hips.x - slopeFoot) * rise - hips.y) * 4;
+                way.lowest = std::min(way.lowest, over);
+                way.highest = std::max(way.highest, over);
+            }
+        }
+        throw std::runtime_error("she does not get over a slope of " + std::to_string(int(deg)) + " degrees");
+    };
+    int jolts = 0, steps = 0;
+    for (const bool up : {true, false}) {
+        for (const double deg : {8., 16., 22., 28., 34., 45., 52., 60., 68.}) {
+            std::printf("  %s %2.0f degrees:", up ? "up  " : "down", deg);
+            const std::string at = (up ? "up " : "down ") + std::to_string(int(deg)) + " degrees ";
+            double usual = 0;
+            for (const double rough : {0., 1.5}) {
+                const Way way = cross(deg, rough, up, tick);
+                std::printf("  %s %.2f s, %d jolts, at most %.0f m/s,", rough > 0 ? "rough" : "smooth",
+                            way.seconds, way.jolts, way.worst);
+                jolts += way.jolts;
+                steps += way.steps;
+                usual = usual > 0 ? usual : way.seconds;
+                require(way.worst < most, at + "a joint is jolted");
+                require(std::abs(way.seconds - usual) < .05 * usual, at + "chips slow her down");
+                const bool runs = up || deg < 35;
+                if (runs && way.highest > 0) {
+                    std::printf(" hips %.0f to %.0f cm over it", way.lowest, way.highest);
+                    require(way.highest - way.lowest < 24, at + "her hips bob");
+                }
+            }
+            for (const double hz : {30., 60., 144.}) {
+                const double other = cross(deg, 0, up, 1 / hz).seconds;
+                require(std::abs(other - usual) < 2 / hz + .02,
+                        at + "she takes another time at another frame rate");
+            }
+            std::printf("\n");
+        }
+    }
+    std::printf("  %d jolts in %d steps\n", jolts, steps);
+    require(jolts * 400 < steps, "she does not go over slopes smoothly");
+    // Down on a slope from a jump, the way it rises and the way it falls.
+    for (const double deg : {20., 40., 60.}) {
+        for (const bool up : {true, false}) {
+            const double middle = slopeFoot + slopeRun(deg) / 2;
+            Play play({middle, floorY - slopeHigh / 2 - 60}, slope(deg));
+            play.hold(up ? "right" : "left", 0, 5);
+            int landed = -1, off = 0;
+            for (int i = 0; i < 2 * 120; ++i) {
+                const play::Batter& her = play.step();
+                landed = landed < 0 && her.body.onGround ? i : landed;
+                const double x = her.drawnPosition.x;
+                if (x < slopeFoot || x > slopeFoot + slopeRun(deg)) {
+                    break;
+                }
+                off += landed >= 0 && !her.body.onGround;
+            }
+            require(landed > 0, "she does not come down on the slope");
+            require(off == 0, "she does not stay on the slope she came down on");
+        }
+    }
+}
+
+// She gets through the course made for it (Puppetworks' Movement level) either way, held in one direction and
+// jumping only where something stops her, without a stop and with few jolts.
+void course(const std::filesystem::path& file) {
+    const play::Course drawn = play::loadCourse(file);
+    constexpr double jolt = 20, most = 45; // m/s, as in `smooth`
+    for (const bool right : {true, false}) {
+        const double floor = drawn.spawns.batters.at(0).y;
+        Play play({right ? 60 : drawn.width - 60, floor}, drawn);
+        play.hold(right ? "right" : "left", 0, 100);
+        std::array<Vec3, biped::boneCount> last{}, speeds{};
+        int jolts = 0, jumps = 0, stopped = 0, jumped = 0, i = 0;
+        double worst = 0;
+        for (;; ++i) {
+            require(i < 60 * 120, "she does not get through the course");
+            if (stopped > 18 && i > jumped + 96) {
+                play.hold("jump", i * tick, .4);
+                jumped = i;
+                ++jumps;
+            }
+            const play::Batter& her = play.step();
+            stopped = std::abs(her.body.velocity.x) < 30 && i > 30 ? stopped + 1 : 0;
+            const Vec3 box{her.drawnPosition.x, her.drawnPosition.y, 0};
+            double change = 0;
+            for (std::size_t b = 0; b < last.size(); ++b) {
+                const Vec3 at = her.drawnPose().bones[b].end - box, speed = (at - last[b]) * (.04 / tick);
+                change = std::max(change, length(speed - speeds[b]));
+                last[b] = at;
+                speeds[b] = speed;
+            }
+            if (i > 5) {
+                worst = std::max(worst, change);
+                jolts += change > jolt;
+            }
+            if (right ? box.x > drawn.width - 40 : box.x < 40) {
+                break;
+            }
+        }
+        std::printf("  to the %s in %.1f s, %d jumps, %d jolts in %d steps, at most %.0f m/s\n",
+                    right ? "right" : "left", i * tick, jumps, jolts, i, worst);
+        require(i * tick < 50, "she is slow");
+        require(jumps < 6, "something stops her that should not");
+        require(jolts * 250 < i, "she does not go smoothly");
+        require(worst < most, "a joint is jolted");
+    }
 }
 
 // No part of her is ever still, whatever she does: in every fifth of a second each segment turns, or goes
@@ -630,7 +878,7 @@ void rollsOut() {
 // She moves and strikes the same, step for step, with the layers and without them.
 void reads() {
     for (const unsigned seed : {11u, 12u, 13u}) {
-        Play with({700, 599}, true), without({700, 599}, false);
+        Play with({700, 599}), without({700, 599}, ground(), false);
         with.random(seed, 40);
         without.random(seed, 40);
         for (int i = 0; i < 40 * 120; ++i) {
@@ -658,6 +906,10 @@ int main(int argc, char** argv) try {
         pops();
     } else if (rule == "smooth") {
         smooth();
+    } else if (rule == "slopes") {
+        slopes();
+    } else if (rule == "course" && argc > 2) {
+        course(argv[2]);
     } else if (rule == "alive") {
         alive();
     } else if (rule == "replay") {
@@ -677,9 +929,10 @@ int main(int argc, char** argv) try {
     } else if (rule == "reads") {
         reads();
     } else {
-        std::fprintf(stderr,
-                     "usage: layered_tests "
-                     "through|pops|smooth|alive|replay|holds|contact|jump|chain|steer|rolls-out|reads\n");
+        std::fprintf(
+            stderr, "usage: layered_tests "
+                    "through|pops|smooth|slopes|alive|replay|holds|contact|jump|chain|steer|rolls-out|reads\n"
+                    "       layered_tests course <course file>\n");
         return 2;
     }
     std::printf("game.layered.%s: passed\n", argv[1]);

@@ -306,6 +306,41 @@ void yawAndSpeed(Context& c) {
     S.crouchV = r.v;
 }
 
+// What stands and holds in the generator's pose.
+Frame::Support supportOf(const Context& c, const biped::Pose& pose) {
+    const State& S = c.S;
+    Frame::Support out;
+    std::array<std::optional<bool>, 2> hands{}; // on something; whether the hand stands there
+    if (S.mode == Move::Wall) {
+        hands[biped::index(S.wall.params.arm)] = false;
+    }
+    const bool climbs = S.mode == Move::Climb && S.climb.stabShare.value_or(0) > 0;
+    for (const Side side : biped::sides) {
+        const std::size_t i = biped::index(side);
+        out.feetStand[i] = S.mode == Move::Gait ? S.gait.feet[i].stance
+                           : S.mode == Move::Climb
+                               ? S.climb.feetState[i].stance
+                               : S.mode == Move::Idle && c.p.onGround &&
+                                     !(S.settle[i] && S.settle[i]->tSeconds < S.settle[i]->durationSeconds);
+        const auto& hand = side == Side::Right ? S.climb.knob : S.climb.palm;
+        if (climbs && hand) {
+            hands[i] = hand->stance;
+        }
+    }
+    if (hands[0] || hands[1]) {
+        const biped::Solved solved = biped::solve(c.body, pose, c.opts);
+        for (const Side side : biped::sides) {
+            if (const auto stands = hands[biped::index(side)]) {
+                out.arms[biped::index(side)] = {{solved.bones[biped::sided(biped::UpperarmR, side)],
+                                                 solved.bones[biped::sided(biped::ForearmR, side)],
+                                                 solved.bones[biped::sided(biped::HandR, side)]},
+                                                *stands};
+            }
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 const Frame& BipedAnimator::update(const Input& in) {
@@ -323,11 +358,11 @@ const Frame& BipedAnimator::update(const Input& in) {
     out.restarted = false;
 
     const double a = in.blend.alpha;
-    const math::Vec2 pp = in.blend.previousPosition;
+    const math::Vec2 drawn = in.blend.drawn(p);
     const math::Vec2 pv = in.blend.previousVelocity;
     Context c(in, body_, tunings_, S, out, standJoints);
-    c.x = pp.x + (p.position.x - pp.x) * a;
-    c.y = pp.y + (p.position.y - pp.y) * a;
+    c.x = drawn.x;
+    c.y = drawn.y;
     c.vx = pv.x + (p.velocity.x - pv.x) * a;
     c.vy = pv.y + (p.velocity.y - pv.y) * a;
     c.dt = in.dtSeconds;
@@ -345,7 +380,16 @@ const Frame& BipedAnimator::update(const Input& in) {
     g.yawDeg = S.yaw;
     g.cheat = in.overlay.cheat;
     g.base = standJoints;
-    g.ground = biped::GroundQuery(c.groundAt);
+    // (a step down a slope ends far below her, as far as a slope she runs down goes; what is lower is past
+    // a ledge, where the feet stay at her level)
+    const auto ahead = [&](double x, double yNear) -> std::optional<double> {
+        constexpr double sight = 24, steepest = .8;
+        const double down = std::max(sight, steepest * std::abs(x - c.x));
+        const auto y = S.gait.downhill > 0 ? SmoothProbe{in.solid, in.solidCellsPerUnit, 16, down}(x, yNear)
+                                           : SurfaceProbe{in.solid, 16, down}(x, yNear);
+        return y && *y - c.y <= down ? y : std::nullopt;
+    };
+    g.ground = biped::GroundQuery(ahead);
     g.brake = c.brake;
     g.stepDown = c.PL.stepUp + 1;
     g.gripK = S.gripK;
@@ -373,15 +417,7 @@ const Frame& BipedAnimator::update(const Input& in) {
     if (S.mode == Move::Roll) {
         out.roll = {S.roll.u, S.roll.params.durationSeconds * (1 - S.roll.u)};
     }
-    out.wallArm.reset();
-    if (S.mode == Move::Wall && in.overlay.unswungWanted) {
-        const biped::Side side = S.wall.params.arm;
-        const biped::Solved planted = biped::solve(body_, pose, c.opts);
-        out.wallArm = {side,
-                       {planted.bones[biped::sided(biped::UpperarmR, side)],
-                        planted.bones[biped::sided(biped::ForearmR, side)],
-                        planted.bones[biped::sided(biped::HandR, side)]}};
-    }
+    out.support = in.overlay.unswungWanted ? supportOf(c, pose) : Frame::Support{};
     out.exertion = S.exertion;
     out.moveChanged = S.mode != startMove;
     return out;

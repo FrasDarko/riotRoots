@@ -1,10 +1,11 @@
 // engine.platformer.ground and engine.platformer.slopes: the body's step against runs recorded from the
 // animation prototype's physics on analytic levels. A fixture gives each run's level (a ground polyline
-// and boxes), the keys held at every step and what the climbing pose reported; the test replays them and
+// and boxes), the keys held at every step and the phase the climb took over; the test replays them and
 // compares the body's discrete state after every step and its numbers at the sampled steps.
 #include "prkos/motion/platformer/step.hpp"
 #include "reference.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -108,10 +109,8 @@ void compareSample(reference::Check& check, const Body& p, const Json& s, const 
     check.near(p.slideEntrySpeed, s[11], at + " slide entry speed");
     check.near(p.climbPhase, s[12], at + " climb phase");
     check.near(p.climbShare, s[13], at + " climb share");
-    check.near(p.climbGroundAngleDeg, s[14], at + " climb ground angle");
     nearOptional(check, p.climbBaseSpeed, s[15], at + " climb base speed");
-    nearOptional(check, p.climbLegRoomCm, s[16], at + " leg room");
-    nearOptional(check, p.climbLegRoomTargetCm, s[17], at + " leg room target");
+    // (what the climbing pose reported back, s[14], s[16] and s[17], is the prototype's alone)
     nearOptional(check, opt(p.climb.has_value(), p.climb ? p.climb->angleDeg : 0), s[18],
                  at + " climb angle");
     nearOptional(check, opt(p.slide.has_value(), p.slide ? p.slide->angleDeg : 0), s[19],
@@ -134,17 +133,27 @@ void compareSample(reference::Check& check, const Body& p, const Json& s, const 
     check.near(p.groundSpeedPoint.speed, s[32], at + " speed curve speed");
 }
 
-// Where the body is meant to part from the prototype: ground steeper than is climbed is a wall, not ground to
-// stand on (engine.platformer.faces has the rules). The step from which a run is no longer compared; the
-// box's own rules go on. steep-wall: at the top of a slope of 72 degrees the prototype stands on it;
-// too-steep: it runs up 78 degrees at full speed; hill: over the far, upright end of a half circle it is set
-// down step by step, up to 8 units in each. And a wall need not be touched to be jumped off
-// (engine.platformer.wall-jump): ceiling-double: a press beside a box is a wall jump, no double jump;
-// steep-wall: from step 106 on the wall is the last one she was beside; wall-slide-jump, wall-open-jump: so
-// it is there, she faces away from the wall she slides down, and no lock follows the jump.
-const std::map<std::string, int> partsFrom = {{"steep-wall", 106},     {"too-steep", 47},
-                                              {"hill", 203},           {"ceiling-double", 21},
-                                              {"wall-slide-jump", 37}, {"wall-open-jump", 42}};
+// Where the body is meant to part from the prototype: the step from which a run is no longer compared; the
+// box's own rules go on.
+//   any slope   the prototype climbs at 2 m/s where she sprints up, takes the slope of the ground at a point
+//               where she takes the average, and runs off the edge of a slope again and again where she stays
+//               on it: engine.platformer.hills has the rules. The runs are compared up to the slope.
+//   steep-wall, too-steep, hill
+//               ground steeper than is climbed is a wall too, not ground to stand on
+//               (engine.platformer.faces)
+//   ceiling-double, wall-slide-jump, wall-open-jump
+//               a wall need not be touched to be jumped off, she faces away from the wall she slides down,
+//               and no lock follows the jump (engine.platformer.wall-jump)
+const std::map<std::string, int> partsFrom = {{"gentle-slope", 73},      {"climb", 39},
+                                              {"climb-rhythm", 39},      {"climb-walking", 54},
+                                              {"climb-hold-jump", 24},   {"climb-leave", 24},
+                                              {"climb-left", 32},        {"steep-wall", 46},
+                                              {"too-steep", 44},         {"slope-down-fast", 119},
+                                              {"slope-down-coast", 120}, {"slope-down-slow", 224},
+                                              {"slope-left-fast", 119},  {"slide-against", 44},
+                                              {"slide-left", 189},       {"hill", 47},
+                                              {"hill-walk-back", 47},    {"ceiling-double", 21},
+                                              {"wall-slide-jump", 37},   {"wall-open-jump", 42}};
 
 void replay(reference::Check& check, const Json& run, const Model& model, const Json& walkCycles) {
     const std::string name = run["name"].get<std::string>();
@@ -157,7 +166,7 @@ void replay(reference::Check& check, const Json& run, const Model& model, const 
             return WalkCycle{1, 100, 0.6};
         }
         const auto index = static_cast<std::size_t>(std::floor(std::max(0.05, metresPerSecond) * 50 + 0.5));
-        const Json& g = walkCycles[index];
+        const Json& g = walkCycles[std::min(index, walkCycles.size() - 1)]; // (a climb here is faster)
         return WalkCycle{number(g[0]), number(g[1]), number(g[2])};
     };
 
@@ -199,20 +208,12 @@ void replay(reference::Check& check, const Json& run, const Model& model, const 
         prevJump = intent.jumpHeld;
         prevAerial = aerial;
 
-        // The climbing pose's report, as the animation writes it after a frame.
+        // The hand-over of a gait's phase, as the animation writes it after a frame. (The rest of what the
+        // prototype's climbing pose reports the physics finds itself.)
         if (nextReport < reports.size() && reports[nextReport][0].get<int>() == i) {
             const Json& r = reports[nextReport++];
-            ClimbPose pose;
-            if (!r[1].is_null()) {
-                pose.legRoomCm = number(r[1]);
-            }
-            if (!r[2].is_null()) {
-                pose.climbShare = number(r[2]);
-            }
-            pose.groundAngleDeg = number(r[3]);
-            reportClimbPose(body, pose);
             if (!r[4].is_null()) {
-                body.climbPhase = number(r[4]); // the hand-over of a gait's phase
+                body.climbPhase = number(r[4]);
             }
         }
 
@@ -316,8 +317,14 @@ void checkParams(reference::Check& check, const Json& doc) {
                           "parameter " + key + " has a member");
             continue;
         }
-        check.near(defaults.*member->second, value, "default of " + key);
         ++matched;
+        if (key == "climb" || key == "climbMin") { // (a sprint, that begins on less steep ground)
+            check.require(key == "climb" ? defaults.climbSpeed > number(value)
+                                         : defaults.climbMinDeg < number(value),
+                          "default of " + key + " is our own");
+            continue;
+        }
+        check.near(defaults.*member->second, value, "default of " + key);
     }
     check.equal(matched == static_cast<int>(members.size()), true, "every member has a prototype default");
 
@@ -339,9 +346,11 @@ void checkParams(reference::Check& check, const Json& doc) {
         check.require(members.count(key) == 1 && members.at(key) == slider.member,
                       "slider " + key + " member");
         // "Walk (Shift)" in the prototype names its key; the engine's label does not.
-        check.require(s[1].get<std::string>().rfind(std::string(slider.label), 0) == 0,
+        // (the climb's speed is that up the steepest slope only)
+        check.require(key == "climb" || s[1].get<std::string>().rfind(std::string(slider.label), 0) == 0,
                       "slider " + key + " label");
-        check.near(slider.minimum, s[2], "slider " + key + " minimum");
+        check.require(slider.minimum == number(s[2]) || (key == "climbMin" && slider.minimum < number(s[2])),
+                      "slider " + key + " minimum");
         check.near(slider.maximum, s[3], "slider " + key + " maximum");
         check.near(slider.step, s[4], "slider " + key + " step");
         check.near(slider.unitsPerDisplayUnit, s[5], "slider " + key + " scale");

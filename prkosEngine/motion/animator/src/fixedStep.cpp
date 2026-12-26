@@ -2,12 +2,23 @@
 
 namespace prkos::animator {
 
+void StepBlend::keep(const platformer::Body& body) {
+    previousPosition = body.position;
+    previousVelocity = body.velocity;
+    previousClimbPhase = body.climbPhase;
+    previousDrawnBelow = body.drawnBelow;
+}
+
+math::Vec2 StepBlend::drawn(const platformer::Body& body) const {
+    const math::Vec2 before{previousPosition.x, previousPosition.y + previousDrawnBelow};
+    const math::Vec2 now{body.position.x, body.position.y + body.drawnBelow};
+    return before + (now - before) * alpha;
+}
+
 void FixedStepLoop::reset(const platformer::Body& body) {
     accumulator_ = 0;
     jumpPending_ = aerialPending_ = false;
-    blend_.previousPosition = body.position;
-    blend_.previousVelocity = body.velocity;
-    blend_.previousClimbPhase = body.climbPhase;
+    blend_.keep(body);
     blend_.alpha = 0;
 }
 
@@ -22,9 +33,7 @@ const Frame& FixedStepLoop::advance(platformer::Body& body, BipedAnimator& anima
     accumulator_ += frameSeconds;
     const double step = platformer::fixedStepSeconds;
     while (accumulator_ >= step) {
-        blend_.previousPosition = body.position;
-        blend_.previousVelocity = body.velocity;
-        blend_.previousClimbPhase = body.climbPhase;
+        blend_.keep(body);
         intent.jumpPressed = jumpPending_;
         intent.aerialPressed = aerialPending_;
         platformer::step(body, step, intent, level, model, walkCycle);

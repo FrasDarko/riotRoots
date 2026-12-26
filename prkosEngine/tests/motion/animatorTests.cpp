@@ -151,9 +151,6 @@ constexpr Parted parted[] = {
     {"fall-walk-off", 130, toTheEnd, true},
     {"walk-run-walk", 80, toTheEnd, true},
     {"turn-back", 160, toTheEnd, true},
-    // The supporting toe determines the next footprint on the plateau.
-    {"climb-run", 309, toTheEnd, true},
-    {"climb-walk", 321, toTheEnd, true},
     // A double jump does not start the first take-off's carry again (engine.biped.air.double).
     {"coyote", 41, toTheEnd, true},
     {"double-jump", 70, toTheEnd, true},
@@ -163,16 +160,26 @@ constexpr Parted parted[] = {
     {"wall-open-jump", 42, toTheEnd, false},
     {"wall-aerial-back", 25, toTheEnd, false},
     {"swing-cut-wall", 25, toTheEnd, false},
-    // Set on a slope, and down on one: the prototype's pelvis sinks by 30 cm and more in one frame.
-    {"slide-against", 5, 33, true},
-    {"slide-against", 215, toTheEnd, true},
-    {"slide-left", 259, toTheEnd, true},
-    // The upright foot of a hill: the same, by 90 cm in two frames. (The room it leaves the legs sets the
-    // climb's speed, so the box parts too, by fractions of a unit.)
-    {"hill", 43, toTheEnd, false},
-    {"hill-walk-back", 43, toTheEnd, true},
+    // Up any slope she runs, by the average of the ground (engine.platformer.hills, engine.animator.action,
+    // game.layered.slopes): the prototype climbs at a fifth of her speed from the moment it is near.
+    {"climb-walk", 44, toTheEnd, false},
+    {"climb-run", 47, toTheEnd, false},
+    {"climb-left", 52, toTheEnd, false},
+    {"climb-leave", 39, toTheEnd, false},
+    {"climb-hold-jump", 29, toTheEnd, false},
+    {"swing-cut-climb", 29, toTheEnd, false},
+    {"hill", 41, toTheEnd, false},
+    {"hill-walk-back", 41, toTheEnd, false},
+    // Down one the pose follows the ground evened out by the body, from just before its edge on; the
+    // prototype's pelvis sinks by 30 cm and more in one frame, and at speed it hops down the slope; and she
+    // sees the ground her next step ends on, where the prototype looks a metre down and no farther.
+    {"slope-down-fast", 71, toTheEnd, false},
+    {"slope-down-slow", 94, toTheEnd, false},
+    {"slope-left-fast", 145, toTheEnd, false},
+    {"slide-left", 145, toTheEnd, false},
+    {"slide-against", 5, toTheEnd, false},
     // 72 degrees are not stood on (engine.platformer.faces).
-    {"steep-wall", 42, toTheEnd, false},
+    {"steep-wall", 39, toTheEnd, false},
 };
 
 void replay(reference::Check& check, const Json& run) {

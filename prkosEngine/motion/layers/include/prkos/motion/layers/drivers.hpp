@@ -48,6 +48,8 @@ struct DrawnMoment {
     double share = 1; ///< 0 the step before the last, 1 the last one.
     double seconds = 0;
     bool over = false;
+    /// Her feet go where `generated` has them, whatever the frame says of them: she steps aside in depth.
+    bool stepsAside = false;
     /// How far the generators have turned her toward the viewer by themselves.
     double generatedAsideDeg = animator::Overlay{}.cheat.pelvis;
 };

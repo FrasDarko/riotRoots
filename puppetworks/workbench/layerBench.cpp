@@ -47,10 +47,11 @@ void LayerBench::slide(double seconds) {
     slide_.solved = biped::solve(body(), styled, bench_.solveOptions());
     const biped::Solved planted = biped::solve(body(), pose, bench_.solveOptions());
     const biped::Side side = slide_.state.params.arm;
-    slide_.arm = {side,
-                  {planted.bones[biped::sided(biped::UpperarmR, side)],
-                   planted.bones[biped::sided(biped::ForearmR, side)],
-                   planted.bones[biped::sided(biped::HandR, side)]}};
+    slide_.support = {};
+    slide_.support.arms[biped::index(side)] = {{planted.bones[biped::sided(biped::UpperarmR, side)],
+                                                planted.bones[biped::sided(biped::ForearmR, side)],
+                                                planted.bones[biped::sided(biped::HandR, side)]},
+                                               false};
 }
 
 double LayerBench::cycleUnits() const {
@@ -86,6 +87,10 @@ void LayerBench::compose(double seconds) {
                   .aim = controls.aim,
                   .side = controls.left ? -1 : 1};
     }
+    prkos::animator::Frame::Support support = slide_.support;
+    if (!slides) {
+        support.feetStand = bench_.feetStand();
+    }
     solved_ =
         &composer_.compose({.generated = slides ? slide_.solved : bench_.solved(),
                             .state = controls.state,
@@ -97,7 +102,7 @@ void LayerBench::compose(double seconds) {
                             .spinDeg = controls.left ? -controls.spinDeg : controls.spinDeg,
                             .turning = controls.spinDeg != 0,
                             .landsIn = slides || inAir(controls.state) ? std::nullopt : std::optional(0.),
-                            .wallArm = slide_.arm,
+                            .support = support,
                             .strike = strike,
                             .seconds = seconds});
 }

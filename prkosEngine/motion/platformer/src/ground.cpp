@@ -4,8 +4,10 @@
 #include "prkos/math/easing.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
+#include <span>
 
 namespace prkos::platformer::detail {
 namespace {
@@ -16,40 +18,144 @@ double steepestRise(const Params& params) {
     return std::tan(params.climbMaxDeg * pi / 180);
 }
 
+// The leg's room on a slope: how far along it a planted foot can be from its lowest place to its highest, cm,
+// by the slope's angle; the least the climbing pose of the engine's 175 cm character has [M].
+constexpr std::array<std::array<double, 2>, 9> legRoom = {
+    {{0, 75}, {20, 92}, {35, 116}, {40, 81}, {45, 73}, {50, 70}, {55, 67}, {60, 61}, {70, 53}}};
+
 // What a body touches may stand out this much from the face it belongs to.
 constexpr double rough = 2;
 } // namespace
+
+double legRoomCm(double angleDeg) {
+    if (angleDeg <= legRoom.front()[0]) {
+        return legRoom.front()[1];
+    }
+    for (std::size_t i = 1; i < legRoom.size(); ++i) {
+        if (angleDeg <= legRoom[i][0]) {
+            const auto& [a0, room0] = legRoom[i - 1];
+            const auto& [a1, room1] = legRoom[i];
+            return room0 + (room1 - room0) * (angleDeg - a0) / (a1 - a0);
+        }
+    }
+    return legRoom.back()[1];
+}
 
 std::optional<double> surfaceAt(collision::SolidQuery solid, double x, double yNear, double up, double down) {
     const auto q = collision::surfaceOnLine(solid, {x, yNear}, {0, -1}, up, down);
     return q ? std::optional<double>(q->y) : std::nullopt;
 }
 
-std::optional<double> riseDeg(collision::SolidQuery solid, double xa, double xb, double y) {
-    const auto ga = surfaceAt(solid, xa, y, 40, 40);
-    const auto gb = surfaceAt(solid, xb, y, 40, 40);
-    if (!ga || !gb) {
+namespace {
+// The ground's heights at even distances either way of x, up from the one at x, as far as it goes on.
+struct Heights {
+    static constexpr int points = 10;
+    std::array<double, 2 * points + 1> up{};
+    int first = points, last = points;
+};
+
+// How far up or down the ground is looked for from the last place, units.
+constexpr double sight = 40;
+
+// A step or a wall is no slope: what goes up or down more than the steepest climb and its roughness counts as
+// level - but on a slope, where it is one of its chips.
+std::optional<Heights> heightsAround(collision::SolidQuery solid, const Params& params, double x, double y,
+                                     double apart, double below = sight) {
+    constexpr int middle = Heights::points;
+    const auto here = surfaceAt(solid, x, y, sight, below);
+    if (!here) {
         return std::nullopt;
     }
-    return std::atan2(*ga - *gb, std::abs(xb - xa)) * 180 / pi;
+    // (looked for in the same steps everywhere, the level ground of one height has one height)
+    const auto onGrid = [y](double at) { return y + std::round(at - y); };
+    std::array<double, 2 * middle> rises{}; // from each point to the next one on the right
+    Heights heights;
+    for (const int side : {1, -1}) {
+        double ground = *here;
+        for (int k = 1; k <= middle; ++k) {
+            const auto next = surfaceAt(solid, x + side * k * apart, onGrid(ground), sight, sight);
+            if (!next) {
+                break;
+            }
+            const int at = middle + side * k;
+            rises[std::size_t(side > 0 ? at - 1 : at)] = side * (ground - *next);
+            (side > 0 ? heights.last : heights.first) = at;
+            ground = *next;
+        }
+    }
+    const double most = apart * steepestRise(params) + rough;
+    double sum = 0;
+    int slopes = 0;
+    for (int i = heights.first; i < heights.last; ++i) {
+        if (std::abs(rises[std::size_t(i)]) <= most) {
+            sum += rises[std::size_t(i)];
+            ++slopes;
+        }
+    }
+    constexpr double isSlope = .36; // tan 20 degrees
+    const double usual = slopes > 0 ? sum / (slopes * apart) : 0;
+    for (int i = heights.first; i < heights.last; ++i) {
+        double& rise = rises[std::size_t(i)];
+        if (std::abs(rise) > most) {
+            const bool chip = rise > 0 ? usual > isSlope : usual < -isSlope;
+            rise = chip ? std::clamp(rise, -params.stepUp, params.stepUp) : 0;
+        }
+    }
+    for (int i = middle; i < heights.last; ++i) {
+        heights.up[std::size_t(i + 1)] = heights.up[std::size_t(i)] + rises[std::size_t(i)];
+    }
+    for (int i = middle; i > heights.first; --i) {
+        heights.up[std::size_t(i - 1)] = heights.up[std::size_t(i)] - rises[std::size_t(i - 1)];
+    }
+    return heights;
 }
 
-std::optional<double> fallRunDeg(collision::SolidQuery solid, double x0, int s, int n, double y) {
-    const auto start = surfaceAt(solid, x0, y, 40, 40);
-    if (!start) {
-        return std::nullopt;
+// The slope of the straight line through heights at even distances: their local slopes averaged, the middle
+// ones the most.
+double lineRiseDeg(std::span<const double> up, double apart) {
+    const double middle = (double(up.size()) - 1) / 2;
+    double rise = 0, spread = 0;
+    for (std::size_t i = 0; i < up.size(); ++i) {
+        const double off = (double(i) - middle) * apart;
+        rise += off * up[i];
+        spread += off * off;
     }
-    const double y0 = *start;
-    double yy = y0;
-    for (int k = 2; k <= n; k += 2) {
-        const auto g = surfaceAt(solid, x0 + k * s, yy, 20, 20);
-        // 3.73 = tan 75 degrees: more than that down over a 2 unit step is a drop.
-        if (!g || *g - yy > 2 * 3.73) {
-            return std::nullopt;
+    return spread > 0 ? std::atan2(rise, spread) * 180 / pi : 0;
+}
+} // namespace
+
+double averageRiseDeg(collision::SolidQuery solid, const Params& params, double x, double y) {
+    const double apart = params.slopeReach / Heights::points;
+    // (ahead of a box on the edge of the steepest slope the ground is far down)
+    const auto heights = heightsAround(solid, params, x, y, apart, 2 * sight);
+    return heights ? lineRiseDeg(std::span(heights->up)
+                                     .subspan(std::size_t(heights->first),
+                                              std::size_t(heights->last - heights->first + 1)),
+                                 apart)
+                   : 0;
+}
+
+DrawnGround drawnGround(collision::SolidQuery solid, const Params& params, double x, double y) {
+    constexpr double sigma = 6;
+    const double apart = params.width / Heights::points;
+    const auto heights = heightsAround(solid, params, x, y, apart);
+    if (!heights) {
+        return {};
+    }
+    // The slope of the Gaussian's smoothing at x is the slope of the line fitted with the same weights.
+    double rise = 0, spread = 0, height = 0, weights = 0, highest = 0;
+    for (int i = heights->first; i <= heights->last; ++i) {
+        const double off = (i - Heights::points) * apart, up = heights->up[std::size_t(i)];
+        const double weight = std::exp(-0.5 * off * off / (sigma * sigma));
+        rise += weight * off * up;
+        spread += weight * off * off;
+        height += weight * up;
+        weights += weight;
+        if (2 * std::abs(i - Heights::points) <= Heights::points) {
+            highest = std::max(highest, up);
         }
-        yy = *g;
     }
-    return std::atan2(yy - y0, n) * 180 / pi;
+    return {spread > 0 ? rise / spread : 0, highest - height / weights};
 }
 
 bool hit(collision::SolidQuery solid, const Params& params, double x, double y, double height) {
@@ -172,80 +278,64 @@ std::optional<double> wallAhead(collision::SolidQuery solid, const Params& param
     return std::nullopt;
 }
 
-bool steepRiseAhead(collision::SolidQuery solid, const Params& params, math::Vec2 position, int dir) {
+bool steepRiseAhead(collision::SolidQuery solid, const Params& params, math::Vec2 position, int dir,
+                    double steepestDeg) {
     constexpr double sight = 80;
-    const auto edge = [&](double ahead) { return position.x + dir * (params.width / 2 + ahead); };
-    std::optional<double> from = surfaceAt(solid, edge(1), position.y, sight, sight);
-    if (!from) {
-        return false;
-    }
-    for (const double ahead : {6.0, 11.0}) {
-        const auto to = surfaceAt(solid, edge(ahead), position.y, sight, sight);
-        if (!to) {
-            return solid(edge(ahead), position.y - sight);
+    constexpr std::size_t points = 11;
+    const double apart = params.slopeReach / (points - 1);
+    std::array<double, points> up{};
+    double ground = position.y;
+    for (std::size_t i = 0; i < points; ++i) {
+        const double x = position.x + dir * (params.width / 2 + 1 + double(i) * apart);
+        const auto next = surfaceAt(solid, x, ground, sight, sight);
+        if (!next) {
+            return i > 0 && solid(x, position.y - sight);
         }
-        if (*from - *to <= 5 * steepestRise(params)) {
-            return false;
-        }
-        from = to;
+        ground = *next;
+        up[i] = -ground;
     }
-    return true;
+    return lineRiseDeg(up, apart) > steepestDeg;
 }
-
-namespace {
-bool climbed(const Params& params, const std::optional<double>& riseDeg) {
-    return riseDeg && *riseDeg >= params.climbMinDeg && *riseDeg <= params.climbMaxDeg;
-}
-} // namespace
 
 bool climbBeyond(collision::SolidQuery solid, const Params& params, math::Vec2 position, int dir) {
-    const double edge = position.x + dir * params.width / 2;
-    const double y = position.y - 20; // (the foot may rise by a good part of `riseDeg`'s reach)
-    return climbed(params, riseDeg(solid, edge + 6 * dir, edge + 11 * dir, y)) &&
-           climbed(params, riseDeg(solid, edge + 11 * dir, edge + 16 * dir, y));
+    // (the foot may rise by a good part of what is looked for up and down)
+    const double beyond = position.x + dir * (params.width / 2 + 6 + params.slopeReach / 2);
+    const double rise = dir * averageRiseDeg(solid, params, beyond, position.y - 20);
+    return rise >= params.climbMinDeg && rise <= params.climbMaxDeg;
 }
 
 std::optional<ClimbContact> climbOf(Body& p, const Params& PL, collision::SolidQuery solid, int dir) {
-    p.steepWallAhead = p.onGround && dir != 0 && steepRiseAhead(solid, PL, p.position, dir);
+    // (once she climbs, what is a little steeper on rough ground does not stop her)
+    const double steepest = PL.climbMaxDeg + (p.climb ? PL.climbKeepDeg / 2 : 0);
+    p.steepWallAhead = p.onGround && dir != 0 && steepRiseAhead(solid, PL, p.position, dir, steepest);
     if (!p.onGround) {
         return std::nullopt;
     }
-    const auto ok = [&](const std::optional<double>& a) { return climbed(PL, a); };
-    const double x = p.position.x;
-    const double y = p.position.y;
-    // Under the box: pressing up the slope, or already climbing it and letting go (holding on).
-    for (const int s : {1, -1}) {
-        const bool go = p.climb && p.climb->side == s;
-        if (dir != s && !(go && dir == 0)) {
-            continue;
-        }
-        const auto u0 = riseDeg(solid, x - 8 * s, x, y);
-        const auto u1 = riseDeg(solid, x, x + 8 * s, y);
-        if (ok(u0) && ok(u1)) {
-            return ClimbContact{s, (*u0 + *u1) / 2};
-        }
-        // Going on while the slope is still under the character, 20 units either way: over its top
-        // until the feet are up, at its foot until the character has stepped back from it.
-        if (go) {
-            for (const auto& a : {u0, u1, riseDeg(solid, x - 20 * s, x - 10 * s, y),
-                                  riseDeg(solid, x + 10 * s, x + 20 * s, y)}) {
-                if (ok(a)) {
-                    return ClimbContact{s, *a};
-                }
+    const auto rising = [&](int side, double off) {
+        return side * averageRiseDeg(solid, PL, p.position.x + side * off, p.position.y);
+    };
+    // Going on: pressing up the slope, or letting go (holding on), while it is still under the character or
+    // half its reach either way: over its top until the feet are up, at its foot until she has stepped back.
+    const double near = PL.slopeReach / 2;
+    if (p.climb && (dir == p.climb->side || dir == 0)) {
+        const int side = p.climb->side;
+        const double here = rising(side, 0);
+        for (const double angle : {here, rising(side, -near), rising(side, near)}) {
+            if (angle >= PL.climbMinDeg - PL.climbKeepDeg) {
+                return ClimbContact{side, here};
             }
         }
-    }
-    if (dir == 0) {
         return std::nullopt;
     }
-    // Just ahead of the box: two lengths of 5 units (a step's front is steep over the first only).
-    const double f = x + dir * PL.width / 2;
-    const auto a0 = riseDeg(solid, f + dir, f + 6 * dir, y);
-    const auto a1 = riseDeg(solid, f + 6 * dir, f + 11 * dir, y);
-    if (ok(a0) && ok(a1)) {
-        return ClimbContact{dir, (*a0 + *a1) / 2};
+    if (dir == 0 || p.steepWallAhead) {
+        return std::nullopt;
     }
-    return std::nullopt;
+    // To start: under the box or just ahead of it, and no wall beyond.
+    if (std::max(rising(dir, 0), rising(dir, near)) < PL.climbMinDeg ||
+        steepRiseAhead(solid, PL, {p.position.x + dir * near, p.position.y}, dir, PL.climbMaxDeg)) {
+        return std::nullopt;
+    }
+    return ClimbContact{dir, rising(dir, 0)};
 }
 
 std::optional<SlideContact> slideOf(const Body& p, const Params& PL, collision::SolidQuery solid, int dir) {
@@ -260,16 +350,13 @@ std::optional<SlideContact> slideOf(const Body& p, const Params& PL, collision::
         if (!(p.velocity.x * s > 1) && !go && dir != s) {
             continue; // neither moving down it, nor sliding already, nor pressing down it
         }
-        const auto under = fallRunDeg(solid, p.position.x - 6 * s, s, 12, p.position.y);
-        const auto ahead = fallRunDeg(solid, p.position.x + 2 * s, s, 10, p.position.y);
-        if (!under) {
-            continue;
-        }
+        const double under = -s * averageRiseDeg(solid, PL, p.position.x, p.position.y);
+        const double ahead =
+            -s * averageRiseDeg(solid, PL, p.position.x + s * PL.slopeReach / 2, p.position.y);
         // To start: steep under the box and ahead of it. To go on: 5 degrees less under it, or ahead.
-        const bool steepAhead = ahead && *ahead >= PL.slideMinDeg;
-        if ((*under >= PL.slideMinDeg && steepAhead) ||
-            (go && (*under >= PL.slideMinDeg - 5 || steepAhead))) {
-            return SlideContact{s, std::max(*under, ahead ? *ahead : *under), 0};
+        const bool steepAhead = ahead >= PL.slideMinDeg;
+        if ((under >= PL.slideMinDeg && steepAhead) || (go && (under >= PL.slideMinDeg - 5 || steepAhead))) {
+            return SlideContact{s, std::max(under, ahead), 0};
         }
     }
     return std::nullopt;
@@ -279,28 +366,15 @@ ClimbRate climbRate(const Body& p, const Model& model, WalkCycleQuery walkCycle)
     const Params& PL = model.params;
     const ClimbRhythm& rhythm = model.climbRhythm;
     const double u = *p.climbBaseSpeed / unitsPerMetre;
-    const ClimbRhythm::Cycle cy = rhythm.cycle(u, PL.climbSpeed / unitsPerMetre, p.climbLegRoomCm);
+    const ClimbRhythm::Cycle climb =
+        rhythm.cycle(u, PL.climbSpeed / unitsPerMetre, legRoomCm(p.climb->angleDeg));
+    // Between the gait's cycle at this speed and the climb's.
     const double kA = p.climbShare;
-    // The walk's part: at the speed along the ground under the character's body (the animation's angle
-    // there, at most 70 degrees), at most 3 m/s.
-    const double vp = std::min(3.0, u * std::cos(p.climb->angleDeg * pi / 180) /
-                                        std::cos(std::min(70.0, p.climbGroundAngleDeg) * pi / 180));
-    const WalkCycle g = walkCycle(vp);
-    const double duty = g.duty + (rhythm.params().duty - g.duty) * kA;
-    double f = (1 - kA) * g.frequencyHz + kA * cy.frequencyHz;
-    double Lc = f > 1e-6 ? vp * 100 / f : 1 / ((1 - kA) / g.lengthCm + kA / cy.lengthCm);
-    // The walk's steps too are no longer than the leg's room, from the slope's foot on over the first
-    // third of the climb's share (on the level the room is wide, and steps cut to it at the hand-over
-    // would quicken in one frame).
-    if (p.climbLegRoomCm && kA > 0) {
-        const double dS = duty + (rhythm.ahead(0, duty) - duty) * kA;
-        const double Lr = std::max(15.0, *p.climbLegRoomCm - 16) / std::max(0.05, dS);
-        if (Lr < Lc) {
-            Lc += (Lr - Lc) * math::smoothstep(kA / 0.3);
-            f = vp * 100 / Lc;
-        }
-    }
-    return {u, kA, Lc, f, duty};
+    const WalkCycle gait = walkCycle(u);
+    const double frequency = gait.frequencyHz + (climb.frequencyHz - gait.frequencyHz) * kA;
+    const double length =
+        frequency > 1e-6 ? u * 100 / frequency : gait.lengthCm + (climb.lengthCm - gait.lengthCm) * kA;
+    return {u, rhythm.pushShare(u) * kA, length, frequency, gait.duty + (climb.duty - gait.duty) * kA};
 }
 
 } // namespace prkos::platformer::detail

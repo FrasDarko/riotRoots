@@ -44,8 +44,8 @@ struct Moment {
     bool turning = false; ///< Some of a turn is left.
     std::optional<double> landsIn =
         0; ///< Seconds until she stands on something, if she will; 0 while she does.
-    std::optional<biped::GroundQuery> ground{};        ///< The ground near her; level at the box without one.
-    std::optional<animator::Frame::WallArm> wallArm{}; ///< The arm the generators have on the wall.
+    std::optional<biped::GroundQuery> ground{}; ///< The ground near her; level at the box without one.
+    animator::Frame::Support support{};         ///< What stands and holds in the generators' pose.
     std::optional<Strike> strike{};
     double seconds = 0; ///< Since the last moment; 0 changes nothing.
 };
@@ -114,7 +114,8 @@ private:
     void limitWay(NeutralPose& pose, Placement& at, double weight, double seconds, bool strikes);
     double raisedUnits(const NeutralPose& pose, const Placement& at, const Moment& now);
     void keepOffWall(const Moment& now, const Placement& at, NeutralPose& pose) const;
-    void lowerHips(const Moment& now, const Placement& at, NeutralPose& pose) const;
+    void lowerHips(const Moment& now, const Placement& at, bool bent, NeutralPose& pose) const;
+    Contacts::Moment contactsAt(const Moment& now) const;
     void holdContacts(const Moment& now, const Placement& at, Contacts& contacts, NeutralPose& pose) const;
     bool hold(const Moment& now, const Placement& at, NeutralPose& pose) const;
     bool letGo(const Moment& now);
@@ -128,9 +129,10 @@ private:
     std::optional<NeutralPose> final_; ///< and after all of them.
     /// How fast its joints turned then, rad/s.
     std::array<math::Vec3, biped::boneCount> finalSpeeds_{};
-    Placement lastAt_{}, finalAt_{};                     ///< And where each of them was.
-    std::array<math::Vec3, biped::boneCount> baseWas_{}; ///< The joints of the last base pose, cm,
-    std::array<math::Vec3, biped::boneCount> lastWas_{}; ///< and of the last one drawn, from her centre.
+    Placement lastAt_{}, finalAt_{};                        ///< And where each of them was.
+    std::array<math::Vec3, biped::boneCount> baseWas_{};    ///< The joints of the last base pose, cm,
+    std::array<math::Vec3, biped::boneCount> baseSpeeds_{}; ///< and how fast they went, cm/s.
+    std::array<math::Vec3, biped::boneCount> lastWas_{};    ///< and of the last one drawn, from her centre.
     math::Vec3 centre_{};
     double lastYawDeg_ = 0;
     double rests_ = 0;  ///< How far the lowest point of her body is held on the ground, 0..1,

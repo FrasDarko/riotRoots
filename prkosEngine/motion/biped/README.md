@@ -144,7 +144,16 @@ blended from zero here, where the prototype leaves it out of the blend (as in th
 `slope.hpp` ports the prototype's climb on a steep slope: `slopeStart` on entering it from any ground generator
 (pass the last pose, `&GaitState` when coming from the gait) and `slope` every frame (`SlopeInput`: box bottom,
 side, `GroundQuery`, dt, `SlopeCycle` from the platformer's climb rhythm). `SlopeResult` carries the pose, the
-climb share, the ground angle, the leg room for `reportClimbPose` and the ankles for the next generator.
+climb share, the ground angle and the ankles for the next generator. A slow climb is the prototype's.
+With `Tuning::slope.haste` (2.5 to 6 m/s) it becomes a run up the slope: a foot gets off the ground and comes to rest
+on it within a share of its swing (`kickOff`), the arms pump as on the level until the ground is steep enough for the
+hands to take hold (`runArms`), a foot goes high enough past a slope's foot (`overBend`), and a standing leg the hips
+would have to come down for by more than `runDrop` lets go. The angle comes from the physics' average (`SlopeInput::angleDeg`), so
+the trunk does not rock with every chip.
+
+Down a slope it is the gait that goes on (`Tuning::Gait::downhill`): shorter steps, set down nearer to her, the hips
+lower, and footholds looked for as far down as the ground may fall (`foothold.maxFall`).
+
 The code is the class `detail::SlopeFrame` in `src/slope.cpp`, `src/slopeFeet.cpp`, `src/slopeArms.cpp`
 (declared in `src/slopeInternal.hpp`). Differences kept: a bottle in the left hand above 30 degrees uses the
 intended carry table (the prototype throws), a body without a bat has no stab (the prototype throws), and

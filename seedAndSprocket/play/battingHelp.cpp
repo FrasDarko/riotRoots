@@ -91,7 +91,7 @@ void LookAhead::prepare(std::uint64_t stepCount, std::uint64_t signature, double
     const auto& b = her.body;
     herTrack_.start(
         {her.previousPosition.x, her.previousPosition.y, her.previousVelocity.x, her.previousVelocity.y},
-        {b.position.x, b.position.y, b.velocity.x, b.velocity.y}, 0);
+        {b.position.x, b.position.y + b.drawnBelow, b.velocity.x, b.velocity.y}, 0);
     seedCount_ = 0;
 }
 
@@ -107,7 +107,7 @@ std::array<double, 4> LookAhead::her(double u) {
         const auto walkCycle = [anim](double mps) { return anim->walkCycle(mps); };
         prkos::platformer::step(her_.body, step_, in, *her_.level, *her_.model, walkCycle);
         const auto& b = her_.body;
-        return State4{b.position.x, b.position.y, b.velocity.x, b.velocity.y};
+        return State4{b.position.x, b.position.y + b.drawnBelow, b.velocity.x, b.velocity.y};
     });
 }
 

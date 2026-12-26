@@ -286,7 +286,10 @@ int main(int argc, char** argv) {
     reference::Check check(argv[1]);
     const bipedReference::Bodies bodies;
     const Json& doc = check.doc();
-    const biped::Tuning tuning;
+    // The prototype climbs at any speed with the same steps; ours are a run's from `haste` on, which has
+    // rules of its own (engine.animator.action, game.layered.*).
+    biped::Tuning tuning;
+    tuning.slope.haste = {1e6, 2e6};
     constexpr double pi = std::numbers::pi;
     for (const Json& seq : doc["sequences"]) {
         const biped::Body& body = bodies.get(seq["body"]);

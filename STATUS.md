@@ -23,6 +23,10 @@ One page: what works, what is in progress, what is missing. Update it when that 
   The bat hits 70 ms after the press in every state and never moves her; a press is one strike, however long
   the key is held. The swing leaves a glowing ribbon.
   `--practice` opens a room to practise moves in; its tunings follow Puppetworks while it runs.
+  She runs over any slope up to 70 degrees without a stop: as fast as on the level up to 25 degrees, evenly slower
+  to 7 m/s up the steepest, with feet and hands that do not slide on it; down one from 35 degrees on she slides or
+  rolls. The slope is the average over 80 cm either way, so rough rock is no hindrance. "Movement level" on
+  Puppetworks' Course page has slopes, bends, steps, edges and walls to try it on.
   The batter is drawn by the engine's layered animation (`prkos::layers`): it has shapes of its own in the air,
   one angle for cartwheel, salto and roll (an ordinary jump keeps her upright), no jump and no jolt between any two
   poses, no part of her that is ever still (down a wall she steadies herself), and strikes of the whole body round
@@ -168,8 +172,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   editable speed, jump and climb curves (`motion/platformer`); a biped's generators — idle, gait,
   flight, landing, wall slide, slide, roll, aerial, climbing, the bat swing, look and style — joined
   by `motion/animator`; the four-legged Crawler and its running jump (`motion/crawler`); thrown things
-  (`motion/ballistics`). It parts from the prototype where the prototype is wrong for a level's rock: ground
-  steeper than 70 degrees is a wall she slides down, never ground to stand on or run up; a double jump does
+  (`motion/ballistics`). It parts from the prototype where the prototype is wrong for a level's rock: slopes are
+  sprinted up, not climbed at 2 m/s; ground steeper than 70 degrees is a wall she slides down, never ground to stand
+  on or run up; a double jump does
   not throw the pelvis back; and a pose that leaves the body, or jumps against it, is brought back to it.
 - Characters are 3D models that follow the rig. A skin is a folder
   (`assets/characters/<character>/skins/<skin>`) that holds a GLB or names a generator; the batter has

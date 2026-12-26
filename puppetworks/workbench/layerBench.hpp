@@ -97,7 +97,7 @@ private:
         prkos::biped::WallState state;
         prkos::biped::StyleState style;
         prkos::biped::Solved solved;
-        std::optional<prkos::animator::Frame::WallArm> arm;
+        prkos::animator::Frame::Support support;
     } slide_;
     const prkos::biped::Solved* solved_ = nullptr;
     int strikes_ = 0; ///< Played so far.

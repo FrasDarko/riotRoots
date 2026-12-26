@@ -11,6 +11,8 @@
 ///   (coyote time).
 /// - Falling beside a wall while pressing toward it is a slide; a jump there, or shortly after leaving
 ///   it, pushes off away from it and ignores the move input for a moment.
+/// - Up any slope to `climbMaxDeg` she runs on: the speed along it falls evenly with its angle
+///   (`speedUphill`), whatever the ground's roughness.
 /// - Ground between `climbMinDeg` and `climbMaxDeg` is climbed, up only, while pressed toward; let go,
 ///   the character holds on. Its speed is the base speed times the limbs' rhythm.
 /// - Ground falling away by `slideMinDeg` or more is slid down, keeping the horizontal speed it was
@@ -24,11 +26,11 @@
 /// wants to draw between two steps. `step` neither respawns a body that fell out of the level nor reads
 /// a clock.
 ///
-/// WHAT THE BODY NEEDS FROM AN ANIMATION. Three things, all explicit: the walk's cycle at a speed (a
-/// `WalkCycleQuery`, asked while climbing where the ground is nearly level), what the climbing pose
-/// found (`reportClimbPose`), and the limbs' phase at the hand-over from a gait to the climb
-/// (`Body::climbPhase`, written directly). A character without such an animation passes a constant walk
-/// cycle and reports nothing: the climb is then a steady walk up the slope.
+/// WHAT THE BODY NEEDS FROM AN ANIMATION. Two things, both explicit: the gait's cycle at a speed (a
+/// `WalkCycleQuery`, asked while climbing where the ground is nearly level) and the limbs' phase at the
+/// hand-over from a gait to the climb (`Body::climbPhase`, written directly). A character without such an
+/// animation passes a constant cycle. Where the body goes depends on neither the pictures drawn nor their
+/// rate.
 ///
 /// Units: game units (4 cm), y downwards, seconds, degrees.
 ///
@@ -110,7 +112,7 @@ struct WalkCycle {
 };
 
 /// @brief A borrowed reference to a callable `WalkCycle(double metresPerSecond)`: the walk of the
-/// character's animation at a speed along the ground (asked for speeds up to 3 m/s).
+/// character's animation at a speed along the ground.
 /// @warning The callable must outlive every use of the query. A temporary lambda passed directly as a
 /// function argument lives until the call returns.
 class WalkCycleQuery {
@@ -157,9 +159,9 @@ void place(Body& body, const Params& params, const Level& level, math::Vec2 at);
 bool boxHits(collision::SolidQuery solid, math::Vec2 bottomCentre, double width, double height);
 
 // ---------------------------------------------------------------------------------------------------
-// The climb, as an animation asks about it and reports to it.
+// The climb, as an animation asks about it.
 
-/// @brief The limbs' cycle of a climb under way: the walk where the ground is nearly level, the climb's
+/// @brief The limbs' cycle of a climb under way: the gait's where the ground is nearly level, the climb's
 /// rhythm where it is steep, mixed by `Body::climbShare`.
 struct ClimbCycle {
     double phase = 0;                ///< The cycle's phase, 0..1.
@@ -167,13 +169,15 @@ struct ClimbCycle {
     double frequencyHz = 0;          ///< Cycles a second: the rate `Body::climbPhase` runs at.
     double speedMetresPerSecond = 0; ///< The base speed along the slope, m/s.
     double duty = 0;                 ///< The share of its cycle a foot stands.
-    double climbShare = 0;           ///< `Body::climbShare` (0: the walk's even speed).
+    double pushShare = 0;            ///< How much of the rhythm's push there is (0: an even speed).
+    double climbShare = 0;           ///< `Body::climbShare`.
 
     /// @return The share of the cycle's length the body covers from `phase` over `phaseSpan` more.
     double ahead(const ClimbRhythm& rhythm, double fromPhase, double phaseSpan) const;
     /// @return The phase (0..1) by which the body has covered `share` of the cycle's length from phase 0.
     double phaseAt(const ClimbRhythm& rhythm, double share) const;
-    /// @return The push at a phase (see `ClimbRhythm::push`), scaled by the climb's share.
+    /// @return The push at a phase (see `ClimbRhythm::push`), scaled by `climbShare`: the trunk's drive goes
+    /// on in a run whose speed is even.
     double push(const ClimbRhythm& rhythm, double atPhase) const;
 };
 /// @brief The cycle of the body's climb; nothing when it is not climbing.
@@ -181,19 +185,5 @@ struct ClimbCycle {
 /// `Body::climbPhase` when omitted.
 std::optional<ClimbCycle> climbCycle(const Body& body, const Model& model, WalkCycleQuery walkCycle,
                                      std::optional<double> phase = std::nullopt);
-
-/// @brief What a climbing animation found while posing a frame.
-struct ClimbPose {
-    /// The leg's room on the slope (from the lowest to the highest place a planted foot can be), cm;
-    /// nothing when the pose has none.
-    std::optional<double> legRoomCm;
-    /// How much of a climb the pose is, 0 (the walk) to 1; nothing while the pose has not settled it.
-    std::optional<double> climbShare;
-    /// The angle of the ground under the body, degrees (read with `climbShare`).
-    double groundAngleDeg = 0;
-};
-/// @brief Store a climbing pose's findings in the body, for its next steps: the leg's room always, the
-/// share and the ground's angle only while the body is climbing and the pose gave a share.
-void reportClimbPose(Body& body, const ClimbPose& pose);
 
 } // namespace prkos::platformer

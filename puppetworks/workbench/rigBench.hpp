@@ -108,6 +108,11 @@ public:
     bool turning() const {
         return turn_.has_value();
     }
+    /// @return By side: whether the foot stays where it is on the ground in the pose drawn.
+    std::array<bool, 2> feetStand() const {
+        const auto& feet = gaitState_.feet;
+        return mode() == RigMode::Gait ? std::array{feet[0].stance, feet[1].stance} : std::array{true, true};
+    }
     /// @return Where she is along the walk, game units (the view follows it).
     double walkedX() const {
         return mode() == RigMode::Gait ? walkedX_ : 0;

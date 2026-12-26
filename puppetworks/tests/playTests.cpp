@@ -618,6 +618,8 @@ void layersAsPlayed() {
             arena.spawns.crawlers.clear();
             sp::SessionTuning tuning;
             tuning.batter.layered = true;
+            // (feet stand where they came down: here she has time to set them to their places)
+            tuning.batter.animation.contacts.staysCm = .2;
             const sp::SeedBehaviours behaviours;
             const sp::SeedKinds kinds{behaviours};
             sp::Session session(arena, tuning, kinds, behaviours,
@@ -627,14 +629,15 @@ void layersAsPlayed() {
             if (left) {
                 script.hold(*session.actions().set.find("left"), .05, .05);
             }
-            script.hold(*session.actions().set.find("swing"), .4, .05);
+            const double strikesAt = state == State::Idle ? 1.2 : .4;
+            script.hold(*session.actions().set.find("swing"), strikesAt, .05);
 
             LayerBench bench(tuning.batter.animation);
             bench.controls = {.state = state, .risePerJump = -1, .left = left};
             const sp::Batter& her = session.batter(0);
             double most = 0;
             int struck = 0;
-            for (int i = 0; i < 84; ++i) {
+            for (int i = 0; i < (strikesAt + .3) / tick; ++i) {
                 const auto frame = keys.update(script.valuesAt((i + .5) * tick));
                 session.step(tick, std::span(&frame, 1));
                 if (her.clock.striking() && !bench.controls.strikes) {

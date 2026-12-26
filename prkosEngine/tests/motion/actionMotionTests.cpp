@@ -2,11 +2,14 @@
 #include "prkos/motion/animator/fixedStep.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <numbers>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 using namespace prkos;
@@ -78,41 +81,81 @@ void changePace(double style, int direction) {
     }
 }
 
+// From the climb to the gait: a foot that stands on the way over the summit stays where it is, and she does
+// not stop there.
 void summit(double style, bool walk) {
     Scene scene(style, walk ? 370 : 300, true);
-    int exit = 0;
-    double toe = 0;
-    for (int i = 0; i < 340; ++i) {
+    scene.overlay.unswungWanted = true; // (the frame says what stands)
+    constexpr int hz = 120;
+    constexpr double before = .35, after = .08; // s
+    double exit = 0;
+    std::vector<std::pair<double, double>> slides; // (when a foot stood, and how far it slid in the frame)
+    std::array<std::array<math::Vec3, 3>, 2> was{};
+    std::array<bool, 2> stands{};
+    for (double t = 0; exit == 0 ? t < 5.5 : t < exit + after; t += 1. / hz) {
         const Move previous = scene.actor.move();
-        const auto& f = scene.step(60, i < 20 ? 0 : 1, walk && (i < 220 || i >= 300));
-        const double x = f.solved.points[biped::TipR].x;
+        const auto& f = scene.step(hz, t < 1. / 3 ? 0 : 1, walk && t < 11. / 3);
         if (previous == Move::Climb && f.move == Move::Gait) {
-            exit = i;
+            exit = t;
         }
-        if (exit == 0) {
-            toe = x;
-        } else if (i < exit + 5) {
-            require(std::abs(x - toe) < scene.body.unitsPerCm(), "support toe slipped over the summit");
+        for (const biped::Side side : biped::sides) {
+            const auto n = biped::index(side);
+            double least = 1e9; // (what turns about a point of the foot stands)
+            for (std::size_t k = 0; k < was[n].size(); ++k) {
+                const auto point = biped::sided(std::array{biped::HeelR, biped::BallR, biped::TipR}[k], side);
+                const math::Vec3 at = f.unswungSolved.points[std::size_t(point)];
+                least = std::min(least, math::length(at - was[n][k]));
+                was[n][k] = at;
+            }
+            // (one that comes down on the plateau is the gait's)
+            const bool now = f.support.feetStand[n] && (exit == 0 || exit == t || stands[n]);
+            if (now && stands[n]) {
+                slides.emplace_back(t, least);
+            }
+            stands[n] = now;
         }
     }
-    require(exit == (walk ? 321 : 309), "climb rhythm changed");
+    require(exit > 0 && exit < (walk ? 4.5 : 2), "she takes " + std::to_string(exit) + " s up the hill");
+    int stood = 0;
+    for (const auto& [t, slid] : slides) {
+        stood += t > exit - before;
+        require(t < exit - before || slid < .5 * scene.body.unitsPerCm(),
+                "support foot slipped over the summit");
+    }
+    require(stood > 3, "no foot stands near the summit");
 }
 
-void runIntoClimb(double style, int hz) {
-    Scene scene(style, 370, true);
+/// The fastest a foot swings in a run on level ground, units a second.
+double levelSwing(double style, int hz) {
+    Scene scene(style, 300);
+    math::Vec3 toe;
+    double fastest = 0;
+    for (int i = 0; i < 4 * hz; ++i) {
+        const math::Vec3 tip = scene.step(hz, i < 20 ? 0 : 1).solved.points[biped::TipL];
+        fastest = i > 2 * hz ? std::max(fastest, math::length(tip - toe) * hz) : 0;
+        toe = tip;
+    }
+    return fastest;
+}
+
+// The first steps up a slope: walked into and run into.
+void intoClimb(double style, int hz, bool walk) {
+    Scene scene(style, walk ? 385 : 370, true);
+    // (running she goes up about as fast as she came, and so, within a tenth, do her feet)
+    const double limit = walk ? 1200 * scene.body.unitsPerCm() : 1.1 * levelSwing(style, hz);
     math::Vec3 toe;
     math::Vec3 knee;
     int climbing = 0;
-    for (int i = 0; i < 20 + hz; ++i) {
-        const auto& f = scene.step(hz, i < 20 ? 0 : 1);
+    for (int i = 0; i < 20 + (walk ? 3 : 1) * hz; ++i) {
+        const auto& f = scene.step(hz, i < 20 ? 0 : 1, walk);
         const auto tip = f.solved.points[biped::TipL];
         const auto joint = f.solved.bones[biped::ShankL].start;
         if (f.move == Move::Climb && climbing++ < hz / 4) {
             // The first step can have to wait for the hip. Do not send the knee
             // through its limit and onto the opposite bend while waiting.
-            const double limit = 1200 * scene.body.unitsPerCm() / hz;
-            require(math::length(tip - toe) < limit && math::length(joint - knee) < limit,
-                    "incoming leg snapped on the slope at " + std::to_string(hz) + " Hz");
+            require(math::length(tip - toe) * hz < limit && math::length(joint - knee) * hz < limit,
+                    std::string("incoming leg snapped on the slope, ") + (walk ? "walking" : "running") +
+                        " at " + std::to_string(hz) + " Hz");
         }
         toe = tip;
         knee = joint;
@@ -306,8 +349,10 @@ int main() {
             changePace(style, 1);
             summit(style, false);
             summit(style, true);
-            runIntoClimb(style, 60);
-            runIntoClimb(style, 120);
+            for (const bool walk : {false, true}) {
+                intoClimb(style, 60, walk);
+                intoClimb(style, 120, walk);
+            }
             aimedStrike(style, 85);
             aimedStrike(style, 40);
             aimedStrike(style, -65);

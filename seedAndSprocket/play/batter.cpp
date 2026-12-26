@@ -48,9 +48,7 @@ void Batter::place(const Arena& arena, Vec2 at) {
     passing.clear();
     prkos::platformer::place(body, tuning_->model.params, levelOf(arena), at);
     drivers_.reset(body);
-    blend.previousPosition = body.position;
-    blend.previousVelocity = body.velocity;
-    blend.previousClimbPhase = body.climbPhase;
+    blend.keep(body);
     drawnPosition = body.position;
     drawnVelocity = body.velocity;
 }
@@ -107,7 +105,8 @@ void Batter::composeLayers(const Arena& arena, const prkos::biped::SolveOptions&
     }
     layeredPass_ = poseForPass(frame->unswung, frame->unswungSolved, options);
     constexpr double reachUnits = 24;
-    const prkos::animator::SurfaceProbe under{arena.solid, reachUnits, reachUnits};
+    // (the line a slope's staircase of cells stands for, which the generators climb on too)
+    const prkos::animator::SmoothProbe line{arena.solid, arena.solidCellsPerUnit, reachUnits, reachUnits};
     prkos::layers::DrawnMoment now{.frame = *frame,
                                    .body = body,
                                    .model = tuning_->model,
@@ -115,8 +114,9 @@ void Batter::composeLayers(const Arena& arena, const prkos::biped::SolveOptions&
                                    .box = drawnPosition,
                                    .share = blend.alpha,
                                    .seconds = frameSeconds,
-                                   .over = crossing.has_value()};
-    now.ground = prkos::biped::GroundQuery(under);
+                                   .over = crossing.has_value(),
+                                   .stepsAside = layeredPass_.has_value()};
+    now.ground = prkos::biped::GroundQuery(line);
     if (clock.striking()) {
         constexpr double step = prkos::platformer::fixedStepSeconds;
         const double contact = StrikeClock::contactAt(tuning_->swingSettings, step);
@@ -130,9 +130,7 @@ void Batter::composeLayers(const Arena& arena, const prkos::biped::SolveOptions&
 
 void Batter::fixedStep(const prkos::platformer::Intent& in, const prkos::platformer::Level& level,
                        const Arena& arena, double dt) {
-    blend.previousPosition = body.position;
-    blend.previousVelocity = body.velocity;
-    blend.previousClimbPhase = body.climbPhase;
+    blend.keep(body);
     const prkos::animator::BipedAnimator* anim = animator_.get();
     const auto walkCycle = [anim](double mps) { return anim->walkCycle(mps); };
     prkos::platformer::Intent once = in;

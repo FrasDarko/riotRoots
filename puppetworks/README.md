@@ -8,7 +8,7 @@ same engine code the game runs.
 ```sh
 build/release/bin/puppetworks                         # the Course page
 build/release/bin/puppetworks --page course --demo    # a scripted pitch, swing, run and two edits
-build/release/bin/puppetworks --page course --course crawler-level
+build/release/bin/puppetworks --page course --course movement-level
 build/release/bin/puppetworks --page layers           # the Layers page: her layered animation
 build/release/bin/puppetworks --demo --strip strip.png --hidden   # twelve pictures of its strike in a salto
 build/release/bin/puppetworks --page curves --demo    # the Curves page, her scripted run
@@ -119,9 +119,13 @@ timing bar and the hit and bounce marks drawn over that, all on one view transfo
   Freehand (a stroke simplified by Ramer-Douglas-Peucker), Erase (the topmost shape under the pointer) and
   Place player; "snap to 4 cm" (whole units, else quarter units); the wheel zooms at the cursor, a right or
   middle drag pans, Follow player; Undo, 100 deep. An edit rasterises the course again and the session
-  carries on; only Place player and loading a course respawn. Default course, Test level, Obstacle level,
-  Crawler level and Flat floor only load the courses of `assets/courses`; Export / Import JSON take a path
-  (default `course.json` in the working folder; no native dialogs).
+  carries on; only Place player and loading a course respawn. Default course, Movement level, Test level,
+  Obstacle level, Crawler level and Flat floor only load the courses of `assets/courses`; Export / Import JSON
+  take a path (default `course.json` in the working folder; no native dialogs).
+- *Movement level* is where a change of movement or of its animation is tried: hills of every slope up and
+  down, smooth and rough, waves and bends, a cliff over a slope, walls, ledges and flat run-ups with seeds.
+  Hold a direction and she gets through it in three quarters of a minute; only the cliff from below, the face of
+  76 degrees and the low roof need a jump. (`game.layered.course` plays it like that.)
 - *Playing:* the keyboard drives source 0 and a gamepad source 1 through `prkos::input`; the Players panel
   sets how many batters and Crawlers there are and which source drives which. Pitch a pod, Clear the pods
   and Respawn are on the page.

@@ -75,6 +75,10 @@ Moment Drivers::at(const Animation& animation, const DrawnMoment& m) {
                                 .tucked = spin_.tucked(),
                                 .rollsOut = spin_.rollsOut(),
                                 .before = state_});
+    animator::Frame::Support support = m.frame.support;
+    if (m.stepsAside) {
+        support.feetStand = {};
+    }
     return {.generated = m.generated,
             .state = state_,
             .risePerJump = rise,
@@ -88,7 +92,7 @@ Moment Drivers::at(const Animation& animation, const DrawnMoment& m) {
             .turning = spin_.leftDeg() > 0,
             .landsIn = flight_.landsIn(),
             .ground = m.ground,
-            .wallArm = m.frame.wallArm,
+            .support = support,
             .strike = m.strike,
             .seconds = m.seconds};
 }

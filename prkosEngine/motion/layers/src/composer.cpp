@@ -27,10 +27,6 @@ std::array<math::Vec3, biped::boneCount> aboutCentre(const biped::Body& body, co
     }
     return joints;
 }
-/// Where the generators have the free arm on the wall, if they do.
-const std::array<rig::BoneState, 3>* freeHand(const Moment& now) {
-    return now.wallArm && now.wallArm->side == biped::Side::Left ? &now.wallArm->bones : nullptr;
-}
 /// The way off the wall she is on, in the level.
 double awayFromWall(const Moment& now) {
     const double facing = now.turnsToDeg.value_or(now.yawDeg); // (it is behind her)
@@ -228,7 +224,7 @@ double Composer::raisedUnits(const NeutralPose& pose, const Placement& at, const
 /// makes room for it: turned further to the viewer, its shoulder is nearer the wall.
 void Composer::keepOffWall(const Moment& now, const Placement& at, NeutralPose& pose) const {
     const double weight = animation_->layers.weight(Layer::Contacts);
-    if (now.state != State::Wall || !now.wallArm || now.wallArm->side != biped::Side::Right || weight <= 0) {
+    if (now.state != State::Wall || !now.support.arms[biped::index(biped::Side::Right)] || weight <= 0) {
         return;
     }
     constexpr double mostCm = 10;
@@ -239,42 +235,48 @@ void Composer::keepOffWall(const Moment& now, const Placement& at, NeutralPose& 
 }
 
 /// Turned against the generators' pose her hips are elsewhere, and a leg that was just long enough no longer
-/// is: the hips come down until both feet can stay where they stand.
-void Composer::lowerHips(const Moment& now, const Placement& at, NeutralPose& pose) const {
+/// is: the hips come down until both feet can stay where they stand. Carried on they lag behind as well, and
+/// a leg about straight snaps: `bent`, a knee keeps the bend the generators give it.
+void Composer::lowerHips(const Moment& now, const Placement& at, bool bent, NeutralPose& pose) const {
     const double weight = animation_->layers.weight(Layer::Contacts);
     if (!footHolds(now.state) || now.state == State::Wall || weight <= 0) {
         return;
     }
     constexpr double mostCm = 12, byTheHeel = 1.5; // (the rest the heel does)
+    constexpr double straight = .96, sways = 1;
     const biped::Solved own = placed(*body_, pose, at);
     const double unit = body_->unitsPerCm();
     double down = 0;
     for (const biped::Side side : biped::sides) {
         const biped::Bone thigh = biped::sided(biped::ThighR, side),
                           shank = biped::sided(biped::ShankR, side);
-        const double leg =
-            math::length(body_->bone(thigh).to) + math::length(body_->bone(shank).to) + byTheHeel;
-        const math::Vec3 way =
-            (now.generated.bones[biped::sided(biped::FootR, side)].start - own.bones[thigh].start) *
-            (1 / unit);
+        const double most = math::length(body_->bone(thigh).to) + math::length(body_->bone(shank).to);
+        const double usual =
+            math::length(now.generated.bones[shank].end - now.generated.bones[thigh].start) / unit;
+        const double leg = bent ? std::min(most, std::max(usual + sways, straight * most)) : most + byTheHeel;
+        const math::Vec3 way = (contacts_.ankleAt(*body_, side) - own.bones[thigh].start) * (1 / unit);
         down = std::max(down, way.y - std::sqrt(std::max(0., leg * leg - way.x * way.x - way.z * way.z)));
     }
-    pose.pelvisCm.y -= std::min(down, mostCm) * weight;
+    // (coming to the ground the way down is the change's)
+    pose.pelvisCm.y -= std::min(down, mostCm) * weight * (bent ? 1 - change_.left() : 1);
+}
+
+Contacts::Moment Composer::contactsAt(const Moment& now) const {
+    return {.generated = now.generated,
+            .state = now.state,
+            .box = now.box,
+            .support = now.support,
+            .strikes = now.strike.has_value(),
+            .ground = now.ground,
+            .shifts = shifts_,
+            .weight = animation_->layers.weight(Layer::Contacts),
+            .seconds = now.seconds};
 }
 
 /// What stands or holds, back at its place.
 void Composer::holdContacts(const Moment& now, const Placement& at, Contacts& contacts,
                             NeutralPose& pose) const {
-    contacts.apply(*body_, animation_->contacts,
-                   {.generated = now.generated,
-                    .state = now.state,
-                    .box = now.box,
-                    .hand = freeHand(now),
-                    .ground = now.ground,
-                    .shifts = shifts_,
-                    .weight = animation_->layers.weight(Layer::Contacts),
-                    .seconds = now.seconds},
-                   at, pose);
+    contacts.apply(*body_, animation_->contacts, contactsAt(now), at, pose);
 }
 
 /// Head and limbs no faster than they may go. @return Whether one comes behind.
@@ -286,7 +288,7 @@ bool Composer::hold(const Moment& now, const Placement& at, NeutralPose& pose) c
 
 /// The change of shape in which a limb is let go begins from where it was held. @return Whether one is.
 bool Composer::letGo(const Moment& now) {
-    const auto freed = contacts_.letGo(now.state, freeHand(now) != nullptr);
+    const auto freed = contacts_.letGo(now.state, now.support, now.strike.has_value());
     if (freed.none() || !final_ || !last_) {
         return false;
     }
@@ -339,7 +341,16 @@ const biped::Solved& Composer::compose(const Moment& now) {
     change_.advance(now.seconds);
     const double seconds = std::max(now.seconds, shortestFrame);
     const auto joints = jointsCm(*body_, pose);
-    const bool afresh = farthestCm(joints, baseWas_) > changedCmPerSecond * seconds;
+    // (a limb that goes on as fast as it went is no other pose)
+    auto expected = baseWas_;
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        expected[i] = expected[i] + baseSpeeds_[i] * seconds;
+    }
+    const bool afresh = farthestCm(joints, baseWas_) > changedCmPerSecond * seconds &&
+                        farthestCm(joints, expected) > changedCmPerSecond * seconds;
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        baseSpeeds_[i] = afresh ? math::Vec3{} : (joints[i] - baseWas_[i]) * (1 / seconds);
+    }
     baseWas_ = joints;
     time.went(Layer::Base);
     const bool strikes = layStrike(now, stance, shape, pose);
@@ -349,7 +360,8 @@ const biped::Solved& Composer::compose(const Moment& now) {
     alive_.apply(animation_->alive, layers.weight(Layer::Alive), pose);
     shifts_ = alive_.shifts(animation_->alive, awayFromWall(now), layers.weight(Layer::Alive));
     time.went(Layer::Alive);
-    lowerHips(now, at, pose);
+    contacts_.place(*body_, contactsAt(now));
+    lowerHips(now, at, false, pose);
     time.went(Layer::Contacts);
     // (the wind-up and the contact cannot be late: the contact is when it is)
     const auto& swing = swing_.shown();
@@ -375,6 +387,7 @@ const biped::Solved& Composer::compose(const Moment& now) {
         InertiaRules rules = animation_->inertia;
         rules.settleSeconds *= inTime ? .3 : 1;
         inertia_.apply(*body_, rules, at.yawDeg, now.seconds, changing, pose);
+        lowerHips(now, at, true, pose);
         limit(); // (what is carried on stops where the joint does)
         limitWay(pose, at, changing, seconds, now.strike.has_value());
     }

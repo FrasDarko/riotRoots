@@ -102,8 +102,21 @@ private:
         Vec3 tip;
         double pitch = 0;
     };
-    Target target(Side s, double phaseNow);
+    Target target(Side s, double phaseLeft);
+    double farther(double from, double distance);
     void footsteps();
+    double runArms() const;
+    // An arm's swing: the shoulder's mean flexion and amplitude, the elbow's, and how far out it is held,
+    // deg.
+    struct ArmSwing {
+        double mean = 0;
+        double amp = 0;
+        double elbow = 0;
+        double elbowAmp = 0;
+        double out = 0;
+    };
+    ArmSwing levelArm(Side s, double speed) const;
+    double swingShare(double u) const;
     Vec3 swingAt(const SlopeFoot& f, double u, double p);
     double legs();
     void legsStage();
@@ -145,6 +158,7 @@ private:
     double kA = 0;
     double Dst = 0;
     double phi = 0;
+    double haste = 0; // 0 a steady climb's speed .. 1 a run's
     double kE = 1;
     double sagSum = 0;
     double latSum = 0;

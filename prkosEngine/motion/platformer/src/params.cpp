@@ -1,6 +1,11 @@
 #include "prkos/motion/platformer/params.hpp"
 
+#include "prkos/math/easing.hpp"
+
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <numbers>
 
 namespace prkos::platformer {
 namespace {
@@ -8,7 +13,7 @@ constexpr double perMetre = unitsPerMetre;
 constexpr double perCm = 0.25;
 
 // The tuning tool's sliders, in its order: metres and seconds for people, units inside.
-constexpr std::array<ParamSlider, 32> sliders = {{
+constexpr std::array<ParamSlider, 35> sliders = {{
     {&Params::runSpeed, "runSpeed", "Run speed", 1, 12, 0.1, perMetre, "m/s"},
     {&Params::walkSpeed, "walkSpeed", "Walk", 0.3, 3, 0.05, perMetre, "m/s"},
     {&Params::slopeAcceleration, "slopeAcceleration", "Accel. slopes", 5, 150, 1, perMetre, "m/s²"},
@@ -23,8 +28,8 @@ constexpr std::array<ParamSlider, 32> sliders = {{
     {&Params::wallJumpAwaySpeed, "wallJumpAwaySpeed", "Wall jump out", 2, 20, 0.1, perMetre, "m/s"},
     {&Params::wallJumpUpSpeed, "wallJumpUpSpeed", "Wall jump up", 2, 45, 0.1, perMetre, "m/s"},
     {&Params::rollFromDropMetres, "rollFromDropMetres", "Roll from drop", 0.2, 2, 0.05, 1, "m"},
-    {&Params::climbSpeed, "climbSpeed", "Climb speed (avg)", 0.5, 9, 0.1, perMetre, "m/s"},
-    {&Params::climbMinDeg, "climbMinDeg", "Climb from", 20, 60, 1, 1, "°"},
+    {&Params::climbSpeed, "climbSpeed", "Speed up the steepest", 0.5, 9, 0.1, perMetre, "m/s"},
+    {&Params::climbMinDeg, "climbMinDeg", "Climb from", 10, 60, 1, 1, "°"},
     {&Params::climbMaxDeg, "climbMaxDeg", "Climb up to", 50, 85, 1, 1, "°"},
     {&Params::slideMinDeg, "slideMinDeg", "Slide from", 20, 70, 1, 1, "°"},
     {&Params::slideMaxSpeed, "slideMaxSpeed", "Slide speed", 1, 12, 0.1, perMetre, "m/s"},
@@ -41,6 +46,9 @@ constexpr std::array<ParamSlider, 32> sliders = {{
     {&Params::wallBackSeconds, "wallBackSeconds", "Back to the wall after", 0, 0.4, 0.01, 1, "s"},
     {&Params::wallJumpSecondKeeps, "wallJumpSecondKeeps", "Second jump on a wall", 0, 1, 0.01, 1, "× v"},
     {&Params::wallJumpLaterKeeps, "wallJumpLaterKeeps", "Further jumps on it", 0, 1, 0.01, 1, "× v"},
+    {&Params::climbAcceleration, "climbAcceleration", "Accel. uphill", 5, 150, 1, perMetre, "m/s²"},
+    {&Params::fullSpeedDeg, "fullSpeedDeg", "Full speed up to", 0, 45, 1, 1, "°"},
+    {&Params::slopeReach, "slopeReach", "Slope averaged over ±", 20, 200, 5, perCm, "cm"},
 }};
 
 // The crouch's depth against the top of the head, cm, the highest of a crouched walk cycle [M]. 1.2 is
@@ -55,6 +63,16 @@ constexpr std::array<CrouchTop, 7> crouchTops = {
 
 std::span<const ParamSlider> paramSliders() {
     return sliders;
+}
+
+double speedUphill(const Params& params, double wanted, double riseDeg) {
+    const auto along = [&](double deg) { return wanted / std::cos(deg * std::numbers::pi / 180); };
+    if (riseDeg <= params.fullSpeedDeg) {
+        return along(riseDeg);
+    }
+    const double fast = along(params.fullSpeedDeg);
+    const double steepness = (riseDeg - params.fullSpeedDeg) / (params.climbMaxDeg - params.fullSpeedDeg);
+    return fast + (std::min(fast, params.climbSpeed) - fast) * math::smoothstep(steepness);
 }
 
 double crouchDepthForHeight(double boxHeightUnits) {

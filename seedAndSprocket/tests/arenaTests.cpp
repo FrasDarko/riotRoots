@@ -325,16 +325,19 @@ void session(const fs::path& assets, const std::string& name) {
     prkos::input::ActionScript script;
     script.hold(session.actions().right, 1.5, 1.5);
     prkos::input::Controls scripted(session.actions().set);
-    const double startY = session.batter(0).drawnPosition.y;
+    const double startY = session.batter(0).body.position.y;
     double highest = startY, lowest = startY;
     const double startX = session.batter(0).drawnPosition.x;
     for (int frame = 0; frame < 60 * 3; ++frame) {
         const prkos::input::ActionFrame input = scripted.update(script.valuesAt(frame / 60.0));
         session.step(1.0 / 60, std::span(&input, 1));
-        const double y = session.batter(0).drawnPosition.y;
+        const double y = session.batter(0).body.position.y;
         if (frame < 90) { // standing; later she runs, maybe off the edge of the ground
             highest = std::min(highest, y);
             lowest = std::max(lowest, y);
+            // (she is drawn on the ground under her middle, evened out; the box rests on the highest near it)
+            const prkos::math::Vec2 drawn = session.batter(0).drawnPosition;
+            require(!arena.arena().solid(drawn.x, drawn.y - 2), name + ": she is drawn in the ground");
         }
         if (frame == 59) {
             require(std::abs(session.batter(0).drawnPosition.x - startX) < 5,

@@ -2,6 +2,7 @@
 
 #include "ground.hpp"
 #include "prkos/math/easing.hpp"
+#include "prkos/math/spring.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -51,7 +52,14 @@ void slideSpeed(Body& p, const Frame& f, bool wasSlide) {
     if (!wasSlide) {
         p.slideEntrySpeed = std::max(0.0, p.velocity.x * sd);
     }
-    double along = std::max(0.0, p.velocity.x * sd) / cs;
+    double along = p.velocity.x * sd / cs;
+    if (along < 0) {
+        // Still going up it: she turns round.
+        along = std::min(0.0, along + 0.5 * PL.slopeAcceleration * f.dt);
+        p.slide->speedAlong = 0;
+        p.velocity.x = sd * along * cs;
+        return;
+    }
     const double acc = PL.gravity * std::sin(a) * PL.slideGravityShare + (f.dir == sd    ? 0.3
                                                                           : f.dir == -sd ? -0.5
                                                                                          : 0.0) *
@@ -63,51 +71,45 @@ void slideSpeed(Body& p, const Frame& f, bool wasSlide) {
     p.velocity.x = sd * along * cs;
 }
 
-// Climbing steep ground: the base speed along the slope goes to what is asked as on the flat; the body
-// moves at the base times the limbs' rhythm at the cycle's phase, which runs on in time.
+// Climbing steep ground: the base speed along the slope goes to what is asked; the body moves at the base
+// times the limbs' rhythm at the cycle's phase, which runs on in time.
 void climbSpeed(Body& p, const Frame& f, bool wasClimb) {
     const Params& PL = f.PL;
     const int sd = p.climb->side;
-    // Onto the slope: the speed it came with, all of it along. Where the ground under the character is
-    // nearly level the climb is the walk (share 0), toward the climb's own as the ground steepens.
+    const double angle = std::max(0.0, p.climb->angleDeg);
+    const double cs = std::cos(angle * pi / 180);
+    // Onto the slope: the speed it came with goes on.
     if (!wasClimb || !p.climbBaseSpeed) {
-        p.climbBaseSpeed = std::max(0.0, p.velocity.x * sd);
-        p.climbShare = 0;
-        p.climbGroundAngleDeg = 0;
+        p.climbBaseSpeed = std::max(0.0, p.velocity.x * sd) / cs;
     }
-    // The speed asked for across the level part: the walk's; a run is faster than the climb and counts
-    // as the climb's own.
-    const double want = f.intent.walk ? PL.walkSpeed : PL.runSpeed;
-    const std::optional<double> across = want <= PL.climbSpeed ? std::optional<double>(want) : std::nullopt;
-    const double cs = std::cos(p.climb->angleDeg * pi / 180);
-    const double kA = p.climbShare;
+    // Where the ground under the character is nearly level the climb is the gait, toward the climb's own as
+    // the ground steepens.
+    p.climbShare = math::smoothstep((angle - 8) / 22);
     double base = *p.climbBaseSpeed;
     // (where the slope turns into a wall she holds on)
     const bool goesOn = f.dir == sd && !p.steepWallAhead;
-    const double going = across ? *across / cs + (PL.climbSpeed - *across / cs) * kA : PL.climbSpeed;
-    const double target = goesOn ? going : 0.0;
-    base = base > target ? std::max(target, base - PL.slopeAcceleration * f.dt)
-                         : std::min(target, base + PL.slopeAcceleration * f.dt);
+    const double target = goesOn ? speedUphill(PL, f.intent.walk ? PL.walkSpeed : PL.runSpeed, angle) : 0.0;
+    base = base > target ? std::max(target, base - PL.climbAcceleration * f.dt)
+                         : std::min(target, base + PL.climbAcceleration * f.dt);
     p.climbBaseSpeed = base;
-    // The leg's room the steps are cut to follows the animation's: quickly when it shrinks (at the
-    // slope's foot the room open on the level would lag onto the slope), slowly when it grows.
-    if (p.climbLegRoomTargetCm) {
-        const double goal = *p.climbLegRoomTargetCm;
-        p.climbLegRoomCm =
-            !p.climbLegRoomCm
-                ? goal
-                : *p.climbLegRoomCm + (goal - *p.climbLegRoomCm) *
-                                          (1 - std::exp(-f.dt / (goal < *p.climbLegRoomCm ? 0.06 : 0.25)));
-    }
-    p.climbPhase += detail::climbRate(p, f.model, f.walkCycle).frequency * f.dt;
-    p.velocity.x = sd * base * (1 + (f.model.climbRhythm.speedShare(p.climbPhase) - 1) * kA) * cs;
+    const detail::ClimbRate rate = detail::climbRate(p, f.model, f.walkCycle);
+    p.climbPhase += rate.frequency * f.dt;
+    p.velocity.x = sd * base * (1 + (f.model.climbRhythm.speedShare(p.climbPhase) - 1) * rate.pushShare) * cs;
 }
 
-// On level ground the speed curves; slowing to a crouch its own deceleration; in the air a constant
-// acceleration, or the speed kept (an aerial; a flight off a slope while nothing is pressed against it).
+// On level ground the speed curves (uphill to a lower speed); slowing to a crouch its own deceleration; in
+// the air a constant acceleration, or the speed kept (an aerial; a flight off a slope while nothing is
+// pressed against it).
 void levelSpeed(Body& p, const Frame& f, bool low) {
     const Params& PL = f.PL;
-    const double target = f.dir * (low ? PL.crouchSpeed : f.intent.walk ? PL.walkSpeed : PL.runSpeed);
+    double speed = low ? PL.crouchSpeed : f.intent.walk ? PL.walkSpeed : PL.runSpeed;
+    if (p.onGround && f.dir != 0) {
+        const double rise = f.dir * detail::averageRiseDeg(f.solid, PL, p.position.x, p.position.y);
+        if (rise > PL.fullSpeedDeg) {
+            speed = speedUphill(PL, speed, rise) * std::cos(rise * pi / 180);
+        }
+    }
+    const double target = f.dir * speed;
     // (off a wall the push is hers: input back to it, or none, takes hold little by little)
     const bool pushed = !p.onGround && p.wallBackSeconds > 0 && f.dir != -p.wallJumpSide;
     const double a = (p.onGround ? PL.slopeAcceleration : PL.airAcceleration) * f.dt *
@@ -374,22 +376,31 @@ void moveVertically(Body& p, const Frame& f, double boxHeight) {
     }
 }
 
-// The ground gone from under a body that stood on it: it is kept on ground within a step-up below,
-// unless that ground falls away ahead (a slope steeper than the ground behind) so fast that the flight
-// would part from it by `leaveSlopeHeight`; then it flies on, falling as it went along the ground behind.
-void leaveOrKeepGround(Body& p, const Frame& f, double boxHeight) {
+// How fast a body that keeps to the ground ahead goes down, if that falls away as steeply as a slide; else 0.
+double descentAlong(const Body& p, const Frame& f) {
     const Params& PL = f.PL;
     const double sx = sign(p.velocity.x);
-    const std::optional<double> fall =
-        sx != 0 && std::abs(p.velocity.x) > 1
-            ? detail::fallRunDeg(f.solid, p.position.x + 2 * sx, static_cast<int>(sx), 10, p.position.y)
-            : std::nullopt;
+    const double fall =
+        -sx * detail::averageRiseDeg(f.solid, PL, p.position.x + sx * PL.slopeReach / 2, p.position.y);
+    return std::abs(p.velocity.x) > 1 && fall >= PL.slideMinDeg
+               ? std::abs(p.velocity.x) * std::tan(fall * pi / 180)
+               : 0;
+}
+
+// Whether ground that takes her down at `descent`, units/s, falls away (a slope steeper than the ground
+// behind) so fast that a flight would part from it by `leaveSlopeHeight`.
+bool fliesOff(const Body& p, const Frame& f, double descent) {
     // The speed the flight would part from the slope with, against the speed the body has been going
     // down with on the ground (the ground under the box's back corner is not where it was going).
-    const double dv = fall && *fall >= PL.slideMinDeg
-                          ? std::abs(p.velocity.x) * std::tan(*fall * pi / 180) - p.groundDescentSpeed
-                          : 0.0;
-    if (dv > 0 && dv * dv / (2 * PL.gravity) >= PL.leaveSlopeHeight) {
+    const double dv = descent - p.groundDescentSpeed;
+    return dv > 0 && dv * dv / (2 * f.PL.gravity) >= f.PL.leaveSlopeHeight;
+}
+
+// The ground gone from under a body that stood on it: it is kept on ground within a step-up below, or flies
+// off, falling as it went along the ground behind.
+void leaveOrKeepGround(Body& p, const Frame& f, double boxHeight) {
+    const Params& PL = f.PL;
+    if (fliesOff(p, f, descentAlong(p, f))) {
         p.velocity.y = p.groundDescentSpeed;
         p.slopeFlight = true;
         p.leftSlopeAtSpeed = true;
@@ -410,6 +421,33 @@ void leaveOrKeepGround(Body& p, const Frame& f, double boxHeight) {
             break;
         }
     }
+}
+
+// Where she is drawn: on the ground under her middle while she stands, where the box is in the air. What that
+// place jumps by beyond the way she goes - a step, a landing on a slope, the box's whole units - fades.
+void drawnHeight(Body& p, const Frame& f, math::Vec2 from, bool stood) {
+    const double omega = p.onGround ? 28 : 20; // (off a steep slope she comes up to the box by and by)
+    const double before = p.drawnBelow - p.drawnLag;
+    detail::DrawnGround ground;
+    if (p.onGround) {
+        ground = detail::drawnGround(f.solid, f.PL, p.position.x, p.position.y);
+        // (not down what she is about to fly off, the box's back corner still on its edge)
+        if (fliesOff(p, f, std::max(descentAlong(p, f), -ground.rise * p.velocity.x))) {
+            ground = {};
+        }
+    }
+    const double moved = p.position.y - from.y;
+    const double expected = stood && p.onGround ? (from.x - p.position.x) * ground.rise : moved;
+    double jump = moved + ground.below - before - expected;
+    // (on level ground the box comes down the last unit of a landing by itself)
+    constexpr double level = 0.01;
+    if (std::abs(ground.rise) < level && std::abs(jump) <= 1) {
+        jump = 0;
+    }
+    const math::Spring lag = math::springStep({p.drawnLag - jump, p.drawnLagSpeed}, 0, omega, 1, f.dt);
+    p.drawnLag = lag.x;
+    p.drawnLagSpeed = lag.v;
+    p.drawnBelow = ground.below + lag.x;
 }
 } // namespace
 
@@ -442,6 +480,7 @@ void place(Body& body, const Params& params, const Level& level, math::Vec2 at) 
         y -= 1;
     }
     body.position = {x, y};
+    body.drawnBelow = body.drawnLag = body.drawnLagSpeed = 0;
     body.velocity = {0, 0};
     body.jump.reset();
     body.climbBaseSpeed.reset();
@@ -489,15 +528,16 @@ void step(Body& p, double dt, const Intent& intent, const Level& level, const Mo
     // Steep ground under or ahead of the box: a climb, else a slide.
     const bool wasClimb = p.climb.has_value();
     const bool wasSlide = p.slide.has_value();
-    const double y0 = p.position.y;
+    const math::Vec2 from = p.position;
     p.climb = detail::climbOf(p, PL, f.solid, dir);
     if (p.climb) {
         p.slide.reset();
     } else {
         p.slide = detail::slideOf(p, PL, f.solid, dir);
+        if (p.slide && !wasSlide && fliesOff(p, f, descentAlong(p, f))) {
+            p.slide.reset(); // (still on the edge: the slide begins where she lands)
+        }
         p.climbBaseSpeed.reset();
-        p.climbLegRoomCm.reset();
-        p.climbLegRoomTargetCm.reset();
     }
 
     // The box for this step: the crouched one or the standing one.
@@ -526,6 +566,7 @@ void step(Body& p, double dt, const Intent& intent, const Level& level, const Mo
     moveAlong(p, f, boxHeight);
     const bool was = p.onGround;
     p.onGround = false;
+    const double falling = p.velocity.y;
     moveVertically(p, f, boxHeight);
     if (was && !p.onGround && p.velocity.y >= 0) {
         leaveOrKeepGround(p, f, boxHeight);
@@ -538,14 +579,16 @@ void step(Body& p, double dt, const Intent& intent, const Level& level, const Mo
     }
 
     // The speed the box goes down with along the ground, smoothed over about 0.03 s (the moves come in
-    // whole units).
+    // whole units). Landing on a slope she goes on down it: she fell as fast.
     p.groundDescentSpeed =
         p.onGround && was
-            ? p.groundDescentSpeed + (std::max(0.0, (p.position.y - y0) / dt) - p.groundDescentSpeed) *
+            ? p.groundDescentSpeed + (std::max(0.0, (p.position.y - from.y) / dt) - p.groundDescentSpeed) *
                                          (1 - std::exp(-dt / 0.03))
-            : 0.0;
+        : p.onGround ? std::min(std::max(falling, 0.0), descentAlong(p, f))
+                     : 0.0;
     p.position.x =
         math::clamp(p.position.x, level.bounds.left + PL.width / 2, level.bounds.right - PL.width / 2);
+    drawnHeight(p, f, from, was);
 
     p.facingAfter = intent.holdFacing ? std::optional(p.facing) : std::nullopt;
     if (intent.holdFacing) {

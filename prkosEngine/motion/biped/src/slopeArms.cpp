@@ -145,7 +145,7 @@ void SlopeFrame::armsStage() {
     const rig::Skeleton& skeleton = body_.skeleton();
     const int bat = body_.attachment("bat");
     // (followed in time: over a slope's top the angle under the body falls from 45 to 0 deg in 0.06 s)
-    const double kArmT = smoothstep((aP - C.armOn[0]) / (C.armOn[1] - C.armOn[0]));
+    const double kArmT = smoothstep((aP - C.armOn[0]) / (C.armOn[1] - C.armOn[0])) * (1 - runArms());
     if (!st.armShare || !(dt > 0)) {
         st.armShare = kArmT;
         st.armShareV = 0;
