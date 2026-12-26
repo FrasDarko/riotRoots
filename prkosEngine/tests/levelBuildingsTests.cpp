@@ -313,7 +313,8 @@ int main() {
         {.id = withAir.allocateId("spot"),
          .position = {3, -2},
          .depthM = 1.2,
-         .cone = prkos::LampCone{.openingDeg = 40, .headingDeg = 120, .intoDepthDeg = 35}});
+         .cone = prkos::LampCone{.openingDeg = 40, .headingDeg = 120, .intoDepthDeg = 35, .hoodM = 1.2},
+         .fogShare = .25});
     expect(prkos::LevelDocument::parse(withAir.serialize()).atmosphere == withAir.atmosphere,
            "placed lights and atmosphere survive a save");
     expect(later.serialize().find("atmosphereV1") == std::string::npos,

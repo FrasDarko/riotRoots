@@ -32,6 +32,9 @@ struct LampCone {
     double openingDeg = 60;  ///< From edge to edge.
     double headingDeg = 90;  ///< In the picture: 0 to the right, 90 down, 180 to the left, 270 up.
     double intoDepthDeg = 0; ///< Turned from there towards the rear walls, to 90; negative: to the viewer.
+    /// How deep it stands in its hood: a deep one keeps the edge of its beam sharp in the fog, but what is
+    /// nearer than this casts no shadow there.
+    double hoodM = 0;
     bool operator==(const LampCone&) const = default;
 };
 /// @brief A lamp of the level, in level metres: a point that shines all round, a strip, or a cone.
@@ -44,6 +47,7 @@ struct LevelLamp {
     /// How far behind the plane characters move in it hangs, metres; negative: nearer to the viewer.
     double depthM{};
     std::optional<LampCone> cone{}; ///< Shines one way only; not for a strip.
+    double fogShare = 1;            ///< How much of its light the fog shows, 0 to 1.
     bool operator==(const LevelLamp&) const = default;
 };
 /// Authored in level metres. A missing atmosphere keeps legacy levels clear.

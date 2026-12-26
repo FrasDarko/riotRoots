@@ -36,10 +36,12 @@ std::vector<Lamp> levelLamps(std::span<const LevelLamp> lamps, const Perspective
                                    .id = numberOf(lamp.id),
                                    .radiusM = lamp.radiusM,
                                    .stripLengthM = lamp.stripLengthM,
+                                   .fogShare = float(lamp.fogShare),
                                    .seen = true});
         if (lamp.cone) {
             out.apertureRad = float(lamp.cone->openingDeg * std::numbers::pi / 180);
             out.direction = directionOf(*lamp.cone);
+            out.hoodM = float(lamp.cone->hoodM);
         }
     }
     return made;

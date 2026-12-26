@@ -777,6 +777,12 @@ Json written(const LevelDocument& doc) {
             block["lamps"].back()["cone"] = {{"openingDeg", lamp.cone->openingDeg},
                                              {"headingDeg", lamp.cone->headingDeg},
                                              {"intoDepthDeg", lamp.cone->intoDepthDeg}};
+            if (lamp.cone->hoodM != 0) {
+                block["lamps"].back()["cone"]["hoodM"] = lamp.cone->hoodM;
+            }
+        }
+        if (lamp.fogShare != 1) {
+            block["lamps"].back()["fogShare"] = lamp.fogShare;
         }
     }
     saved["vegetationV1"] = plantingJson(doc.vegetation);
@@ -946,11 +952,12 @@ void LevelDocument::validate() const {
                    std::isfinite(lamp.position.y) && validColour(lamp.colour) && lamp.strength >= 0 &&
                    lamp.strength <= 10 && lamp.radiusM >= .01 && lamp.radiusM <= 1 && lamp.reachM >= .1 &&
                    lamp.reachM <= 20 && lamp.stripLengthM >= 0 && lamp.stripLengthM <= 2 * lamp.reachM &&
-                   std::abs(lamp.depthM) <= 20,
+                   std::abs(lamp.depthM) <= 20 && lamp.fogShare >= 0 && lamp.fogShare <= 1,
                "Invalid or duplicate level lamp");
         if (const auto& cone = lamp.cone) {
             ensure(lamp.stripLengthM == 0 && cone->openingDeg >= 1 && cone->openingDeg <= 170 &&
-                       std::abs(cone->headingDeg) <= 360 && std::abs(cone->intoDepthDeg) <= 90,
+                       std::abs(cone->headingDeg) <= 360 && std::abs(cone->intoDepthDeg) <= 90 &&
+                       cone->hoodM >= 0 && cone->hoodM <= 3,
                    "Invalid cone of a level lamp");
         }
     }
@@ -1048,8 +1055,10 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                 const LampCone usual;
                 l.cone = {.openingDeg = cone.value("openingDeg", usual.openingDeg),
                           .headingDeg = cone.value("headingDeg", usual.headingDeg),
-                          .intoDepthDeg = cone.value("intoDepthDeg", usual.intoDepthDeg)};
+                          .intoDepthDeg = cone.value("intoDepthDeg", usual.intoDepthDeg),
+                          .hoodM = cone.value("hoodM", usual.hoodM)};
             }
+            l.fogShare = lamp.value("fogShare", l.fogShare);
             a.lamps.push_back(l);
         }
         std::ranges::move(unknownFields(record,

@@ -104,7 +104,8 @@ lighting. Aether uses `radiusM` for the emitting disc and attenuates light throu
 fog from all along it; `strength` belongs to the whole strip and `reachM` counts from its nearest point.
 `depthM` hangs it so far behind the plane characters move in (negative: in front of it), and
 `"cone": {"openingDeg": 50, "headingDeg": 90, "intoDepthDeg": 30}` lets it shine one way only: 0 to the right,
-90 down, turned from there towards the rear walls. A strip has no cone. Hang a lamp where the viewer can see it:
+90 down, turned from there towards the rear walls; `hoodM` sharpens its beam in the fog. A strip has no cone.
+`fogShare`, from 0 to 1, is how much of a lamp's light the fog shows. Hang a lamp where the viewer can see it:
 one that the edge of a ceiling or a floor covers lies in its shadow. `prkos::paint::levelLamps`
 (`prkos/runtime/levelLamps.hpp`) turns the records into what the renderer draws.
 Shadow methods, quality, generated silhouettes and simulation state belong to the runtime.

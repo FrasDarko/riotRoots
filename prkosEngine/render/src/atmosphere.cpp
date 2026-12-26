@@ -355,7 +355,8 @@ void Atmosphere::begin(const fx::FrameContext& frame, const Environment& env,
                              .intensity = lamp.strength * lamp.fogShare * t * t * (3. - 2. * t),
                              .directional = beam.has_value(),
                              .directionRad = beam ? beam->directionRad : 0,
-                             .apertureRad = beam ? beam->apertureRad : 0});
+                             .apertureRad = beam ? beam->apertureRad : 0,
+                             .housingM = lamp.hoodM});
         if (lamp.carrier >= 0) {
             s.apertures.push_back(lamp.position);
         }

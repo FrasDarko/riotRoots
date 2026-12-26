@@ -27,7 +27,9 @@ int main() {
         {.id = prkos::idFromText("bulb"), .position = {4, -3}, .strength = 2},
         {.id = prkos::idFromText("strip"), .position = {6, -5}, .stripLengthM = 2, .depthM = 1.6},
         {.id = prkos::idFromText("down"), .position = {8, -5}, .cone = LampCone{.openingDeg = 90}},
-        {.id = prkos::idFromText("wall"), .cone = LampCone{.headingDeg = 180, .intoDepthDeg = 90}}};
+        {.id = prkos::idFromText("wall"),
+         .cone = LampCone{.headingDeg = 180, .intoDepthDeg = 90, .hoodM = 1.5},
+         .fogShare = .25}};
     const auto lamps = prkos::paint::levelLamps(placed, view);
     expect(lamps.size() == placed.size(), "every lamp, in the level's order");
     expect(lamps[0].position == placed[0].position && lamps[0].depthM == 0 && lamps[0].apertureRad == 0 &&
@@ -42,6 +44,9 @@ int main() {
     const auto& wall = lamps[3].direction;
     expect(near(wall[0], 0) && near(wall[1], 0) && near(wall[2], -1),
            "turned all the way it faces the rear wall");
+    expect(lamps[3].hoodM == 1.5f && lamps[3].fogShare == .25f && lamps[2].hoodM == 0 &&
+               lamps[2].fogShare == 1,
+           "in its hood, and as much of it in the fog as it says");
     const std::vector<prkos::LevelLamp> alone{placed[2]};
     expect(prkos::paint::levelLamps(alone, view)[0].id == lamps[2].id && lamps[2].id != lamps[1].id &&
                lamps[2].id >> 60 == 1,

@@ -77,6 +77,9 @@ struct Lamp {
     std::array<float, 3> direction{1, 0,
                                    0}; ///< Where it shines: x right, y down, z towards the viewer; unit.
     float fogShare = 1;                ///< Of its strength, what lights the fog; 0: the fog does not see it.
+    /// Of a lamp that shines one way: it stands so deep in a hood that nothing nearer than this casts a
+    /// shadow in the fog, and the edge of its beam is the sharper for it. 0: only as deep as its light needs.
+    float hoodM = 0;
     /// The light itself is seen: a strip's diffuser in its rail, a point's lens. Behind the plane characters
     /// move in it is covered by what stands nearer; in it or in front of it, or carried, by nothing.
     bool seen = false;
