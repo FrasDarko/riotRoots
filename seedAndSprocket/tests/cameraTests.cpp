@@ -1,6 +1,6 @@
 // game.camera.travel: the camera on its way to another place: one movement, however far, that ends exactly as
 // if it had followed there all along; when it shows a place; what stops it.
-#include "view/freeCamera.hpp"
+#include "director/rig.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -9,7 +9,7 @@
 #include <utility>
 
 namespace {
-using seedAndSprocket::FreeCamera;
+using seedAndSprocket::director::CameraRig;
 void require(bool condition, const std::string& message) {
     if (!condition) {
         throw std::runtime_error(message);
@@ -18,26 +18,26 @@ void require(bool condition, const std::string& message) {
 constexpr double step = 1. / 120;
 constexpr prkos::WorldPoint here{112, 20}, far{290, 24}, near{114, 20};
 constexpr prkos::Bounds level{.left = 0, .right = 380, .top = -60, .bottom = 20};
-double width(const FreeCamera& camera) {
+double width(const CameraRig& camera) {
     return 16 / camera.interpolated(1).zoom;
 }
 double apart(const prkos::Camera& a, const prkos::Camera& b) {
     return std::hypot(a.center.x - b.center.x, a.center.y - b.center.y) + std::abs(16 / a.zoom - 16 / b.zoom);
 }
 /// How far the last step went, in widths of the view.
-double moved(const FreeCamera& camera) {
+double moved(const CameraRig& camera) {
     return apart(camera.interpolated(0), camera.interpolated(1)) / width(camera);
 }
 /// Metres and zoom of the last step, apart: in widths of a view that still zooms in, a steady pan gets
 /// faster.
-std::pair<double, double> speeds(const FreeCamera& camera) {
+std::pair<double, double> speeds(const CameraRig& camera) {
     const prkos::Camera a = camera.interpolated(0), b = camera.interpolated(1);
     return {std::hypot(b.center.x - a.center.x, b.center.y - a.center.y),
             std::abs(std::log(b.zoom / a.zoom))};
 }
 
 void arrives() {
-    FreeCamera camera, there; // `there` follows the goal all along
+    CameraRig camera, there; // `there` follows the goal all along
     camera.focus(here, 8);
     there.focus(far, 8);
     prkos::WorldPoint goal = far;
@@ -71,7 +71,7 @@ void arrives() {
             const prkos::PixelPoint at = view.project(place, window);
             return at.x >= 0 && at.y >= 0 && at.x <= w && at.y <= h;
         };
-        FreeCamera other;
+        CameraRig other;
         other.focus(here, 8);
         other.travelTo(far, 8);
         const double takes = other.secondsToAim();
@@ -91,7 +91,7 @@ void arrives() {
 }
 
 void near_() {
-    FreeCamera camera;
+    CameraRig camera;
     camera.focus(here, 8);
     camera.travelTo(near, 8);
     int steps = 0;
@@ -106,7 +106,7 @@ void near_() {
 void interrupted() {
     // the player takes the camera halfway: it glides to a stop
     for (const double moment : {.2, .6, .9, 1.4}) {
-        FreeCamera camera;
+        CameraRig camera;
         camera.focus(here, 8);
         camera.travelTo(far, 8);
         for (double s = 0; s < moment; s += step) {
@@ -114,7 +114,7 @@ void interrupted() {
         }
         auto before = speeds(camera);
         const prkos::Camera at = camera.interpolated(1);
-        camera.stopTravelling();
+        camera.comeToRest();
         for (int i = 0; i < 60; i++) {
             camera.step(step, {});
             const auto now = speeds(camera);
@@ -132,7 +132,7 @@ void interrupted() {
                 "The view does not stop near where it was taken over");
     }
     // back again and again, zoomed meanwhile: it arrives all the same
-    FreeCamera camera;
+    CameraRig camera;
     camera.focus(here, 8);
     for (int change = 0; change < 41; change++) {
         const auto before = speeds(camera);
@@ -160,35 +160,10 @@ void interrupted() {
     for (int i = 0; i < 600; i++) {
         camera.step(step, {});
     }
-    FreeCamera framed;
+    CameraRig framed;
     framed.frame(level);
     require(apart(camera.interpolated(1), framed.interpolated(1)) < 1e-6 && width(camera) > 380,
             "The whole level is not framed");
-}
-/// The player takes the camera, looks at all of the level and gives it back: play is shown as before.
-void flown() {
-    FreeCamera camera;
-    camera.focus(here, 8);
-    camera.nudgeZoom(1);
-    const double before = camera.aimedWidth();
-    camera.land(); // (nobody flies it)
-    require(!camera.flying() && camera.aimedWidth() == before, "Play is shown otherwise without a flight");
-    camera.fly();
-    camera.travelTo(level);
-    for (int i = 0; i < 600; i++) {
-        camera.step(step, {});
-    }
-    camera.fly(); // (again, while all of the level is in view)
-    require(camera.flying() && width(camera) > 380 && std::abs(camera.playWidth() - before) < 1e-9,
-            "In flight " + std::to_string(width(camera)) + " m are shown, and play was with " +
-                std::to_string(camera.playWidth()) + " m, not " + std::to_string(before));
-    camera.land();
-    camera.travelTo(here, camera.aimedWidth());
-    for (int i = 0; i < 600; i++) {
-        camera.step(step, {});
-    }
-    require(!camera.flying() && camera.shows(here, 1.01) && std::abs(width(camera) - before) < 1e-6,
-            "The camera does not come back to how play was shown");
 }
 } // namespace
 
@@ -197,7 +172,6 @@ int main() {
         arrives();
         near_();
         interrupted();
-        flown();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());
         return 1;

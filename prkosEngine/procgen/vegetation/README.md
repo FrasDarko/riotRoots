@@ -125,7 +125,8 @@ are shared by all cameras. A new recipe, seed, terrain or painted bed requires a
 `prkos::grass::Bed` and a measured final walk. Unlike the local botanical model, these points use
 world metres with positive Y down. At arc length s, depth d runs from the front towards the
 rear. The runtime supplies the half span from `walkFrontM`. Project once at the walk height plus
-`halfSpan * (1 - 2*d/width)`. The terrain conversion remains in the level module.
+`halfSpan * (1 - 2*d/width)`; `Bed::front` moves the front half as much further forward, for grass out to the very
+edge of a plate (the front row's roots stand in the middle of its band, a hand's breadth behind it). The terrain conversion remains in the level module.
 
 `Patch::rebuild` replays chronological 4 by 4 sample masks, calculates chamfer distances across
 8 by 2 metre pages, then builds a clipped base and three indexed strip variants. `append` and
@@ -171,6 +172,15 @@ with transparent runs encoded by a dash and a four-digit hex pixel count. The lo
 checks the content hash before publication. It validates old R8 and RG8 data before
 regenerating the current atlas for version 1 and 2 profiles. Beds referencing the same
 file in one scene share both the CPU atlas and its GPU texture.
+
+A bed can colour its blades differently from its profile: `"palette": "spring-meadow.palette.json"` in the
+level (`Bed::palette`, a file beside the level or in `assets/vegetation`). `root`, `middle` and `tip` are sRGB
+colours up the clump, `tipStart` is where on its height the tips begin, `blendStrength` how much of the
+profile's colour they replace, and `clumpVariation` how far each clump may be lighter or darker. The blades
+keep the light and shade of the atlas, compared with its mean (`meanLight`). Only the fragment uniforms differ:
+no mesh, texture or draw call. The ground cover, rosettes and flowers keep their colour. A `blendStrength` of
+0, or no palette, gives the profile's own look. A copy of the profile with other colours would need its own
+11 MB atlas, for its checksum covers both.
 
 ## Meadow profiles
 

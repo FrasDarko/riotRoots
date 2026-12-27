@@ -35,8 +35,8 @@ Vec3 curve(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, double t)
 void BatTrail::follow(const play::Batter& batter, const prkos::biped::SwingTuning& swing, double seconds) {
     const auto& state = batter.animator().swingState();
     if (batter.frame && state.phase == prkos::biped::SwingPhase::Strike) {
-        if (strike_ != batter.strikes) {
-            strike_ = batter.strikes;
+        if (strike_ != batter.clock.number()) {
+            strike_ = batter.clock.number();
             places_.clear(); // no ribbon from one swing to the next
             since_ = seconds;
         }

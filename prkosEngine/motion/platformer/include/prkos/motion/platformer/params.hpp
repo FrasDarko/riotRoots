@@ -35,9 +35,9 @@ struct Params {
     double runSpeed = 240;
     /// Walking speed (the walk asked for), units/s (1.4 m/s). Tool: 0.3 to 3 m/s.
     double walkSpeed = 35;
-    /// The rate the speed along steep ground follows what is asked, units/s^2 (104 m/s^2): the climb's
-    /// base speed, and steering a slide (0.3 of it pressing down the slope, 0.5 of it against). The speed
-    /// on level ground follows the speed curves instead. Tool: 5 to 150 m/s^2.
+    /// The rate a slide is steered at, units/s^2 (104 m/s^2): 0.3 of it pressing down the slope, 0.5 of it
+    /// against, or to stop what goes up it. The speed on level ground follows the speed curves instead.
+    /// Tool: 5 to 150 m/s^2.
     double slopeAcceleration = 2600;
     /// The rate the horizontal speed follows the input in the air, units/s^2 (60 m/s^2).
     /// Tool: 5 to 150 m/s^2.
@@ -70,22 +70,55 @@ struct Params {
     double wallJumpAwaySpeed = 230;
     /// A wall jump's speed upwards, units/s (25.6 m/s). Tool: 2 to 45 m/s.
     double wallJumpUpSpeed = 640;
-    /// How long after a wall jump the move input is ignored, s. Tool: 0 to 0.4 s.
-    double wallJumpLockSeconds = 0.14;
-    /// How long after leaving a wall a jump still pushes off it, s.
-    double wallCoyoteSeconds = 0.08;
+    /// What the second and every further jump off the same wall keeps of that speed: the heights are
+    /// 75 % and 50 % of the first. The ground or the wall across makes the next one whole again.
+    /// Tool: 0 to 1.
+    double wallJumpSecondKeeps = 0.866;
+    double wallJumpLaterKeeps = 0.707; ///< See `wallJumpSecondKeeps`. Tool: 0 to 1.
+    /// How long after a wall jump the input takes to get its hold back, s: away from the wall it has all of
+    /// it at once, back to the wall and let go it returns evenly from none. Tool: 0 to 0.4 s.
+    double wallBackSeconds = 0.15;
+    /// How far from the box a wall can be jumped off, share of the standing height. Tool: 0 to 0.5.
+    double wallReachShare = 0.2;
+    /// A wall has to stand beside this part of the body, shares of the standing height above the feet.
+    double wallFromShare = 0.3;
+    double wallToShare = 0.7; ///< See `wallFromShare`.
+    /// A wall leans no more than this, degrees off upright, taken over all of that part (rock is rough).
+    /// Tool: 5 to 45.
+    double wallLeanMaxDeg = 25;
+    /// How long after leaving a wall's reach a jump still pushes off it, s. Tool: 0 to 0.3 s.
+    double wallCoyoteSeconds = 0.1;
+    /// A jump asked for in a fall waits for ground or a wall that comes within this time, instead of being
+    /// spent on the double jump, s. Tool: 0 to 0.2 s.
+    double contactAheadSeconds = 0.08;
     /// How far ahead a wall jump looks for a wall across (the time its flight takes to get beside one is
     /// reported to the animation, which must have turned by then), s. The animation's longest turn of the
     /// aerial off a wall.
     double wallAheadSeconds = 0.6;
 
+    // ---- the slope of the ground
+    /// How far either way of a place the ground is averaged for its slope, units (80 cm): a chip of rough
+    /// rock is no slope. Tool: 20 to 200 cm.
+    double slopeReach = 20;
+
     // ---- steep ground: climbing up it
-    /// The climb's average speed along the slope, units/s (2 m/s). Tool: 0.5 to 9 m/s.
-    double climbSpeed = 50;
-    /// Ground from this angle on is climbed on all fours, degrees. Tool: 20 to 60.
-    double climbMinDeg = 40;
+    /// The speed of a run along the steepest slope that is climbed, units/s (7 m/s); on ground less steep it
+    /// is faster (`speedUphill`). Tool: 0.5 to 9 m/s.
+    double climbSpeed = 175;
+    /// The rate the speed along the slope follows what is asked, units/s^2 (40 m/s^2). Tool: 5 to 150 m/s^2.
+    double climbAcceleration = 1000;
+    /// Up to this angle a run goes on as fast across as on level ground, degrees. Tool: 0 to 45.
+    double fullSpeedDeg = 25;
+    /// Ground from this angle on is climbed: the legs reach up it, on the steepest the hands too, degrees.
+    /// Below it she runs. Tool: 10 to 60.
+    double climbMinDeg = 20;
+    /// Once climbing she goes on with it until the ground is this much less steep, or half of it steeper than
+    /// `climbMaxDeg`, degrees: rough ground does not turn the climb on and off.
+    double climbKeepDeg = 8;
     /// Ground steeper than this is a wall: not climbed, no step up into it, degrees. Tool: 50 to 85.
     double climbMaxDeg = 70;
+    /// On ground up to this angle she stands upright, on steeper ground she holds on, degrees.
+    static constexpr double standsMaxDeg = 47;
 
     // ---- steep ground: sliding down it, and leaving it
     /// Ground falling away by this angle or more is slid down, degrees. Tool: 20 to 70.
@@ -148,6 +181,14 @@ struct ParamSlider {
 /// @brief The parameters with a slider, in the tool's order. Parameters not listed have no range.
 /// @note The step-up's default (56 cm) lies above its slider's range (30 cm), as in the prototype.
 std::span<const ParamSlider> paramSliders();
+
+/// @brief The speed along the ground up a slope: as fast across as on the level up to `fullSpeedDeg`, from
+/// there evenly down to `climbSpeed` on the steepest that is climbed (what is slower than that stays as
+/// slow).
+/// @param wanted The speed asked for on level ground, units/s.
+/// @param riseDeg The ground's angle, positive where it rises the way she goes, degrees.
+/// @return Units/s along the slope; on level and falling ground `wanted` across it.
+double speedUphill(const Params& params, double wanted, double riseDeg);
 
 /// @brief The depth of the crouched pose (0 upright, 1 the default crouch, at most 1.2) whose drawn top
 /// is 1 cm under a box of the given height.

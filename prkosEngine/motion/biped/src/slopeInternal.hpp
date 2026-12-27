@@ -78,6 +78,12 @@ private:
     void armsSwing();
     void pelvisPlace();
     void placeRoot();
+    double hipShare(double angleDeg) const;
+    struct Hips {
+        Vec3 foot; // the place on the smoothed surface they are off
+        Vec3 at;
+    };
+    Hips hipsOver(double xx, double angleDeg, const Frame& frame);
     Vec3 rootAt(double liftCm) const;
     double softMax(double a, double b, double k) const;
 
@@ -102,8 +108,21 @@ private:
         Vec3 tip;
         double pitch = 0;
     };
-    Target target(Side s, double phaseNow);
+    Target target(Side s, double phaseLeft);
+    double farther(double from, double distance);
     void footsteps();
+    double runArms() const;
+    // An arm's swing: the shoulder's mean flexion and amplitude, the elbow's, and how far out it is held,
+    // deg.
+    struct ArmSwing {
+        double mean = 0;
+        double amp = 0;
+        double elbow = 0;
+        double elbowAmp = 0;
+        double out = 0;
+    };
+    ArmSwing levelArm(Side s, double speed) const;
+    double swingShare(double u) const;
     Vec3 swingAt(const SlopeFoot& f, double u, double p);
     double legs();
     void legsStage();
@@ -138,6 +157,7 @@ private:
     Vec3 tU{};
     Vec3 nU{};
     Vec3 B{};
+    Hips hips{}; // `hipsOver` the box's middle
     double v = 0;
     double mv = 0;
     double Lc = 0;
@@ -145,6 +165,7 @@ private:
     double kA = 0;
     double Dst = 0;
     double phi = 0;
+    double haste = 0; // 0 a steady climb's speed .. 1 a run's
     double kE = 1;
     double sagSum = 0;
     double latSum = 0;

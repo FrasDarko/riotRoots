@@ -1,10 +1,7 @@
 /// @file
-/// @brief The pollen orb: a glowing ball 25 cm across that floats about its home, comes slowly to a
-/// character in the same room who has it in the picture, flies off a bat and
-/// explodes on a wall, floor or ceiling. From each it meets it comes back four times in five, at most
-/// four times in one flight. One in flight that runs into another sends it flying as well.
-/// @details It does no harm yet. After an explosion it stays away for `respawnSeconds` and returns to its
-/// home. One that flies out of the level returns in the same way, without an explosion.
+/// @brief The pollen orb: a glowing ball 25 cm across that floats about its home and comes slowly to a
+/// character in the same room who has it in the picture. A bat sends it flying (`Enemies`), and it bursts.
+/// @details It does no harm yet. It multiplies (`play::DivisionTuning`); there is no other way to a new one.
 ///
 /// @code
 ///   enemies::Enemies foes(arena);
@@ -26,31 +23,20 @@ struct PollenOrbTuning {
     double driftSpeed = .45;         ///< Fastest it floats, m/s.
     double followSpeed = .8;         ///< Fastest it comes to the character in play, m/s.
     double nearM = .95, asideM = .7; ///< It stops this far beside the character, or up to so much further.
-    double reachM = 2;        ///< Every swing this near hits it, from the shoulders of a batter facing it.
-    double launchSpeed = 45;  ///< Off the bat, m/s.
-    double bounceChance = .8; ///< That it comes back from a wall instead of exploding.
-    int mostBounces = 4;      ///< In one flight.
-    double bounceKeeps = .85; ///< Share of its speed after each.
-    double gravity = 3;       ///< On an orb in flight, m/s²: it is light.
-    double respawnSeconds = 8;
 };
 
 class PollenOrb final : public Behaviour {
 public:
     explicit PollenOrb(const PollenOrbTuning& tuning = {}) : tuning_(tuning) {}
     double radius() const override;
-    double reach() const override;
-    double gravity() const override;
-    void step(Enemy& enemy, const play::Arena& arena, double seconds,
-              std::vector<EnemyEvent>& events) const override;
-    void struck(Enemy& enemy, const Hit& hit, std::vector<EnemyEvent>& events) const override;
-    void metLevel(Enemy& enemy, prkos::math::Vec2 normal, std::vector<EnemyEvent>& events) const override;
-    void metEnemy(Enemy& enemy, prkos::math::Vec2 velocity, std::vector<EnemyEvent>& events) const override;
+    bool divides() const override {
+        return true;
+    }
+    void step(Enemy& enemy, const Walls& walls, double seconds) const override;
 
 private:
-    void launch(Enemy& enemy, prkos::math::Vec2 velocity, std::vector<EnemyEvent>& events) const;
-    void drift(Enemy& enemy, const play::Arena& arena, double seconds) const;
-    void follow(Enemy& enemy, const play::Arena& arena, double seconds) const;
+    void drift(Enemy& enemy, const Walls& walls, double seconds) const;
+    void follow(Enemy& enemy, const Walls& walls, double seconds) const;
     PollenOrbTuning tuning_;
 };
 
@@ -67,4 +53,21 @@ struct PollenPlacement {
 std::vector<prkos::math::Vec2> pollenHomes(const play::Arena& arena,
                                            std::span<const std::vector<prkos::math::Vec2>> walks,
                                            const PollenPlacement& placement = {});
+
+/// @brief Homes anywhere in a room, at any height, spread over all of it.
+/// @param solid What none may touch: `Enemies::wallsIn` the room.
+/// @param start None is closer to it than `fromSpawnM`.
+/// @param draw Another number gives other places; the same one the same.
+/// @param placement Its `heightM` says nothing here. In a room too small for `count` they hang closer
+/// together; none in a room without a free place. More of them are the same ones and others.
+std::vector<prkos::math::Vec2> pollenHomesIn(prkos::collision::SolidQuery solid, const Room& room,
+                                             prkos::math::Vec2 start, std::uint32_t draw,
+                                             const PollenPlacement& placement);
+
+/// @brief Every room that has a number of its own (`Room::most`) gets as many orbs, by `pollenHomesIn`.
+void fillRooms(Enemies& foes, prkos::math::Vec2 start, std::uint32_t draw);
+/// @brief One of them, by its number (`Enemies::roomAt`).
+void fillRoom(Enemies& foes, int room, prkos::math::Vec2 start, std::uint32_t draw);
+/// How orbs hang in a room that is filled: one and a half metres apart, and from her, where there is room.
+inline constexpr PollenPlacement inRoom{.spacingM = 1.5, .fromSpawnM = 1.5};
 } // namespace seedAndSprocket::enemies

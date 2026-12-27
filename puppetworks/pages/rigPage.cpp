@@ -2,6 +2,7 @@
 
 #include "pages/pageWidgets.hpp"
 #include "toolkit/paramPanel.hpp"
+#include "workbench/playback.hpp"
 
 #include "prkos/motion/rig/skeleton.hpp"
 
@@ -50,8 +51,6 @@ constexpr std::array<std::string_view, 3> facingLabels{"Right", "Camera", "Left"
 constexpr std::array<double, 3> facings{0, -90, -180};
 constexpr std::array<std::string_view, 3> styleLabels{"Measured", "Action", "Cartoon"};
 constexpr std::array<double, 3> styles{0, 0.5, 1};
-constexpr std::array<std::string_view, 3> rateLabels{"1×", "¼×", "1/10×"};
-constexpr std::array<double, 3> rates{1, 0.25, 0.1};
 
 template <std::size_t n> int indexOf(const std::array<double, n>& values, double value) {
     for (std::size_t i = 0; i < n; ++i) {
@@ -70,8 +69,8 @@ bool slider(const SliderSpec& spec, double& value, double fallback) {
 } // namespace
 
 RigPage::RigPage(PageContext& context)
-    : view_(context.renderer, context.painter, *context.wardrobe), poses_(biped::poseNames()),
-      checks_(bodyChecks()) {
+    : playback_(*context.playback), view_(context.renderer, context.painter, *context.wardrobe),
+      poses_(biped::poseNames()), checks_(bodyChecks()) {
     view_.display.limits = false;
     view_.defaults = view_.view;
     // The gait's quality over five terrains takes a fraction of a second: a worker's, not the frame's.
@@ -84,12 +83,8 @@ void RigPage::keys(const PageFrame& frame) {
     if (!frame.keyboardFree || ImGui::GetIO().WantTextInput) {
         return;
     }
-    RigControls& c = bench_.controls;
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
-        c.playing = !c.playing;
-    }
-    if (ImGui::IsKeyPressed(ImGuiKey_Period)) {
-        bench_.step();
+        playback_.toggle();
     }
     if (ImGui::IsKeyPressed(ImGuiKey_T, false)) {
         bench_.turn();
@@ -189,26 +184,14 @@ bool RigPage::facingAndStyle() {
     return edited;
 }
 
-void RigPage::playback() {
-    if (!ImGui::CollapsingHeader("Playback", ImGuiTreeNodeFlags_DefaultOpen)) {
+void RigPage::readings() {
+    if (!ImGui::CollapsingHeader("Readings", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
-    }
-    RigControls& c = bench_.controls;
-    if (toggleButton(c.playing ? "Pause" : "Play", c.playing)) {
-        c.playing = !c.playing;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Step >")) {
-        bench_.step();
-    }
-    ImGui::SameLine();
-    if (const auto picked = segment("rate", rateLabels, indexOf(rates, c.rate))) {
-        c.rate = rates[std::size_t(*picked)];
     }
     for (const std::string& line : bench_.status()) {
         ImGui::TextUnformatted(line.c_str());
     }
-    hint("Keys: Space pause, . step, Up / Down speed, T turn, 1 2 3 animation.");
+    hint("Keys: Space pause, Up / Down her speed, T turn, 1 2 3 animation.");
 }
 
 bool RigPage::advanced() {
@@ -323,7 +306,7 @@ bool RigPage::jointEditor() {
 
 void RigPage::frame(const PageFrame& frame) {
     keys(frame);
-    bench_.frame(frame.seconds);
+    bench_.frame(playback_.seconds());
 
     const float u = ImGui::GetFontSize() / 16;
     const ImVec2 room = ImGui::GetContentRegionAvail();
@@ -344,7 +327,7 @@ void RigPage::frame(const PageFrame& frame) {
     ImGui::BeginChild("##rig controls", {panel, room.y});
     bool edited = animation();
     edited |= facingAndStyle();
-    playback();
+    readings();
     edited |= advanced();
     view_.controls(bench_.body());
     selfTests();

@@ -29,6 +29,8 @@ class LevelEditor {
 public:
     /// @brief Open a validated level or begin an empty document using the current SDL compositor.
     LevelEditor(const char* filename, SDL_Window* window, Graphics& graphics);
+    /// @brief Propose this file as the movement profile, and read it if it is there.
+    void startWithProfile(const std::filesystem::path& path);
     /// @brief Queue platform input. Return false only when the window close should proceed.
     bool event(const SDL_Event& event);
     /// @brief Compose the editor. Scene repaint is limited to changed camera, scene or gesture data.
@@ -149,7 +151,7 @@ private:
     // ---- the rulers and the grid (gridPanel.cpp), for this session: no level keeps them
     GridSettings grid;
     LoadedProfile profile; ///< What the rulers' character units and the playground are made to.
-    std::string profileInput = "movement-profile.json"; ///< As Puppetworks proposes it.
+    std::string profileInput = "movement-profile.json"; ///< Unless startWithProfile names another.
     toolkit::PathPicker profilePicker;
     bool terrainSnap{};                     ///< The points of terrain lines snap to the grid too.
     std::optional<CurvePoint> pressedPoint; ///< The last point of a terrain line pressed or added.

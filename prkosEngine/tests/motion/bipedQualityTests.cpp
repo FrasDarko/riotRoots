@@ -21,7 +21,10 @@ int main(int argc, char** argv) {
     }
     reference::Check check(argv[1], 1e-9);
     const bipedReference::Bodies bodies;
-    const biped::Tuning tuning;
+    // (the recorded stride is the same whatever the slope; what ours is downhill: game.layered.slopes)
+    biped::Tuning tuning;
+    tuning.gait.downhill.fromDeg = 90;
+    tuning.gait.downhill.fullDeg = 91;
     for (const Json& p : check.doc()["profiles"]) {
         std::vector<double> speed;
         for (const Json& v : p["speed"]) {

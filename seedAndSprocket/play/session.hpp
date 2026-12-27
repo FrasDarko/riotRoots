@@ -3,10 +3,13 @@
 /// frame by frame from the control sources' actions, headless and exactly replayable.
 /// @details `Session::step(frameSeconds, sources)` is the prototype's frame: the sources' presses first
 /// (switching characters, respawns, throws - its key handlers), then the fixed steps of 1/120 s the
-/// frame's time asks for (batters, Crawlers, seeds), all drawn between the last two steps,
-/// each batter animated (its swing aimed and timed by the meet), each batter's hits, and each batter's
-/// prediction of what a release now would do. A frame is at most 0.05 s of real time, times `timeScale` (slow
-/// motion), none while `paused`.
+/// frame's time asks for, all drawn between the last two steps, each batter animated (its swing aimed by the
+/// meet), each batter's hits of seeds, and each batter's prediction of what a swing now would do.
+///
+/// A fixed step runs in this order: what programs command, the batters' and the Crawlers' moves, the swings
+/// and the things they send off (strikes.hpp), whatever a game steps with them (`eachStep`: the enemies), the
+/// seeds. So a swing hits in the same step however fast the pictures come. A frame is at most 0.05 s of real
+/// time, times `timeScale` (slow motion), none while `paused`.
 ///
 /// Who drives whom is `controls()` (controls.hpp): by default source n owns batter n and Crawler n, and
 /// its switch action toggles between the two (the prototype's Tab). The same frames given to a session
@@ -51,7 +54,9 @@
 #include "play/controls.hpp"
 #include "play/course.hpp"
 #include "play/crawlerBot.hpp"
+#include "play/division.hpp"
 #include "play/events.hpp"
+#include "play/flight.hpp"
 #include "play/seeds.hpp"
 #include "play/shot.hpp"
 #include "play/strikes.hpp"
@@ -86,6 +91,8 @@ struct SessionTuning {
         crawlerDimensions; ///< Read when a Crawler is made (`Session::rebuildCrawlers`).
     ThrowTuning throwing;
     ShotTuning shot;
+    FlightTuning flight;
+    DivisionTuning division;
     TimingTuning timing;
     MeetTuning meet;
 };
@@ -102,6 +109,12 @@ struct SessionSetup {
     /// An isolated experiment: a program may command characters as `CommandSource::Test`. A game's session
     /// refuses it.
     bool experiment = false;
+};
+
+/// @brief Where a batter in the air comes down.
+struct LandingAhead {
+    prkos::math::Vec2 at{}; ///< Where she is drawn then, units.
+    double seconds = 0;     ///< Until then.
 };
 
 /// @brief One frame as given to a session: enough to replay it.
@@ -137,6 +150,9 @@ public:
     bool paused = false;
     /// If set, every `step` is appended (for `replay`).
     std::vector<RecordedFrame>* recording = nullptr;
+    /// If set, called in every fixed step after the characters have moved and struck, with the step's seconds
+    /// and what the step brought so far: a game moves here what flies through its level.
+    std::function<void(double seconds, std::span<const PlayEvent> events)> eachStep;
 
     // ---- characters
     /// @return Its index. It starts at `spawn`, or the arena's n-th batter spawn.
@@ -201,8 +217,15 @@ public:
     Strikeables& strikeables() {
         return things_;
     }
-    /// @return The things batter `index` hits without aiming if she swings now, and where each would fly.
-    std::vector<Launch> launchesOf(int index) const;
+    /// @param aim Up (+1), down (-1) or straight ahead (0); none: as the keys are now.
+    /// @return The thing batter `index` hits if she swings now, and where it would fly.
+    std::optional<Launch> launchOf(int index, std::optional<int> aim = {}) const;
+    /// @return Where batter `index`, who is in the air, comes down if her keys stay as they are; none when
+    /// that takes longer than `withinSeconds`, or while she stands. A copy of her is stepped ahead by the
+    /// rules, so it costs as much as so many seconds of her movement.
+    std::optional<LandingAhead> landingAhead(int index, double withinSeconds) const;
+    /// @return How a swing of batter `index` aims now, for a tool that draws it.
+    AimPicture aimPictureOf(int index) const;
     /// @brief A Crawler throws a seed to a batter (the throw action does this for the source's Crawlers,
     /// to the nearest batter). @return The seed's id, or 0 when the batter is too far.
     std::uint32_t throwSeed(int crawler, int batter);
@@ -216,6 +239,10 @@ public:
     }
     double simulatedSeconds() const {
         return simSeconds_;
+    }
+    /// @return The drawn moment's place between the last two fixed steps, 0..1.
+    double stepShare() const {
+        return accumulator_ / prkos::platformer::fixedStepSeconds;
     }
     const Arena& arena() const {
         return *arena_;
@@ -248,6 +275,9 @@ private:
     void stepDepth();
     void animateBatter(int index, double dt, double alpha);
     MeetWorld meetWorld(const Batter& b) const;
+    StrikeRules strikeRules() const;
+    /// @brief The swing's part of a fixed step: what it hits, and its events.
+    void swingStep(int index);
 
     const Arena* arena_;
     const SessionTuning* tuning_;

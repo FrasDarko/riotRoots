@@ -5,10 +5,10 @@
 /// per displayed frame and interpolates between the last two simulated states. The characters are one
 /// `play::Session` on the level's ground (`arena::LevelArena`): each frame it is given the keyboard's and
 /// the gamepad's actions, which run it in fixed steps of its own, and `stage::Cast` turns it into model
-/// instances the renderer lights and shadows with the level. The camera follows the character the
-/// keyboard drives, or flies free (V); a click puts that character, and its spawn, where it points. The sun
-/// stays low by default. DayCycle can also advance with play. Lanterns hang along the ground and the
-/// batter has a lamp on her head (Lanterns).
+/// instances the renderer lights and shadows with the level. The camera is the director's
+/// (`director::Director`): it follows the character the keyboard drives, or flies free (V); a click puts that
+/// character, and its spawn, where it points. The sun stays low by default. DayCycle can also advance with
+/// play. Lanterns hang along the ground and the batter has a lamp on her head (Lanterns).
 ///
 /// @code
 ///   seedAndSprocket::Options options = seedAndSprocket::parseOptions(argc, argv);
@@ -20,32 +20,39 @@
 #include "atlas/runtime.hpp"
 #endif
 #include "arena/levelArena.hpp"
+#include "director/director.hpp"
+#include "director/route.hpp"
 #include "enemies/enemies.hpp"
 #include "game/batTrail.hpp"
 #include "game/dayCycle.hpp"
 #include "game/enemyEffects.hpp"
+#include "game/fileWatch.hpp"
+#include "game/film.hpp"
 #include "game/lanterns.hpp"
 #include "game/launchTrail.hpp"
 #include "game/loadingScreen.hpp"
+#include "game/notice.hpp"
 #include "game/options.hpp"
 #include "game/quality.hpp"
-#include "game/route.hpp"
 #include "game/runReport.hpp"
 #include "game/world.hpp"
 #include "play/session.hpp"
+#include "practice/practice.hpp"
 #include "prkos/input/controls.hpp"
 #include "prkos/platform/graphicsDevice.hpp"
 #include "prkos/platform/inputDevices.hpp"
 #include "prkos/platform/window.hpp"
 #include "prkos/render/atmosphere.hpp"
+#include "prkos/render/backdrop.hpp"
 #include "prkos/render/terrainLayer.hpp"
 #include "prkos/runtime/levelLamps.hpp"
 #include "prkos/runtime/vegetationScene.hpp"
 #include "prkos/sokrat/lightSteps.hpp"
 #include "stage/cast.hpp"
-#include "view/freeCamera.hpp"
+#include "view/launchSketch.hpp"
 
 #include <array>
+#include <functional>
 #include <future>
 #include <optional>
 #include <string_view>
@@ -103,11 +110,13 @@ private:
     void rereadLighting();
     /// @brief The character the keyboard drives starts at this point of the level from now on, and stands
     /// there; the camera follows it again. Nothing happens over the pit.
+    bool practiceKey(SDL_Keycode key, bool repeat);
     void startAt(prkos::WorldPoint point);
-    /// @return What the camera looks at to show a character: a little above its feet, within the level.
+    /// @return The middle of a character, a little above its feet, within the level.
     prkos::WorldPoint lookPoint(play::CharacterRef who) const;
-    /// @brief Aim the camera at the character the keyboard drives: it follows that one, and goes to another,
-    /// or to where that one was put, in one movement.
+    /// @return A character as the director sees it: how it moves and where it lands.
+    director::Subject subjectOf(play::CharacterRef who) const;
+    /// @brief Tell the director whom the keyboard drives.
     void followDriven();
     /// @brief List where the camera will be on its way to another place, for the rock to be painted along it.
     void lookAlong();
@@ -121,8 +130,10 @@ private:
     void takeLight(const prkos::Camera& view, const prkos::Viewport& viewport);
     /// @return False while the picture is incomplete because rock is still being painted.
     bool draw(double alpha);
-    /// @brief Follow the route, when there is one, to where it is after `simulatedSeconds`.
-    void followRoute();
+    /// @brief Play a film instead of the keys and save its pictures (film.hpp). @return The exit code.
+    int shoot(const Film& film);
+    /// @brief The characters alone on a plain ground, for a film's silhouettes and its view from above.
+    bool drawAlone(double alpha);
     /// @brief Write how play stood after every frame (Options::playLog).
     void savePlay() const;
     /// @return The exit code of a route that has ended, once its report is written.
@@ -136,7 +147,7 @@ private:
     /// `now`, for the frame rate in the corner.
     void countFrame(Uint64 now, double workMs);
     /// @brief Write the frame rate in the top left corner.
-    void drawFrameRate(SDL_Renderer* renderer) const;
+    void drawFrameRate(SDL_Renderer* renderer);
     void reportTimings() const;
 
     bool labKey(SDL_Keycode key);
@@ -185,9 +196,15 @@ private:
     bool queuedFx{}, reportedFx{}, failedFx{};
     std::uint32_t manualBursts{};
     std::size_t particleContacts{};
-    void emitEffect(std::string_view id, prkos::WorldPoint point, std::uint32_t seed);
+    /// @param fire Without it only the shards of an enemy's end fly (EnemyEffects::fire).
+    void emitEffect(std::string_view id, prkos::WorldPoint point, std::uint32_t seed, bool fire = true);
     void explodeAt(prkos::WorldPoint point);
     void playEffects();
+    /// Mark the enemies in reach of the bat and those they would run into.
+    void sketchLaunches();
+    /// @brief Read the default movement (play/defaultMovement.hpp) and over it what the options name, and
+    /// follow both: whatever is written last is in force.
+    void followMovement();
     /// @brief Put the enemies into the level (Options::enemies).
     void placeEnemies();
     /// @return Whom the enemies in the picture go for, and that picture; none before one was shown.
@@ -204,7 +221,12 @@ private:
     play::SeedKinds seedKinds;
     play::SessionTuning tuning;
     play::Session session;
-    enemies::Enemies foes; ///< Stepped after the session, by its time.
+    enemies::Enemies foes;            ///< Stepped within the session's fixed steps.
+    std::optional<Practice> practice; ///< With Options::practice.
+    CornerPanel cornerPanel;          ///< The text over the picture's corner.
+    SliderPanel sliderPanel;          ///< The practice's numbers along the bottom.
+    Notice notice;                    ///< What the player is told for a moment.
+    std::vector<FileWatch> watches;   ///< The files of her movement (followMovement).
     EnemyEffects enemyEffects;
     stage::Wardrobe wardrobe; ///< The batter's skins on the GPU.
     stage::Machines machines; ///< The Crawler's.
@@ -215,29 +237,35 @@ private:
     prkos::input::Controls scripted; ///< The demo's script, as source 0.
     prkos::input::ActionScript demoScript;
     double demoSeconds = 0;
-    std::optional<DayCycle> day;           ///< Fixed or moving sky, absent for authored level lighting.
+    std::optional<DayCycle> day;              ///< Fixed or moving sky, absent for authored level lighting.
+    prkos::render::BackdropRenderer backdrop; ///< The sky and the far layers, with `day`.
+    prkos::WorldPoint backdropHome{};         ///< Where the camera sees the layers as the file places them.
+    /// @brief Read the numbers of the camera of play and follow their file.
+    void followCamera();
+    /// @brief Read the backdrop (Options::backdrop) and follow its file.
+    void followBackdrop();
     prkos::sokrat::LightSteps shadowSteps; ///< When the day's shadows are cast anew.
     double shadowsMovedPx = 0;             ///< How far they moved in this frame when they were.
     LaunchTrails launchTrails;
+    LaunchSketch launchSketch;
     std::vector<BatTrail> batTrails;  ///< By batter.
     std::optional<Lanterns> lanterns; ///< The lamps, when there are any.
     Quality quality;                  ///< How finely it is drawn.
     prkos::paint::Appearance look;    ///< How the level is drawn: its view, the sky's light and the lamps.
     bool lastFrameComplete = false;   ///< The last picture was complete (no rock was still being painted).
-    FreeCamera camera;                ///< While it is flown (FreeCamera::fly) the characters stand.
-    std::optional<play::CharacterRef>
-        followed;        ///< Whom the camera follows or goes to; none while it is free.
-    prkos::Camera shown; ///< The view of the last picture: what a click points into.
+    director::Director camera;        ///< While it is flown (Director::fly) the characters stand.
+    prkos::Camera shown;              ///< The view of the last picture: what a click points into.
     std::vector<prkos::paint::TerrainInterest> elsewhere; ///< Where the view may go next (lookElsewhere).
     std::vector<prkos::paint::TerrainWaypoint> way; ///< Where it is known to be from now on (lookAlong).
     bool switched = false;                    ///< The frame being made is the first of another character.
     std::optional<prkos::WorldPoint> clicked; ///< Where the next frame of play puts the character.
     std::vector<double> frameMs;              ///< One entry per counted frame, for the timing report.
     double loadingSeconds{};   ///< Time spent showing incomplete frames, see loadingAllowanceSeconds.
+    double accumulator = 0;    ///< Seconds of play the simulation steps have still to go through.
     double simulatedSeconds{}; ///< What simulate() has stepped through so far.
     prkos::paint::TerrainLayerStats rock; ///< Of the last drawn frame.
     prkos::paint::RenderStats drawn;      ///< Of drawing that frame.
-    std::optional<Route> route;           ///< What leads the camera instead of the player.
+    std::optional<director::Route> route; ///< What leads the camera instead of the player.
     bool captured = false;                ///< The route's picture is saved.
     RunReport routeReport{double(options.width) * options.height,
                           targetFrameMs}; ///< The frames of the route.
@@ -249,10 +277,12 @@ private:
         std::uint64_t poses{}; ///< Of where every part of every character and seed stands, also out of view.
     };
     std::vector<PlayMark> playMarks;
-    /// The frame rate shown in the corner while playing (F3 hides it): the frames since `since` and the work
-    /// in them, the text of the last period.
+    std::function<void(SDL_Renderer*)> photograph; ///< Called with a finished picture before it is shown.
+    enum class Alone { No, Silhouettes, Above } alone = Alone::No; ///< How a film shows the characters.
+    /// The frame rate and the keys in the corner while playing (F3 shows them): the frames since `since` and
+    /// the work in them, the text of the last period.
     struct FrameRate {
-        bool shown = true;
+        bool shown = false;
         Uint64 since{};
         int frames{};
         double workMs{}, worstMs{};
@@ -260,7 +290,7 @@ private:
         std::array<char, 144> lighting{};
     } frameRate;
 #ifdef PRKOS_ATLAS
-    std::optional<FreeCamera> beforeFlight;
+    std::optional<director::Director> beforeFlight;
     atlas::Runtime diagnostics;
     std::filesystem::path loadingLevel;
     std::future<std::unique_ptr<World>> generation;

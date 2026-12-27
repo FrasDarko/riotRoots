@@ -51,7 +51,8 @@ corner with the frame rate what is lowered. `--without quality` fixes it.
 | Keys | |
 | --- | --- |
 | A D or left right | run |
-| W, up, Z, K or Space | jump (the Crawler needs a run-up). Space also releases a wall or ceiling grip. Up and down also aim the swing |
+| Z, K or Space | jump, and again in the air for a salto (the Crawler needs a run-up). Space also releases a wall or ceiling grip |
+| W S or up down | aim the swing; W and up also make the Crawler jump |
 | J or X | swing the bat, at full strength every time |
 | B | the Crawler throws a seed to the batter |
 | C | the batter's aerial; Shift walks |
@@ -65,7 +66,7 @@ corner with the frame rate what is lowered. `--without quality` fixes it.
 | − / + or F1 / F2 | reduce or increase fog density by 0.02, from 0 to 3. The grass lab keeps F1 and F2 |
 | Home | reset fog to the level or the launch value of `--fog` |
 | F9 | light the rooms by the plan's file as it is now (not in the grass lab) |
-| F3 | hide or show the frame rate (top left: frames a second, the time a frame takes, rock tiles in view that are late) |
+| F3 | show or hide the frame rate and the keys, hidden at the start (top left: frames a second, the time a frame takes, rock tiles in view that are late) |
 | Esc | quit |
 
 Crawler J is the default skin. Press Tab to drive it and change direction with A and D. The two
@@ -93,7 +94,7 @@ Run from the repository root.
 build/release/bin/seed-and-sprocket --lantern-hall
 ```
 
-Both characters start in the hall of the fourth house. The moon stands behind the buildings at day phase
+Both characters start in the hall of the fourth house. The light of the night comes from behind the buildings at day phase
 0.72: it shines through the rear windows on floors, platforms and characters, and a smaller share of it
 falls from the front. Above the ground light strips hang under ceilings and platforms and on the walls of the
 halls; the buried houses are dark but for dim lights at openings, in tunnels and under some platforms.
@@ -125,16 +126,23 @@ what lies under it or `--focus 0 0 545 --size 1920 410` for the whole level.
 With an ATLAS build, `--atlas stress` adds bursts.
 
 Glowing pollen orbs 25 cm across float along the floors, up to 160 of them. Those in the picture and in the
-same room come slowly to the character in play. Every swing hits one before her within 2 m, with no aiming,
-and sends it off at 45 m/s where the arrow keys point. A short press is a full swing; hold the key to keep
-the bat back and let go to strike. The orb explodes in its own colour, with shards in the colours of the
-rainbow, on the first wall, floor or ceiling; from each it bounces back four times in five, up to four times.
-On its way it sends off every orb it runs into, as fast as it came, and flies on at a right angle to it;
-shards in all colours fly from there, but neither explodes by it.
+same room come slowly to the character in play. In a swing she gets ready for 100 ms and
+hits the nearest one before her 70 ms after that: straight ahead or, with the up or down key, 60° up or down, and at another orb that stands near that way. A short
+press is a full swing, and one press is one swing, however long the key is held. The orb flies
+straight at 2.2 times her running speed, comes back 5 times from walls, floors and ceilings, and explodes in its
+own colour, with shards in the colours of the rainbow, at the next.
+On its way it sends off every orb it runs into; shards in all colours fly from there, but neither explodes by it.
 It leaves a glowing streak on its way, which lights what it passes (`assets/effects/pollen-streak.json`); the
-bat's swing lights its surroundings too (`swing-light.json`). While one is in reach, a large arrow shows where it would fly if she
-struck now. It is back after 8 seconds and does no harm yet. `--enemies N` changes their number (0 to 400)
-and puts them into any other level too. Runs with `--frames` or `--route` have none unless it is given. See
+bat's swing lights its surroundings too (`swing-light.json`). While one is in reach,
+a ring of shards turns about it. For each of the three aims - ahead, up, down - by which it would run into another,
+the way there draws itself in shards and streams on, and a ring turns about that one too. The way of the aim held now
+stands out: more and larger shards, flashes along it. They are the shards of
+`pollen-burst.json`: change them there and the marks and the shards of a collision change too.
+None comes back after its burst: those that float divide, every 6 seconds or so, up to 6 in a room or as many as the
+level says for it, and the two part to 4 m from each other. None leaves its room: doors are walls to them. When the
+last that floats in a room is sent off, "ROOM CLEAN" stands over the picture for a moment. They do no harm yet.
+`--enemies N` changes their number (0 to 400) and puts
+them into any other level too. Runs with `--frames` or `--route` have none unless it is given. See
 [enemies](enemies/README.md).
 
 Rooms and tunnels under the ground without windows are lit as at night, whatever the hour outside; some
@@ -144,6 +152,60 @@ The rooms are lit by a plan of rules, `assets/lighting/default.json`: strips abo
 dim lights in the openings, in tunnels and under some platforms, so that one finds the way by the lamp on her
 head. To change it, start with `--lighting assets/lighting/default.json`, edit the file and press **F9**
 ([interiors](../prkosEngine/procgen/interiors/README.md)).
+
+## The default movement
+
+How the batter moves, swings and is animated is read from `assets/movement` as the game starts, in every level.
+Puppetworks writes it: "Export as default" at the foot of its window, from whatever page. The former one is copied to
+`assets/movement/backups` first, by date and time; a game that runs follows at once. The files say what differs from the
+build's own numbers, which `--built-in-movement` keeps to (the tests do). See `play/defaultMovement.hpp`.
+
+## Practising moves
+
+```sh
+build/release/bin/seed-and-sprocket --practice
+```
+
+opens three rooms (`demos/three-rooms.json`): a hall, a narrow tower, and through a tunnel a room under the ground
+twice as large as the hall. Three of its platforms are reached by jumps, the three high ones only with the help of a
+wall. The rooms start full of orbs: 5, 7 and 13, and 6 in the
+tunnel, at any height. Grass grows in clumps on the rock, the Crawler starts on top of the tower, and the picture is
+25 m wide at the start, not 8 as elsewhere. A level's file after it practises there instead:
+`assets/levels/demos/mechanics-room.json` has a narrow corridor, a slanted wall, a low ceiling and a ledge higher than
+she can jump.
+
+| Key | What it does |
+| --- | --- |
+| N | one enemy more, held on as many as one likes; the buttons beside it add 10 or 100 at once |
+| T | one enemy, five, or every room full where the level says of how many; each time somewhere else, high or low |
+| H | how a swing aims: the zone it hits in, the three ways with their angles and reach, and by each enemy its angle and distance |
+| P | the sliders along the bottom of the picture, hidden at the start: the strike's ways, times and zone, how fast a struck enemy flies off and comes back from a wall, and how often they divide |
+| Backspace | everybody back at the start, the enemies whole |
+| G | full speed, a half, a quarter, a tenth: only for looking, the results stay the same |
+| L | the batter drawn by the layered animation, as at the start, or by the earlier one (in every level); she plays the same |
+| click | she starts there, and the enemies hang in that room |
+
+Beside the default movement (below) the game follows the file `play-tuning.json` in the current folder, or the one
+given with `--tuning`; whichever was written last is in force. Start
+Puppetworks in the same folder, tick "save every change" under "Settings for the game" on its Course page, and its
+sliders of the wall jump, the swing and the flight act in the game at once (`play/tuningFile.hpp`). In the same way
+it follows `play-animation.json`, or the file given with `--animation`, which the page's "Layered animation" writes
+(`prkos/motion/layers/animation.hpp`). F3 shows the keys as buttons to click in the corner of the picture, with
+"as before" and "save" for the sliders; P shows the sliders.
+
+While the aim is shown (H) a green ring marks the enemy a struck one would be sent at, a yellow one those that lie by a
+way without being the one, and a grey one the others.
+
+The sliders act at once, under the pointer as it drags them. "Orbs per room" is the number of the room she is in: it
+is filled anew with so many, and never has more. In a level that gives its rooms no numbers it is the most any of them
+holds, saved with the rest; the numbers of a level's rooms and tunnels are saved in Foundry ("Orbs per room" of a chosen one). "Orb speed" is how fast a struck enemy flies off, times
+her running speed, "Bounce speed" what it keeps of that at a wall. While she runs, jumps or falls, up and down send it
+upright and it takes her own speed sideways, so that it stays above or below her: "Her speed" is how much of it.
+"Standing aim" is the angle while she stands or walks, "Auto aim" how many degrees beside its way another is gone for,
+"Air auto aim" the same for up and down in the air. "Recoil" is how much of an orb's
+change of speed pushes her back as she hits it. "H" is her height, and the times count from the press ("Get
+ready") or from when she is ready. "as before" in the corner undoes what they did, and "save" writes it with all other
+play tunings to `play-tuning.json`, or the file given with `--tuning`.
 
 Right-click to scatter about 175 glowing fragments in two sizes. Each draws its own fading
 trail through the bounce. Larger pieces light the fog and can shed smaller sparks on impact.
@@ -223,32 +285,40 @@ seedAndSprocket/
   app/main.cpp        options, error reporting, exit codes (0 ok, 1 runtime error, 2 wrong usage)
   game/options.*      the command line
   game/world.*        a loaded level: document → terrain → buildings → drawable scene
-  game/dayCycle.*     the day passing: the sun's and the moon's light, the sky drawn behind the level
+  game/dayCycle.*     the day passing: the sun's and the night sky's light, the hour of the backdrop
   game/lanterns.*     the lamps: lanterns hung along the ground, the one on the batter's head, their glow
   game/batTrail.*     the glowing ribbon a swing leaves in the air, and its light
   game/launchTrail.*  the way a struck enemy has flown, given to its streak effect
-  game/launchArrow.*  the arrow at an enemy in reach: where it flies if it is struck now
   game/enemyEffects.* the effects that draw the enemies and their end
+  game/notice.*       a few words over the picture for a moment: a room is clean
+  game/fileWatch.*    tunings that are read again whenever their file changes
+  game/aimDrawing.*   how a swing aims, drawn over the picture (with --practice)
+  game/sliderDrawing.* the sliders along the bottom of the picture (with --practice)
+  game/cornerDrawing.*  the text and the buttons in the corner
   game/loadingScreen.* the bar while a level loads
   game/quality.*      how finely the rock and the shadows are drawn, by how long the frames take
-  game/glow.*         a round patch of light drawn on the SDL renderer (the sun, the moon, a lamp's glow)
+  game/glow.*         a round patch of light drawn on the SDL renderer (a lamp's glow)
   game/game.*         window, renderer, input, the play session, the frame loop
   play/               the play rules, headless: batters, Crawlers, seeds, hits, the batting help,
                       the session that steps them (see play/README.md)
+  practice/           what --practice adds: any number of enemies, slow motion, the strike's numbers (headless)
   enemies/            what floats about a level and what a bat does to it (headless, see enemies/README.md)
   puppetMaster/       what characters can do: measured on the play rules, or read off their tunings
                       (headless, not in the game; see puppetMaster/README.md)
   arena/              a level's ground as the arena a session plays in, and where characters start (headless,
                       see arena/README.md)
-  view/               the camera: flown, following, or on its way to another character; the progress of
-                      loading (headless, see view/README.md)
+  director/           the camera: framing play, flown by the player, or led by a staged shot (headless, see
+                      director/README.md)
+  view/               the progress of loading; panels over the picture; the marks at an enemy in reach and the one it would run into
+                      (headless, see view/README.md)
   stage/              a session shown with the renderer: skins on the GPU, the session as lit model
                       instances (see stage/README.md)
   tests/              game.play.* - the play rules against the prototype's recorded runs and their own rules;
-                      game.camera.* - the camera on its way; game.arena.* - the level's ground as the arena
+                      game.camera.*, game.director.* - the camera; game.launch-sketch; game.arena.* - the level's ground as the arena
 ```
 
-`play/`, `arena/` and `view/` are libraries of their own (`seedAndSprocket::play`, `::arena`, `::view`) so that
+`play/`, `arena/`, `director/` and `view/` are libraries of their own (`seedAndSprocket::play`, `::arena`,
+`::director`, `::view`) so that
 the game, tools and tests can run the same rules; they may use the engine but not SDL or drawing. `stage/` may
 draw and is shared by the game and Puppetworks, so that both show a session the same way. `game/` may use
 all of them (the layering check, `tools/checkLayers.py`, holds them).

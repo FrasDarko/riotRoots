@@ -1,5 +1,5 @@
 #version 450
-// A pane of the roof windows (building.vert, prkos::buildings::Mesh::glass), blended over what lies behind it:
+// A pane of a glazed window (building.vert, prkos::buildings::Mesh::glass), blended over what lies behind it:
 // clear where it faces the eye, and the more of the sky in it the flatter it is seen, in broad slanting sheens
 // that stay where they are in the level. Lit by the sky's light; it takes no shadow and casts none.
 layout(location = 0) in vec3 materialAt;

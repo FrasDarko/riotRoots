@@ -72,14 +72,18 @@ const std::vector<ParamGroup>& paramGroups() {
               &P::jumpBufferSeconds, &P::releaseKeeps}},
             {"Wall",
              {&P::wallSlideSpeed, &P::wallFriction, &P::wallJumpAwaySpeed, &P::wallJumpUpSpeed,
-              &P::wallJumpLockSeconds, &P::wallCoyoteSeconds, &P::wallAheadSeconds}},
+              &P::wallJumpSecondKeeps, &P::wallJumpLaterKeeps, &P::wallBackSeconds, &P::wallReachShare,
+              &P::wallFromShare, &P::wallToShare, &P::wallLeanMaxDeg, &P::wallCoyoteSeconds,
+              &P::contactAheadSeconds, &P::wallAheadSeconds}},
             {"Landing", {&P::rollFromDropMetres}},
             {"Steep ground",
              {&P::climbSpeed, &P::climbMinDeg, &P::climbMaxDeg, &P::slideMinDeg, &P::slideGravityShare,
               &P::slideMaxSpeed, &P::slideDeceleration, &P::slideRollSpeed, &P::leaveSlopeHeight}},
             {"Aerial", {&P::aerialHeight, &P::aerialMinSpeed}},
-            {"Crouch", {&P::crouchHeight, &P::crouchSpeed, &P::crouchDeceleration, &P::crouchBelowSpeed}},
         };
+        // (the game never has her crouch)
+        constexpr std::array idle{&P::crouchHeight, &P::crouchSpeed, &P::crouchDeceleration,
+                                  &P::crouchBelowSpeed};
         std::vector<ParamGroup> out;
         std::vector<bool> placed(pl::paramSliders().size(), false);
         for (const Section& section : sections) {
@@ -97,7 +101,7 @@ const std::vector<ParamGroup>& paramGroups() {
         }
         ParamGroup other{"Other", {}};
         for (std::size_t i = 0; i < placed.size(); ++i) {
-            if (!placed[i]) {
+            if (!placed[i] && std::ranges::find(idle, pl::paramSliders()[i].member) == idle.end()) {
                 other.sliders.push_back(&pl::paramSliders()[i]);
             }
         }

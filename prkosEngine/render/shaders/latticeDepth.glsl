@@ -6,6 +6,10 @@
 const float EMPTY = 1e29;
 const float THIN = 65536.;
 const float THICKNESS = 6.;
+// The shadow of what is thin fades out over so much of its depth, half of it to either side of THICKNESS. A
+// roof runs back by half a unit or more from one texel to the next, and where a window's edge steps to the
+// next row of texels, a sharp end of its shadow would jump by many: teeth along it.
+const float FADE = 8.;
 bool isThin(float held) {
     return held > .5 * THIN && held < EMPTY;
 }
@@ -21,5 +25,10 @@ bool reaches(float held, float z) {
 bool stops(float held, float z, float bias) {
     float behind = z - depthOf(held);
     return behind > bias && (!isThin(held) || behind < THICKNESS + bias);
+}
+// How much of its light, 0 to 1, such a ray loses there.
+float stopped(float held, float z, float bias) {
+    float behind = z - depthOf(held) - bias;
+    return behind <= 0. ? 0. : isThin(held) ? clamp((THICKNESS - behind) / FADE + .5, 0., 1.) : 1.;
 }
 #endif

@@ -5,8 +5,8 @@
 /// can be stepped ahead to predict where the character will be. Positions are game units (1 unit = 4 cm),
 /// x to the right, y downwards; speeds units/s; times seconds; sides and directions +1 (right) or -1.
 ///
-/// What an animation reads is marked "for the animation"; the few members an animation writes are
-/// written through `reportClimbPose` and `Body::climbPhase` (see step.hpp).
+/// What an animation reads is marked "for the animation"; the one member an animation writes is
+/// `Body::climbPhase` (see step.hpp).
 ///
 /// @code
 ///   prkos::platformer::Body body;
@@ -25,8 +25,13 @@ namespace prkos::platformer {
 
 /// @brief Steep ground being climbed.
 struct ClimbContact {
-    int side = 1;        ///< +1: the slope rises to the right.
-    double angleDeg = 0; ///< The slope's angle where the box is, degrees.
+    int side = 1; ///< +1: the slope rises to the right.
+    /// The angle of the ground under the box's middle, evened out over a stride (as the drawn body rides on
+    /// it): it grows from the slope's foot on and falls over its top, degrees.
+    double angleDeg = 0;
+    /// At the slope's top, with nothing asked: she finishes the climb, onto the top. (The box already rests
+    /// on the edge there, but she is still under it.)
+    bool finishes = false;
 };
 
 /// @brief Steep ground being slid down.
@@ -50,11 +55,19 @@ struct Body {
     // ---- where it is
     /// The bottom centre of the box. For the animation.
     math::Vec2 position;
+    /// How far under the box's bottom she is drawn, units. The box stands on a slope by one corner and moves
+    /// up a step in one go; she stands on the ground under her middle and goes up evenly. For the animation.
+    double drawnBelow = 0;
+    /// What is left of the ground's last jump in `drawnBelow`, and its rate: it fades like a spring.
+    double drawnLag = 0;
+    double drawnLagSpeed = 0; ///< See `drawnLag`.
     /// For the animation.
     math::Vec2 velocity;
     /// The way the character faces: the last move asked for, or away from the wall after a wall jump.
     /// For the animation.
     int facing = 1;
+    /// While something holds the facing (`Intent::holdFacing`): the way it will be when that ends.
+    std::optional<int> facingAfter;
     /// The box stood on ground at the end of the last step. For the animation.
     bool onGround = false;
 
@@ -71,16 +84,25 @@ struct Body {
     std::optional<JumpState> jump;
 
     // ---- the wall
-    /// The side a wall stands beside the box in the air (0: none), the side pressed tried first.
+    /// The side a wall touches the box in the air (0: none), the side pressed tried first: it can be slid
+    /// down.
     int wall = 0;
+    /// The side a wall stands within a jump's reach in the air (0: none), the nearer one: it can be jumped
+    /// off, touched or not.
+    int wallInReach = 0;
     /// The side of the last wall beside it: a wall jump pushes off away from this.
     int lastWallSide = 0;
     /// Time left in which a jump still pushes off the last wall, s.
     double wallCoyoteSeconds = 0;
-    /// Sliding down the wall: beside it, pressing toward it, moving down. For the animation.
+    /// Sliding down the wall: beside it, pressing toward it, moving down; it faces away from the wall. For
+    /// the animation.
     bool wallSliding = false;
-    /// Time left in which the move input is ignored (after a wall jump), s.
-    double inputLockSeconds = 0;
+    /// The side of the wall the last wall jump pushed off (0: none since the ground or the wall across).
+    int wallJumpSide = 0;
+    /// Jumps made off that wall in a row: each reaches less high (`Params::wallJumpSecondKeeps`).
+    int wallJumpsInRow = 0;
+    /// Time left until the input has its whole hold again after a wall jump, s.
+    double wallBackSeconds = 0;
     /// Wall jumps made so far: a change is the wall jump's cue for the animation.
     int wallJumpCount = 0;
 
@@ -96,18 +118,9 @@ struct Body {
     /// The limbs' clock: the climb cycle's phase, in cycles (it runs on; its fraction is the phase). An
     /// animation that hands a gait's phase over to the climb sets it. For the animation.
     double climbPhase = 0;
-    /// How much of a climb the motion is, 0 (the walk, where the ground under the character is nearly
-    /// level: a slope's foot and top) to 1 (the climb's own rhythm). Reported by the animation
-    /// (`reportClimbPose`); 0 when a climb starts.
+    /// How much of a climb the motion is, 0 (the gait, where the ground under the character is nearly
+    /// level: a slope's foot and top) to 1 (the climb's own rhythm, from 30 degrees on). For the animation.
     double climbShare = 0;
-    /// The angle of the ground under the character's body as the animation sees it, degrees. Reported by
-    /// the animation; 0 when a climb starts.
-    double climbGroundAngleDeg = 0;
-    /// The leg's room on the slope as the animation last reported it, cm; nothing off a climb.
-    std::optional<double> climbLegRoomTargetCm;
-    /// The leg's room the step length follows (the target smoothed: 0.06 s shrinking, 0.25 s growing),
-    /// cm; nothing off a climb or before a report.
-    std::optional<double> climbLegRoomCm;
 
     // ---- steep ground: the slide
     /// The slope being slid down, if any. For the animation (which faces down it while this is set).

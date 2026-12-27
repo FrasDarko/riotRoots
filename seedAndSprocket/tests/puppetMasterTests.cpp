@@ -6,13 +6,16 @@
 //   changes       one parameter changed changes what depends on it and nothing else
 //   impossible    what a tuning takes away is reported with a reason, and an incomplete profile is not saved
 //   capabilities  measured batter abilities and the Crawler's own running jump
-// Usage: puppet_master_tests <rule>
+//   default-movement  the measures of assets/movement are those of the tuning beside them
+// Usage: puppet_master_tests <rule> [assets folder]
+#include "play/defaultMovement.hpp"
 #include "puppetMaster/capabilities.hpp"
 #include "puppetMaster/measurement.hpp"
 
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 
 using namespace seedAndSprocket;
@@ -174,6 +177,26 @@ void capabilities() {
                 machine.widthM > machine.heightM / 2 && machine.heightM < 5,
             "and has its own size, speed and hold");
 }
+
+/// The default movement of the assets: its measures are those of its tuning.
+void defaultMovement(const std::filesystem::path& assets) {
+    const auto folder = play::defaultMovement(assets);
+    play::SessionTuning tuning;
+    play::loadMovement(tuning, folder);
+    const play::MovementFiles files(folder);
+    if (!std::filesystem::exists(files.profile)) {
+        std::printf("the default movement has no measures\n");
+        return;
+    }
+    const auto told = prkos::profile::load(files.profile);
+    const Analysis a = puppetMaster::analyse(tuning);
+    for (const auto& m : prkos::profile::measures()) {
+        const auto is = a.profile[m.measure], said = told[m.measure];
+        require(is.has_value() == said.has_value() && (!is || std::abs(*is - *said) < .02),
+                std::string(m.symbol) + " in " + files.profile.string() +
+                    " is not what she can do now: open Puppetworks and \"Export as default\"");
+    }
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -189,9 +212,11 @@ int main(int argc, char** argv) {
         impossible();
     } else if (rule == "capabilities") {
         capabilities();
+    } else if (rule == "default-movement" && argc > 2) {
+        defaultMovement(argv[2]);
     } else {
-        std::fprintf(stderr,
-                     "usage: puppet_master_tests <measures|repeats|changes|impossible|capabilities>\n");
+        std::fprintf(stderr, "usage: puppet_master_tests <measures|repeats|changes|impossible|capabilities>\n"
+                             "       puppet_master_tests default-movement <assets folder>\n");
         return 2;
     }
     std::printf("%s: %d checks, %d failed, %.1f s\n", rule.c_str(), checks, failures,

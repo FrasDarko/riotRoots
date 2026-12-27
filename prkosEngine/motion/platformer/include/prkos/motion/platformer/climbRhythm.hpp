@@ -46,9 +46,9 @@ namespace prkos::platformer {
 
 /// @brief The rhythm's editable numbers.
 struct ClimbRhythmParams {
-    /// Tc: two steps at the average speed, s (two steps a second of 50 cm at 1 m/s).
-    double cycleSeconds = 1;
-    /// The share of its cycle a foot stands (both feet down part of each step).
+    /// Tc: two steps at the average speed, s (at 7 m/s steps of 1.4 m, five a second: a sprint uphill).
+    double cycleSeconds = 0.4;
+    /// The share of its cycle a foot stands in a steady climb (both feet down part of each step).
     double duty = 0.58;
     /// c: where in a step (0..1) the push peaks.
     double pushPhase = 0.45;
@@ -56,6 +56,9 @@ struct ClimbRhythmParams {
     double betweenShare = 0.55;
     /// kappa: the push's sharpness (0: no push; 1: a swell; 10: a short kick).
     double sharpness = 1.2;
+    /// Up to this speed the climb is a steady one, m/s: the stance's share above and the whole push. Faster
+    /// it is a run: the feet stand for less of the cycle, and the body goes on evenly between the pushes.
+    double steadySpeed = 2;
 };
 
 /// @brief A named rhythm: the members it sets (the others are left as they are).
@@ -107,14 +110,20 @@ public:
     /// @return The speed's lowest share of the average.
     double trough() const;
 
+    /// @return How much of the push there is at a speed, m/s: all of it (1) up to the steady climb's, none
+    /// from two and a half times that on.
+    double pushShare(double speed) const;
+
     /// @brief A cycle's size at some speed.
     struct Cycle {
         double lengthCm;    ///< Slope covered by one cycle (two steps), cm.
         double frequencyHz; ///< Cycles a second.
+        double duty;        ///< The share of its cycle a foot stands.
     };
     /// @brief The cycle at the base speed `speed` when the average set is `average`, both m/s.
     /// @param legRoomCm The leg's room on the slope, cm, if known: a stance covers at most that less
-    /// 16 cm (its margins), and at least 15 cm; the steps shorten and come quicker for it.
+    /// 16 cm (its margins), and at least 15 cm. For it a run first shortens the stance; then, as a steady
+    /// climb does at once, the steps shorten and come quicker.
     Cycle cycle(double speed, double average, std::optional<double> legRoomCm) const;
 
     /// @brief For an editor's peak handle: the sharpness whose peak is `peak` (above 1) with the share

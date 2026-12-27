@@ -8,6 +8,9 @@
 #     assets/levels/examples/...    levels offered in Foundry's File > Examples menu
 #     assets/lighting/*.json        how the insides of buildings are lit
 #     assets/characters/, items/, seeds/   the skins of characters and what they hold, the seed kinds
+#     assets/movement/              the default movement (a link to the repository's folder)
+#     assets/backdrops/             the sky and the layers behind a level (a link as well)
+#     assets/director/              the numbers of the camera of play (a link too)
 #     assets/licenses/              licences of what is shipped
 #
 # assets/history and assets/reference are development media and are never staged.
@@ -44,6 +47,24 @@ prkos_stage_directory(lighting lighting)
 prkos_stage_directory(characters characters) # the batters' and Crawlers' skins (the game, Puppetworks)
 prkos_stage_directory(items items)
 prkos_stage_directory(seeds seeds)
+
+# The default movement is written too: Puppetworks exports it (seedAndSprocket/play/defaultMovement.hpp), and
+# backdrops and the camera's numbers are edited while the game runs. Here the staged folders are links to the
+# repository's, so that an export outlives the build folder, every build plays by it and it can be committed. A
+# Windows build is a package for another computer and gets copies.
+foreach(folder IN ITEMS movement backdrops director)
+    if(WIN32)
+        prkos_stage_directory(${folder} ${folder})
+    else()
+        set(stamp "${CMAKE_BINARY_DIR}/staging/${folder}.stamp")
+        add_custom_command(OUTPUT "${stamp}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${PRKOS_STAGED_ASSETS}" "${CMAKE_BINARY_DIR}/staging"
+            COMMAND "${CMAKE_COMMAND}" -E create_symlink "${PRKOS_ASSETS_SOURCE}/${folder}"
+                "${PRKOS_STAGED_ASSETS}/${folder}"
+            COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}" VERBATIM)
+        list(APPEND PRKOS_STAGE_STAMPS "${stamp}")
+    endif()
+endforeach()
 
 add_custom_target(prkos_assets ALL DEPENDS ${PRKOS_STAGE_STAMPS})
 add_dependencies(prkos_assets prkos_shaders prkos_vegetation_assets prkos_effect_assets)

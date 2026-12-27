@@ -4,7 +4,7 @@
   "name": "Pollen Burst",
   "origin": "seed-and-sprocket",
   "parameters": [
-    {"name": "power", "unit": "relative", "default": 1, "min": 0, "max": 4},
+    {"name": "power", "unit": "fire: rays, splinters, flash; 0 leaves the shards", "default": 1, "min": 0, "max": 4},
     {"name": "shards", "unit": "count of each colour", "default": 4, "min": 0, "max": 12}
   ],
   "textures": [
@@ -15,7 +15,10 @@
     {
       "id": "rays",
       "duration": 0.3,
-      "bursts": [{"at": 0, "count": [20, 26]}, {"at": 0.05, "count": [10, 14]}],
+      "bursts": [
+        {"at": 0, "count": [{"param": "power", "scale": 20}, {"param": "power", "scale": 26}]},
+        {"at": 0.05, "count": [{"param": "power", "scale": 10}, {"param": "power", "scale": 14}]}
+      ],
       "particle": {
         "lifetime": [0.16, 0.34],
         "speed": [13, 27],
@@ -30,7 +33,7 @@
     {
       "id": "filaments",
       "duration": 0.2,
-      "bursts": [{"at": 0, "count": [26, 34]}],
+      "bursts": [{"at": 0, "count": [{"param": "power", "scale": 26}, {"param": "power", "scale": 34}]}],
       "particle": {
         "lifetime": [0.1, 0.24],
         "speed": [8, 22],
@@ -227,7 +230,7 @@
     {
       "id": "splinters",
       "duration": 0.1,
-      "bursts": [{"at": 0, "count": [24, 34]}],
+      "bursts": [{"at": 0, "count": [{"param": "power", "scale": 24}, {"param": "power", "scale": 34}]}],
       "particle": {
         "lifetime": [0.4, 1],
         "speed": [4, 12],

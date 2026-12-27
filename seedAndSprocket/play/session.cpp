@@ -26,6 +26,7 @@ std::uint64_t signatureOf(const Batter& b) {
                          k.letGo,
                          k.walk,
                          k.swing,
+                         b.clock.striking(),
                          b.pendingJump,
                          b.pendingAerial,
                          b.body.jumpBufferSeconds > 0,
@@ -129,7 +130,8 @@ void Session::dropPresses(CharacterRef who) {
     if (who.kind == CharacterKind::Batter) {
         Batter& b = batter(who.index);
         b.buttons = {};
-        b.pendingJump = b.pendingAerial = false;
+        b.pendingJump = b.pendingAerial = b.pendingSwing = false;
+        b.clock.forgetPresses();
         // (a press that still waited for the ground belongs to who made it)
         b.body.jumpBufferSeconds = b.body.aerialBufferSeconds = 0;
     } else {
@@ -141,7 +143,9 @@ void Session::askPrograms() {
     const auto ask = [&](std::vector<Program>& programs, CharacterKind kind) {
         for (std::size_t i = 0; i < programs.size(); ++i) {
             if (programs[i].writer) {
+                const bool swung = programs[i].asked.swing;
                 programs[i].asked = programs[i].writer({*this, {kind, static_cast<int>(i)}, stepCount_});
+                programs[i].asked.swingPressed |= programs[i].asked.swing && !swung;
             }
         }
     };
@@ -217,7 +221,7 @@ MeetWorld Session::meetWorld(const Batter& b) const {
                      *kinds_,
                      arena_->solid,
                      STEP,
-                     T.batter.swingSettings.speed};
+                     T.batter.swingSettings.seedTempo};
 }
 
 void Session::animateBatter(int index, double dt, double a) {
@@ -225,9 +229,9 @@ void Session::animateBatter(int index, double dt, double a) {
     const SessionTuning& T = *tuning_;
     // (drawn between its last two steps: the place and the speed)
     b.blend.alpha = a;
-    const Vec2 p0 = b.blend.previousPosition;
+    const Vec2 p0{b.blend.previousPosition.x, b.blend.previousPosition.y + b.blend.previousDrawnBelow};
     const Vec2 v0 = b.blend.previousVelocity;
-    b.drawnPosition = {p0.x + (b.body.position.x - p0.x) * a, p0.y + (b.body.position.y - p0.y) * a};
+    b.drawnPosition = b.blend.drawn(b.body);
     b.drawnVelocity = {v0.x + (b.body.velocity.x - v0.x) * a, v0.y + (b.body.velocity.y - v0.y) * a};
     b.frameSeconds = dt;
     // (the look-ahead: a copy of her stepped with the intent as it is - the edges still to be stepped)
@@ -236,7 +240,7 @@ void Session::animateBatter(int index, double dt, double a) {
     her.intent.aerialPressed = b.pendingAerial;
     b.help.lookAhead.prepare(stepCount_, signatureOf(b), a, her, seeds_, arena_->solid, STEP);
 
-    const biped::SwingInput si = b.swingInput(b.buttons, T.timing);
+    const biped::SwingInput si = b.swingInput(a);
     b.keyAimDeg = si.aim;
     const MeetWorld world = meetWorld(b);
     // (the aim: the keys', or with a seed in reach the meet's - asked as the animator has decided the move,
@@ -252,15 +256,14 @@ void Session::animateBatter(int index, double dt, double a) {
         b.swingIn.aim = b.meet.aimDeg;
         // (no seed to meet: the bat goes to the thing it will hit)
         if (b.meet.k <= 0) {
-            if (const Strikeable* t = thingInReach(things_, b, arena_->solid)) {
-                const Vec2 way = t->position - reachFrom(b);
+            if (const Strikeable* t = thingInZone(things_, b, b.body.facing, strikeRules())) {
+                const Vec2 way = t->position - shouldersOf(b);
                 const auto& aims = T.batter.swing.aim;
                 b.swingIn.aim = std::clamp(std::atan2(-way.y, std::abs(way.x)) * 180 / std::numbers::pi,
                                            aims.fwdDown, aims.up);
             }
         }
-        b.swingIn.delaySeconds = b.meet.delaySeconds;
-        return prkos::animator::SwingAim{b.swingIn.aim, b.swingIn.delaySeconds};
+        return prkos::animator::SwingAim{b.swingIn.aim, 0};
     };
     prkos::animator::Overlay ov;
     // Keep the same shoulder leading a right-handed swing in either
@@ -292,22 +295,17 @@ void Session::animateBatter(int index, double dt, double a) {
     const prkos::animator::Input in{
         b.body, b.blend,      T.batter.model, arena_->solid, dt, b.intent.move, arena_->solidCellsPerUnit,
         ov,     b.intent.walk};
+    b.poseBase(in);
     b.frame = &b.animator().update(in);
     b.poseForPlay({.cheat = ov.cheat});
-    bool struckNow = false;
+    b.composeLayers(*arena_, {.cheat = ov.cheat});
+    // (a strike's shot level: the meet's as it started, for the seed it met)
     for (const biped::SwingEvent& e : b.frame->swingEvents) {
         if (e.kind == biped::SwingEvent::Kind::Strike) {
-            struckNow = true;
-            ++b.strikes;
-        }
-    }
-    // (a strike's shot level: the meet's at its release, for the seed it met)
-    if (struckNow) {
-        b.strikeKeyAimDeg = b.keyAimDeg;
-        if (b.meet.k > 0 && b.meet.level) {
-            b.strikeLevel = std::pair{b.meet.seed, *b.meet.level};
-        } else {
             b.strikeLevel.reset();
+            if (b.meet.k > 0 && b.meet.level) {
+                b.strikeLevel = std::pair{b.meet.seed, *b.meet.level};
+            }
         }
     }
     if (b.animator().swingState().bodyFrame) {
@@ -321,25 +319,72 @@ void Session::animateBatter(int index, double dt, double a) {
     if (b.frame->tookOff) {
         events_.push_back({PlayEvent::Kind::TookOff, index, 0, 0, b.body.position, 0, 0});
     }
-    for (const biped::SwingEvent& e : b.frame->swingEvents) {
-        switch (e.kind) {
-        case biped::SwingEvent::Kind::Strike:
-            events_.push_back({PlayEvent::Kind::SwingStrike, index, 0, 0, b.drawnPosition, 0, e.c});
-            break;
-        case biped::SwingEvent::Kind::Contact:
-            events_.push_back({PlayEvent::Kind::SwingContact, index, 0, 0, b.drawnPosition,
-                               b.frame->swingContact ? b.frame->swingContact->speed : 0, e.c});
-            break;
-        case biped::SwingEvent::Kind::End:
-            events_.push_back(
-                {PlayEvent::Kind::SwingEnd, index, 0, 0, b.drawnPosition, 0, e.cut ? 1.0 : 0.0});
-            break;
-        }
+}
+
+StrikeRules Session::strikeRules() const {
+    const auto& her = tuning_->batter.model.params;
+    return {tuning_->batter.swingSettings, her.height, her.walkSpeed, tuning_->flight.rules(her),
+            arena_->solid};
+}
+
+void Session::swingStep(int index) {
+    Batter& b = batter(index);
+    const int swing = b.clock.number();
+    const double batSpeed = tuning_->shot.batSpeed[1] * tuning_->batter.swingSettings.seedTempo;
+    const auto tell = [&](PlayEvent::Kind kind, double speed) {
+        events_.push_back(
+            {.kind = kind, .character = index, .point = b.body.position, .speed = speed, .swing = swing});
+    };
+    const StrikeClock::Events& now = b.clockEvents;
+    if (now.ended) {
+        tell(PlayEvent::Kind::SwingEnd, 0);
+        events_.back().swing -= now.started;
+    }
+    if (now.started) {
+        tell(PlayEvent::Kind::SwingStrike, 0);
+    }
+    if (now.contact) {
+        tell(PlayEvent::Kind::SwingContact, batSpeed);
+    }
+    if (const auto launch = strikeThing(b, things_, strikeRules())) {
+        events_.push_back({.kind = PlayEvent::Kind::ThingStruck,
+                           .character = index,
+                           .thing = launch->thing,
+                           .point = launch->from,
+                           .speed = batSpeed,
+                           .velocity = launch->direction * launch->speed,
+                           .swing = swing});
+        prkos::platformer::push(b.body, (launch->came - launch->direction * launch->speed) *
+                                            tuning_->batter.swingSettings.recoil);
     }
 }
 
-std::vector<Launch> Session::launchesOf(int index) const {
-    return launchesNow(things_, batter(index), tuning_->shot, arena_->solid);
+std::optional<Launch> Session::launchOf(int index, std::optional<int> aim) const {
+    return launchNow(things_, batter(index), strikeRules(), aim);
+}
+
+std::optional<LandingAhead> Session::landingAhead(int index, double withinSeconds) const {
+    const Batter& her = batter(index);
+    if (her.body.onGround) {
+        return {};
+    }
+    prkos::platformer::Body ahead = her.body;
+    ahead.jumpBufferSeconds = ahead.aerialBufferSeconds = 0; // (she lands before she jumps again)
+    prkos::platformer::Intent keys = her.intent;
+    keys.jumpPressed = keys.aerialPressed = false;
+    const auto walkCycle = [&her](double mps) { return her.animator().walkCycle(mps); };
+    const int steps = static_cast<int>(withinSeconds / STEP);
+    for (int i = 1; i <= steps; ++i) {
+        prkos::platformer::step(ahead, STEP, keys, level_, tuning_->batter.model, walkCycle);
+        if (ahead.onGround) {
+            return LandingAhead{{ahead.position.x, ahead.position.y + ahead.drawnBelow}, i * STEP};
+        }
+    }
+    return {};
+}
+
+AimPicture Session::aimPictureOf(int index) const {
+    return aimPicture(things_, batter(index), strikeRules());
 }
 
 bool Session::waiting(int source) const {
@@ -374,7 +419,7 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
     // What a program asked last stays held until it is asked again (a frame may have no step); its edges
     // counted in their step.
     const auto held = [](Program& p) {
-        p.asked.jumpPressed = p.asked.aerialPressed = false;
+        p.asked.jumpPressed = p.asked.aerialPressed = p.asked.swingPressed = false;
         return p.asked;
     };
     for (std::size_t i = 0; i < batters_.size(); ++i) {
@@ -479,6 +524,13 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
             crawlerButtons_[c].jumpPressed = false;
         }
         stepDepth();
+        const std::size_t before = events_.size();
+        for (int i = 0; i < batterCount(); ++i) {
+            swingStep(i);
+        }
+        if (eachStep) {
+            eachStep(STEP, std::span<const PlayEvent>(events_).subspan(before));
+        }
         seeds_.step(STEP, *arena_, events_);
         accumulator_ = std::max(0.0, accumulator_ - STEP);
         ++stepCount_;
@@ -498,13 +550,14 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
         crawlers_[c].interpolate(alpha);
     }
 
-    // The hits: the plan's barrel since the last frame against the seeds' and the things' ways.
+    // The seeds' hits: the plan's barrel since the last frame against the seeds' ways.
     for (int i = 0; i < batterCount(); ++i) {
         Batter& b = batter(i);
-        const StrikeWorld world{T.batter.swing,      T.shot,        T.timing, T.batter.swingSettings.speed,
-                                T.batter.projection, arena_->solid, dt,       simSeconds_};
+        const SeedStrikeWorld world{
+            T.batter.swing,      T.shot,        T.timing, T.batter.swingSettings.seedTempo,
+            T.batter.projection, arena_->solid, dt,       simSeconds_};
         struck_.clear();
-        strikeFrame(b, i, seeds_, things_, world, events_, struck_);
+        strikeSeeds(b, i, seeds_, world, events_, struck_);
         for (const std::uint32_t id : struck_) {
             for (auto& other : batters_) {
                 other->help.lookAhead.invalidate();
@@ -515,14 +568,13 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
     seeds_.removeGone(events_);
     seeds_.endFrame();
 
-    // What a release now would do.
+    // What a swing now would do.
     for (int i = 0; i < batterCount(); ++i) {
         Batter& b = batter(i);
         b.help.dropGone(seeds_);
         b.help.predict(meetWorld(b), b.animator().swingState(), b.swingIn, b.meet, b.keyAimDeg,
                        b.frameSeconds, b.drawnPosition, timeScale, realMs_, i, events_);
     }
-    things_.endFrame();
 }
 
 void replay(Session& session, std::span<const RecordedFrame> frames) {

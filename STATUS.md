@@ -7,23 +7,47 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - Seed & Sprocket runs Aether in both builds. Seeds that are hit make sparks and bursts use the furnace effect.
   Lantern Hall is generated (`prkosEngine/procgen/warren`): 270 rooms in six houses over a canyon and
   five buried under them, over 540 m, joined by doors, hatches, shared corners, ramps, bridges and
-  tunnels. Moonlight shines through the rear windows on rooms and characters alike, a little of it from
+  tunnels. The light of the night shines through the rear windows on rooms and characters alike, a little of it from
   the front; the rest is the lamp on the batter's head and the lights that rules hang in the rooms
   (`prkosEngine/procgen/interiors`, `assets/lighting/default.json`): strips above the ground, dim guides under
   it, spotlights over the roof windows of greenhouses and in rooms marked as power plants. The lights have no
-  fixtures yet, no states and no editor in Foundry. A large arrow at an orb in reach shows where a strike now
-  would send it.
+  fixtures yet, no states and no editor in Foundry. A ring of the
+  explosion's shards marks an orb in reach, and ways of them lead to the orbs it would run into, ringed too: one for
+  each aim (ahead, up, down), the one held now standing out.
   Right-click in the hall or scripted demo for plasma. Use `--explode X Y` for repeatable placement. Its
   pressure front follows the characters’ collision bitmap. Plasma shards leave trails through bounces and shed sparks
   on impact. Optical flashes appear over the scenery.
   Particles, rays and fog are drawn at the window's resolution; only light, shadows and smoke are coarser.
-  Pollen orbs float in the hall (`seedAndSprocket/enemies`): every swing in reach launches them, and they
-  explode in their own colour and rainbow shards. A struck one leaves a glowing streak that lights its way. Those in the
-  picture and in her room come slowly to the batter, and only those before her are hit. An orb in flight that runs
-  into another sends it off as fast as it came, at the angles of the law of momentum; the physics is the engine's
-  new module `prkos::schrodinger`. They are the
-  module's first enemy and do no harm yet.
-  A short press is a full swing, a key held on keeps the bat back, and the swing leaves a glowing ribbon.
+  Pollen orbs float in the hall (`seedAndSprocket/enemies`): a swing launches the nearest one in the zone before
+  her, straight ahead or, with the up or down key, 60° up or down (while she runs, jumps or falls upright, with her own speed sideways, so that it stays above or below her), and at another orb that stands near that way. They explode in their own colour and rainbow shards. A struck one leaves a glowing streak that lights its way. Those in the
+  picture and in her room come slowly to the batter. A struck orb flies straight at 2.2 times her
+  running speed and is mirrored by the level 5 times before it bursts. Hit again
+  in flight it is faster each time. One that runs into a standing one sends it off its own way; the physics is the engine's module `prkos::schrodinger`. They are the
+  module's first enemy and do no harm yet. They multiply only by division, stay in their room, doors or not, and a
+  room in which none floats any more is clean.
+  She gets ready for 100 ms and the bat hits 70 ms after that, in every state; a hit pushes her back a little (15 % of the orb's speed), a swing that hits nothing does not; a press is one strike, however long
+  the key is held. The swing leaves a glowing ribbon.
+  The camera is led by `seedAndSprocket/director`: the ground lies low in the picture, the view goes ahead of a run,
+  stays level in a jump, is at a landing before she is, and widens a little at full speed. Its numbers are
+  in `assets/director/active-gameplay.json`, read again while the game runs. Directed scenes have a place in it
+  (`Shot`), but there are none yet.
+  `--practice` opens three rooms full of orbs to practise in; its tunings follow Puppetworks while it runs, and sliders along the
+  bottom change the strike and a struck orb's speed.
+  Game, Puppetworks and Foundry start with the default movement, `assets/movement`, which Puppetworks exports with one
+  button; the former one is kept there in `backups`.
+  She runs over any slope up to 70 degrees without a stop: as fast as on the level up to 25 degrees, evenly slower
+  to 7 m/s up the steepest, with feet and hands that do not slide on it; down one from 35 degrees on she slides or
+  rolls. The slope is the average over 80 cm either way, so rough rock is no hindrance. "Movement level" on
+  Puppetworks' Course page has slopes, bends, steps, edges and walls to try it on.
+  The batter is drawn by the engine's layered animation (`prkos::layers`): it has shapes of its own in the air,
+  one angle for salto, aerial and roll (a jump off the ground or a wall keeps her upright; a turn takes about .4 s and
+  the rest of the flight she is upright), arms and legs that work for her balance in a jump, most of all from wall to
+  wall, a half turn just before any wall so that she comes to it feet first, no jump and no jolt between any two
+  poses, no part of her that is ever still (down a wall she steadies herself), and strikes of the whole body round
+  her, with the bat at the same place in the plane of play at every contact; feet stand still, feet and the free
+  hand hold on to a wall and slip a little on it, joints stay within their ranges. How she moves and strikes does
+  not depend on it. The earlier animation is still there: L in the game, or the checkbox on Puppetworks' Layers page
+  (`BatterTuning::layered`).
   Rooms and tunnels under the ground without windows are lit as at night in the game (`prkos::daylightIn`);
   Foundry still shows them by day.
   A bar shows the stage, the share and the time left while a level loads.
@@ -111,7 +135,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   drawn first, and only the windows a change reaches are worked out again. A platform can ask for columns
   inside a room. Windows in walls are open, without glass. The same windows can lie in the roof of a
   room, with glass, where nothing lies on it: they reach over its front and its back edge, sun and
-  moon shine in, their frames and ribs cast shadows into the room, and the roof stays solid to walk
+  the night sky shine in, their frames and ribs cast shadows into the room, and the roof stays solid to walk
   on.
 - Buildings also have tunnels: the designer clicks their points in the Building tool's Tunnel mode,
   with snapping (tunnel ends, openings, tunnel lines, room floors, the grid), 15 degree steps and a
@@ -165,8 +189,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   editable speed, jump and climb curves (`motion/platformer`); a biped's generators — idle, gait,
   flight, landing, wall slide, slide, roll, aerial, climbing, the bat swing, look and style — joined
   by `motion/animator`; the four-legged Crawler and its running jump (`motion/crawler`); thrown things
-  (`motion/ballistics`). It parts from the prototype where the prototype is wrong for a level's rock: ground
-  steeper than 70 degrees is a wall she slides down, never ground to stand on or run up; a double jump does
+  (`motion/ballistics`). It parts from the prototype where the prototype is wrong for a level's rock: slopes are
+  sprinted up, not climbed at 2 m/s; ground steeper than 70 degrees is a wall she slides down, never ground to stand
+  on or run up; a double jump does
   not throw the pelvis back; and a pose that leaves the body, or jumps against it, is brought back to it.
 - Characters are 3D models that follow the rig. A skin is a folder
   (`assets/characters/<character>/skins/<skin>`) that holds a GLB or names a generator; the batter has
@@ -185,10 +210,13 @@ One page: what works, what is in progress, what is missing. Update it when that 
   the level: characters walk on their floors, through their openings and tunnels and over their platforms
   (supports let them pass), and they look as in Foundry, set into the rock with their material and the traces
   where they meet it (`prkos/runtime/buildingScene.hpp`), in the day's light and the lamps'. Play starts in fixed
-  summer dawn light. The sun and moon move when `--day S` supplies a positive period. Lanterns hang
+  summer dawn light. Behind every level stand a sky and four ranges of mountains in
+  parallax, with stars, a nebula, a galaxy and a bright star at night (`assets/backdrops/default.json`). There is
+  no moon; the night sky lights the level. The sun and that light move when `--day S` supplies a positive period. Lanterns hang
   along the ground and the batter has a lamp on her head that shines where she looks.
-- Puppetworks, the character workbench: a Course page (the course edited with the mouse while
-  playing, players and who drives what, panels of every tuning, the reaction test), a Rig page (poses,
+- Puppetworks, the character workbench, with one playback speed for all its pages at the window's foot: a Course page (the course edited with the mouse while
+  playing, players and who drives what, panels of every tuning, the reaction test), a Layers page (the layered
+  animation: its layers and what each takes, every number, the bat's arcs, strips of twelve pictures), a Rig page (poses,
   gaits, style, joint editor, self tests) and a Curves page (speed, jump and climb graphs with live
   markers, the physics sliders).
 - SOKRAT decides what of a level is prepared when and what stands in while it is late
@@ -236,7 +264,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   GPU particles, per-pass GPU attribution and physical residency counters remain unavailable.
 - Gameplay beyond batting: no enemies, pickups, progression, sound or scores. Levels have no spawn
   points yet.
-- Puppetworks does not save tunings (edits live until it closes) and the game reads no tuning file.
+- Of what Puppetworks tunes, the seed kinds and the Crawler's sizes are not saved: those edits live until it closes.
 - Not compared with the prototype, which has one batter: a Crawler steered by a player, hits in the
   air, two batters at once. The game's play smoke tests need a GPU.
 - Skins: `protagonistica-b` has about 120 000 triangles and one flat hair colour (the renderer has no

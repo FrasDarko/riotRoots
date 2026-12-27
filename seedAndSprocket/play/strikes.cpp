@@ -1,8 +1,12 @@
 #include "play/strikes.hpp"
 
+#include "play/barrelSweep.hpp"
 #include "play/course.hpp"
+#include "prkos/schrodinger/aim.hpp"
+#include "prkos/schrodinger/disc.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 
@@ -10,20 +14,11 @@ namespace seedAndSprocket::play {
 namespace {
 using prkos::math::Vec2;
 namespace biped = prkos::biped;
+constexpr double degrees = std::numbers::pi / 180;
 
-/// Whether a thing with a `reach` is before her, near enough and with no wall between. One that touches the
-/// line up through her is still before her.
-bool inReach(const Strikeable& t, const Batter& batter, prkos::collision::SolidQuery solid) {
-    const Vec2 from = reachFrom(batter);
-    const Vec2 way = t.position - from;
-    if (way.x * batter.body.facing < -t.radius) {
-        return false;
-    }
-    const double far = std::hypot(way.x, way.y);
-    if (t.reach <= 0 || far > t.reach) {
-        return false;
-    }
-    const int parts = int(far); // about every 4 cm
+bool clearLine(prkos::collision::SolidQuery solid, Vec2 from, Vec2 to) {
+    const Vec2 way = to - from;
+    const int parts = int(std::ceil(length(way))); // about every 4 cm
     for (int i = 1; i < parts; ++i) {
         const Vec2 p = from + way * (double(i) / parts);
         if (solid(p.x, p.y)) {
@@ -33,83 +28,187 @@ bool inReach(const Strikeable& t, const Batter& batter, prkos::collision::SolidQ
     return true;
 }
 
-/// Where a strike sends a thing with a `reach`: the keys' aim, lifted as a seed's way is.
-Vec2 launchWay(const ShotTuning& shot, double aimDeg, int facing) {
-    constexpr double degrees = std::numbers::pi / 180;
-    const double way = (aimDeg + shot.liftDeg * std::cos(aimDeg * degrees)) * degrees;
-    return {facing * std::cos(way), -std::sin(way)};
+bool inZone(const Strikeable& t, Vec2 middle, int side, const StrikeRules& rules) {
+    const SwingSettings& s = rules.swing;
+    const double share = t.flying ? s.zoneInFlight : 1;
+    const Vec2 way = t.position - middle;
+    const double ahead = way.x * side, height = rules.height;
+    return ahead >= -s.zoneBehind * height * share && ahead <= s.zoneAhead * height * share &&
+           std::abs(way.y) <= (s.zoneAside * height + t.radius) * share &&
+           clearLine(rules.solid, middle, t.position);
 }
 
-/// The things that need no aim (`Strikeable::reach`).
-void strikeInReach(Batter& B, int me, const Strikeables& things, const StrikeWorld& W,
-                   std::vector<PlayEvent>& events) {
-    const biped::SwingState& st = B.animator().swingState();
-    if (st.phase == biped::SwingPhase::Off) {
-        B.thingsInReach.clear();
-        return;
-    }
-    // (while the key is held she only waits: what counts is what is before her as she lets go)
-    if ((st.phase == biped::SwingPhase::Wind && st.held) || B.thingsFacing != B.body.facing) {
-        B.thingsInReach.clear();
-        B.thingsFacing = B.body.facing;
-    }
-    const auto known = [](const std::vector<std::uint32_t>& ids, std::uint32_t id) {
-        return std::ranges::find(ids, id) != ids.end();
-    };
+/// The nearest to a place of those a test lets through; of two as near the one with the lower id.
+template <typename Fits> const Strikeable* nearest(const Strikeables& things, Vec2 to, Fits&& fits) {
+    const Strikeable* best = nullptr;
+    double least = 0;
     for (const Strikeable& t : things.all()) {
-        if (!known(B.thingsInReach, t.id) && inReach(t, B, W.solid)) {
-            B.thingsInReach.push_back(t.id);
+        const double far = length(t.position - to);
+        if ((!best || far < least - 1e-9 || (far < least + 1e-9 && t.id < best->id)) && fits(t)) {
+            best = &t;
+            least = far;
         }
     }
-    if (st.phase != biped::SwingPhase::Strike || st.t < st.strike.D + st.strike.Tc) {
-        return;
-    }
-    const Vec2 direction = launchWay(W.shot, B.strikeKeyAimDeg, B.body.facing);
-    const double speed = W.shot.batSpeed[1] * W.tempo;
-    for (const Strikeable& t : things.all()) {
-        if (known(B.thingsInReach, t.id) && !known(B.struckThings, t.id)) {
-            B.struckThings.push_back(t.id);
-            events.push_back({PlayEvent::Kind::ThingStruck, me, 0, t.id, t.position, speed, speed,
-                              direction * (speed * unitsPerMetre)});
+    return best;
+}
+
+double speedOff(const Strikeable& t, const StrikeRules& rules) {
+    return rules.flight.speedOff(t.flying ? length(t.velocity) : 0);
+}
+
+/// Where a thing goes that is sent this way.
+Launch launchOf(const Strikeable& t, const Strikeables& things, const StrikeWay& way,
+                const StrikeRules& rules) {
+    const SwingSettings& s = rules.swing;
+    Launch launch{t.id, t.position, way.direction, speedOff(t, rules)};
+    launch.came = t.flying ? t.velocity : Vec2{};
+    // (to the nearest that stands by this way, where it will be when the thing is there)
+    Vec2 meets{};
+    const Strikeable* other = nearest(things, t.position, [&](const Strikeable& o) {
+        const Vec2 there = o.position - t.position;
+        const double far = length(there);
+        if (o.id == t.id || o.flying || o.space != t.space || far < 1e-6 ||
+            far > s.seekHeights * rules.height ||
+            dot(there, way.direction) < far * std::cos(way.seekDeg * degrees)) {
+            return false;
         }
+        const auto at = prkos::schrodinger::aimAt(t.position, launch.speed, 0, o.position, o.velocity);
+        if (!at || prkos::schrodinger::sweepDisc(rules.solid, t.position, at->place - t.position, t.radius)) {
+            return false;
+        }
+        meets = at->direction;
+        return true;
+    });
+    if (other) {
+        launch.direction = meets;
+        launch.target = other->id;
+        launch.targetAt = other->position;
     }
+    return launch;
 }
 } // namespace
 
-Vec2 reachFrom(const Batter& batter) {
+StrikeWay strikeWay(const Batter& batter, int side, int aim, double speed, const StrikeRules& rules) {
+    const SwingSettings& s = rules.swing;
+    const auto& body = batter.body;
+    const bool flies = !body.onGround && !body.wallSliding && !body.climb && !body.slide;
+    const bool runs = !body.wallSliding && std::abs(body.velocity.x) > rules.walkSpeed;
+    if (aim == 0 || !(flies || runs)) {
+        const double angle = aim * s.aimDeg * degrees;
+        return {{side * std::cos(angle), -std::sin(angle)}, s.seekDeg};
+    }
+    // Of its whole speed so much is sideways as she has; a slow thing still goes more up or down than aside.
+    constexpr double most = std::numbers::sqrt2 / 2;
+    const double aside = std::clamp(s.carry * body.velocity.x / speed, -most, most);
+    return {{aside, -aim * std::sqrt(1 - aside * aside)}, flies ? s.airSeekDeg : s.seekDeg};
+}
+
+Vec2 middleOf(const Batter& batter, const StrikeRules& rules) {
+    return batter.body.position - Vec2{0, .5 * rules.height};
+}
+
+Vec2 shouldersOf(const Batter& batter) {
     return batter.drawnPosition - Vec2{0, 1.3 * unitsPerMetre};
 }
 
-const Strikeable* thingInReach(const Strikeables& things, const Batter& batter,
-                               prkos::collision::SolidQuery solid) {
-    const Vec2 from = reachFrom(batter);
-    const Strikeable* nearest = nullptr;
-    double best = 0;
-    for (const Strikeable& t : things.all()) {
-        const double far = std::hypot(t.position.x - from.x, t.position.y - from.y);
-        if ((!nearest || far < best) && inReach(t, batter, solid)) {
-            nearest = &t;
-            best = far;
-        }
-    }
-    return nearest;
+const Strikeable* thingInZone(const Strikeables& things, const Batter& batter, int side,
+                              const StrikeRules& rules) {
+    const Vec2 middle = middleOf(batter, rules);
+    return nearest(things, middle, [&](const Strikeable& t) { return inZone(t, middle, side, rules); });
 }
 
-std::vector<Launch> launchesNow(const Strikeables& things, const Batter& batter, const ShotTuning& shot,
-                                prkos::collision::SolidQuery solid) {
-    std::vector<Launch> launches;
-    const biped::SwingState& st = batter.animator().swingState();
-    const bool striking = st.phase == biped::SwingPhase::Strike;
-    const Vec2 way =
-        launchWay(shot, striking ? batter.strikeKeyAimDeg : batter.keyAimDeg, batter.body.facing);
-    for (const Strikeable& t : things.all()) {
-        const bool struck =
-            striking && std::ranges::find(batter.struckThings, t.id) != batter.struckThings.end();
-        if (!struck && inReach(t, batter, solid)) {
-            launches.push_back({t.id, t.position, way});
+std::optional<Launch> strikeThing(Batter& batter, const Strikeables& things, const StrikeRules& rules) {
+    const StrikeClock& clock = batter.clock;
+    if (!clock.open() || batter.launchedIn == clock.number()) {
+        batter.passing.clear();
+        return {};
+    }
+    // What the zone holds before the bat is there waits for it, and is still hit when it has left by then.
+    if (const Strikeable* t = thingInZone(things, batter, clock.side(), rules);
+        t && std::ranges::find(batter.passing, t->id) == batter.passing.end()) {
+        batter.passing.push_back(t->id);
+    }
+    if (!clock.arrived()) {
+        return {};
+    }
+    const Strikeable* hit = nearest(things, middleOf(batter, rules), [&](const Strikeable& t) {
+        return std::ranges::find(batter.passing, t.id) != batter.passing.end();
+    });
+    if (!hit) {
+        return {};
+    }
+    batter.launchedIn = clock.number();
+    batter.passing.clear();
+    return launchOf(*hit, things, strikeWay(batter, clock.side(), clock.aim(), speedOff(*hit, rules), rules),
+                    rules);
+}
+
+Vec2 AimPicture::direction(double deg) const {
+    const double angle = deg * degrees;
+    return {side * std::cos(angle), -std::sin(angle)};
+}
+
+AimPicture aimPicture(const Strikeables& things, const Batter& batter, const StrikeRules& rules) {
+    const SwingSettings& s = rules.swing;
+    const StrikeClock& clock = batter.clock;
+    AimPicture out{.side = clock.striking() ? clock.side() : batter.body.facing,
+                   .aim = clock.aim(),
+                   .from = middleOf(batter, rules),
+                   .reach = s.seekHeights * rules.height};
+    const double ahead = s.zoneAhead * rules.height, behind = s.zoneBehind * rules.height;
+    const double left = out.side > 0 ? behind : ahead, right = out.side > 0 ? ahead : behind;
+    out.zoneLeast = out.from - Vec2{left, s.zoneAside * rules.height};
+    out.zoneMost = out.from + Vec2{right, s.zoneAside * rules.height};
+    const Strikeable* struck = thingInZone(things, batter, out.side, rules);
+    const double speed = struck ? speedOff(*struck, rules) : rules.flight.launchSpeed;
+    const auto degreesUp = [&](Vec2 way) { return std::atan2(-way.y, way.x * out.side) / degrees; };
+    std::array<StrikeWay, 3> ways;
+    for (const int aim : {-1, 0, 1}) {
+        const StrikeWay& way = ways[std::size_t(aim + 1)] = strikeWay(batter, out.side, aim, speed, rules);
+        out.ways[std::size_t(aim + 1)] = {degreesUp(way.direction), way.seekDeg};
+    }
+    std::array<std::uint32_t, 3> sentAt{};
+    if (struck) {
+        out.thing = struck->id;
+        out.from = struck->position;
+        for (std::size_t i = 0; i < ways.size(); ++i) {
+            sentAt[i] = launchOf(*struck, things, ways[i], rules).target;
         }
     }
-    return launches;
+    for (const Strikeable& o : things.all()) {
+        const Vec2 there = o.position - out.from;
+        const double far = length(there);
+        if (o.id == out.thing || o.flying || far < 1e-6 || far > out.reach) {
+            continue;
+        }
+        AimPicture::Other other{.thing = o.id, .at = o.position, .deg = degreesUp(there), .far = far};
+        for (const int way : {0, 1, -1}) {
+            if (std::abs(std::remainder(other.deg - out.way(way).deg, 360)) <= out.way(way).seekDeg &&
+                (!other.way || sentAt[std::size_t(way + 1)] == o.id)) {
+                other.way = way;
+                other.sentAt = sentAt[std::size_t(way + 1)] == o.id;
+            }
+        }
+        out.others.push_back(other);
+    }
+    std::ranges::stable_sort(out.others, {}, &AimPicture::Other::far);
+    return out;
+}
+
+std::optional<Launch> launchNow(const Strikeables& things, const Batter& batter, const StrikeRules& rules,
+                                std::optional<int> aim) {
+    const StrikeClock& clock = batter.clock;
+    const bool under = clock.striking();
+    if (under && batter.launchedIn == clock.number()) {
+        return {};
+    }
+    const int side = under ? clock.side() : batter.body.facing;
+    const Strikeable* t = thingInZone(things, batter, side, rules);
+    if (!t) {
+        return {};
+    }
+    return launchOf(*t, things,
+                    strikeWay(batter, side, aim.value_or(clock.aim()), speedOff(*t, rules), rules), rules);
 }
 
 std::uint32_t Strikeables::add(Strikeable thing) {
@@ -117,14 +216,17 @@ std::uint32_t Strikeables::add(Strikeable thing) {
         thing.id = nextId_;
     }
     nextId_ = std::max(nextId_, thing.id + 1);
-    things_.push_back(thing);
+    // (kept in the order of the ids: they are looked up many times a step)
+    things_.insert(std::ranges::lower_bound(things_, thing.id, {}, &Strikeable::id), thing);
     return thing.id;
 }
 
-void Strikeables::move(std::uint32_t id, Vec2 position, Vec2 velocity) {
-    if (Strikeable* t = find(id)) {
+void Strikeables::move(std::uint32_t id, Vec2 position, Vec2 velocity, bool flying) {
+    const auto t = std::ranges::lower_bound(things_, id, {}, &Strikeable::id);
+    if (t != things_.end() && t->id == id) {
         t->position = position;
         t->velocity = velocity;
+        t->flying = flying;
     }
 }
 
@@ -132,19 +234,9 @@ void Strikeables::remove(std::uint32_t id) {
     std::erase_if(things_, [&](const Strikeable& t) { return t.id == id; });
 }
 
-Strikeable* Strikeables::find(std::uint32_t id) {
-    for (Strikeable& t : things_) {
-        if (t.id == id) {
-            return &t;
-        }
-    }
-    return nullptr;
-}
-
-void Strikeables::endFrame() {
-    for (Strikeable& t : things_) {
-        t.positionBefore = t.position;
-    }
+const Strikeable* Strikeables::find(std::uint32_t id) const {
+    const auto t = std::ranges::lower_bound(things_, id, {}, &Strikeable::id);
+    return t == things_.end() || t->id != id ? nullptr : &*t;
 }
 
 double seedHitRadius(const SeedKind& kind, const ShotTuning& shot) {
@@ -152,13 +244,8 @@ double seedHitRadius(const SeedKind& kind, const ShotTuning& shot) {
     return kind.sizeCm / 8 + shot.barrelRadius + shot.reachCm * 0.25;
 }
 
-void strikeFrame(Batter& B, int me, Seeds& seeds, Strikeables& things, const StrikeWorld& W,
-                 std::vector<PlayEvent>& events, std::vector<std::uint32_t>& struck) {
-    if (B.struckThingsStrike != B.strikes) {
-        B.struckThings.clear();
-        B.struckThingsStrike = B.strikes;
-    }
-    strikeInReach(B, me, things, W, events);
+void strikeSeeds(Batter& B, int me, Seeds& seeds, const SeedStrikeWorld& W, std::vector<PlayEvent>& events,
+                 std::vector<std::uint32_t>& struck) {
     // (the prototype's ballsHit: the plan's barrel - the drawn one within a few cm of it from hitWeight on -
     // swept since the last frame of the same strike against each seed's way since then)
     const biped::SwingState& st = B.animator().swingState();
@@ -166,81 +253,37 @@ void strikeFrame(Batter& B, int me, Seeds& seeds, Strikeables& things, const Str
         B.lastBarrel.reset();
         return;
     }
+    const int strike = B.clock.number();
     const biped::SwingFrame& fr = *st.bodyFrame;
     const biped::SwingFrame F = batFrame(fr, {0, 0}, {0, 0});
-    const biped::SwingBatPlan e1 = biped::swingPlanBat(B.rig(), W.swing, st.strike, st.t, F);
-    std::optional<biped::SwingBatPlan> e0;
-    if (B.lastBarrel && B.lastBarrel->strike == B.strikes) {
-        e0 = B.lastBarrel->barrel;
+    std::optional<PlannedBarrel> before;
+    if (B.lastBarrel && B.lastBarrel->strike == strike) {
+        before = B.lastBarrel;
     }
-    B.lastBarrel = PlannedBarrel{B.strikes, e1};
-    if (!e0 || !e1.active || !(st.w >= W.shot.hitWeight)) {
+    B.lastBarrel = PlannedBarrel{strike, {st.t, F}};
+    if (!before || !(st.w >= W.shot.hitWeight)) {
         return;
     }
-    const prkos::strike::Striker seedBat{{e0->a, e0->b}, {e1.a, e1.b}, 0, W.frameSeconds, W.projection};
+    const BarrelSweep sweep(B.rig(), W.swing, st.strike, before->barrel, B.lastBarrel->barrel, W.projection);
     for (Seed& b : seeds.all()) {
-        if (b.gone || (b.hit && b.hit->batter == me && b.hit->strike == B.strikes)) {
+        if (b.gone || (b.hit && b.hit->batter == me && b.hit->strike == strike)) {
             continue;
         }
         const SeedKind& kind = seeds.kinds()[b.kind];
-        prkos::strike::Target pod;
-        pod.id = b.id;
-        pod.start = b.drawnBefore ? *b.drawnBefore : b.drawnPosition;
-        pod.end = b.drawnPosition;
-        pod.radius = seedHitRadius(kind, W.shot);
-        pod.velocity = b.ball.velocity;
-        const auto c = prkos::strike::firstContact(seedBat, pod);
-        if (!c) {
+        const auto h = sweep.meets(b.drawnBefore ? *b.drawnBefore : b.drawnPosition, b.drawnPosition,
+                                   seedHitRadius(kind, W.shot));
+        if (!h) {
             continue;
         }
-        const Vec2 h = c->targetPoint;
         const std::optional<double> lv = B.strikeLevel && B.strikeLevel->first == b.id
                                              ? std::optional(B.strikeLevel->second)
                                              : std::nullopt;
         const ShotRules rules{B.rig(), W.swing, W.shot, W.timing, W.tempo, kind.batEfficiency, W.projection};
-        const Shot sh = shot(rules, st.strike, fr, h, fr.C0, B.drawnVelocity.x / 25,
+        const Shot sh = shot(rules, st.strike, fr, *h, fr.C0, B.drawnVelocity.x / 25,
                              std::hypot(b.ball.velocity.x, b.ball.velocity.y) / 25, lv);
-        seeds.strike(b, {h, sh.direction, sh.speed, sh.level, me, B.strikes, W.simulatedSeconds}, W.solid,
+        seeds.strike(b, {*h, sh.direction, sh.speed, sh.level, me, strike, W.simulatedSeconds}, W.solid,
                      events);
         struck.push_back(b.id);
-    }
-    // (the other things: the barrel with its thickness and the reach, once a strike each)
-    if (things.all().empty()) {
-        return;
-    }
-    const prkos::strike::Striker bat{{e0->a, e0->b},
-                                     {e1.a, e1.b},
-                                     W.shot.barrelRadius + W.shot.reachCm * 0.25,
-                                     W.frameSeconds,
-                                     W.projection};
-    for (const Strikeable& t : things.all()) {
-        if (t.reach > 0 ||
-            std::find(B.struckThings.begin(), B.struckThings.end(), t.id) != B.struckThings.end()) {
-            continue;
-        }
-        prkos::strike::Target target;
-        target.id = t.id;
-        target.shape = t.shape;
-        target.start = t.positionBefore ? *t.positionBefore : t.position;
-        target.end = t.position;
-        target.axis = t.axis;
-        target.radius = t.radius;
-        target.depthMin = t.depthMin;
-        target.depthMax = t.depthMax;
-        target.velocity = t.velocity;
-        if (const auto c = prkos::strike::firstContact(bat, target)) {
-            B.struckThings.push_back(t.id);
-            // (its way is the strike's aim and charge, as a still seed's: the barrel itself may touch it
-            // while it still comes round)
-            const ShotRules rules{B.rig(),     W.swing, W.shot, W.timing, W.tempo, SeedKind{}.batEfficiency,
-                                  W.projection};
-            const Shot sent = shot(rules, st.strike, fr, c->targetPoint, fr.C0,
-                                   B.drawnVelocity.x / unitsPerMetre, 0, std::nullopt);
-            events.push_back({PlayEvent::Kind::ThingStruck, me, 0, t.id, c->strikerPoint,
-                              std::hypot(c->strikerVelocity.x, c->strikerVelocity.y) / unitsPerMetre,
-                              c->closingSpeed / unitsPerMetre,
-                              sent.direction * (sent.speed * unitsPerMetre)});
-        }
     }
 }
 

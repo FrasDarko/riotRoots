@@ -2,9 +2,15 @@
 /// triangles, the reaction test, the explanations' text, the players, the playfield and the marks.
 ///
 ///     puppetworks_play_tests <case>      runs one case (see `cases` below); no argument runs them all
+#include "play/defaultMovement.hpp"
+#include "play/tuningFile.hpp"
+#include "prkos/input/controls.hpp"
+#include "prkos/motion/layers/drivers.hpp"
 #include "workbench/courseEditing.hpp"
 #include "workbench/courseView.hpp"
+#include "workbench/layerBench.hpp"
 #include "workbench/movementAnalysis.hpp"
+#include "workbench/movementExporter.hpp"
 #include "workbench/playInfo.hpp"
 #include "workbench/players.hpp"
 #include "workbench/playfield.hpp"
@@ -17,6 +23,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <functional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -323,15 +330,15 @@ void playInfoText() {
     const sp::ShotTuning shot;
     auto lines = timingInfo(timing, shot, std::nullopt, 1, 0);
     require(lines.front().lead == "Continuous aiming", "continuous aiming first");
-    bool window = false, lead = false, wait = false;
+    bool window = false, lead = false, shown = false;
     for (const InfoLine& l : lines) {
         window |= l.lead == "Window" &&
                   l.text.find("a usual pitch: ~0.15 s through her reach") != std::string::npos &&
                   l.text.find("ways of") != std::string::npos;
         lead |= l.lead == "Lead" && l.text.find("250 ms (200 reaction + 50 system)") != std::string::npos;
-        wait |= l.lead == "Wait";
+        shown |= l.lead == "Shown";
     }
-    require(window && lead && wait, "window, lead and wait");
+    require(window && lead && !shown, "window and lead; nothing shown of discrete ways");
     timing.discrete = true;
     lines = timingInfo(timing, shot, std::nullopt, 0.25, 40);
     require(lines.front().lead == "Window" && lines.back().text.find("Slowed to 0.25×") == 0,
@@ -352,11 +359,10 @@ void playInfoText() {
     require(crawl.size() == 2 && crawl[0].text.rfind("Height ", 0) == 0 &&
                 crawl[1].text.find("on open ground 9.60 m/s, gallop") != std::string::npos,
             "the Crawler's size and gait");
-    require(
-        swingInfo(sp::SwingSettings{}, 0.5).find("a full swing, however short") != std::string::npos &&
-            swingInfo({.mode = prkos::biped::SwingTuning::Mode::Hold}, 0.5).find("two hands from ~50 %") !=
-                std::string::npos,
-        "the swing's words");
+    const std::string swing = swingInfo(sp::SwingSettings{});
+    require(swing.find("she gets ready for 100 ms, and the bat hits 70 ms after") != std::string::npos &&
+                swing.find("60° up or down") != std::string::npos,
+            "the swing's words");
 }
 
 // ---- the players and the playfield -----------------------------------------------------------------
@@ -447,6 +453,26 @@ void sharedTuning() {
     require(&tuning.model() == &tuning.session.batter.model, "the movement cards' model is the batter's");
     require(tuning.kinds.find("pod") >= 0 && tuning.kindsDefaults.find("pod") >= 0, "the pod is there");
     require(tuning.movementRevision == 0, "nothing edited yet");
+
+    // What was saved is opened again on both pages, and a file that is wrong changes nothing.
+    const auto path = std::filesystem::temp_directory_path() / "puppetworks-shared-tuning.json";
+    tuning.session.flight.keeps = .8;
+    tuning.model().params.runSpeed = 200;
+    sp::saveTuning(tuning.session, path);
+    SharedTuning other;
+    other.open(path);
+    require(other.session.flight.keeps == .8 && other.model().params.runSpeed == 200 &&
+                other.movement.params.runSpeed == 200 && other.movementRevision == 1,
+            "an opened file reaches both pages");
+    std::filesystem::remove(path);
+    bool refused = false;
+    try {
+        other.open(path);
+    } catch (const std::runtime_error&) {
+        refused = true;
+    }
+    require(refused && other.session.flight.keeps == .8 && other.movementRevision == 1,
+            "a file that is not there changes nothing");
 }
 
 void swingMarks() {
@@ -576,6 +602,114 @@ void movementExport() {
     analysis.save(tuning, exportTo);
 }
 
+/// "Export as default": what is tuned on any page is what the workbench starts with the next time.
+void exportDefault() {
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path() / "puppetworks-default-movement";
+    std::filesystem::remove_all(folder);
+    SharedTuning tuning;
+    tuning.session.flight.keeps = .8;
+    tuning.movement.jump.jump.heightStatures = 1.6; // (as the Curves page changes it)
+    refreshModel(tuning.model(), tuning.movement);
+    MovementExporter exporter(folder);
+    require(exporter.message().empty() && !exporter.running(), "nothing exported yet");
+    exporter.start(tuning);
+    tuning.session.flight.keeps = .1; // after the press: not in it
+    exporter.finish();
+    require(!exporter.failed() && exporter.message() == "Exported as default.", exporter.message().c_str());
+
+    SharedTuning next;
+    next.openMovement(folder);
+    require(next.session.flight.keeps == .8 && next.movement.jump.jump.heightStatures == 1.6 &&
+                next.model().jumpCurves.profiles().jump.heightStatures == 1.6 && next.movementRevision == 1,
+            "the next start has it on every page");
+    require(next.movementDefaults.jump.jump.heightStatures != 1.6, "the marks show the build's own numbers");
+    const auto measured = prkos::profile::load(sp::MovementFiles(folder).profile);
+    require(near(measured.at(prkos::profile::Measure::JH), 1.6 * 1.75, .03), "Foundry's measures are hers");
+
+    // She takes a minute to reach her speed: exported all the same, and it says what Foundry lacks.
+    next.movement.speed.run.riseSeconds = 60;
+    refreshModel(next.model(), next.movement);
+    exporter.start(next);
+    exporter.finish();
+    require(!exporter.failed() && exporter.message().find("The former one: backups/") != std::string::npos &&
+                exporter.message().find("Without measures for Foundry") != std::string::npos,
+            exporter.message().c_str());
+    std::filesystem::remove_all(folder);
+}
+
+/// The Layers page shows what the game shows: a strike standing and one falling, step beside step.
+void layersAsPlayed() {
+    namespace biped = prkos::biped;
+    using prkos::layers::State;
+    using prkos::math::Vec3;
+    constexpr double tick = 1. / 120, floorY = 600;
+    for (const State state : {State::Idle, State::Reach}) {
+        for (const bool left : {false, true}) {
+            if (left && state == State::Idle) {
+                continue; // (having turned round on the ground her feet stand elsewhere)
+            }
+            sp::Course course;
+            course.polygons = {{{0, floorY}, {1000, floorY}, {1000, 700}, {0, 700}}};
+            const sp::CourseMap map{course};
+            sp::Arena arena = map.arena();
+            arena.spawns.batters = {{500, state == State::Idle ? floorY - 1 : 20}};
+            arena.spawns.crawlers.clear();
+            sp::SessionTuning tuning;
+            tuning.batter.layered = true;
+            // (feet stand where they came down: here she has time to set them to their places)
+            tuning.batter.animation.contacts.staysCm = .2;
+            const sp::SeedBehaviours behaviours;
+            const sp::SeedKinds kinds{behaviours};
+            sp::Session session(arena, tuning, kinds, behaviours,
+                                sp::SessionSetup{.batters = 1, .crawlers = 0});
+            prkos::input::Controls keys(session.actions().set);
+            prkos::input::ActionScript script;
+            if (left) {
+                script.hold(*session.actions().set.find("left"), .05, .05);
+            }
+            const double strikesAt = state == State::Idle ? 1.2 : .4;
+            script.hold(*session.actions().set.find("swing"), strikesAt, .05);
+
+            LayerBench bench(tuning.batter.animation);
+            bench.controls = {.state = State::Idle, .left = left};
+            const sp::Batter& her = session.batter(0);
+            double most = 0;
+            int struck = 0;
+            for (int i = 0; i < (strikesAt + .3) / tick; ++i) {
+                const auto frame = keys.update(script.valuesAt((i + .5) * tick));
+                session.step(tick, std::span(&frame, 1));
+                if (her.clock.striking() && !bench.controls.strikes) {
+                    bench.controls.strikes = true;
+                    // (a picture is between the last two steps)
+                    bench.controls.strikeMs = LayerBench::firstMs - 1000 * tick * (2 - her.blend.alpha);
+                }
+                // (how she balances in the air goes by all of her flight)
+                bench.controls.state = her.layers().state().value_or(State::Idle);
+                bench.controls.risePerJump =
+                    -her.body.velocity.y / prkos::layers::jumpSpeed(tuning.batter.model);
+                bench.controls.alongPerRun = her.body.velocity.x / tuning.batter.model.params.runSpeed;
+                bench.frame(tick);
+                if (!her.clock.striking()) {
+                    continue;
+                }
+                ++struck;
+                require(her.layers().state() == state, "she is in the state to be compared");
+                const biped::Solved &game = her.drawnPose(), &shown = bench.solved();
+                const Vec3 at{her.drawnPosition.x, state == State::Idle ? floorY : her.drawnPosition.y, 0};
+                for (std::size_t bone = 0; bone < std::size_t(biped::boneCount); ++bone) {
+                    most = std::max(most, length(game.bones[bone].end - at - shown.bones[bone].end) * 4);
+                }
+                most = std::max(most, length(game.attachments[0].end - at - shown.attachments[0].end) * 4);
+            }
+            std::printf("  %s %s: %.2f cm apart at most in %d steps\n", prkos::layers::labelOf(state).data(),
+                        left ? "left" : "right", most, struck);
+            require(struck > 25, "she strikes");
+            require(most < .6, "the page and the game show the same pose");
+        }
+    }
+}
+
 struct Case {
     const char* name;
     std::function<void()> run;
@@ -594,6 +728,8 @@ const Case cases[] = {
     {"swing-marks", swingMarks},
     {"movement-analysis", movementAnalysis},
     {"movement-export", movementExport},
+    {"export-default", exportDefault},
+    {"layers-as-played", layersAsPlayed},
 };
 
 } // namespace

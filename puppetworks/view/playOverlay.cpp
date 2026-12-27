@@ -202,8 +202,8 @@ void PlayOverlay::prediction(const sp::Batter& batter, const sp::TimingTuning& t
         }
         ring(hit, 5.25f * u_, colour, 1.6f * u_);
         char text[96];
-        std::snprintf(text, sizeof text, "%s now: %.1f m/s, %d %s", pr.tap ? "tap" : "release", pr.speed,
-                      bounces, bounces == 1 ? "bounce" : "bounces");
+        std::snprintf(text, sizeof text, "press now: %.1f m/s, %d %s", pr.speed, bounces,
+                      bounces == 1 ? "bounce" : "bounces");
         const ImVec2 size = ImGui::CalcTextSize(text);
         list_->AddRectFilled({tx - 3 * u_, ty - size.y}, {tx + size.x + 3 * u_, ty + 4 * u_},
                              rgba(14, 22, 28, 0.75));

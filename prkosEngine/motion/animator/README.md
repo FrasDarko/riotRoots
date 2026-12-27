@@ -37,9 +37,10 @@ draw(frame.pose, frame.yawDeg);             // frame.solved is the pose solved w
 A game with N characters makes N animators, N loops and N bodies; nothing is static or global. Without
 the loop (a tool that steps the body itself) fill `StepBlend` (the state before the last step and how far
 the frame is between steps) and call `BipedAnimator::update` directly. `update` clears the physics cues it
-consumes (`Body::aerialStarted`, `Body::leftSlopeAtSpeed`) and writes the climb's findings back
-(`reportClimbPose`, `Body::climbPhase`); `walkCycle(speed)` is the walk the body asks for while climbing
-(pass it to `platformer::step`; the loop does).
+consumes (`Body::aerialStarted`, `Body::leftSlopeAtSpeed`) and hands a gait's phase over to the climb
+(`Body::climbPhase`); `walkCycle(speed)` is the gait the body asks for while climbing
+(pass it to `platformer::step`; the loop does). `Frame::support` says which feet stand and which hands hold in the
+pose, for whoever moves the body after it and has to keep them there (`prkos::layers`).
 
 ## The moves and what starts and ends each
 
@@ -89,6 +90,24 @@ game's own aiming at a thing in reach; `swingState()` shows the swing to it betw
 test against a thing), the striker's sweep (`StrikerSweep`: the barrel's two segments over the last two
 strike frames, to test with `prkos::strike` while `active`), and `landed` and `tookOff` for
 sounds.
+
+A game that draws her otherwise than these generators pose her and lays its own strikes and changes on top
+(`prkos::layers`) gives what it drew last as `Overlay::drawn`: she lands on the feet she is drawn on, and out of the
+air and on a wall a generator begins with its own pose, taking nothing over from the one before. `supportWanted` tells
+it what stands and holds (`Frame::support`). Such a character also puts its feet where they can stand
+(`src/footing.cpp`):
+
+- At rest she stands: on stairs and on slopes up to 47 degrees too, where the body still climbs. On steeper ones she
+  holds on.
+- A foot is put down whole on its ground: on one step of a stair, not across its edge. Right at an edge she stands
+  with one foot on either step.
+- After a landing, a stop or a roll the feet step under her one after the other, as soon as the legs have taken the
+  landing.
+- Over stairs (level ground but for risers no higher than the body steps up) she walks and runs as on the level
+  instead of climbing, and a foot that swings stays 3 cm off the ground.
+
+What is drawn then reaches the climb's reports as well, so such a run gets a copy of the body, next to the one that
+poses the body itself.
 
 ## Tests
 

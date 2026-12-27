@@ -83,6 +83,7 @@ the table below on every test run.
 | crawler | `motion/crawler/` | a four-legged walking machine that clings to surfaces | math, collision | no |
 | platformer | `motion/platformer/` | a character's body physics from editable curves: running, jumping, walls, slopes | math, collision | no |
 | animator | `motion/animator/` | picks and joins a biped's generators from its platformer body, in fixed steps | math, collision, rig, biped, platformer | no |
+| layers | `motion/layers/` | a biped's pose put together from layers, each with a driver of its own, and the file a designer sets them in | math, collision, rig, biped, platformer, animator | no |
 | profile | `motion/profile/` | what a character can do, measured, as a file from the workbench to the level editor | nothing | no |
 | ballistics | `motion/ballistics/` | thrown and struck things: flight, bounces, rolling, predicted paths | math, collision, schrodinger | no |
 | schrodinger | `schrodinger/` | physics: round bodies in steps, contacts with the level and one another, the laws of impact | math, collision | no |
@@ -103,7 +104,8 @@ the table below on every test run.
 | warren | `procgen/warren/` | levels of buildings grown room by room, over and under the ground, for one character's jumps | core, geometry, profile, buildings | no |
 | level | `level/` | the level document (load, save, validate) and what is generated from it | core, geometry, terrain, buildings, interiors, profile, playground, warren | no |
 | sokrat | `sokrat/` | decides what of a large scene is prepared when, and what stands in while it is late | core, geometry | no |
-| aether | `aether/` | particles, fog, world masks and light transfer (R-HRC and local rays), GPU plans and CPU reference | core, math, geometry, schrodinger | no |
+| backdrops | `procgen/backdrops/` | pictures of what lies far behind a level: stars, nebula, galaxy, clouds, mountains | — | no |
+| aether | `aether/` | particles, fog, world masks and light transfer (R-HRC and local rays), the backdrop with its parallax, GPU plans and CPU reference | core, math, geometry, schrodinger, backdrops | no |
 | render | `render/` | GPU renderer: terrain tiles, buildings, 3D models, shared atmosphere and Aether passes | vegetation, sokrat, aether, terrain, terrainPaint, buildings, terrainContact, model (and math), geometry, core | yes |
 | runtime | `runtime/` | glue: from a generated level to a drawable scene | level, render and what they use | no |
 | platform | `platform/` | window, GPU device, input devices, asset folder (thin SDL wrappers) | core, geometry, input | yes |
@@ -177,9 +179,11 @@ seedAndSprocket/
               the batting help, controls, sessions of any number of players   ← head-less, unit-tested
   puppetMaster/  what characters can do, measured or read off the tunings   ← head-less, unit-tested
   enemies/    what lives in a level besides the characters, and what a bat does to it  ← head-less, unit-tested
+  practice/   what --practice adds to a session: enemies, slow motion, sliders     ← head-less, unit-tested
   arena/      a loaded level as the arena a session plays in                   ← head-less, unit-tested
+  director/   the camera: play in layers, the free flight, staged shots        ← head-less, unit-tested
   stage/      what shows a session: skins, models, the instances of a frame
-  game/       the program: world loading, camera, fixed-step loop, drawing
+  game/       the program: world loading, fixed-step loop, drawing
   tests/      play against recordings of the prototype, rules, the arena
 ```
 
@@ -256,6 +260,8 @@ assets/
   items/        skins of things characters hold (the bat)
   seeds/        seed kinds (data)
   courses/      Puppetworks' test courses
+  movement/     the default movement: the batter's tuning, animation and measures, as Puppetworks exports them,
+                and the former ones in backups/
   effects/      Aether effects and their pictures
   lighting/     how the insides of buildings are lit, by rules (prkosEngine/procgen/interiors)
   michelsonMorley/  MichelsonMorley's preview scenes, quality profiles and templates
@@ -264,4 +270,5 @@ assets/
 ```
 
 The build copies what the programs need into `build/<preset>/bin/assets/` with the same relative
-paths, so a packaged game is simply the `bin/` folder.
+paths, so a packaged game is simply the `bin/` folder. Only `movement/` is a link to the repository's folder (a copy in
+a Windows build): it is written too, so that an export outlives the build and every build plays by it.

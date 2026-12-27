@@ -113,6 +113,8 @@ namespace prkos::buildings {
 /// walkable plates in the default view.
 inline constexpr double defaultDepthM = 3.8;
 
+/// A level may ask for so many creatures in a room or a tunnel.
+inline constexpr int mostInhabitants = 1000;
 /// @brief One room as the designer drew it: authored.
 struct Room {
     Id id;
@@ -122,6 +124,9 @@ struct Room {
     /// (Building::cut). Off: the rock stays whole over it and it is drawn behind the rock, with no space
     /// of its own in the rock's collision.
     bool terrainMasking = true;
+    /// How many creatures live in it, at the start and at most: for the game, the building is the same. None:
+    /// the level says nothing about it.
+    std::optional<int> inhabitants{};
     bool operator==(const Room&) const = default;
 };
 
@@ -230,8 +235,9 @@ struct Tunnel {
     /// Cut the terrain where it lies in it, so the passage shows: an editor draws it in front of the rock,
     /// otherwise behind.
     bool terrainMasking = true;
-    bool inherit = true;           ///< Take the wall thickness and the depth from the buildings' style.
-    std::vector<Window> windows{}; ///< In its rear wall, in the level's plane: vents, mostly.
+    bool inherit = true;              ///< Take the wall thickness and the depth from the buildings' style.
+    std::vector<Window> windows{};    ///< In its rear wall, in the level's plane: vents, mostly.
+    std::optional<int> inhabitants{}; ///< How many creatures live in it, as `Room::inhabitants`.
     /// @return Its wall thickness, as cast with `style`.
     double wall(const Style& style) const {
         return inherit ? style.wallM : wallM;

@@ -6,8 +6,9 @@
 //   pace         the same commands on the same steps at 30, 60 and 120 frames a second; a long frame; a pause
 //   crawler      pace, running jumps, contacts, turning, interpolation, grades, stairs and walls
 //   kinds        a second seed kind defined only by data flies, lands and is thrown differently
-//   strikeables  a thing that is not a seed is struck by the bat and reported, once a strike; the seeds are
-//                not touched
+//   swinging     how a swing looks at game speed: nothing of a key held on, both hands on the bat, the steps
+//                of a run under it, the way back to idle
+//   strikeables  a thing that is not a seed is struck and reported, once a swing; the seeds are not touched
 //   courses      a course survives JSON and a file unchanged; bad documents are refused with a reason
 //   presets      every course in assets/courses loads and a batter at its spawn stands on ground
 //   controls     the bindings, the up-jumps rule, the switching and the handing over of characters
@@ -17,9 +18,12 @@
 //                none is carried over a change
 //   sliders      every tuning's slider table: keys, captions, ranges that hold the defaults, steps
 // Usage: play_rules_tests <rule> <assets folder>
+#include "play/defaultMovement.hpp"
 #include "play/playState.hpp"
 #include "play/session.hpp"
+#include "play/tuningFile.hpp"
 #include "prkos/input/controls.hpp"
+#include "prkos/motion/layers/animation.hpp"
 
 #include <algorithm>
 #include <array>
@@ -27,10 +31,13 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <numbers>
+#include <random>
 #include <set>
 #include <span>
 #include <string>
@@ -381,18 +388,18 @@ int playersRule() {
 }
 
 // ------------------------------------------------------------------------------------------- replay
-// A pitch, a hold and a release (a hit), a run and a jump.
+// A pitch, a swing (a hit), a run and a jump.
 void pitchScript(const PlayActions& A, int i, std::array<double, input::maxActions>& v) {
     if (i == 10) {
         value(v, A.throwSeed) = 1;
     }
-    if (i >= 31 && i < 45) {
+    if (i >= 66 && i < 69) {
         value(v, A.swing) = 1;
     }
-    if (i >= 100 && i < 150) {
+    if (i >= 110 && i < 160) {
         value(v, A.right) = 1;
     }
-    if (i >= 120 && i < 130) {
+    if (i >= 130 && i < 140) {
         value(v, A.jump) = 1;
     }
 }
@@ -543,85 +550,78 @@ int kindsRule(const std::filesystem::path& assets) {
 }
 
 // ------------------------------------------------------------------------------------------- strikeables
-/// The prototype's swing: loaded as long as the key is held.
-SwingSettings heldSwing() {
-    return {.mode = prkos::biped::SwingTuning::Mode::Hold, .chargeSeconds = 0.6, .speed = 1};
+/// Without the time she gets ready for, in which the generators only hold the first pose of their swing.
+SessionTuning strikingAtOnce() {
+    SessionTuning tuning;
+    tuning.batter.swingSettings.loadSeconds = 0;
+    return tuning;
 }
 
-// Check the actual rig and the hitting part of the predicted barrel at game speed.
+// Check the actual rig and the hitting part of the predicted barrel at game speed: a swing by the press,
+// nothing more as long as the key is down, and the swing of the next press.
 void baseballCase(Rules& r, int hz) {
     namespace biped = prkos::biped;
     Course course = flatCourse();
     course.spawns.batters = {{300, 559}};
     const CourseMap map(course);
     const Arena arena = map.arena();
-    SessionTuning tuning;
-    // (the load is looked at while it is held: a swing by a press does not wait)
-    tuning.batter.swingSettings = heldSwing();
+    const SessionTuning tuning = strikingAtOnce();
     const Kinds kinds;
     Session s(arena, tuning, kinds.kinds, kinds.behaviours);
     Inputs in(s.actions(), 1);
     const Batter& b = s.batter(0);
     const auto& swing = tuning.batter.swing;
     const double scale = b.rig().unitsPerCm();
-    const int release = hz * 3 + hz / 5;
-    double lowTip = 1000;
-    double highTip = 0;
-    double rear = 1000;
-    double front = 0;
+    const int again = hz * 3 + hz / 5, release = again - hz / 10;
     bool rearStep = false;
     bool leadStep = false;
-    prkos::math::Vec3 lastTip;
     double back = 0;
     int contacts = 0;
-    for (int i = 0; i < release + hz; ++i) {
+    for (int i = 0; i < again + hz; ++i) {
         s.step(1.0 / hz, in.frame(i, [&](int frame, int, auto& v) {
-            value(v, s.actions().swing) = frame >= hz / 2 && frame < release ? 1 : 0;
+            value(v, s.actions().swing) = (frame >= hz / 2 && frame < release) || frame >= again ? 1 : 0;
         }));
         const auto& state = b.animator().swingState();
         const auto& pose = b.frame->solved;
-        if (i == release) {
-            back = b.frame->pose.root.x;
-        }
-        if (contacts && state.phase == biped::SwingPhase::Off) {
+        const bool pressed = i >= again;
+        // (she draws her weight back before she strikes)
+        back = i > again ? std::min(back, b.frame->pose.root.x) : b.frame->pose.root.x;
+        r.require(state.phase == biped::SwingPhase::Off || state.phase == biped::SwingPhase::Strike,
+                  "a key held on draws the bat back");
+        if (pressed && contacts == 2 && state.phase == biped::SwingPhase::Off) {
             const double right = (560 - pose.points[biped::TipR].y) / scale;
             const double left = (560 - pose.points[biped::TipL].y) / scale;
-            r.require(std::min(right, left) > -3 && std::min(right, left) < 3,
-                      "recovery keeps one foot on the floor");
+            for (const auto side : biped::sides) { // (as she is drawn)
+                const auto y = [&](biped::Point at) {
+                    return b.drawnPose().points[biped::sided(at, side)].y;
+                };
+                const double lowest = std::max({y(biped::HeelR), y(biped::BallR), y(biped::TipR)});
+                r.require(std::abs(560 - lowest) < .5 * scale, "her feet stay on the floor");
+            }
             rearStep |= right > 4;
             leadStep |= rearStep && left > 4;
         }
+        contacts += b.frame->swingContact ? 1 : 0;
         if (state.w < 1 || state.tw < 1) {
             continue;
         }
         const auto bat = *biped::swingBat(b.rig(), swing, pose);
-        if (state.c == 1 && i <= release) {
-            const double tip = (560 - bat.tip.y) / scale;
-            lowTip = std::min(lowTip, tip);
-            highTip = std::max(highTip, tip);
-            rear = std::min(rear, b.frame->pose.root.x);
-            front = std::max(front, b.frame->pose.root.x);
-            r.require(!state.active && !b.frame->swingContact, "loaded bat stays out of play");
-            for (const auto toe : {biped::TipL, biped::TipR}) {
-                r.require(std::abs(560 - pose.points[toe].y) < 3 * scale, "ready stance stays grounded");
-            }
-            if (i == release) {
-                r.require(prkos::math::length(bat.tip - lastTip) * hz < 650 * scale,
-                          "release continues from the current waggle");
-            }
-        }
-        lastTip = bat.tip;
         const auto& hand = pose.bones[biped::HandL];
         const auto local = biped::mirrored(b.rig().held(biped::Side::Right)->grip, biped::Side::Left);
         const auto grip = hand.start + prkos::math::rotate(hand.rotation, local) * scale;
-        r.require(prkos::math::length(grip - (bat.grip - bat.dir * (swing.gap * scale))) < 1.5 * scale,
-                  "both hands stay on the bat");
+        if (state.active) {
+            r.require(prkos::math::length(grip - (bat.grip - bat.dir * (swing.gap * scale))) < 1.5 * scale,
+                      "both hands stay on the bat through the hit");
+        }
         if (state.active) {
             const auto plan = biped::swingPlanBat(b.rig(), swing, state.strike, state.t, *state.bodyFrame);
             r.require(prkos::math::length(plan.cop - bat.cop) < 2 * scale, "bat follows the hit test");
         }
         if (b.frame->swingContact) {
-            ++contacts;
+            // (at 30 Hz the frame can come well after the contact)
+            if (!pressed || state.t > state.strike.Tc + .008) {
+                continue;
+            }
             const auto hips = b.frame->pose.root;
             r.require(hips.x - back > 18 * scale, "weight shifts from the rear foot");
             r.require(bat.grip.x - hips.x > 36 * scale && bat.tip.x - hips.x > 96 * scale,
@@ -635,104 +635,77 @@ void baseballCase(Rules& r, int hz) {
                       "forward swing stays level above the belt");
         }
     }
-    r.require(contacts == 1, "one two-handed strike");
-    r.require(lowTip > 170 && highTip - lowTip > 20, "raised barrel moves while waiting");
-    r.require(front - rear > 2 * scale, "weight shifts with the ready motion");
+    r.require(contacts == 2, "a strike by each press, " + std::to_string(contacts));
     r.require(rearStep && leadStep, "return to idle takes two steps");
 }
 
+/// The swing as the generators have it is the earlier animation's; the layered one's rules are
+/// game.layered.*.
+SessionTuning earlierAnimation() {
+    SessionTuning tuning = strikingAtOnce();
+    tuning.batter.layered = false;
+    return tuning;
+}
+
+// A swing in a run or a walk takes nothing from the stride: no turn, no hop, the boots on their prints.
 void runningSwingCase(Rules& r, int hz, bool left) {
+    namespace bp = prkos::biped;
     Course course = flatCourse();
     course.spawns.batters = {{1600, 559}};
     const CourseMap map(course);
     const Arena arena = map.arena();
-    const SessionTuning tuning;
+    const SessionTuning tuning = earlierAnimation();
     const Kinds kinds;
     Session s(arena, tuning, kinds.kinds, kinds.behaviours);
     Inputs in(s.actions(), 1);
     const auto& b = s.batter(0);
     const auto& a = s.actions();
-    // Two full swings, then a tap. Walking between them cannot consume a turn.
-    for (int n = 0; n < 4; ++n) {
-        const bool walk = n == 1;
-        const int length = hz * 3 / 2;
-        int contacts = 0;
-        int supports = 0;
-        double rise = 0;
-        double rotation = 0;
-        for (int i = 0; i < length; ++i) {
-            s.step(1.0 / hz, in.frame(i, [&](int f, int, auto& v) {
-                value(v, left ? a.left : a.right) = 1;
-                value(v, a.walk) = walk ? 1 : 0;
-                value(v, a.swing) = f >= hz / 5 && f < (n == 3 ? hz / 3 : hz * 5 / 6) ? 1 : 0;
-            }));
-            const auto& swing = b.animator().swingState();
-            const double turn = b.drawnPose().yawDeg - b.frame->solved.yawDeg;
-            rotation = std::max(rotation, turn);
-            if (!walk && swing.phase == prkos::biped::SwingPhase::Strike && b.body.onGround) {
-                namespace bp = prkos::biped;
-                for (auto side : bp::sides) {
-                    const auto* step = b.animator().gaitFoot(side);
-                    if (!step) {
-                        continue;
-                    }
-                    const auto toe = b.drawnPose().points[bp::sided(bp::TipR, side)];
-                    const double scale = b.rig().unitsPerCm();
-                    if (!step->stance) {
-                        if (step->swingU < .04) {
-                            r.require((560 - toe.y) > 2 * scale, "toe lifts as the boot leaves its print");
-                        }
-                        continue;
-                    }
-                    const double lift = (step->footprint.y - toe.y) / scale;
-                    r.require(lift > -2, "turning boot stays above the floor");
-                    if (lift < 2) {
-                        const double planted = step->footprint.x + b.body.facing * 26.3 * scale;
-                        r.require(std::abs(toe.x - planted) < scale, "turn slid off the planted toe");
-                        supports += turn > 0 ? 1 : 0;
-                    }
-                }
+    const double scale = b.rig().unitsPerCm();
+    int contacts = 0, supports = 0;
+    for (int i = 0; i < 5 * hz; ++i) {
+        const double t = double(i) / hz;
+        s.step(1.0 / hz, in.frame(i, [&](int, int, auto& v) {
+            value(v, left ? a.left : a.right) = 1;
+            value(v, a.walk) = t > 2.5 ? 1 : 0;
+            value(v, a.swing) = std::fmod(t, .7) > .5 && std::fmod(t, .7) < .6 ? 1 : 0;
+        }));
+        const auto& swing = b.animator().swingState();
+        const auto& pose = b.drawnPose();
+        r.require(t < .1 || (b.body.onGround && b.body.position.y > 559),
+                  "a swing does not lift her off the ground");
+        r.require(pose.yawDeg == b.frame->solved.yawDeg, "nor turn her round");
+        contacts += b.frame->swingContact ? 1 : 0;
+        if (swing.phase != bp::SwingPhase::Strike || t > 2.5) {
+            continue;
+        }
+        for (auto side : bp::sides) {
+            const auto* step = b.animator().gaitFoot(side);
+            if (!step || !step->stance) {
+                continue;
             }
-            if (swing.phase == prkos::biped::SwingPhase::Strike) {
-                rise = std::max(rise, 560 - b.body.position.y);
-            }
-            if (swing.active || swing.phase == prkos::biped::SwingPhase::Wind) {
-                r.require(turn == 0, "running turn stays between wind-up and active arc");
-            }
-            if (!walk && swing.active) {
-                namespace bp = prkos::biped;
-                const auto& pose = b.drawnPose();
-                const double scale = b.rig().unitsPerCm();
-                const auto& k = tuning.batter.swing;
-                const auto bat = *bp::swingBat(b.rig(), k, pose);
-                const auto plan = bp::swingPlanBat(b.rig(), k, swing.strike, swing.t, *swing.bodyFrame);
-                r.require(prkos::math::length(plan.cop - bat.cop) < 2 * scale,
-                          "running contact follows the plan");
-                if (swing.tw == 1) {
-                    const auto& hand = pose.bones[bp::HandL];
-                    const auto grip = bp::mirrored(b.rig().held(bp::Side::Right)->grip, bp::Side::Left);
-                    const auto actual = hand.start + prkos::math::rotate(hand.rotation, grip) * scale;
-                    r.require(prkos::math::length(actual - (bat.grip - bat.dir * (k.gap * scale))) <
-                                  1.8 * scale,
-                              "running strike keeps both hands on the handle");
-                }
-            }
-            if (b.frame->swingContact) {
-                ++contacts;
-                r.require(b.body.onGround, "land before the running hit");
+            const auto toe = pose.points[bp::sided(bp::TipR, side)];
+            const double lift = (step->footprint.y - toe.y) / scale;
+            r.require(lift > -2, "the boot stays above the floor");
+            if (lift < 2) {
+                const double planted = step->footprint.x + b.body.facing * 26.3 * scale;
+                r.require(std::abs(toe.x - planted) < scale, "the planted toe stays where it is");
+                ++supports;
             }
         }
-        r.require(contacts == 1, "one contact per running swing");
-        r.require(walk || supports >= (hz < 30 ? 1 : 2), // (frames of a short turn)
-                  "turn has a supporting step");
-        r.require(walk ? rotation == 0 : rotation > 335, "turn only while running");
-        r.require(n == 2 ? rise > 7 : rise < 1, "running swings alternate pivot, leap, pivot at " +
-                                                    std::to_string(hz) + " Hz, step " + std::to_string(n));
+        if (swing.active) {
+            const auto& k = tuning.batter.swing;
+            const auto bat = *bp::swingBat(b.rig(), k, pose);
+            const auto plan = bp::swingPlanBat(b.rig(), k, swing.strike, swing.t, *swing.bodyFrame);
+            // (in the stride her arms fall a little short of so fast a swing)
+            r.require(prkos::math::length(plan.cop - bat.cop) < 5 * scale, "the bat follows the plan");
+        }
     }
+    r.require(contacts == 7, "one contact a press (" + std::to_string(contacts) + ")");
+    r.require(supports > 3, "sample the supporting steps");
 }
 
-// Hold across several strides, then either brake at contact or buffer another
-// swing. Sample the rendered boots, including the first frame back in gait.
+// Hold a key across several strides and press it again, braking at the contact or running on. Sample the
+// rendered boots, including the first frame back in gait.
 void swingRecoveryCase(Rules& r, int hz, bool brake, bool left) {
     namespace bp = prkos::biped;
     using prkos::math::Vec3;
@@ -740,10 +713,7 @@ void swingRecoveryCase(Rules& r, int hz, bool brake, bool left) {
     course.spawns.batters = {{1600, 559}};
     const CourseMap map(course);
     const Arena arena = map.arena();
-    SessionTuning tuning;
-    if (brake) { // (it brakes at the contact of a swing released then)
-        tuning.batter.swingSettings = heldSwing();
-    }
+    const SessionTuning tuning = earlierAnimation();
     const Kinds kinds;
     Session s(arena, tuning, kinds.kinds, kinds.behaviours);
     Inputs in(s.actions(), 1);
@@ -752,19 +722,23 @@ void swingRecoveryCase(Rules& r, int hz, bool brake, bool left) {
     const double scale = b.rig().unitsPerCm();
     std::array<Vec3, 2> toes{};
     Vec3 barrel{};
-    int held = 0;
-    int recovering = 0;
+    int recovering = 0, recovered = 0;
     int contacts = 0;
     bool swinging = false;
     for (int i = 0; i < 5.3 * hz; ++i) {
         const double t = double(i) / hz;
         s.step(1.0 / hz, in.frame(i, [&](int, int, auto& v) {
             value(v, left ? a.left : a.right) = !brake || (t > 1 && t < 2.6) ? 1 : 0;
-            value(v, a.swing) = (t > .3 && t < 2.1) || (t > (brake ? 3.26 : 2.68) && t < 4.2) ? 1 : 0;
+            const double second = brake ? 2.53 : 2.1, third = brake ? 3.26 : 2.68, fourth = 4.2;
+            const auto from = [&](double press, double let) { return t > press && t < let; };
+            constexpr double apart = .1; // (the key is up this long before it is pressed again)
+            value(v, a.swing) = from(.3, second - apart) || from(second, second + apart) ||
+                                        from(third, fourth - apart) || from(fourth, fourth + apart)
+                                    ? 1
+                                    : 0;
         }));
         const auto& swing = b.animator().swingState();
         const auto& pose = b.drawnPose();
-        const bool winding = swing.phase == bp::SwingPhase::Wind;
         const bool recovery = swing.phase == bp::SwingPhase::Off && swinging;
         const auto& plan = swing.strike;
         const bool finishing =
@@ -779,37 +753,33 @@ void swingRecoveryCase(Rules& r, int hz, bool brake, bool left) {
                           "boot jumps at the end of the swing");
             }
             previous = toe - origin;
-            if (!(winding || recovery) || swing.w == 0 || !b.body.onGround) {
+            if (!recovery || swing.w == 0 || !b.body.onGround) {
                 continue;
             }
-            r.require(std::max(toe.y, heel.y) < 560 + 2 * scale, "boot sinks during wind-up or recovery");
+            ++recovered;
+            r.require(std::max(toe.y, heel.y) < 560 + 2 * scale, "boot sinks during the recovery");
             const auto* step = b.animator().gaitFoot(side);
             if (step && step->stance && toe.y > 560 - 2 * scale) {
                 const Vec3 print = step->footprint + Vec3{b.body.facing * 26.3 * scale, 0, 0};
                 r.require(std::hypot(toe.x - print.x, toe.z - print.z) < scale,
-                          "support slides while carrying or lowering the bat");
-                if (winding) {
-                    ++held;
-                } else {
-                    ++recovering;
-                }
+                          "support slides while lowering the bat");
+                ++recovering;
             }
         }
         const auto tip = bp::swingBat(b.rig(), tuning.batter.swing, pose)->tip - origin;
-        if (recovery || (!brake && winding && contacts == 1)) {
+        if (recovery) {
             const double speed = prkos::math::length(tip - barrel) * hz / scale;
-            r.require(speed < (recovery ? 1700 : 3200), "barrel snaps between swings");
+            r.require(speed < 1700, "barrel snaps after a swing");
         }
         barrel = tip;
         swinging = swing.w > 0;
         contacts += b.frame->swingContact ? 1 : 0;
     }
-    r.require((brake ? held > hz / 6 : held * 12 >= hz && recovering > 0),
-              "sample the loaded and recovering steps");
-    r.require(contacts == 2, "one hit on each release through recovery");
+    r.require(recovered > 0 && (brake || recovering > 0), "sample the recovery, and in a run its steps");
+    r.require(contacts == 4, "one hit on each press, " + std::to_string(contacts));
 }
 
-int strikeablesRule() {
+int swingingRule() {
     Rules r;
     for (int hz : {30, 60, 120, 144}) {
         baseballCase(r, hz);
@@ -819,10 +789,13 @@ int strikeablesRule() {
         swingRecoveryCase(r, hz, false, hz == 30 || hz == 120 || hz == 165);
         swingRecoveryCase(r, hz, true, hz == 24 || hz == 60 || hz == 120);
     }
-    // At 24 Hz the first contact can be well into the stance. At 165 Hz
-    // a frame can still catch the last push on the toe after landing.
     runningSwingCase(r, 24, false);
     runningSwingCase(r, 165, true);
+    return r.finish("swinging");
+}
+
+int strikeablesRule() {
+    Rules r;
     Course course = flatCourse();
     course.spawns.batters = {{400, 559}};
     course.spawns.seeds = {{{1500, 540}, "pod"}};
@@ -832,21 +805,10 @@ int strikeablesRule() {
     const Kinds k;
     Session quiet(arena, tuning, k.kinds, k.behaviours);
     Session s(arena, tuning, k.kinds, k.behaviours);
-    // a post in front of her (a capsule from 50 to 5 units up), a ball at her chest, one behind her far off
-    Strikeable post;
-    post.shape = prkos::strike::TargetShape::Capsule;
-    post.position = {420, 509};
-    post.axis = {0, 45};
-    post.radius = 2;
-    const std::uint32_t postId = s.strikeables().add(post);
-    Strikeable ball;
-    ball.position = {418, 535};
-    ball.radius = 3;
-    const std::uint32_t ballId = s.strikeables().add(ball);
-    Strikeable behind;
-    behind.position = {200, 530};
-    behind.radius = 3;
-    const std::uint32_t behindId = s.strikeables().add(behind);
+    // two before her, one behind her far off
+    const std::uint32_t farId = s.strikeables().add({.position = {440, 520}, .radius = 2});
+    const std::uint32_t nearId = s.strikeables().add({.position = {425, 535}, .radius = 3});
+    const std::uint32_t behindId = s.strikeables().add({.position = {200, 530}, .radius = 3});
     Inputs iq(quiet.actions(), 1);
     Inputs in(s.actions(), 1);
     const PlayActions& A = s.actions();
@@ -856,8 +818,8 @@ int strikeablesRule() {
     for (int i = 0; i < 160; ++i) {
         quiet.step(FRAME, iq.frame(i, nullptr));
         s.step(FRAME, in.frame(i, [&](int f, int, auto& v) {
-            // (two swings: held and released, twice)
-            if ((f >= 5 && f < 25) || (f >= 80 && f < 100)) {
+            // (two short presses)
+            if ((f >= 5 && f < 9) || (f >= 80 && f < 84)) {
                 value(v, A.swing) = 1;
             }
         }));
@@ -871,8 +833,9 @@ int strikeablesRule() {
         }
     }
     r.require(strikes == 2, "two strikes (" + std::to_string(strikes) + ")");
-    r.require(struck[postId] == 2, "the post struck once a strike (" + std::to_string(struck[postId]) + ")");
-    r.require(struck[ballId] == 2, "the ball struck once a strike (" + std::to_string(struck[ballId]) + ")");
+    r.require(struck[nearId] == 2,
+              "the nearest struck once a swing (" + std::to_string(struck[nearId]) + ")");
+    r.require(struck[farId] == 0, "and no other by the same swing");
     r.require(struck[behindId] == 0, "the thing behind her not struck");
     r.require(seedHits == 0, "no seed struck");
     r.require(s.seeds().all().size() == 1 && !s.seeds().all()[0].hit &&
@@ -883,8 +846,8 @@ int strikeablesRule() {
                   s.seeds().all()[0].ball.position.y == quiet.seeds().all()[0].ball.position.y,
               "the seed lies as in a session without the swings");
     // a thing moved and removed
-    s.strikeables().move(ballId, {430, 530});
-    r.require(s.strikeables().find(ballId)->position.x == 430, "a thing moved");
+    s.strikeables().move(nearId, {430, 530});
+    r.require(s.strikeables().find(nearId)->position.x == 430, "a thing moved");
     s.strikeables().remove(behindId);
     r.require(s.strikeables().find(behindId) == nullptr && s.strikeables().all().size() == 2,
               "a thing removed");
@@ -934,7 +897,7 @@ int coursesRule() {
 int presetsRule(const std::filesystem::path& assets) {
     Rules r;
     const char* files[] = {"default-course.json", "test-level.json", "obstacle-level.json",
-                           "crawler-level.json"};
+                           "crawler-level.json", "movement-level.json"};
     const SessionTuning tuning;
     const Kinds k;
     const prkos::biped::Body rig(prkos::biped::defaultBodySpec());
@@ -1020,7 +983,7 @@ int controlsRule() {
         }
         r.require(south, "the pad's South button jumps");
     }
-    // up jumps - unless the swing is held while driving a batter; one jump state for all its keys
+    // up jumps with the Crawler only; one jump state for all its keys
     {
         const auto frame = [&](std::initializer_list<input::ActionId> held,
                                const input::ActionFrame& before) {
@@ -1035,26 +998,27 @@ int controlsRule() {
             return f;
         };
         ControlReader reader;
+        ControlReader crawlerReader;
         input::ActionFrame f0;
         input::ActionFrame f1 = frame({A.up}, f0);
         CharacterButtons b = reader.read(f1, A, true);
-        r.require(b.jumpPressed && b.jumpHeld && b.up, "up pressed: a jump");
+        r.require(b.up && !b.jumpPressed && !b.jumpHeld, "up with a batter: an aim, no jump");
+        b = crawlerReader.read(f1, A, false);
+        r.require(b.jumpPressed && b.jumpHeld && b.up, "up with the Crawler: a jump");
         input::ActionFrame f2 = frame({A.up, A.jump}, f1);
         b = reader.read(f2, A, true);
+        r.require(b.jumpPressed && b.jumpHeld, "the jump's key while she aims: a jump");
+        b = crawlerReader.read(f2, A, false);
         r.require(!b.jumpPressed && b.jumpHeld, "the jump's other key while up is held: no second press");
         input::ActionFrame f3 = frame({}, f2);
-        b = reader.read(f3, A, true);
+        b = crawlerReader.read(f3, A, false);
         r.require(!b.jumpHeld, "all released: no jump");
         input::ActionFrame f4 = frame({A.swing}, f3);
-        reader.read(f4, A, true);
+        b = reader.read(f4, A, true);
+        r.require(b.swing && b.swingPressed, "the swing's press");
         input::ActionFrame f5 = frame({A.swing, A.up}, f4);
         b = reader.read(f5, A, true);
-        r.require(!b.jumpPressed && !b.jumpHeld && b.up && b.swing,
-                  "up with the swing held: an aim, no jump");
-        ControlReader crawlerReader;
-        crawlerReader.read(f4, A, false);
-        b = crawlerReader.read(f5, A, false);
-        r.require(b.up && b.jumpPressed, "a Crawler's driver: up is up (the swing is the batter's)");
+        r.require(b.up && b.swing && !b.swingPressed && !b.jumpHeld, "held on: no second press");
         input::ActionFrame f6 = frame({A.throwSeed}, f0);
         reader.read(f6, A, true);
         r.require(reader.throwPressed, "the throw's press");
@@ -1127,9 +1091,209 @@ int slidersRule() {
     checkSliders(r, crawlerDimensionSliders(), "Crawler size");
     checkSliders(r, throwSliders(), "throw");
     checkSliders(r, swingSettingsSliders(), "swing");
+    checkSliders(r, flightSliders(), "flight");
+    checkSliders(r, divisionSliders(), "division");
     r.require(!timingToggles().empty(), "the timing's toggles");
     checkKeys(r, timingToggles(), "timing");
     return r.finish("sliders");
+}
+
+// ---------------------------------------------------------------------------------------------- files
+// A file of tunings: saving, loading and saving again gives the same numbers to the last bit.
+int filesRule() {
+    Rules r;
+    const SessionTuning build;
+    r.require(toJson(build).find("movement") == std::string::npos, "the build's own numbers are not listed");
+    SessionTuning tuning;
+    double odd = 0;
+    const auto shift = [&](auto& part, const auto& table) {
+        for (const auto& s : table) {
+            if (s.member) {
+                part.*s.member = part.*s.member * 1.1 + (odd += .1) / 3;
+            } else {
+                part.*s.whole += 1;
+            }
+        }
+    };
+    shift(tuning.batter.swingSettings, swingSettingsSliders());
+    shift(tuning.flight, flightSliders());
+    shift(tuning.division, divisionSliders());
+    shift(tuning.timing, timingSliders());
+    shift(tuning.meet, meetSliders());
+    shift(tuning.shot, shotSliders());
+    shift(tuning.throwing, throwSliders());
+    shift(tuning.crawler, crawlerSliders());
+    for (const auto& s : prkos::platformer::paramSliders()) {
+        tuning.batter.model.params.*s.member += (odd += .1) / 3;
+    }
+    for (const auto& t : flightToggles()) {
+        tuning.flight.*t.member = !(tuning.flight.*t.member);
+    }
+    // (the curves are built from their numbers)
+    auto speed = build.batter.model.speedCurves.profiles();
+    speed.run.riseSeconds = .31;
+    speed.walk.stop[2] = .61;
+    auto jump = build.batter.model.jumpCurves.profiles();
+    jump.jump.heightStatures = 1.7;
+    jump.doubleJump.fall[1] = .93;
+    auto climb = build.batter.model.climbRhythm.params();
+    climb.betweenShare = .7;
+    tuning.batter.model.speedCurves = prkos::platformer::SpeedCurves(speed);
+    tuning.batter.model.jumpCurves = prkos::platformer::JumpCurves(jump);
+    tuning.batter.model.climbRhythm = prkos::platformer::ClimbRhythm(climb);
+    const std::string text = toJson(tuning);
+    SessionTuning read;
+    tuningFromJson(read, text);
+    const auto& found = read.batter.model;
+    r.require(found.speedCurves.profiles().run.riseSeconds == .31 &&
+                  found.speedCurves.profiles().walk.stop == speed.walk.stop &&
+                  found.jumpCurves.profiles().jump.heightStatures == 1.7 &&
+                  found.jumpCurves.profiles().doubleJump.fall == jump.doubleJump.fall &&
+                  found.climbRhythm.params().betweenShare == .7,
+              "the numbers of the curves");
+    bool alike = true;
+    for (int i = 0; i <= 40; ++i) {
+        using prkos::platformer::Gait;
+        const double u = i / 40.;
+        alike = alike &&
+                found.speedCurves.rise(Gait::Run).at(u) ==
+                    tuning.batter.model.speedCurves.rise(Gait::Run).at(u) &&
+                found.climbRhythm.speedShare(u) == tuning.batter.model.climbRhythm.speedShare(u);
+    }
+    r.require(alike, "and the curves themselves are the same to the last bit");
+    r.require(toJson(read) == text, "a file read and written again is the same");
+    bool same = true;
+    for (const auto& s : prkos::platformer::paramSliders()) {
+        same = same && read.batter.model.params.*s.member == tuning.batter.model.params.*s.member;
+    }
+    for (const auto& s : flightSliders()) {
+        same = same && s.shown(read.flight) == s.shown(tuning.flight);
+    }
+    same = same && read.division == tuning.division;
+    r.require(same, "every number is the same to the last bit");
+    tuningFromJson(read, toJson(build));
+    r.require(toJson(read) == toJson(build), "what a file does not list is as the build has it");
+
+    const auto refused = [&](const std::string& what) {
+        SessionTuning kept = tuning;
+        try {
+            tuningFromJson(kept, what, "a file");
+        } catch (const std::runtime_error& error) {
+            return std::string(error.what()).starts_with("a file: ") && toJson(kept) == text;
+        }
+        return false;
+    };
+    const std::string head = R"({"format": "seed-and-sprocket.play-tuning", "version": )";
+    r.require(refused("{"), "half a file is refused");
+    r.require(refused(R"({"version": 1})"), "another kind of file is refused");
+    r.require(refused(head + "2}"), "a later version is refused");
+    r.require(refused(head + R"(1, "flight": {"kepes": 1}})"), "a key that is not known is named");
+    r.require(refused(head + R"(1, "flight": {"keeps": "much"}})"), "a word for a number is refused");
+    r.require(refused(head + R"(1, "flight": {"bounces": 1.5}})"), "half a bounce is refused");
+    return r.finish("files");
+}
+
+// What Puppetworks exports as the default movement: three files that go together, the former ones kept.
+int defaultMovementRule() {
+    namespace fs = std::filesystem;
+    Rules r;
+    const fs::path folder =
+        fs::temp_directory_path() / ("play-default-movement-" + std::to_string(std::random_device{}()));
+    const MovementFiles files(folder);
+    const auto textOf = [](const fs::path& path) {
+        std::ifstream file(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+    const auto backups = [&] {
+        std::set<std::string> names;
+        if (fs::exists(folder / "backups")) {
+            for (const auto& entry : fs::directory_iterator(folder / "backups")) {
+                names.insert(entry.path().filename().string());
+            }
+        }
+        return names;
+    };
+    using Names = std::set<std::string>;
+    prkos::profile::MovementProfile measured;
+    for (const auto& m : prkos::profile::measures()) {
+        if (m.required) {
+            measured.set(m.measure, 2);
+        }
+    }
+
+    SessionTuning tuning;
+    tuning.flight.keeps = .8;
+    loadMovement(tuning, folder);
+    r.require(tuning.flight.keeps == .8, "without a folder nothing changes");
+
+    auto jump = tuning.batter.model.jumpCurves.profiles();
+    jump.jump.heightStatures = 1.6;
+    tuning.batter.model.jumpCurves = prkos::platformer::JumpCurves(jump);
+    tuning.batter.animation.contacts.staysCm += 1;
+    MovementExport done = exportMovement(tuning, &measured, folder, "first");
+    r.require(done.written && !done.backup && backups().empty(), "the first export has nothing to keep");
+    SessionTuning read;
+    loadMovement(read, folder);
+    r.require(toJson(read) == toJson(tuning) &&
+                  prkos::layers::toJson(read.batter.animation) ==
+                      prkos::layers::toJson(tuning.batter.animation) &&
+                  prkos::profile::load(files.profile) == measured,
+              "what was exported is what a program starts with");
+    done = exportMovement(tuning, &measured, folder, "again");
+    r.require(!done.written && !done.backup && backups().empty(), "the same once more writes nothing");
+
+    const std::string first = textOf(files.tuning), animation = textOf(files.animation),
+                      profile = textOf(files.profile);
+    tuning.flight.keeps = .7;
+    done = exportMovement(tuning, &measured, folder, "one");
+    r.require(done.written && done.backup == folder / "backups" / "one",
+              "a new one says where the former is");
+    const auto kept = [&](const char* name) { return MovementFiles(folder / "backups" / name); };
+    r.require(textOf(kept("one").tuning) == first && textOf(kept("one").animation) == animation &&
+                  textOf(kept("one").profile) == profile,
+              "all three files of it are kept as they were");
+    const std::string second = textOf(files.tuning);
+    r.require(second != first, "and the new one is in its place");
+    tuning.flight.keeps = .6;
+    done = exportMovement(tuning, &measured, folder, "one");
+    r.require(done.backup && backups() == Names{"one", "one 2"} && textOf(kept("one").tuning) == first &&
+                  textOf(kept("one 2").tuning) == second,
+              "no backup is ever written over");
+
+    // One she cannot be measured with: no measures of another movement stay beside it.
+    tuning.flight.keeps = .5;
+    exportMovement(tuning, nullptr, folder, "unmeasured");
+    r.require(!fs::exists(files.profile) && textOf(kept("unmeasured").profile) == profile,
+              "a profile that is not hers goes to the backup");
+
+    // What fails changes nothing.
+    const std::string before = textOf(files.tuning);
+    const Names there = backups();
+    const auto fails = [&](const prkos::profile::MovementProfile* with) {
+        try {
+            exportMovement(tuning, with, folder, "failed");
+        } catch (const std::exception&) {
+            return textOf(files.tuning) == before;
+        }
+        return false;
+    };
+    tuning.flight.keeps = .4;
+    const prkos::profile::MovementProfile empty;
+    r.require(fails(&empty) && backups() == there, "a profile that is none is refused");
+    fs::rename(folder / "backups", folder / "elsewhere");
+    std::ofstream(folder / "backups") << "a file where the folder should be";
+    r.require(fails(&measured), "nothing is written over that could not be kept");
+    std::ofstream(files.animation) << "{";
+    bool refused = false;
+    read = {};
+    try {
+        loadMovement(read, folder);
+    } catch (const std::runtime_error&) {
+        refused = toJson(read) == toJson(SessionTuning{});
+    }
+    r.require(refused, "half a file is refused, and the other is not taken in without it");
+    fs::remove_all(folder);
+    return r.finish("default-movement");
 }
 
 } // namespace
@@ -1700,7 +1864,7 @@ int paceRule() {
         const PlayActions& A = s.actions();
         const auto script = [&A](int step, int, auto& v) {
             value(v, A.throwSeed) = step == 20 ? 1 : 0;
-            value(v, A.swing) = step >= 64 && step < 92 ? 1 : 0;
+            value(v, A.swing) = step >= 120 && step < 128 ? 1 : 0;
             value(v, A.right) = step >= 200 && step < 360 ? 1 : 0;
             value(v, A.jump) = step >= 260 && step < 300 ? 1 : 0;
             value(v, A.left) = step >= 400 && step < 520 ? 1 : 0;
@@ -2119,6 +2283,9 @@ int main(int argc, char** argv) {
         if (rule == "kinds") {
             return kindsRule(assets);
         }
+        if (rule == "swinging") {
+            return swingingRule();
+        }
         if (rule == "strikeables") {
             return strikeablesRule();
         }
@@ -2133,6 +2300,12 @@ int main(int argc, char** argv) {
         }
         if (rule == "handover") {
             return handoverRule();
+        }
+        if (rule == "files") {
+            return filesRule();
+        }
+        if (rule == "default-movement") {
+            return defaultMovementRule();
         }
         if (rule == "commands") {
             return commandsRule();

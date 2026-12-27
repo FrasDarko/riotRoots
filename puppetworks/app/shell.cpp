@@ -1,8 +1,12 @@
 #include "app/shell.hpp"
 
 #include "pages/page.hpp"
+#include "pages/playbackBar.hpp"
+#include "play/defaultMovement.hpp"
 #include "stage/machines.hpp"
 #include "stage/wardrobe.hpp"
+#include "workbench/movementExporter.hpp"
+#include "workbench/playback.hpp"
 #include "workbench/sharedTuning.hpp"
 
 #include "prkos/platform/graphicsDevice.hpp"
@@ -74,13 +78,23 @@ int runShell(const Options& options) {
         std::fprintf(stderr, "puppetworks: the seed kinds are not read (%s); the pod alone\n", error.what());
         tuning = std::make_unique<SharedTuning>();
     }
+    MovementExporter exporter(seedAndSprocket::play::defaultMovement(platform::assetRoot()));
+    try {
+        tuning->openMovement(exporter.folder());
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "puppetworks: starting from the build's own movement (%s)\n", error.what());
+    }
+    Playback playback;
+    playback.setSpeed(options.speed);
     PageContext context{.renderer = renderer,
                         .painter = painter.get(),
                         .wardrobe = &wardrobe,
                         .machines = &machines,
                         .tuning = tuning.get(),
+                        .playback = &playback,
                         .assets = platform::assetRoot().string(),
                         .course = options.course,
+                        .strip = options.strip,
                         .demo = options.demo};
     const std::vector<std::unique_ptr<Page>> pages = makePages(context);
 
@@ -122,6 +136,8 @@ int runShell(const Options& options) {
 
         ui.begin(float(view.pixelHeight) / float(view.windowHeight),
                  SDL_GetWindowDisplayScale(window->handle()));
+        playbackKeys(playback);
+        playback.begin(seconds);
         const PageFrame pageFrame{
             .seconds = seconds, .devices = &input.state(), .keyboardFree = !ImGui::GetIO().WantTextInput};
         ImGui::SetNextWindowPos({0, 0});
@@ -139,12 +155,19 @@ int runShell(const Options& options) {
                     const ImGuiTabItemFlags flags =
                         frame == 0 && i == open ? ImGuiTabItemFlags_SetSelected : 0;
                     if (ImGui::BeginTabItem(title, nullptr, flags)) {
-                        pages[i]->frame(pageFrame);
+                        if (ImGui::BeginChild("##page", {0, -playbackBarHeight()}, ImGuiChildFlags_None,
+                                              ImGuiWindowFlags_NoScrollbar |
+                                                  ImGuiWindowFlags_NoScrollWithMouse)) {
+                            pages[i]->frame(pageFrame);
+                        }
+                        ImGui::EndChild();
                         ImGui::EndTabItem();
                     }
                 }
                 ImGui::EndTabBar();
             }
+            exporter.update();
+            playbackBar(playback, exporter, *tuning);
         }
         ImGui::End();
 

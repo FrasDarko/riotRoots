@@ -5,12 +5,12 @@
 /// @details The roll's shape is a curve through keys by its progress u (`Tuning::roll.keys`: the legs, the
 /// trunk's lean, the round back, the arms): the contact, the deepest of the feet phase, the dive, onto
 /// the shoulder, over the back, the feet coming round, a crouch over them for the gait to rise from. Its
-/// pace is one roll per `dist` m of ground at the box's speed, within `t` s. The body turns once forward
-/// about its lateral axis (`Pose::spin`), slow - fast - slow, and tilts so that one shoulder comes down
-/// below the tucked head (the diagonal roll). The centre of mass stays over the box along the ground, the
-/// lowest point of the body on the ground. A foot that touches the ground before the dive is pinned: its
-/// ball joint stays put, the heel coming down after the forefoot and rising only as far as the ankle
-/// cannot dorsiflex; it lets go at the dive or once the leg is stretched, and the feet are pinned again
+/// pace is one roll per `dist` m of ground at the box's speed, within `t` s, or the caller's. The body turns
+/// once forward about its lateral axis (`Pose::spin`), slow - fast - slow, and tilts so that one shoulder
+/// comes down below the tucked head (the diagonal roll). The centre of mass stays over the box along the
+/// ground, the lowest point of the body on the ground. A foot that touches the ground before the dive is
+/// pinned: its ball joint stays put, the heel coming down after the forefoot and rising only as far as the
+/// ankle cannot dorsiflex; it lets go at the dive or once the leg is stretched, and the feet are pinned again
 /// when they come round. The free feet turn flat to the ground they are about to stand on. What the hands
 /// hold is kept out of the ground by the wrists; the bat's forearm turns so the bat lies along it.
 ///
@@ -120,6 +120,7 @@ struct RollInput {
     /// Off the ground (a slope's top at speed): the feet not set down at the start, the last pose's
     /// pelvis height carried up as well as down.
     bool air = false;
+    double seconds = 0; ///< How long the roll takes; 0: as its pace and `Tuning::roll.t` have it.
 };
 
 /// @brief Starts a roll (resets `state`).

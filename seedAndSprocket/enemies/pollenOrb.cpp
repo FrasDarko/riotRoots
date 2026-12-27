@@ -1,7 +1,6 @@
 #include "enemies/pollenOrb.hpp"
 
 #include "prkos/schrodinger/disc.hpp"
-#include "prkos/schrodinger/impact.hpp"
 #include "prkos/schrodinger/steering.hpp"
 
 #include <algorithm>
@@ -13,94 +12,21 @@ namespace {
 using play::unitsPerMetre;
 using prkos::math::Vec2;
 
-/// @return A number from 0 to 1, the same for the same wall in the same launch of the same orb.
-double chanceOf(const Enemy& enemy, int wall) {
-    std::uint32_t x = enemy.id * 0x9e3779b9u ^ std::uint32_t(enemy.launches) * 0x85ebca6bu ^
-                      std::uint32_t(wall) * 0xc2b2ae35u;
-    x = (x ^ (x >> 16)) * 0x7feb352du;
-    x = (x ^ (x >> 15)) * 0x846ca68bu;
-    return double(x ^ (x >> 16)) / 4294967296.;
-}
 } // namespace
 
 double PollenOrb::radius() const {
     return tuning_.diameterM / 2 * unitsPerMetre;
 }
 
-double PollenOrb::reach() const {
-    return tuning_.reachM * unitsPerMetre;
-}
-
-double PollenOrb::gravity() const {
-    return tuning_.gravity * unitsPerMetre;
-}
-
-void PollenOrb::step(Enemy& enemy, const play::Arena& arena, double seconds,
-                     std::vector<EnemyEvent>& events) const {
-    switch (enemy.state) {
-    case Enemy::State::Idle:
-        if (enemy.quarry) {
-            follow(enemy, arena, seconds);
-        } else {
-            drift(enemy, arena, seconds);
-        }
-        break;
-    case Enemy::State::Launched:
-        // Out of the level it is lost, without an explosion.
-        if (constexpr double beyond = 60;
-            enemy.position.y > arena.height + beyond || enemy.position.y < -20 * unitsPerMetre ||
-            enemy.position.x < -beyond || enemy.position.x > arena.width + beyond) {
-            enemy.enter(Enemy::State::Gone);
-        }
-        break;
-    case Enemy::State::Gone:
-        if (enemy.stateSeconds >= tuning_.respawnSeconds) {
-            enemy.position = enemy.previousPosition = enemy.haunt = enemy.home;
-            enemy.velocity = {};
-            enemy.enter(Enemy::State::Idle);
-            events.push_back({EnemyEvent::Kind::Returned, enemy.id, enemy.kind, enemy.position});
-        }
-        break;
+void PollenOrb::step(Enemy& enemy, const Walls& walls, double seconds) const {
+    if (enemy.quarry) {
+        follow(enemy, walls, seconds);
+    } else {
+        drift(enemy, walls, seconds);
     }
 }
 
-void PollenOrb::struck(Enemy& enemy, const Hit& hit, std::vector<EnemyEvent>& events) const {
-    launch(enemy, physics::withSpeed(hit.velocity, tuning_.launchSpeed * unitsPerMetre, {0, -1}), events);
-}
-
-void PollenOrb::metLevel(Enemy& enemy, Vec2 normal, std::vector<EnemyEvent>& events) const {
-    if (enemy.bouncesLeft > 0 && dot(enemy.velocity, normal) < 0) {
-        --enemy.bouncesLeft;
-        enemy.velocity = physics::bounced(enemy.velocity, normal, tuning_.bounceKeeps, tuning_.bounceKeeps);
-        events.push_back({EnemyEvent::Kind::Bounced, enemy.id, enemy.kind, enemy.position});
-        return;
-    }
-    events.push_back({EnemyEvent::Kind::Exploded, enemy.id, enemy.kind, enemy.position});
-    enemy.enter(Enemy::State::Gone);
-}
-
-void PollenOrb::metEnemy(Enemy& enemy, Vec2 velocity, std::vector<EnemyEvent>& events) const {
-    if (enemy.state != Enemy::State::Launched) {
-        launch(enemy, velocity, events);
-        return;
-    }
-    enemy.velocity = velocity;
-    events.push_back({EnemyEvent::Kind::Deflected, enemy.id, enemy.kind, enemy.position});
-}
-
-void PollenOrb::launch(Enemy& enemy, Vec2 velocity, std::vector<EnemyEvent>& events) const {
-    enemy.velocity = velocity;
-    ++enemy.launches;
-    enemy.bouncesLeft = 0;
-    while (enemy.bouncesLeft < tuning_.mostBounces &&
-           chanceOf(enemy, enemy.bouncesLeft) < tuning_.bounceChance) {
-        ++enemy.bouncesLeft;
-    }
-    enemy.enter(Enemy::State::Launched);
-    events.push_back({EnemyEvent::Kind::Launched, enemy.id, enemy.kind, enemy.position});
-}
-
-void PollenOrb::follow(Enemy& enemy, const play::Arena& arena, double seconds) const {
+void PollenOrb::follow(Enemy& enemy, const Walls& walls, double seconds) const {
     // Each has a place of its own on the side it comes from, so that several do not gather in one point.
     const double t = enemy.ageSeconds, own = double(enemy.id);
     const auto share = [own](double step) { return own * step - std::floor(own * step); };
@@ -111,21 +37,21 @@ void PollenOrb::follow(Enemy& enemy, const play::Arena& arena, double seconds) c
     const Vec2 to = quarry + beside * unitsPerMetre - enemy.position;
     enemy.velocity =
         physics::steered(enemy.velocity, to, {.mostSpeed = tuning_.followSpeed * unitsPerMetre}, seconds);
-    physics::slideDisc(arena.solid, enemy.position, enemy.velocity, radius(), seconds);
-    enemy.haunt = enemy.position; // out of the picture it stays where it has come to
+    physics::slideDisc(walls, enemy.position, enemy.velocity, radius(), seconds);
+    enemy.home = enemy.position; // out of the picture it stays where it has come to
 }
 
-void PollenOrb::drift(Enemy& enemy, const play::Arena& arena, double seconds) const {
+void PollenOrb::drift(Enemy& enemy, const Walls& walls, double seconds) const {
     // Two slow waves of different length each way, out of step from orb to orb, give a path that does not
     // visibly repeat. The orb is drawn towards the point on it, never faster than it floats.
     const double t = enemy.ageSeconds, own = double(enemy.id) * 2.399963;
     const Vec2 wander{(.7 * std::sin(.31 * t + own) + .3 * std::sin(.73 * t + 2 * own)) * tuning_.driftM,
                       (.65 * std::sin(.52 * t + 3 * own) + .35 * std::sin(1.1 * t + own)) * tuning_.bobM};
-    const Vec2 to = enemy.haunt + wander * unitsPerMetre - enemy.position;
+    const Vec2 to = enemy.home + wander * unitsPerMetre - enemy.position;
     enemy.velocity =
         physics::steered(enemy.velocity, to, {.mostSpeed = tuning_.driftSpeed * unitsPerMetre}, seconds);
     const Vec2 next = enemy.position + enemy.velocity * seconds;
-    if (physics::discTouches(arena.solid, next, radius())) {
+    if (physics::discTouches(walls, next, radius())) {
         enemy.velocity = enemy.velocity * -.5; // it brushes the rock and floats back
     } else {
         enemy.position = next;
@@ -171,5 +97,53 @@ std::vector<Vec2> pollenHomes(const play::Arena& arena, std::span<const std::vec
         }
     }
     return homes;
+}
+
+std::vector<Vec2> pollenHomesIn(prkos::collision::SolidQuery solid, const Room& room, Vec2 start,
+                                std::uint32_t draw, const PollenPlacement& placement) {
+    // Steps by the plastic number's shares fill a rectangle evenly, without rows, however many are taken.
+    constexpr int tries = 400;
+    const Vec2 size = room.max - room.min;
+    std::vector<Vec2> homes;
+    double spacingM = placement.spacingM;
+    std::size_t before = 0; // (as many there were when these tries began)
+    for (int i = 0; int(homes.size()) < placement.count; ++i) {
+        if (i > 0 && i % tries == 0) { // (the room is full so: closer together, in the end side by side)
+            if (spacingM == 0 && homes.size() == before) {
+                break;
+            }
+            constexpr double closest = .1;
+            spacingM = spacingM > closest ? spacingM / 2 : 0;
+            before = homes.size();
+        }
+        const double n = double(draw) * tries + i;
+        const auto share = [n](double step) { return .5 + n * step - std::floor(.5 + n * step); };
+        const Vec2 home =
+            room.min + Vec2{size.x * share(.7548776662466927), size.y * share(.5698402909980532)};
+        const auto near = [&](double limitM) {
+            return [=](Vec2 other) { return length(home - other) < limitM * unitsPerMetre; };
+        };
+        if (!physics::discTouches(solid, home, placement.clearM * unitsPerMetre) &&
+            !near(placement.fromSpawnM)(start) && std::ranges::none_of(homes, near(spacingM))) {
+            homes.push_back(home);
+        }
+    }
+    return homes;
+}
+
+void fillRoom(Enemies& foes, int room, Vec2 start, std::uint32_t draw) {
+    const Room which = foes.rooms()[std::size_t(room)];
+    PollenPlacement placement = inRoom;
+    placement.count = which.most.value_or(0);
+    const Walls walls = foes.wallsIn(foes.rooms()[std::size_t(room)]);
+    for (const Vec2 home : pollenHomesIn(walls, which, start, draw, placement)) {
+        foes.spawn(EnemyKind::PollenOrb, home);
+    }
+}
+
+void fillRooms(Enemies& foes, Vec2 start, std::uint32_t draw) {
+    for (int room = 0; room < int(foes.rooms().size()); ++room) {
+        fillRoom(foes, room, start, draw);
+    }
 }
 } // namespace seedAndSprocket::enemies

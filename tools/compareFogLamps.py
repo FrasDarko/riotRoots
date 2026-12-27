@@ -11,10 +11,15 @@ from compareDay import pixels
 
 def render(level, player):
     path = level.with_suffix(".png")
+    # The far layers stand where play begins, so they would differ behind the lamps: a sky alone.
+    backdrop = level.with_name("sky.json")
+    scene = json.loads((pathlib.Path(__file__).parents[1] / "assets/backdrops/default.json").read_text())
+    backdrop.write_text(json.dumps(scene | {"layers": []}))
     subprocess.run([sys.argv[1], str(level), "--demo", "--hidden", "--sync", "--frames", "12",
                     "--size", "800", "500", "--focus", "24", "-7", "48", "--day-start", ".72",
                     "--spawn", str(player), "-.25", "--crawler-spawn", "24", "-.25",
-                    "--fog", ".3", "--aether-shadows", "rhrc", "--capture", str(path)], check=True)
+                    "--backdrop", str(backdrop), "--fog", ".3",
+                    "--aether-shadows", "rhrc", "--capture", str(path)], check=True)
     return pixels(path)
 
 

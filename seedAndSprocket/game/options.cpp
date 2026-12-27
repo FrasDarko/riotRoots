@@ -1,6 +1,6 @@
 #include "game/options.hpp"
 
-#include "game/route.hpp"
+#include "director/route.hpp"
 
 #include <algorithm>
 #include <array>
@@ -41,8 +41,11 @@ std::string usage() {
            "[--target-fps F] [--least-detail D] [--least-shadow-detail D] [--spawn x y] "
            "[--crawler-spawn x y] [--batters N] [--crawlers N] [--enemies N] "
            "[--skin id] [--crawler-skin id] "
-           "[--demo] [--day S] [--day-start F] [--no-lamps] [--lighting file.json] [--sync] [--route name] "
-           "[--report file.csv] "
+           "[--practice] [--built-in-movement] [--tuning file.json] [--animation file.json] "
+           "[--film f.json --film-to f.png] "
+           "[--demo] [--day S] "
+           "[--day-start F] [--backdrop file.json] [--no-lamps] [--lighting file.json] [--sync] "
+           "[--route name] [--report file.csv] "
            "[--require-cover] [--rock-memory M] "
            "[--shadow-step P] [--hand-over W] [--without part,...] [--play-log file.csv] [--version] "
            "[--help]\n"
@@ -51,7 +54,7 @@ std::string usage() {
            "  --occlusion off|observe|on|adaptive [--occ-grid 96|128|160] [--occ-4m]  F10 disables at once\n"
            "  --probe CSV [--probe-images DIR] [--sweep]  bounded frame diagnostics\n"
            "  --grass-lab    Nursery / Grass Lab. --grass-100m loads its flat control. F1 shows controls.\n"
-           "  --lantern-hall 480 m of moonlit mazes. F4 actor shadows, F6 fog shadows.\n"
+           "  --lantern-hall 480 m of lantern-lit mazes. F4 actor shadows, F6 fog shadows.\n"
            "  --meadow-lab   Play the 30 m Nursery meadow with four connected planting zones.\n"
            "  --grass-mode   off, base, one, two, wind, close, wire, mask, seams, joined, cut or fragments\n"
            "  --grass-test   normal, dense, stress, seam, edit or walk\n"
@@ -85,17 +88,36 @@ std::string usage() {
            "  --focus X Y W start with the free camera on (X, Y) level metres, W metres across\n"
            "  --spawn X Y   the characters start at (X, Y) level metres, dropped onto the ground\n"
            "                (default: the start of the first walkable line)\n"
-           "  --crawler-spawn X Y  the first Crawler starts there instead\n"
+           "  --crawler-spawn X Y  the first Crawler starts there instead (default: where the level says)\n"
            "  --batters N   batters in the session (default 1); the second is driven by the first gamepad\n"
            "  --crawlers N  Crawlers in the session (default 1)\n"
            "  --enemies N   at most N enemies in the level, 0 to 400 (default 160 with --lantern-hall,\n"
            "                none elsewhere or with --frames or --route)\n"
+           "  --practice    practise moves, in three rooms full of enemies unless a level is given: N one\n"
+           "                enemy more, T one, five or full, H the aim's angles and distances, P sliders of "
+           "the\n"
+           "                strike, the flight and the division, Backspace everything back at once, G slow\n"
+           "                motion; the same as buttons in the corner, which F3 shows\n"
+           "  --built-in-movement  the build's own numbers instead of the default movement, "
+           "assets/movement,\n"
+           "                which Puppetworks writes with \"Export as default\"\n"
+           "  --tuning F    play tunings from F (Puppetworks: Settings for the game) over the default "
+           "movement's,\n"
+           "                read again whenever it changes (default with --practice: play-tuning.json in "
+           "the\n"
+           "                current folder, where it is newer than the default movement)\n"
+           "  --animation F the batter's layered animation from F (Puppetworks: Layered animation), "
+           "likewise\n"
+           "                (default with --practice: play-animation.json)\n"
            "  --skin ID     the batter's skin (default design-b)\n"
            "  --crawler-skin ID  the Crawlers' skin (default crawler-j)\n"
+           "  --film f.json --film-to f.png  play a film (game/film.hpp) and save its pictures as one sheet\n"
            "  --demo        a script plays the keyboard's part (a pitch, a swing, a run, a jump)\n"
            "  --day S       run a day in S seconds (default fixed summer dawn); 0 uses level light\n"
            "  --day-start F start at F of the day: 0 sunrise, .25 noon, .5 sunset, .75 midnight (default "
            ".01)\n"
+           "  --backdrop F  the sky and the layers behind the level from F, read again whenever it changes\n"
+           "                (default assets/backdrops/default.json)\n"
            "  --fog D       fog density 0 to 3. Adjust with -/+ or F1/F2 in play. Home resets it.\n"
            "  --fog-edges MODE   low, sdf, native or adaptive (default adaptive)\n"
            "  --aether-shadows METHOD   auto, rhrc or local (default auto)\n"
@@ -109,7 +131,7 @@ std::string usage() {
            "  --sync        wait for the GPU every frame, so that --frames times its work too\n"
            "  --route NAME  move the camera from --focus on, at the speed of play and without waiting for\n"
            "                the rock, print what the frames were made of and exit: " +
-           std::string(Route::names) +
+           std::string(director::Route::names) +
            "\n"
            "                (switch plays the demo without --focus and changes characters)\n"
            "  --report F    with --route: write every frame to F\n"
@@ -132,7 +154,7 @@ std::string usage() {
            "  R respawn, Tab switches batter and Crawler; a gamepad plays as well.\n"
            "  A click puts the character you drive there; R and a fall out of the level bring it back "
            "there.\n"
-           "  V free camera (arrows / WASD fly it), F frames the level, mouse wheel or Q / E zoom, F3 hides "
+           "  V free camera (arrows / WASD fly it), F frames the level, mouse wheel or Q / E zoom, F3 shows "
            "the frame rate, Esc quits\n";
 }
 
@@ -393,6 +415,8 @@ Options parseOptions(int argc, char** argv) {
             if (options.shadowStepPixels <= 0) {
                 throw std::invalid_argument("--shadow-step needs more than zero pixels");
             }
+        } else if (argument == "--backdrop") {
+            options.backdrop = textAfter("--backdrop", "a file", argc, argv, i);
         } else if (argument == "--fog") {
             options.fog = numberAfter("--fog", argc, argv, i);
             if (!(*options.fog >= 0 && *options.fog <= 3)) {
@@ -425,12 +449,24 @@ Options parseOptions(int argc, char** argv) {
             options.synchronize = true;
         } else if (argument == "--route") {
             options.route = textAfter("--route", "a route's name", argc, argv, i);
-            if (!Route::named(options.route, {})) {
-                throw std::invalid_argument("--route knows " + std::string(Route::names) + ", not '" +
-                                            options.route + "'");
+            if (!director::Route::named(options.route, {})) {
+                throw std::invalid_argument("--route knows " + std::string(director::Route::names) +
+                                            ", not '" + options.route + "'");
             }
         } else if (argument == "--report") {
             options.report = textAfter("--report", "a file name", argc, argv, i);
+        } else if (argument == "--practice") {
+            options.practice = true;
+        } else if (argument == "--built-in-movement") {
+            options.builtInMovement = true;
+        } else if (argument == "--tuning") {
+            options.tuning = textAfter("--tuning", "a file name", argc, argv, i);
+        } else if (argument == "--animation") {
+            options.animation = textAfter("--animation", "a file name", argc, argv, i);
+        } else if (argument == "--film") {
+            options.film = textAfter("--film", "a file name", argc, argv, i);
+        } else if (argument == "--film-to") {
+            options.filmTo = textAfter("--film-to", "a file name", argc, argv, i);
         } else if (argument == "--play-log") {
             options.playLog = textAfter("--play-log", "a file name", argc, argv, i);
         } else if (argument == "--require-cover") {
@@ -465,11 +501,14 @@ Options parseOptions(int argc, char** argv) {
         throw std::invalid_argument(
             "--capture needs --frames or --route, so the game knows which frame to save");
     }
+    if (options.film.empty() != options.filmTo.empty()) {
+        throw std::invalid_argument("--film and --film-to go together: the film and where its pictures go");
+    }
     if (options.route.empty() && (options.requireCover || options.captureAt || !options.report.empty())) {
         throw std::invalid_argument("--report, --require-cover and --capture-at need --route");
     }
     if (!options.route.empty()) {
-        const bool leads = Route::named(options.route, {})->leads();
+        const bool leads = director::Route::named(options.route, {})->leads();
         if (options.frames > 0 || leads != options.focus.has_value()) {
             throw std::invalid_argument("--route ends by itself, without --frames, and needs --focus, where "
                                         "it starts; switch follows the characters and takes none");
@@ -499,6 +538,17 @@ Options parseOptions(int argc, char** argv) {
             if (options.crawlers > 0 && !options.crawlerSpawn) {
                 options.crawlerSpawn = prkos::WorldPoint{26, -.25};
             }
+        }
+    }
+    if (options.practice) {
+        if (options.grassLab || options.meadowLab || options.lanternHall) {
+            throw std::invalid_argument("--practice goes with a level's file, not with a laboratory");
+        }
+        if (options.level.empty() && !options.spawn) {
+            options.spawn = prkos::WorldPoint{4, 0};
+        }
+        if (!explicitDay) {
+            options.dayStart = .2;
         }
     }
     if (options.meadowLab && (options.grassLab || !options.level.empty())) {

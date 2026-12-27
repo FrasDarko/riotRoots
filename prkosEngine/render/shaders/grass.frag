@@ -20,6 +20,10 @@ layout(set=3,binding=0,std140) uniform Profile {
     vec4 shadeTint;
     vec4 sunlight;
     vec4 lattice,size,depth,shadowTint,softness; // x selects a shared local palette for grass and flowers
+    // Another colouring of the blades (prkos::grass::Palette), linear: its strength, the variation between
+    // clumps and where the tips begin. A strength of 0 leaves the style's colour as it is.
+    vec4 paletteRoot,paletteMiddle,paletteTip;
+    vec4 atlasLight; // one over the mean light of the atlas's blades (prkos::grass::meanLight)
 };
 layout(location=0) in vec4 uv;
 layout(location=1) in vec4 info;
@@ -140,6 +144,7 @@ void main(){
         float tone=uv.y;
         float warmth=0.;
         float relief=1.;
+        float inClump=1.;
         if(blade){
             // Preserve narrow tips at distance. Only a narrow contour is
             // translucent at full resolution, even against the character.
@@ -163,7 +168,8 @@ void main(){
             float backlight=smoothstep(.53,1.,leaf.x)*(1.-leaf.y);
             tone=clamp(leaf.x+.095*fold+.105*backlight,0.,1.);
             warmth=.50*fold+.40*(leaf.y-.5)+.46*backlight;
-            relief=mix(.78,1.08,leaf.y)*mix(1.09,.79,info.w);
+            inClump=mix(.78,1.08,leaf.y);
+            relief=inClump*mix(1.09,.79,info.w);
         }
         vec3 c=tone<.55?mix(root.rgb,middle.rgb,tone/.55):mix(middle.rgb,tip.rgb,(tone-.55)/.45);
         c*=vec3(1.+.20*warmth,1.+.035*warmth,1.-.19*warmth);
@@ -185,7 +191,20 @@ void main(){
                 c=mix(vec3(1.,.54,.02),petal,step(.5*alpha.r,alpha.a));
             }
         }
-        result=vec4(encode(receiveLight(c*(1.+tip.w*uv.w))),coverage);
+        c*=1.+tip.w*uv.w;
+        // Rosettes and flowers, the last two layers of a profile, keep their own colour.
+        if(paletteRoot.w>0. && blade && (info.z<4. || meadow.y==0.)){
+            // The clump's own height, before the wind: the bending weight is not linear in it.
+            float h=clamp(uv.y,0.,1.);
+            vec3 ramp=mix(paletteRoot.rgb,paletteMiddle.rgb,smoothstep(0.,.55,h));
+            ramp=mix(ramp,paletteTip.rgb,smoothstep(paletteTip.w,1.,h));
+            // The blades' own light and shade, without the colour of the style.
+            float detail=clamp(tone*inClump*atlasLight.x,.65,1.35);
+            // uv.w is one number for the whole clump, -1 to 1, from where it is rooted.
+            float gain=1.+clamp(uv.w,-1.,1.)*paletteMiddle.w;
+            c=mix(c,ramp*(detail*gain),paletteRoot.w);
+        }
+        result=vec4(encode(receiveLight(c)),coverage);
     }
     result.rgb*=light.x;
     if(debugView.z>0.)result.rgb=mix(vec3(.94,.48,.12),vec3(.14,.68,.91),info.w);

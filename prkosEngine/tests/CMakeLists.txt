@@ -36,6 +36,7 @@ prkos_engine_test_program(daylight_tests daylightTests.cpp LIBS prkos::geometry)
 prkos_engine_test_program(sokrat_tests sokratTests.cpp LIBS prkos::sokrat)
 prkos_engine_test_program(input_tests inputTests.cpp LIBS prkos::input)
 prkos_engine_test_program(strike_tests strikeTests.cpp LIBS prkos::strike nlohmann_json::nlohmann_json)
+prkos_engine_test_program(layers_tests layersTests.cpp LIBS prkos::layers)
 prkos_engine_test_program(schrodinger_tests schrodingerTests.cpp LIBS prkos::schrodinger)
 prkos_engine_test_program(movement_profile_tests movementProfileTests.cpp LIBS prkos::profile)
 prkos_engine_test_program(playground_tests playgroundTests.cpp LIBS prkos::level)
@@ -54,6 +55,8 @@ prkos_engine_test_program(window_tests windowTests.cpp LIBS prkos::buildings)
 prkos_engine_test_program(interiors_tests interiorsTests.cpp LIBS prkos::interiors)
 prkos_engine_test_program(terrain_cut_tests terrainCutTests.cpp LIBS prkos::level)
 prkos_engine_test_program(terrain_contact_tests terrainContactTests.cpp INTERNAL LIBS prkos::level prkos::render)
+prkos_engine_test_program(backdrop_picture_tests backdropPictureTests.cpp LIBS prkos::backdrops)
+add_test(NAME engine.backdrops.pictures COMMAND backdrop_picture_tests)
 prkos_engine_test_program(level_terrain_tests levelTerrainTests.cpp LIBS prkos::level Threads::Threads)
 prkos_engine_test_program(level_daylight_tests levelDaylightTests.cpp LIBS prkos::level)
 prkos_engine_test_program(level_buildings_tests levelBuildingsTests.cpp LIBS prkos::level)
@@ -73,7 +76,10 @@ endforeach()
 add_test(NAME engine.input.controls COMMAND input_tests)
 # The swept hits recorded from the animation prototype are in the ballistics fixture.
 add_test(NAME engine.strike.reference COMMAND strike_tests "${fixtures}/motion/ballistics-reference.json")
-foreach(rule impact disc stepper steering)
+foreach(rule neutral shapes transition interrupted flight flight-to-walls leap spin balance facing swing everywhere follows limits settings files)
+    add_test(NAME engine.layers.${rule} COMMAND layers_tests ${rule})
+endforeach()
+foreach(rule impact disc stepper aim facing ricochet steering)
     add_test(NAME engine.schrodinger.${rule} COMMAND schrodinger_tests ${rule})
 endforeach()
 add_test(NAME engine.profile.file COMMAND movement_profile_tests "${fixtures}/profile/sample.json"
@@ -158,6 +164,13 @@ add_dependencies(aether_gpu_tests prkos_shaders)
 add_test(NAME engine.render.aether-gpu COMMAND aether_gpu_tests "${PRKOS_STAGED_ASSETS}"
     "${PRKOS_ENGINE_SOURCE_DIR}/aether/tests/fixtures")
 set_tests_properties(engine.render.aether-gpu PROPERTIES SKIP_RETURN_CODE 77 LABELS gui TIMEOUT 300)
+
+# A backdrop on the GPU against the same pass on the CPU.
+prkos_engine_test_program(backdrop_gpu_tests backdropGpuTests.cpp LIBS prkos::render)
+add_dependencies(backdrop_gpu_tests prkos_assets)
+add_test(NAME engine.render.backdrop COMMAND backdrop_gpu_tests "${PRKOS_STAGED_ASSETS}")
+set_tests_properties(engine.render.backdrop PROPERTIES SKIP_RETURN_CODE 77 LABELS gui TIMEOUT 60
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
 # The textures filled again and again. Needs an SDL GPU device (no window); skipped (exit code 77) without one.
 prkos_engine_test_program(texture_store_tests textureStoreTests.cpp INTERNAL LIBS prkos::render)

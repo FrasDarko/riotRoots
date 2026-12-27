@@ -174,6 +174,7 @@ void handOverCart(Context& c) {
         land.foot = S.cart.kick;
         land.at = 0.5;
         land.swingU = 0.6;
+        land.drawn = c.in.overlay.drawn;
         S.carry = carryOf(c, biped::gaitStart(c.body, c.tu(), S.gait, c.gin, cf, land), true);
         S.mode = Move::Gait;
     } else {
@@ -239,6 +240,7 @@ void handOverAir(Context& c) {
             if (c.sp > 15) {
                 biped::GaitLanding land;
                 land.pose = S.lastPose.value_or(biped::Pose{});
+                land.drawn = c.in.overlay.drawn;
                 S.carry = carryOf(c, biped::gaitStart(c.body, c.tu(), S.gait, c.gin, feet, land), true);
                 S.mode = Move::Gait;
             } else {
@@ -272,6 +274,7 @@ void handOverAir(Context& c) {
         clearFeet(S);
         S.handover = Handover::None;
     } else if (S.mode == Move::Roll && S.roll.done) {
+        const double quick = S.rollChain ? 0 : c.in.overlay.rollSeconds / 2;
         S.rollChain = false;
         // Out of the roll's crouch: its depth against the next generator's pelvis rises like a landing's
         // recovery, with its trunk lean; what is left goes as a hand-over.
@@ -292,9 +295,10 @@ void handOverAir(Context& c) {
             base.yawDeg = S.yaw;
             nr = biped::grounded(c.body, base, c.x, c.y, c.opts).root;
         }
-        const biped::Landing exitL = exitLanding(
-            std::max(0.0, ((last.root.y - S.lastY) - (nr.y - c.y)) / c.unit),
-            -((last.root.x - S.lastX) - (nr.x - c.x)) * dirF / c.unit, c.tu().roll.keys.back().lean);
+        const biped::Landing exitL =
+            exitLanding(std::max(0.0, ((last.root.y - S.lastY) - (nr.y - c.y)) / c.unit),
+                        -((last.root.x - S.lastX) - (nr.x - c.x)) * dirF / c.unit,
+                        c.tu().roll.keys.back().lean, quick > 0 ? quick : 0.35);
         S.absorb = LandAbsorb{0, exitL, biped::landAt(c.tu(), 0, exitL)};
         c.brake = sumBrake(S);
         c.gin.brake = c.brake;
@@ -341,7 +345,7 @@ void handOverAir(Context& c) {
 void handOverClimb(Context& c) {
     State& S = c.S;
     platformer::Body& p = c.p;
-    if (p.climb && p.onGround && S.mode != Move::Climb && S.mode != Move::Roll && S.mode != Move::Air &&
+    if (c.climbs && p.onGround && S.mode != Move::Climb && S.mode != Move::Roll && S.mode != Move::Air &&
         S.mode != Move::Wall && S.mode != Move::Cartwheel) {
         biped::SlopeStartInput in;
         if (S.lastPose) {
@@ -371,7 +375,7 @@ void handOverClimb(Context& c) {
         clearFeet(S);
         return;
     }
-    if (!(S.mode == Move::Climb && p.onGround && !p.climb)) {
+    if (!(S.mode == Move::Climb && p.onGround && !c.climbs)) {
         return;
     }
     const Feet cf = S.climb.feet;
@@ -397,18 +401,14 @@ void handOverClimb(Context& c) {
         const double duty = S.climb.params.duty != 0 ? S.climb.params.duty : 0.5;
         const double phi = S.climb.phase;
         std::array<std::optional<double>, 2> sw{};
-        int swings = 0;
-        bool allInSwing = true;
+        bool byPhase = true; // (a run has both feet in the air by turns)
         for (const Side s : biped::sides) {
             const auto& f = cs[biped::index(s)];
             if (S.climb.feetPlaced && !f.stance) {
                 sw[biped::index(s)] = std::min(0.99, f.drawnU ? *f.drawnU : f.u);
-                ++swings;
-                allInSwing =
-                    allInSwing && std::fmod(phi + (s == Side::Right ? 0.0 : 0.5), 1.0) >= duty - 0.05;
+                byPhase = byPhase && std::fmod(phi + (s == Side::Right ? 0.0 : 0.5), 1.0) >= duty - 0.05;
             }
         }
-        const bool byPhase = swings < 2 && allInSwing;
         const biped::Pose last = S.lastPose.value_or(biped::Pose{});
         biped::GaitLanding land;
         land.pose = last;
@@ -574,9 +574,39 @@ void handOverIdleGait(Context& c) {
     }
 }
 
+bool offTheGround(Move mode) {
+    return mode == Move::Air || mode == Move::Wall || mode == Move::Cartwheel;
+}
+
+// For a caller that goes over from pose to pose itself, and draws another one in the air than this: what
+// comes after the air or a wall takes nothing over from the pose before it, neither what is left of its turn
+// nor its trunk nor where it had the pelvis. On a wall she has her back to it at any moment: feet that keep
+// their places on it while she turns round would cross.
+void beginAfresh(Context& c, Move before) {
+    State& S = c.S;
+    if (c.in.overlay.drawn == nullptr) {
+        return;
+    }
+    if (S.mode == Move::Wall) {
+        S.yaw = c.gin.yawDeg = S.yawTarget;
+        S.yawV = 0;
+    }
+    if (S.mode != before && (offTheGround(before) || offTheGround(S.mode))) {
+        S.ubBlend.reset();
+        S.spinC.reset();
+        S.carry.reset();
+        S.handover = Handover::None;
+        S.handoverT.reset();
+        S.wall.entry.reset();
+        S.style.position = {};
+        S.prevMode = S.mode;
+    }
+}
+
 } // namespace
 
 void handOvers(Context& c) {
+    const Move before = c.S.mode;
     handOverWall(c);
     handOverSlopeOff(c);
     handOverCart(c);
@@ -584,6 +614,7 @@ void handOvers(Context& c) {
     handOverClimb(c);
     handOverSlide(c);
     handOverIdleGait(c);
+    beginAfresh(c, before);
 }
 
 } // namespace prkos::animator::detail

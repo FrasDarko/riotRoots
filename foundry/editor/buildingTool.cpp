@@ -671,6 +671,23 @@ void LevelEditor::inspectBuildingRoom(prkos::Camera& camera) {
     traceItem("Terrain masking##room");
     tip("Set the room into the terrain where it lies in it: its envelope, the space inside and all, takes "
         "the rock. Off: the rock stays whole over it, it is drawn behind the rock and makes no space in it.");
+    constexpr int unsaid = -1;
+    int orbs = room->inhabitants.value_or(unsaid);
+    if (toolkit::inputNumber("Orbs per room##room", orbs, std::optional<int>{unsaid})) {
+        try {
+            editStart = SDL_GetTicksNS();
+            const auto id = room->id;
+            session.setBuildingRoomInhabitants(id, orbs == unsaid ? std::nullopt : std::optional<int>{orbs});
+            editName = "building room";
+            message = "Room updated.";
+        } catch (const std::exception& error) {
+            message = error.what();
+        }
+        return;
+    }
+    traceItem("Orbs per room##room");
+    tip("How many pollen orbs live in this room: so many when the level starts, and never more, however "
+        "they divide. Auto: the level puts none here. Enter applies the value.");
     // Its windows are in the rear wall, the room's own part of it.
     inspectWindows(selected, b);
     if (button("Focus room", "Fit this room in the canvas.")) {

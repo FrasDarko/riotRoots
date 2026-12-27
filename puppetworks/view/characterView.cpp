@@ -93,6 +93,12 @@ ImVec2 CharacterView::toScreen(Vec2 m) const {
     return {origin_.x + float(p.x) / density_, origin_.y + float(p.y) / density_};
 }
 
+Vec2 CharacterView::toPicture(ImVec2 screen) const {
+    const prkos::WorldPoint m = camera_.unproject(
+        {double(screen.x - origin_.x) * density_, double(screen.y - origin_.y) * density_}, viewport_);
+    return {m.x, m.y};
+}
+
 void CharacterView::ensureTarget() {
     if (target_) {
         float w = 0, h = 0;
@@ -129,7 +135,7 @@ void CharacterView::draw(const char* id, ImVec2 size, const ViewScene& scene) {
         camera_ = {{centre.x + view.panM.x, centre.y + view.panM.y}, perMetre / unit};
     };
     frame();
-    if (active && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) {
+    if (active && !scene.holdStill && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) {
         if (view.orbit && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             view.orbitYawDeg = std::remainder(view.orbitYawDeg + io.MouseDelta.x * 0.5, 360.0);
             view.orbitPitchDeg = std::clamp(view.orbitPitchDeg + io.MouseDelta.y * 0.5, -89.0, 89.0);
@@ -149,7 +155,9 @@ void CharacterView::draw(const char* id, ImVec2 size, const ViewScene& scene) {
     ImDrawList* list = ImGui::GetWindowDrawList();
     list->AddImage(reinterpret_cast<ImTextureID>(target_), origin_, {origin_.x + size.x, origin_.y + size.y});
     list->PushClipRect(origin_, {origin_.x + size.x, origin_.y + size.y}, true);
-    drawOverlay(scene);
+    if (!scene.alone) {
+        drawOverlay(scene);
+    }
     const float u = ImGui::GetFontSize() / 16;
     if (view.orbit) {
         list->AddText({origin_.x + 8 * u, origin_.y + 6 * u}, colourOf(Rgba::hex(0x9aa6ad)),
@@ -239,12 +247,12 @@ void CharacterView::paintGround(const ViewScene& scene) {
 void CharacterView::paintPicture(const ViewScene& scene) {
     SDL_Texture* previous = SDL_GetRenderTarget(renderer_);
     checkSdl(SDL_SetRenderTarget(renderer_, target_), "Draw into the character view");
-    const Rgba bg = view.orbit ? orbitBackground : pictureBackground;
-    SDL_SetRenderDrawColorFloat(renderer_, bg.r, bg.g, bg.b, 1);
+    const Rgba bg = scene.alone ? Rgba{0, 0, 0, 0} : view.orbit ? orbitBackground : pictureBackground;
+    SDL_SetRenderDrawColorFloat(renderer_, bg.r, bg.g, bg.b, bg.a);
     SDL_RenderClear(renderer_);
     vertices_.clear();
     indices_.clear();
-    if (display.ground && scene.body && scene.solved) {
+    if (display.ground && !scene.alone && scene.body && scene.solved) {
         paintGround(scene);
     }
     if (!vertices_.empty()) {
@@ -274,6 +282,16 @@ void CharacterView::paintPicture(const ViewScene& scene) {
         painter_->drawModels(placement_.instances(), camera_, viewport_, light);
     }
     checkSdl(SDL_SetRenderTarget(renderer_, previous), "Restore the window's target");
+}
+
+prkos::platform::SdlOwner<SDL_Surface, SDL_DestroySurface> CharacterView::photograph() const {
+    SDL_Texture* previous = SDL_GetRenderTarget(renderer_);
+    checkSdl(SDL_SetRenderTarget(renderer_, target_), "Read the character view");
+    prkos::platform::SdlOwner<SDL_Surface, SDL_DestroySurface> picture(
+        SDL_RenderReadPixels(renderer_, nullptr));
+    checkSdl(picture != nullptr, "Read the character view's picture");
+    checkSdl(SDL_SetRenderTarget(renderer_, previous), "Restore the window's target");
+    return picture;
 }
 
 void CharacterView::drawOverlay(const ViewScene& scene) {

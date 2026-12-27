@@ -1,5 +1,4 @@
-// Runs the generator the hand-overs chose and keeps what the next hand-over needs from it (its feet, the
-// climb's reports to the body).
+// Runs the generator the hand-overs chose and keeps what the next hand-over needs from it (its feet).
 #include "prkos/math/easing.hpp"
 #include "prkos/motion/platformer/jumpCurve.hpp"
 #include "prkos/motion/platformer/step.hpp"
@@ -40,8 +39,8 @@ biped::Pose wallPose(Context& c) {
 
 biped::Pose climbPose(Context& c) {
     State& S = c.S;
-    platformer::Body& p = c.p;
-    // The climb's cycle (the walk where the ground is nearly level, the climb's rhythm where it is steep).
+    const platformer::Body& p = c.p;
+    // The climb's cycle (the gait's where the ground is nearly level, the climb's rhythm where it is steep).
     const auto walk = [&](double v) { return walkCycleOf(c, v); };
     const double phase = S.climbPhaseNow
                              ? *S.climbPhaseNow
@@ -75,20 +74,13 @@ biped::Pose climbPose(Context& c) {
     in.base = c.stand;
     in.projection = c.in.overlay.projection;
     in.cycle = slopeCycle;
+    if (p.climb) {
+        in.angleDeg = p.climb->angleDeg;
+    }
     in.styleLevel = c.gin.styleLevel;
+    in.inBox = c.in.overlay.drawn != nullptr;
     const biped::SlopeResult r = biped::slope(c.body, c.tu(), S.climb, in);
     S.lastFeet = S.climb.feet;
-    // The report back to the body: the leg's room for the step length, and while climbing the walk's
-    // share and the ground's angle.
-    platformer::ClimbPose report;
-    if (r.legRoomCm) {
-        report.legRoomCm = *r.legRoomCm;
-    }
-    if (p.climb) {
-        report.climbShare = S.climb.climbShare;
-        report.groundAngleDeg = S.climb.groundAngleDeg;
-    }
-    platformer::reportClimbPose(p, report);
     return r.pose;
 }
 
@@ -112,7 +104,7 @@ biped::Pose cartPose(Context& c) {
     in.ground = biped::GroundQuery(c.groundAt);
     in.halfWidth = c.PL.width / 2 - 1;
     in.onGround = p.onGround;
-    in.lag = p.position.y - c.y;
+    in.lag = p.position.y + p.drawnBelow - c.y;
     in.wall = biped::CartwheelWall{dir, biped::WallQuery(ahead)};
     in.wallBack = biped::CartwheelWall{-dir, biped::WallQuery(back)};
     const biped::Pose pose = biped::cartwheel(c.body, c.tu(), S.cart, in);
@@ -147,6 +139,7 @@ biped::Pose rollPose(Context& c) {
     in.base = c.stand;
     in.ground = p.onGround ? biped::GroundQuery(c.groundAt) : biped::GroundQuery(lifted);
     in.air = !p.onGround;
+    in.seconds = S.rollChain ? 0 : c.in.overlay.rollSeconds; // (down a slope she rolls as fast as she goes)
     const biped::Pose pose = biped::roll(c.body, c.tu(), S.roll, in);
     S.lastFeet = S.roll.feet;
     return pose;
@@ -241,6 +234,7 @@ biped::Pose idlePose(Context& c) {
     if (!S.anchors && c.p.onGround) {
         S.anchors = tplFeet(c);
     }
+    stepIntoStand(c);
     const auto idleAt = [&](const std::optional<biped::Absorption>& b) {
         biped::IdleInput in;
         in.timeSeconds = S.simT;

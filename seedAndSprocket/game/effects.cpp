@@ -10,9 +10,12 @@ double Game::fogDensity() const {
     return fogOverride.value_or(options.fog.value_or(world.atmosphere().density));
 }
 
-void Game::emitEffect(std::string_view id, prkos::WorldPoint point, std::uint32_t seed) {
+void Game::emitEffect(std::string_view id, prkos::WorldPoint point, std::uint32_t seed, bool fire) {
     const auto h = particles.create(id, {.position = point}, seed);
     if (h) {
+        if (!fire) {
+            particles.setParameter(h, EnemyEffects::fire, 0);
+        }
         particles.start(h);
         particles.release(h);
         queuedFx = true;
@@ -59,15 +62,44 @@ void Game::playEffects() {
         const auto seed = std::uint32_t(session.fixedSteps()) ^ event.seed ^ event.thing;
         emitEffect(burst ? "furnace-burst" : "spark-burst", levelArena.toMetres(event.point), seed);
     }
+    const auto viewport = window.viewport();
+    const auto seen = [&](prkos::math::Vec2 at) {
+        const auto place = levelArena.toMetres(at);
+        return prkos::platform::drawable(viewport) &&
+               fx::visibleRect({shown, viewport}).expanded(1).contains(place.x, place.y);
+    };
     for (const auto& event : foes.events()) {
         using Kind = enemies::EnemyEvent::Kind;
-        if (event.kind == Kind::Exploded || event.kind == Kind::Collided) {
-            emitEffect(event.kind == Kind::Exploded ? EnemyEffects::endOf(event.what)
-                                                    : EnemyEffects::collisionOf(event.what),
-                       levelArena.toMetres(event.position),
-                       std::uint32_t(session.fixedSteps()) ^ event.enemy);
+        // (they divide all over the level, all the time: only what is in the picture is shown)
+        if (event.kind == Kind::Exploded || event.kind == Kind::Collided ||
+            (event.kind == Kind::Divided && seen(event.position))) {
+            emitEffect(EnemyEffects::endOf(event.what), levelArena.toMetres(event.position),
+                       std::uint32_t(session.fixedSteps()) ^ event.enemy, event.kind == Kind::Exploded);
         }
     }
+}
+
+void Game::sketchLaunches() {
+    std::vector<SketchedLaunch> launches;
+    for (int i = 0; i < session.batterCount(); ++i) {
+        const int aimed = session.batter(i).clock.aim();
+        for (const int aim : {0, 1, -1}) { // where each of the keys would send it
+            const auto launch = session.launchOf(i, aim);
+            if (!launch || (aim != aimed && launch->target == 0)) {
+                continue;
+            }
+            const auto enemy = std::ranges::find(foes.all(), launch->thing, &enemies::Enemy::thing);
+            if (enemy != foes.all().end()) {
+                launches.push_back({.enemy = launch->thing,
+                                    .from = levelArena.toMetres(launch->from),
+                                    .target = launch->target,
+                                    .targetAt = levelArena.toMetres(launch->targetAt),
+                                    .aimed = aim == aimed,
+                                    .explosion = effects.find(EnemyEffects::endOf(enemy->kind))});
+            }
+        }
+    }
+    launchSketch.show(launches, session.simulatedSeconds());
 }
 
 prkos::paint::AtmosphereLayer Game::drawEffects(const prkos::Camera& view, const prkos::Viewport& viewport,
@@ -114,6 +146,7 @@ prkos::paint::AtmosphereLayer Game::drawEffects(const prkos::Camera& view, const
         // Their light reaches into the view from a little outside it.
         queuedFx |= enemyEffects.follow(foes, levelArena, particles, visible.expanded(2.5));
         const double playedSeconds = session.simulatedSeconds();
+        sketchLaunches();
         queuedFx |= launchTrails.show(particles, levelArena, playedSeconds);
         for (BatTrail& trail : batTrails) {
             queuedFx |= trail.shine(particles, levelArena.originM(), look.perspective.rise, playedSeconds);
@@ -126,8 +159,8 @@ prkos::paint::AtmosphereLayer Game::drawEffects(const prkos::Camera& view, const
     const double now = session.simulatedSeconds();
     const double seconds = std::max(0., now - effectsTime);
     effectsTime = now;
-    if (!preview && !env.fog.density && !env.fog.gradient && !queuedFx && !particles.telemetry().instances &&
-        !particles.medium().hasSmoke()) {
+    if (!preview && !env.fog.density && !env.fog.gradient && !queuedFx && launchSketch.empty() &&
+        !particles.telemetry().instances && !particles.medium().hasSmoke()) {
         return {};
     }
     fx::FrameContext frame{};
@@ -159,6 +192,9 @@ prkos::paint::AtmosphereLayer Game::drawEffects(const prkos::Camera& view, const
     queuedFx = false;
     particleContacts += std::size_t(particles.telemetry().contacts);
     prkos::render::AdditionalEffects extra{};
+    if (!launchSketch.empty()) {
+        extra.products = &launchSketch.products();
+    }
 #ifdef PRKOS_ATLAS
     if (preview) {
         extra = diagnostics.preview(frame, session.fixedSteps());

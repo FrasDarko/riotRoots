@@ -30,6 +30,7 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "motion/crawler": {"math", "collision"},
     "motion/platformer": {"math", "collision"},
     "motion/animator": {"math", "collision", "motion/rig", "motion/biped", "motion/platformer"},
+    "motion/layers": {"math", "collision", "motion/rig", "motion/biped", "motion/platformer", "motion/animator"},
     "motion/ballistics": {"math", "collision", "schrodinger"},
     "schrodinger": {"math", "collision"},
     "motion/profile": set(),
@@ -43,7 +44,8 @@ ENGINE_MODULES: dict[str, set[str]] = {
                   "procgen/figures"},
     "geometry": {"core"},
     "sokrat": {"core", "geometry"},
-    "aether": {"core", "math", "geometry", "schrodinger"},
+    "procgen/backdrops": set(),
+    "aether": {"core", "math", "geometry", "schrodinger", "procgen/backdrops"},
     "procgen/terrain": set(),                     # standard library only: a faithful port
     "procgen/terrainPaint": {"procgen/terrain"},
     "procgen/buildings": {"core", "geometry"},
@@ -76,18 +78,20 @@ FOUNDRY_FOLDERS: dict[str, set[str]] = {
 }
 
 # Seed & Sprocket folder -> game folders it may include. "play" is the headless, unit-tested rules; "arena"
-# (a level's ground as the arena they are played in) and "view" (the camera) are headless too; "stage" shows a
-# session with the renderer; "puppetMaster" measures and commands characters by the same buttons a player has.
+# (a level's ground as the arena they are played in), "director" (the camera) and "view" are headless too; "stage" shows a
+# session with the renderer; "practice" (what --practice adds to one) is headless; "puppetMaster" measures and commands characters by the same buttons a player has.
 GAME_FOLDERS: dict[str, set[str]] = {
     "play": set(),
     "arena": {"play"},
     "puppetMaster": {"play"},
     "enemies": {"play"},
+    "director": set(),
     "view": set(),
+    "practice": {"play", "enemies", "view"},
     "stage": {"play"},
-    "game": {"play", "arena", "enemies", "view", "stage"},
-    "app": {"game", "play", "arena", "enemies", "view", "stage"},
-    "tests": {"play", "arena", "enemies", "view", "puppetMaster"},
+    "game": {"play", "arena", "enemies", "practice", "director", "view", "stage"},
+    "app": {"game", "play", "arena", "enemies", "practice", "view", "stage"},
+    "tests": {"play", "arena", "enemies", "practice", "director", "view", "puppetMaster"},
 }
 
 # Puppetworks folder -> Puppetworks folders it may include. "workbench" is the headless, unit-tested core.
@@ -223,7 +227,8 @@ def check_application(root: Path, name: str, folders: dict[str, set[str]] | None
             if name == "foundry" and own == "editing" and (
                     include.startswith("SDL3/") or include.startswith("imgui")):
                 problems.append(f"{where}:{number}: foundry/editing must stay headless (no SDL, no ImGui)")
-            if name == "seedAndSprocket" and own in ("play", "arena", "enemies", "puppetMaster") and (
+            if name == "seedAndSprocket" and own in (
+                    "play", "arena", "enemies", "practice", "puppetMaster", "director") and (
                     include.startswith("SDL3/") or target in ("render", "platform")):
                 problems.append(f"{where}:{number}: seedAndSprocket/{own} must stay headless (no SDL, no drawing)")
             if folders and not system and target is None:

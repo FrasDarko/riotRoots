@@ -5,13 +5,13 @@
 /// @details `biped` has the generators (idle, gait, air, wall, slide, roll, cartwheel, slope climb) and
 /// the layers (style, swing, look); `platformer` has the body they follow. Neither says when a
 /// generator starts or ends, what it takes over from the last one, or what the body must be told back
-/// (the climb's findings). That is this class. It owns every generator's state for ONE character; a game
-/// with N characters makes N of them.
+/// (the phase a climb begins in). That is this class. It owns every generator's state for ONE character; a
+/// game with N characters makes N of them.
 ///
 /// Per drawn frame the caller steps the body (see `fixedStep.hpp`, which does this), then calls
 /// `update` once with the frame's time. `update` clears the cues it consumes (`Body::aerialStarted`,
-/// `Body::leftSlopeAtSpeed`) and writes the climb's reports back (`reportClimbPose`,
-/// `Body::climbPhase`), so the body is passed non-const.
+/// `Body::leftSlopeAtSpeed`) and hands a gait's phase over to the climb (`Body::climbPhase`), so the body is
+/// passed non-const.
 ///
 /// What it does NOT know: keys (the swing's aim arrives as an angle), balls (the strike's release delay
 /// and the look target arrive as values), drawing and sound (events are returned, not played).
@@ -73,8 +73,14 @@ struct StepBlend {
     math::Vec2 previousPosition{}; ///< The body's position before the last step.
     math::Vec2 previousVelocity{}; ///< Its velocity before the last step.
     double previousClimbPhase = 0; ///< `Body::climbPhase` before the last step.
+    double previousDrawnBelow = 0; ///< `Body::drawnBelow` before the last step.
     /// How far the frame is from the last step toward the next, 0..1 (the accumulator over the step).
     double alpha = 0;
+
+    /// @brief Keep the body as it is before a step.
+    void keep(const platformer::Body& body);
+    /// @return Where the body is drawn between the two steps: what the poses stand on (`Body::drawnBelow`).
+    math::Vec2 drawn(const platformer::Body& body) const;
 };
 
 /// @brief What a game's aim help answers: the swing's aim and the strike's release delay for this frame.
@@ -108,6 +114,16 @@ struct Overlay {
     /// A game that works out the strike a tap would make (`biped::swingStrikePlan`) wants the body's
     /// frame computed while the swing is out (`SwingPoseInput::wantFrame`).
     bool strikeFrameWanted = false;
+    /// What stands and holds is wanted as well (`Frame::support`), for a character that is posed further.
+    bool supportWanted = false;
+    /// The pose she was drawn in last, for a character that is drawn otherwise in the air than the generators
+    /// have her and changes its pose by other means: she lands on the feet she is drawn on, and out of the
+    /// air and on a wall a generator begins with its own pose. Without one it begins with the pose before it:
+    /// the rest of a turn over, the trunk, the pelvis. With one she also stands wherever she can and goes
+    /// over stairs as on the level (`footing.cpp`). Borrowed for the update.
+    const biped::Solved* drawn = nullptr;
+    /// How long a roll out of a fall takes, and she is up again in half as long; 0: as `Tuning::roll` has it.
+    double rollSeconds = 0;
     /// A point the head follows while a generator that can swing is running (world, depth 0 for the
     /// walk line); none lets the head go.
     std::optional<math::Vec3> lookTarget{};
@@ -151,12 +167,33 @@ struct StrikerSweep {
 
 /// @brief What `update` returns: valid until the next call.
 struct Frame {
-    biped::Pose pose{};               ///< What is drawn: generator, style, swing and look.
-    biped::Solved solved{};           ///< `pose` solved with the overlay's cheat.
-    Move move = Move::Idle;           ///< The generator that posed it.
-    double yawDeg = 0;                ///< The yaw the character is drawn at (0 faces +x, -180 faces -x).
-    double exertion = 0;              ///< 0 rested ... 1 after a sprint (the idle's breathing).
-    biped::SwingEvents swingEvents{}; ///< The swing's events of this frame (strike, contact, end).
+    biped::Pose pose{};      ///< What is drawn: generator, style, swing and look.
+    biped::Solved solved{};  ///< `pose` solved with the overlay's cheat.
+    Move move = Move::Idle;  ///< The generator that posed it.
+    double yawDeg = 0;       ///< The yaw the character is drawn at (0 faces +x, -180 faces -x).
+    double yawTargetDeg = 0; ///< The yaw she is turning to: 0 or -180.
+    /// How far a roll is, while `move` is one.
+    struct Roll {
+        double share = 0; ///< 0..1.
+        double secondsLeft = 0;
+        bool downSlope = false; ///< Off a slope and on down it, not out of a fall.
+    };
+    std::optional<Roll> roll{};
+    /// What stands on the ground or holds on to something: only with `Overlay::supportWanted`.
+    struct Support {
+        std::array<bool, 2> feetStand{}; ///< By side: the foot stays where it is on the ground.
+        /// An arm on the wall or on steep ground, as the generator has it before the style: the springs take
+        /// the hand off its place.
+        struct Arm {
+            std::array<rig::BoneState, 3> bones{}; ///< Upper arm, forearm and hand.
+            bool stands =
+                false; ///< The hand stays where it is; else it is on its way, or goes along the wall.
+        };
+        std::array<std::optional<Arm>, 2> arms{}; ///< By side.
+    };
+    Support support{};
+    double exertion = 0;                        ///< 0 rested ... 1 after a sprint (the idle's breathing).
+    biped::SwingEvents swingEvents{};           ///< The swing's events of this frame (strike, contact, end).
     std::optional<SwingContact> swingContact{}; ///< Set on the frame a contact happened.
     StrikerSweep sweep{};
     /// Set on the frame a fall ended in a landing (the legs absorb it, or `rolled`).

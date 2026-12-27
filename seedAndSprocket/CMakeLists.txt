@@ -4,7 +4,9 @@
 #   puppetMaster/  what characters can do, measured on the play library or read off its tunings (headless)
 #   arena/  a level's ground as the arena they are played in, and where characters start (headless)
 #   enemies/  a level's enemies: how each kind moves, what a bat does to it and what it runs into (headless)
-#   view/   the camera: flown, following or on its way to another character; how far loading is (headless)
+#   practice/  what --practice adds: any number of enemies, slow motion, the strike's numbers (headless)
+#   director/  the camera: play, the player's own flight and staged shots (headless)
+#   view/   what is worked out about a picture: panels, marks, how far loading is (headless)
 #   stage/  a session shown with the renderer: skins on the GPU, characters and seeds as model instances
 #   app/    process entry point
 #   game/   the session: options, loaded world, simulation loop and drawing
@@ -19,8 +21,9 @@ add_library(seedAndSprocket::play ALIAS seedAndSprocket_play)
 target_include_directories(seedAndSprocket_play PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(seedAndSprocket_play PUBLIC cxx_std_20)
 target_link_libraries(seedAndSprocket_play
-    PUBLIC prkos::animator prkos::crawler prkos::ballistics prkos::strike prkos::input prkos::collision
-    PRIVATE nlohmann_json::nlohmann_json)
+    PUBLIC prkos::animator prkos::layers prkos::crawler prkos::ballistics prkos::strike prkos::input prkos::collision
+        prkos::profile
+    PRIVATE prkos::schrodinger nlohmann_json::nlohmann_json)
 prkos_warnings(seedAndSprocket_play)
 prkos_deterministic_math(seedAndSprocket_play)
 
@@ -30,7 +33,7 @@ add_library(seedAndSprocket_enemies STATIC ${enemies_sources})
 add_library(seedAndSprocket::enemies ALIAS seedAndSprocket_enemies)
 target_include_directories(seedAndSprocket_enemies PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(seedAndSprocket_enemies PUBLIC cxx_std_20)
-target_link_libraries(seedAndSprocket_enemies PUBLIC seedAndSprocket::play prkos::schrodinger)
+target_link_libraries(seedAndSprocket_enemies PUBLIC seedAndSprocket::play prkos::schrodinger prkos::buildings)
 prkos_warnings(seedAndSprocket_enemies)
 prkos_deterministic_math(seedAndSprocket_enemies)
 
@@ -68,17 +71,41 @@ target_compile_features(seedAndSprocket_arena PUBLIC cxx_std_20)
 target_link_libraries(seedAndSprocket_arena PUBLIC seedAndSprocket::play prkos::level)
 prkos_warnings(seedAndSprocket_arena)
 
-# The camera: headers only, headless.
-add_library(seedAndSprocket_view INTERFACE)
+# The camera: headless, and it knows neither the rules of play nor a level.
+file(GLOB director_sources CONFIGURE_DEPENDS director/*.cpp)
+add_library(seedAndSprocket_director STATIC ${director_sources})
+add_library(seedAndSprocket::director ALIAS seedAndSprocket_director)
+target_include_directories(seedAndSprocket_director PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_features(seedAndSprocket_director PUBLIC cxx_std_20)
+target_link_libraries(seedAndSprocket_director PUBLIC prkos::geometry prkos::math prkos::sokrat
+    PRIVATE nlohmann_json::nlohmann_json)
+prkos_warnings(seedAndSprocket_director)
+
+# What is worked out about a picture before it is drawn: headless.
+file(GLOB view_sources CONFIGURE_DEPENDS view/*.cpp)
+add_library(seedAndSprocket_view STATIC ${view_sources})
 add_library(seedAndSprocket::view ALIAS seedAndSprocket_view)
-target_include_directories(seedAndSprocket_view INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(seedAndSprocket_view INTERFACE prkos::geometry prkos::sokrat)
+target_include_directories(seedAndSprocket_view PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_features(seedAndSprocket_view PUBLIC cxx_std_20)
+target_link_libraries(seedAndSprocket_view PUBLIC prkos::geometry prkos::sokrat prkos::aether)
+prkos_warnings(seedAndSprocket_view)
+
+# Practising in the running game (--practice): headless.
+file(GLOB practice_sources CONFIGURE_DEPENDS practice/*.cpp)
+add_library(seedAndSprocket_practice STATIC ${practice_sources})
+add_library(seedAndSprocket::practice ALIAS seedAndSprocket_practice)
+target_include_directories(seedAndSprocket_practice PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_features(seedAndSprocket_practice PUBLIC cxx_std_20)
+target_link_libraries(seedAndSprocket_practice
+    PUBLIC seedAndSprocket::play seedAndSprocket::enemies seedAndSprocket::view)
+prkos_warnings(seedAndSprocket_practice)
 
 file(GLOB game_sources CONFIGURE_DEPENDS app/*.cpp game/*.cpp)
 add_executable(seed-and-sprocket ${game_sources})
 target_include_directories(seed-and-sprocket PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(seed-and-sprocket PRIVATE prkos::engine seedAndSprocket::play seedAndSprocket::arena
-    seedAndSprocket::enemies seedAndSprocket::view seedAndSprocket::stage)
+    seedAndSprocket::enemies seedAndSprocket::practice seedAndSprocket::director
+    seedAndSprocket::view seedAndSprocket::stage nlohmann_json::nlohmann_json)
 add_dependencies(seed-and-sprocket prkos_assets)
 prkos_warnings(seed-and-sprocket)
 prkos_windows_runtime(seed-and-sprocket)
@@ -111,32 +138,32 @@ if(BUILD_TESTING)
         PASS_REGULAR_EXPRESSION "Aether world method=rhrc .*lights=[1-9][0-9]* capsules="
         FAIL_REGULAR_EXPRESSION "Aether failed")
     add_test(NAME seed-and-sprocket.explosion
-             COMMAND seed-and-sprocket --lantern-hall --demo --hidden --no-lamps --fog 0 --no-fog-shadows
+             COMMAND seed-and-sprocket --lantern-hall --demo --built-in-movement --hidden --no-lamps --fog 0 --no-fog-shadows
                      --focus 24 -4 48 --explode 23 -.25 --size 320 180 --frames 240)
     set_tests_properties(seed-and-sprocket.explosion PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Aether particle contacts=[1-9][0-9]* particles=0 instances=0 manual=1"
         FAIL_REGULAR_EXPRESSION "Aether failed")
     # Orbs, their light and their effects among the lamps.
     add_test(NAME seed-and-sprocket.enemies
-             COMMAND seed-and-sprocket --lantern-hall --hidden --demo --enemies 12
+             COMMAND seed-and-sprocket --lantern-hall --hidden --demo --built-in-movement --enemies 12
                      --size 320 180 --frames 60)
     set_tests_properties(seed-and-sprocket.enemies PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Enemies: [1-9][0-9]* pollen orbs.*frames=60"
         FAIL_REGULAR_EXPRESSION "Aether failed")
     add_test(NAME seed-and-sprocket.explosion-light
-             COMMAND seed-and-sprocket --lantern-hall --demo --hidden --no-lamps --fog .2
+             COMMAND seed-and-sprocket --lantern-hall --demo --built-in-movement --hidden --no-lamps --fog .2
                      --explode 22 -1 --explode 26 -1 --size 640 360 --frames 4)
     set_tests_properties(seed-and-sprocket.explosion-light PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Aether world method=rhrc .*transfer=1 lights=2 "
         FAIL_REGULAR_EXPRESSION "Aether failed")
     add_test(NAME seed-and-sprocket.aether-world
-             COMMAND seed-and-sprocket --hidden --demo --meadow-lab --fog .19 --aether-shadows auto
+             COMMAND seed-and-sprocket --hidden --demo --built-in-movement --meadow-lab --fog .19 --aether-shadows auto
                 --day-start .06 --size 640 360 --frames 5)
     set_tests_properties(seed-and-sprocket.aether-world PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Aether world method=local requested=auto transfer=1 lights=2 capsules=[1-9][0-9]* plants=[1-9]"
         FAIL_REGULAR_EXPRESSION "Aether failed")
     add_test(NAME seed-and-sprocket.aether-rhrc
-             COMMAND seed-and-sprocket --hidden --demo --fog .22 --aether-shadows rhrc --size 640 360 --frames 3)
+             COMMAND seed-and-sprocket --hidden --demo --built-in-movement --fog .22 --aether-shadows rhrc --size 640 360 --frames 3)
     set_tests_properties(seed-and-sprocket.aether-rhrc PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Aether world method=rhrc requested=rhrc transfer=1 lights=[1-9][0-9]* capsules=[1-9]"
         FAIL_REGULAR_EXPRESSION "Aether failed")
@@ -149,7 +176,7 @@ if(BUILD_TESTING)
     # Every example level with characters in it, a few frames, no window. They need a GPU (label gui).
     file(GLOB example_levels "${PROJECT_SOURCE_DIR}/assets/levels/examples/*.json")
     add_test(NAME seed-and-sprocket.meadow-lab
-             COMMAND seed-and-sprocket --meadow-lab --hidden --demo --no-lamps --frames 45)
+             COMMAND seed-and-sprocket --meadow-lab --hidden --demo --built-in-movement --no-lamps --frames 45)
     set_tests_properties(seed-and-sprocket.meadow-lab PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Vegetation ready: .* [1-9][0-9]* flowers")
     foreach(level ${example_levels})
@@ -174,7 +201,7 @@ if(BUILD_TESTING)
     # A frame rate nothing holds: what is drawn gets coarser, as far as it may.
     add_test(NAME seed-and-sprocket.quality
              COMMAND seed-and-sprocket "${PROJECT_SOURCE_DIR}/assets/levels/examples/set-in-rock-2.json" --hidden
-                     --demo --sync --frames 400 --target-fps 1000 --least-detail half)
+                     --demo --built-in-movement --sync --frames 400 --target-fps 1000 --least-detail half)
     set_tests_properties(seed-and-sprocket.quality PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "Quality, (shadows|rock) full -> half")
     # Play is the same however it is drawn and wherever the camera looks.
@@ -195,7 +222,7 @@ if(BUILD_TESTING)
                          "$<TARGET_FILE:seed-and-sprocket>"
                          "${PROJECT_SOURCE_DIR}/assets/levels/examples/set-in-rock.json")
         set_tests_properties(seed-and-sprocket.play-apart-from-drawing PROPERTIES LABELS gui)
-        # Shadows kept from frame to frame are those cast anew, in the sun, the moon and the lamps.
+        # Shadows kept from frame to frame are those cast anew, in the sun, the night light and the lamps.
         add_test(NAME seed-and-sprocket.shadows-through-a-day
                  COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/compareDay.py"
                          "$<TARGET_FILE:seed-and-sprocket>"
@@ -215,12 +242,12 @@ if(PRKOS_ATLAS AND BUILD_TESTING)
         set_tests_properties(atlas.scenario PROPERTIES LABELS gui)
     else()
         add_test(NAME atlas.scenario COMMAND seed-and-sprocket
-            --hidden --demo --atlas scenario --frames 78 --size 1280 720)
+            --hidden --demo --built-in-movement --atlas scenario --frames 78 --size 1280 720)
         set_tests_properties(atlas.scenario PROPERTIES LABELS gui
             PASS_REGULAR_EXPRESSION "request=34 granted=4 born=4 capacity=0 policy=30")
     endif()
     add_test(NAME atlas.stress COMMAND seed-and-sprocket
-        --hidden --demo --atlas stress --frames 400 --size 1280 720)
+        --hidden --demo --built-in-movement --atlas stress --frames 400 --size 1280 720)
     set_tests_properties(atlas.stress PROPERTIES LABELS gui
         PASS_REGULAR_EXPRESSION "ATLAS stress Complete stages=4")
 endif()

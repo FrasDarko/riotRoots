@@ -320,7 +320,7 @@ coarse rock, as before.
 
 ## 08 — The camera's way to another character, and the overview
 
-- **One movement out, across and in again** (`prkos::sokrat::ViewPath`, used by `FreeCamera::travelTo`): the
+- **One movement out, across and in again** (`prkos::sokrat::ViewPath`, used by `director::CameraRig::travelTo`): the
   place along the smooth step 6t⁵ − 15t⁴ + 10t³, the width in its logarithm, both at once. The view widens only
   as far as it takes to show where it comes from and where it goes, so two characters near each other need
   hardly any of it. It takes 0.3 s and 0.3 s more for each doubling of the width and each width crossed, at

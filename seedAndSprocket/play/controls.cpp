@@ -16,8 +16,7 @@ PlayActions::PlayActions()
       switchCharacter(set.add("switch")) {}
 
 input::Bindings keyboardBindings(const PlayActions& a) {
-    // (the prototype's KEYMAP and UDMAP - the up arrow and W are up, and up jumps -, Space, Shift, C, J / X,
-    // B, R, Tab)
+    // (the prototype's KEYMAP and UDMAP - the up arrow and W are up -, Space, Shift, C, J / X, B, R, Tab)
     input::Bindings b;
     b.bind(a.left, Source::key(Key::Left));
     b.bind(a.left, Source::key(Key::A));
@@ -146,10 +145,10 @@ const std::vector<CharacterRef>& ControlAssignment::owned(int source) const {
 }
 
 CharacterButtons ControlReader::read(const input::ActionFrame& f, const PlayActions& a, bool drivingBatter) {
-    // (the prototype's keyboard handler: up jumps, unless the swing is held while she is driven; a jump's
-    // press counts only when the jump was up before - one jump state for all its keys)
+    // (up jumps with the Crawler only; a jump's press counts only when the jump was up before - one jump
+    // state for all its keys)
     if (f.pressed(a.up)) {
-        upJump_ = !(f.held(a.swing) && drivingBatter);
+        upJump_ = !drivingBatter;
     }
     if (!f.held(a.up)) {
         upJump_ = false;
@@ -167,6 +166,7 @@ CharacterButtons ControlReader::read(const input::ActionFrame& f, const PlayActi
     b.walk = f.held(a.walk);
     b.aerialPressed = aerial && !aerialHeld_;
     b.swing = f.held(a.swing);
+    b.swingPressed = f.pressed(a.swing);
     jumpHeld_ = jump;
     aerialHeld_ = aerial;
     throwPressed = f.pressed(a.throwSeed);

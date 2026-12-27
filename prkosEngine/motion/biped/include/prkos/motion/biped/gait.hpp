@@ -100,6 +100,8 @@ struct GaitInput {
     std::optional<math::ObliqueProjection> projection{};
     double styleLevel = 0;     ///< 0..1, extra knee drive and arm swing, fading to zero at contact.
     bool changingPace = false; ///< A walk/run transition, with the cycle still driven by distance.
+    /// How far a swinging foot stays off the ground in the middle of its way, cm: with 0 it may brush it.
+    double swingOverCm = 0;
 };
 
 /// @brief Which point of a planted foot it turns about: the heel (the heel rocker), the ball, the toe tip.
@@ -185,6 +187,8 @@ struct GaitState {
     double hipRawV = 0;             ///< ... and its rate.
     double hipOff = 0;              ///< A leg let go: the drop it leaves, sprung back to 0 (`st.hwOff`)...
     double hipOffV = 0;             ///< ... and its rate.
+    double downhill = 0;            ///< How much of a way downhill it is, 0..1, followed...
+    double downhillV = 0;           ///< ... and its rate.
     std::optional<double> lowerF{}; ///< How far the pelvis is lowered to reach, followed (`st.lowF`)...
     double lowerV = 0;              ///< ... and its rate.
     double lowered = 0;             ///< How far it was lowered this frame (world units).
@@ -204,6 +208,9 @@ Pose gait(const Body& body, const Tuning& tuning, GaitState& state, const GaitIn
 /// @brief How a gait begins on feet that are already somewhere. Prototype: `gaitStart`'s `land`.
 struct GaitLanding {
     Pose pose{}; ///< The pose drawn last (the landing's, the standing one).
+    /// The same where it is no `Pose`: the leg in the air goes on from it, the pelvis is the gait's own.
+    /// Borrowed for the call.
+    const Solved* drawn = nullptr;
     /// A start from standing: the foot behind lifts off from where it stands (`land.stand`); the other
     /// fields are not read.
     bool stand = false;

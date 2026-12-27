@@ -49,9 +49,8 @@ void main() {
             within(at, sunCast)) {
             softAt(at, atZ, false, shadow.r, lamp);
         } else {
-            bool meets =
+            shadow.r =
                 latticeMeets(depth, min4, min16, f, z, ray.xy, -ray.z, ray.w, steps, limits.zw, limits.x);
-            shadow.r = meets ? 1. : 0.;
         }
         return;
     }
@@ -69,9 +68,9 @@ void main() {
             vec2 angles = stripAngles(toLamp, halves[i]);
             for (int k = 0; k < points; k++) {
                 float along = stripPoint(angles, toLamp, halves[i], (float(k) + .5) / float(points));
-                bool meets = latticeMeetsTowards(depth, min4, min16, f, z, hangs.xy + vec2(along / frame.x, 0.),
-                                                 hangs.z, ray.w, limits.zw, limits.x);
-                shadow[i] += meets ? 1. / float(points) : 0.;
+                shadow[i] += latticeMeetsTowards(depth, min4, min16, f, z, hangs.xy + vec2(along / frame.x, 0.),
+                                                 hangs.z, ray.w, limits.zw, limits.x) /
+                             float(points);
             }
             continue;
         }
@@ -92,9 +91,8 @@ void main() {
             softAt(at, atZ, true, sun, lamp);
             shadow[i] = lamp[i];
         } else {
-            bool meets =
+            shadow[i] =
                 latticeMeetsTowards(depth, min4, min16, f, z, hangs.xy, hangs.z, ray.w, limits.zw, limits.x);
-            shadow[i] = meets ? 1. : 0.;
         }
     }
 }

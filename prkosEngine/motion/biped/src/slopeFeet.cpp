@@ -86,13 +86,22 @@ void SlopeFrame::feetSetUp() {
         if (st.feetBefore) {
             // (the last pose's feet)
             const SlopeFootBefore& f0 = (*st.feetBefore)[index(s)];
-            f.stance = f0.stance;
+            // (a landing's feet are not on a steep slope yet: they step onto it)
+            constexpr double off = 5; // cm
+            const std::optional<double> ground = in.inBox ? surfaceAt(f0.tip.x) : std::nullopt;
+            f.stance = f0.stance && !(ground && std::abs(*ground - f0.tip.y) > off * S);
             f.tip = f0.tip;
             f.pitch = f0.pitch;
             f.from = f0.tip;
             f.fromPitch = f0.pitch;
             f.fromVelocity = f0.velocity;
-            f.entry = !f0.stance;
+            f.entry = !f.stance;
+            // (into a run the foot goes on in the air as if the last step had been one up this slope; what it
+            // is off that path by goes as it does after a wait)
+            f.joins = f.entry && haste >= 0.5;
+            if (f.joins) {
+                f.hold = SlopeFoot::Hold{f0.tip + f0.velocity * dt, f0.pitch};
+            }
             f.kneeDirection = f0.kneeDirection;
             f.toeDeg = f0.toeDeg;
             f.ankleAtStart = f0.ankle;
@@ -145,8 +154,10 @@ std::optional<Vec3> SlopeFrame::ankleOffset(Side s) {
         return std::nullopt;
     }
     if (!f.ankleOffset) {
-        f.ankleOffset = *f.ankleAtStart - ankleOfSide(s, pitchRotation(f.fromPitch ? *f.fromPitch : f.pitch),
-                                                      f.from ? *f.from : f.tip);
+        const bool own = f.from && !f.joins; // (a foot that joins the slope's swing starts elsewhere on it)
+        f.ankleOffset =
+            *f.ankleAtStart -
+            ankleOfSide(s, pitchRotation(own && f.fromPitch ? *f.fromPitch : f.pitch), own ? *f.from : f.tip);
     }
     return *f.ankleOffset * (1 - kE);
 }
@@ -386,16 +397,32 @@ SlopeLeg SlopeFrame::legTo(Side s, Vec3 tip, double pitch0, bool planted) {
 
 // ------------------------------------------------------------------------------------------- the footholds
 
-// Where a foot leaving now would land: the body's place at its touchdown (the rest of the cycle's distance,
-// as far as the body moves), from there as low as the leg reaches plus the stance.
-SlopeFrame::Target SlopeFrame::target(Side s, double phaseNow) {
-    const double dRem = aheadOf(phi, 1 - phaseNow) * Lc * mv;
-    const double xf = x + side * dRem * std::cos(aP * d2r) * S;
+// The place `distance` farther up along the smoothed surface: over a slope's foot and its top the way across
+// is another one than along the ground here.
+double SlopeFrame::farther(double from, double distance) {
+    constexpr int parts = 6;
+    double at = from;
+    for (int i = 0; i < parts; ++i) {
+        const double part = side * distance / parts;
+        const double half = at + part / 2 * std::cos(angleAt(at) * d2r);
+        at += part * std::cos(angleAt(half) * d2r);
+    }
+    return at;
+}
+
+// Where a foot landing in `phaseLeft` of the cycle would land: the body's place at its touchdown (the rest of
+// the cycle's distance, as far as the body moves), from there as low as the leg reaches plus the stance.
+SlopeFrame::Target SlopeFrame::target(Side s, double phaseLeft) {
+    const double dRem = aheadOf(phi, phaseLeft) * Lc * mv;
+    double xf = x + side * dRem * std::cos(aP * d2r) * S;
+    if (haste > 0) {
+        xf += (farther(x, dRem * S) - xf) * haste;
+    }
     const double af = std::max(0.0, angleAt(xf));
     const Frame fr = frameOf(af);
-    const Vec3 Bf{xf, smoothed(xf), 0};
-    const Vec3 Hp = math::madd(Bf, fr.normal, lerpTable(C.hip, af) * hip0 * S) +
-                    (r.bones[sided(ThighR, s)].start - r.bones[Pelvis].start);
+    const Hips landing = hipsOver(xf, af, fr);
+    const Vec3 Bf = landing.foot;
+    const Vec3 Hp = landing.at + (r.bones[sided(ThighR, s)].start - r.bones[Pelvis].start);
     const SlopeRoom rm = room(Hp, Bf, af, fr);
     st.room = rm;
     // (a swing taken over from the gait too: the gait's rhythm goes on - kA -, its step lands ahead as the
@@ -403,13 +430,25 @@ SlopeFrame::Target SlopeFrame::target(Side s, double phaseNow) {
     // the hip across - the hip is off the slope along its normal, behind its foot point there -, within the
     // room)
     const double aC = rm.lo + 2 + std::max(0.0, std::min(Dst, rm.hi - rm.lo - 4)) +
-                      C.stanceUp * std::max(0.0, rm.hi - C.topGap - rm.lo - 2 - Dst);
+                      C.stanceUp * (1 - haste) * std::max(0.0, rm.hi - C.topGap - rm.lo - 2 - Dst);
     const double cf = std::cos(af * d2r);
-    const double aW0 =
-        Dst / 2 + (C.walkAhead - std::sin(af * d2r) * lerpTable(C.hip, af) * hip0) / std::max(0.3, cf);
+    const double aW0 = Dst / 2 + (C.walkAhead - std::sin(af * d2r) * hipShare(af) * hip0) / std::max(0.3, cf);
     const double aW = std::max(rm.lo + 2, std::min(std::max(rm.lo + 2, rm.hi - 2), aW0));
-    const double aT = aW + (aC - aW) * kA;
-    double xt = xf + side * aT * std::cos(af * d2r) * S;
+    double aT = aW + (aC - aW) * kA;
+    // (where she stops the feet would come to stand side by side, her knees at her chest: the right one
+    // stands above the left, or below it where the leg has no room above)
+    if (in.inBox && mv < 1) {
+        const SlopeFoot& oth = st.feetState[index(other(s))];
+        const double apart = s == Side::Right ? C.inBox.apart : -C.inBox.apart;
+        double rest = aT + apart / 2;
+        if (oth.stance) {
+            const double there = side * (oth.tip.x - Bf.x) / S / cf;
+            const bool fits = there + apart <= rm.hi && there + apart >= rm.lo;
+            rest = fits ? there + apart : there - apart;
+        }
+        aT += (std::clamp(rest, rm.lo, std::max(rm.lo, rm.hi)) - aT) * (1 - mv) * kA;
+    }
+    double xt = Bf.x + side * aT * std::cos(af * d2r) * S;
     std::optional<double> g = surfaceAt(xt);
     // (on the surface itself - over a slope's top it is above the slope's line, at the hip's height: then
     // down the slope until the leg has room for it, 4 cm at a time)
@@ -418,7 +457,7 @@ SlopeFrame::Target SlopeFrame::target(Side s, double phaseNow) {
         double m = aT;
         for (int k = 0; k < 30 && g && legAt(Hp, {xt, *g, 0}, Rf, false) == 1 && m > rm.lo - 40; k++) {
             m -= 4;
-            xt = xf + side * m * std::cos(af * d2r) * S;
+            xt = Bf.x + side * m * std::cos(af * d2r) * S;
             g = surfaceAt(xt);
         }
     }
@@ -464,18 +503,24 @@ void SlopeFrame::footsteps() {
             continue;
         }
         if (!f.liftPhase) {
-            f.liftPhase = p;
+            f.liftPhase = f.joins ? std::min(p, duty) : p;
             f.u = 0;
             f.wrapped = false;
         }
         const double uP =
             std::min(1.0, ((f.wrapped ? p + 1 : p) - *f.liftPhase) / std::max(1e-6, 1 - *f.liftPhase));
-        // A step inherited near the end of its phase still has at least 0.12 s to land.
-        f.u = std::min({1.0, f.entry ? f.u + dt / 0.12 : 1.0, std::max(f.u + (1 - mv) * dt / C.swingT, uP)});
+        // A step inherited near the end of its phase still has a while to land.
+        f.u = std::min({1.0, f.entry && !f.joins ? f.u + dt / C.entryT : 1.0,
+                        std::max(f.u + (1 - mv) * dt / C.swingT, uP)});
         // (the target is predicted anew every frame and moves on as the place the body will be at changes -
         // over a slope's top by 40 cm in a frame: the swing follows it by a critically damped spring, its x
         // and its pitch, on the surface below)
-        const Target tg = target(s, f.wrapped ? 1 : p);
+        // (a step inherited late lands later than its phase says: the body is farther by then)
+        double left = f.wrapped ? 0 : 1 - p;
+        if (f.entry && !f.joins && in.cycle) {
+            left += std::max(0.0, (1 - f.u) * C.entryT * in.cycle->frequencyHz - left) * haste;
+        }
+        const Target tg = target(s, left);
         if (!f.aim || !(dt > 0)) {
             f.aim = SlopeFoot::Aim{tg.tip.x, 0, tg.pitch, 0, std::nullopt, 0};
         } else {
@@ -496,6 +541,10 @@ void SlopeFrame::footsteps() {
         f.to = {f.aim->x, *f.aim->y + (yT - *f.aim->y) * smoothstep((f.u - 0.7) / 0.3), tg.tip.z};
         f.toPitch = f.aim->pitch;
         f.hasTo = true;
+        if (f.joins) {
+            f.from = math::madd(f.to, frameOf(angleAt(f.to.x)).along, -Lc * S);
+            f.fromPitch = f.toPitch;
+        }
         // contact: where the swing ends - once the leg got the foot there (short: last frame's drawn shoe tip
         // off its path; at a slope's kink the swing's end can lie past the knee's and the hip's flexion:
         // landed short there, the planted foot slid onto its hold), waiting for the body at most C.landWait s
@@ -511,7 +560,7 @@ void SlopeFrame::footsteps() {
             f.pitch = f.toPitch;
             f.early = !f.wrapped;
             f.liftPhase.reset();
-            f.entry = false;
+            f.entry = f.joins = false;
             f.aim.reset();
             f.drawnU.reset();
             f.drawnUCleared = true;
@@ -525,6 +574,21 @@ void SlopeFrame::footsteps() {
 
 // ---------------------------------------------------------------------------------------- the swing's path
 
+// How far along its way a swing is. A steady climb's is the minimum jerk from rest to rest; there the foot of
+// a run would stay behind the body for half of the swing and then have to pass it at twice its speed. It goes
+// with the body instead: off the ground and onto it within `C.kickOff` of the swing, and between them past
+// the hip evenly.
+double SlopeFrame::swingShare(double u) const {
+    const double steady = math::minimumJerk(u);
+    if (haste <= 0) {
+        return steady;
+    }
+    const double withBody = std::clamp(1 - Dst / std::max(1.0, Lc), 0.0, 1.0);
+    const auto behind = [&](double w) { return w < C.kickOff ? w * std::pow(1 - w / C.kickOff, 3) : 0.0; };
+    const double run = steady + (u - behind(u) + behind(1 - u) - steady) * withBody;
+    return steady + (run - steady) * haste;
+}
+
 // The swing's path: from `from` to `to`, minimum jerk, the start's speed carried (a swing taken over), lifted
 // along D and kept above the ground point by point - its tip and its heel - by C.clear cm in the swing's
 // middle, none at its ends: over the top of a slope the straight path would cut the edge.
@@ -533,12 +597,13 @@ Vec3 SlopeFrame::swingAt(const SlopeFoot& f, double u, double p) {
     const double lp = f.liftPhase.value_or(0);
     const double Tsw = std::max(0.05, cyc ? (1 - lp) / std::max(0.5, cyc->frequencyHz)
                                           : (1 - lp) * Lc / 100 / std::max(0.3, v));
-    Vec3 P = math::lerp(*f.from, f.to, math::minimumJerk(u)) + D * (swingLift * math::bell(u) * S);
-    // (its start's speed carried at most C.carry cm: the gait's swing foot comes at up to 10 m/s)
-    if (f.fromVelocity) {
+    Vec3 P = math::lerp(*f.from, f.to, swingShare(u)) + D * (swingLift * math::bell(u) * S);
+    // (its start's speed carried at most C.carry cm - the gait's swing foot comes at up to 10 m/s -, and as
+    // far as the body itself goes when she runs on up the slope)
+    if (f.fromVelocity && !f.joins) {
         const double n = math::length(*f.fromVelocity) * Tsw * 0.2;
-        P = math::madd(P, *f.fromVelocity,
-                       Tsw * minimumJerkVelocity(u) * (n > C.carry * S ? C.carry * S / n : 1));
+        const double most = (C.carry + haste * 100 * v * Tsw * 0.2) * S;
+        P = math::madd(P, *f.fromVelocity, Tsw * minimumJerkVelocity(u) * (n > most ? most / n : 1));
     }
     const double cl = C.clear * S * 4 * u * (1 - u);
     const Vec3 heel = math::madd(P, math::rotate(pitchRotation(p), tuning_.heelF - tuning_.tipF), S);
@@ -560,6 +625,13 @@ Vec3 SlopeFrame::swingAt(const SlopeFoot& f, double u, double p) {
              P.y - (k0 * (up > 20 * wS ? up : wS * std::log1p(std::exp(up / wS))) +
                     (1 - k0) * std::max(0.0, up)),
              P.z};
+    }
+    // (and no farther over it than its lift takes it: over the foot of a slope the straight path went by the
+    // hip's height, where a runner's leg could not follow)
+    if (const std::optional<double> g = haste > 0 ? surfaceAt(P.x) : std::nullopt) {
+        const double upright = std::cos(angleAt(P.x) * d2r);
+        const double high = (*g - P.y) * upright - (swingLift * math::bell(u) + C.overBend) * S;
+        P.y += haste * wS * std::log1p(std::exp(std::min(50.0, high / wS))) / std::max(0.3, upright);
     }
     return P;
 }
@@ -615,14 +687,22 @@ double SlopeFrame::legs() {
             // (and it comes out of a wait no faster than its path allows: the wait's end moves on at most
             // 1/swingT)
             if (f.drawnU0 && dt > 0) {
-                u = std::min(u, *f.drawnU0 + dt / C.swingT * 1.5);
+                u = std::min(u, *f.drawnU0 + dt / C.swingT * (1.5 + 1.5 * haste));
             }
             f.drawnU = u;
             p = pAt(u);
             tip = swingAt(f, u, p);
             // (out of a wait the foot goes from where it waited back onto its path by a critically damped
             // spring)
-            if (held) {
+            if (f.joins && !f.drawnU0) {
+                const double du = 0.01;
+                const Vec3 on = swingAt(f, std::min(1.0, u + du), p) - swingAt(f, u, p);
+                const double rate = in.cycle ? in.cycle->frequencyHz / std::max(0.05, 1 - *f.liftPhase) : 0;
+                f.holdOffset = f.hold->tip - tip;
+                f.holdOffsetV = *f.fromVelocity - on * (rate / du);
+                f.holdOffsetPitch = f.hold->pitch - p;
+                f.holdOffsetPitchV = 0;
+            } else if (held) {
                 f.holdOffset = f.hold->tip - tip;
                 f.holdOffsetV = {0, 0, 0};
                 f.holdOffsetPitch = f.hold->pitch - p;
@@ -745,6 +825,11 @@ void SlopeFrame::legsStage() {
                 drop = std::max(drop, kS * (dr > 20 * wD ? dr : wD * std::log1p(std::exp(dr / wD))));
             }
         }
+        // (a runner's leg lets go of the ground sooner than it pulls her down)
+        if (haste > 0) {
+            const double most = C.runDrop * S;
+            drop += (most * -std::expm1(-drop / most) - drop) * haste;
+        }
         // (at once down, back up over 0.08 s: a foot lifting takes its share away in a frame - the pelvis
         // jumped up)
         drop = std::max(drop, st.drop && dt > 0 ? *st.drop * std::exp(-dt / 0.08) : 0);
@@ -804,7 +889,7 @@ void SlopeFrame::legsStage() {
         // (the walk's - kA 0 -: its foot leaves at the toe-off, the hip extended to ~20 deg more than the
         // climb lets it - left out, the gait's foot near its toe-off left in the entry's first frame)
         if ((d > legLen * (0.999 + 0.001 * (1 - kE)) || ext > C.ext + 3 + 20 * (1 - kA) || drag) &&
-            mv > 0.01) {
+            (mv > 0.01 || in.inBox)) { // (at rest too: a landing's hips come up from where it bent them to)
             f.stance = false;
             f.liftPhase = f.phase;
             f.u = 0;

@@ -26,6 +26,7 @@ Lowest first. A layer may include only layers above it in this list (the exact t
 | `prkos::crawler` | [motion/crawler/](motion/crawler/) | a four-legged walking machine that clings to surfaces |
 | `prkos::platformer` | [motion/platformer/](motion/platformer/) | a character's body physics from editable curves |
 | `prkos::animator` | [motion/animator/](motion/animator/) | a biped's generators driven by its platformer body |
+| `prkos::layers` | [motion/layers/](motion/layers/) | a biped's pose put together from layers, each with a driver of its own |
 | `prkos::profile` | [motion/profile/](motion/profile/) | what a character can do, measured: the file between a workbench and a level editor |
 | `prkos::ballistics` | [motion/ballistics/](motion/ballistics/) | thrown and struck things: flight, bounces, paths |
 | `prkos::schrodinger` | [schrodinger/](schrodinger/) | physics: moving bodies, what they meet, the laws of impact |
@@ -42,6 +43,7 @@ Lowest first. A layer may include only layers above it in this list (the exact t
 | `prkos::terrainContact` | [procgen/terrainContact/](procgen/terrainContact/) | what buildings set into the rock leave where they meet it |
 | `prkos::interiors` | [procgen/interiors/](procgen/interiors/) | what stands inside finished buildings, by rules: so far their lights |
 | `prkos::playground` | [procgen/playground/](procgen/playground/) | test levels laid out in shares of what a character was measured to do |
+| `prkos::backdrops` | [procgen/backdrops/](procgen/backdrops/) | pictures of what lies far behind a level |
 | `prkos::warren` | [procgen/warren/](procgen/warren/) | levels of buildings grown room by room, over and under the ground, for one character's jumps |
 | `prkos::level` | [level/](level/) | level document and what is generated from it |
 | `prkos::render` | [render/](render/) | GPU renderer |

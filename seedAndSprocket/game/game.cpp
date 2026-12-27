@@ -1,9 +1,16 @@
 #include "game/game.hpp"
 
-#include "game/launchArrow.hpp"
+#include "director/tuningFile.hpp"
 
+#include "enemies/levelRooms.hpp"
 #include "enemies/pollenOrb.hpp"
+#include "game/aimDrawing.hpp"
+#include "game/cornerDrawing.hpp"
+#include "game/sliderDrawing.hpp"
+#include "play/defaultMovement.hpp"
 #include "play/playState.hpp"
+#include "play/tuningFile.hpp"
+#include "prkos/motion/layers/animation.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -13,6 +20,7 @@
 #include <future>
 #include <iterator>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 
 namespace seedAndSprocket {
@@ -26,6 +34,9 @@ std::filesystem::path levelToLoad(const Options& options) {
     if (options.meadowLab) {
         return prkos::platform::assetRoot() / "levels/examples/nursery_meadow_lab.json";
     }
+    if (options.practice && options.level.empty()) {
+        return prkos::platform::assetRoot() / "levels/demos/three-rooms.json";
+    }
     if (options.grassLab && options.level.empty()) {
         return prkos::platform::assetRoot() / "levels" / "examples" /
                (options.fullGrass ? "nursery_grass_lab_100m.json" : "nursery_grass_lab.json");
@@ -36,8 +47,12 @@ std::filesystem::path levelToLoad(const Options& options) {
 
 /// How wide the follow camera shows the level, metres: a 1.75 m batter fills a third of the height.
 constexpr double followWidthM = 8;
-/// Metres above her feet the follow camera looks at: her middle, a little more of the ground than the sky.
-constexpr double lookAboveFeetM = 1.2;
+/// The same in `--practice`: most of a room, for strikes that cross it.
+constexpr double practiceWidthM = 25;
+/// The place in a level (`prkos::LevelPlace`) where the first Crawler starts.
+constexpr std::u16string_view crawlerStartPlace = u"crawler-start";
+/// Metres above her feet her middle is.
+constexpr double middleAboveFeetM = 1.2;
 /// The frame the scripted player's session runs at.
 constexpr double demoFrameSeconds = 1.0 / 60;
 
@@ -141,6 +156,15 @@ std::future<prkos::paint::VegetationScene> Game::preparePlants(const Options& re
     });
 }
 int Game::run(Options launch) {
+    if (!launch.film.empty()) {
+        const Film film = loadFilm(launch.film);
+        launch.spawn = film.spawn ? film.spawn : launch.spawn;
+        launch.crawlers = film.crawlers;
+        launch.enemies = 0; // the film's own (Game::shoot)
+        launch.width = 2 * film.cellWidth;
+        launch.height = 2 * film.cellHeight;
+        launch.features.quality = false;
+    }
     prkos::platform::VideoSession video;
     prkos::platform::Window display({.title = "Seed & Sprocket",
                                      .width = launch.width,
@@ -216,18 +240,6 @@ void Game::pollLevel() {
 }
 #endif
 
-namespace {
-/// The level's rooms as the enemies know them.
-std::vector<enemies::Room> roomsOf(const World& world, const arena::LevelArena& level) {
-    std::vector<enemies::Room> rooms;
-    for (const auto& room : world.rooms()) {
-        const prkos::Bounds& b = room.bounds;
-        rooms.push_back({level.toUnits({b.left, b.top}), level.toUnits({b.right, b.bottom})});
-    }
-    return rooms;
-}
-} // namespace
-
 Game::Game(const Options& requested, prkos::platform::Window& display,
            prkos::platform::GraphicsDevice& device, std::unique_ptr<World> prepared, LoadingScreen& loading)
     : options(requested), window(display), graphics(device),
@@ -244,13 +256,16 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
       levelArena(world.ground(), world.bounds(), startOf(requested)),
       seedKinds(play::loadSeedKinds(prkos::platform::assetRoot() / "seeds" / "kinds.json", behaviours)),
       session(levelArena.arena(), tuning, seedKinds, behaviours, setupOf(requested)),
-      foes(levelArena.arena(), roomsOf(world, levelArena)), wardrobe(prkos::platform::assetRoot(), &painter),
-      machines(prkos::platform::assetRoot(), &painter), pods(&painter), cast(wardrobe, machines, pods),
-      scripted(session.actions().set),
+      foes(levelArena.arena(),
+           enemies::levelRooms(world.rooms(), world.tunnels(), world.style(), levelArena.originM())),
+      wardrobe(prkos::platform::assetRoot(), &painter), machines(prkos::platform::assetRoot(), &painter),
+      pods(&painter), cast(wardrobe, machines, pods), scripted(session.actions().set),
+      backdrop(graphics.gpu(), graphics.renderer(), prkos::platform::assetRoot() / "shaders"),
       shadowSteps({.pixels = requested.features.shadowSteps ? requested.shadowStepPixels : 0,
                    .depth = prkos::terrainUnitsPerMetre}),
       quality(options, options.fog ? *options.fog > 0
-                                   : world.atmosphere().density > 0 || world.atmosphere().gradient != 0)
+                                   : world.atmosphere().density > 0 || world.atmosphere().gradient != 0),
+      camera(requested.features.transition)
 #ifdef PRKOS_ATLAS
       ,
       diagnostics(window.handle(), graphics.renderer(), prkos::platform::assetRoot(),
@@ -258,6 +273,10 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
 #endif
 {
     options.lanternHall = options.lanternHall || options.level.filename() == "lantern-hall.json";
+    session.eachStep = [this](double seconds, std::span<const play::PlayEvent> events) {
+        foes.step(seconds, session.strikeables(), events, tuning.flight.rules(tuning.batter.model.params),
+                  tuning.division);
+    };
     SDL_Log("Arena of %d x %d cells ready in %.1f ms, %.2f MiB", levelArena.columns(), levelArena.rows(),
             levelArena.buildMs(), static_cast<double>(levelArena.bytes()) / (1024 * 1024));
 
@@ -281,10 +300,11 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
             };
             preload("furnace-burst");
             preload("spark-burst");
-            if (options.enemies > 0) {
+            const auto lived = [](const auto& room) { return room.inhabitants.value_or(0) > 0; };
+            if (options.enemies > 0 || options.practice || std::ranges::any_of(world.rooms(), lived) ||
+                std::ranges::any_of(world.tunnels(), lived)) {
                 preload("pollen-orb");
                 preload("pollen-burst");
-                preload("pollen-shards");
             }
         });
     }
@@ -292,6 +312,10 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
     // Prepare static vegetation alongside the skins. No GPU objects leave the main thread.
     const auto startPlants = SDL_GetTicksNS();
     auto plants = preparePlants(requested);
+    if (!options.daySeconds || *options.daySeconds > 0) {
+        day.emplace(options.daySeconds.value_or(0), options.dayStart, options.lanternHall);
+        followBackdrop(); // its pictures are painted alongside, too
+    }
 
     loading.begin(LoadStage::Characters);
     // Both skins are selected by folder id, independent of the order on disk.
@@ -349,40 +373,43 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
         demoScript.tap(actions.jump, 3.7, 0.3);
     }
 
-    if (options.crawlerSpawn) {
-        if (const auto at = levelArena.spawnAt(*options.crawlerSpawn, {tuning.batter.model.params.width,
-                                                                       tuning.batter.model.params.height})) {
+    auto crawlerStart = options.crawlerSpawn;
+    if (const auto place = std::ranges::find(world.places(), crawlerStartPlace, &prkos::LevelPlace::id);
+        !crawlerStart && session.crawlerCount() > 0 && place != world.places().end()) {
+        crawlerStart = place->at;
+    }
+    if (crawlerStart) {
+        if (const auto at = levelArena.spawnAt(
+                *crawlerStart, {tuning.batter.model.params.width, tuning.batter.model.params.height})) {
             session.moveSpawn({play::CharacterKind::Crawler, 0}, *at);
         } else {
-            SDL_Log("No ground for the Crawler at (%.1f, %.1f) m", options.crawlerSpawn->x,
-                    options.crawlerSpawn->y);
+            SDL_Log("No ground for the Crawler at (%.1f, %.1f) m", crawlerStart->x, crawlerStart->y);
         }
     }
     if (!options.route.empty()) {
-        route =
-            Route::named(options.route, {options.focus.value_or(prkos::WorldPoint{}), options.focusWidthM});
+        route = director::Route::named(options.route,
+                                       {options.focus.value_or(prkos::WorldPoint{}), options.focusWidthM});
         for (const double at : route->switches()) {
             demoScript.tap(actions.switchCharacter, at);
         }
+        if (route->leads()) {
+            camera.stage(std::make_shared<director::Route>(*route));
+        }
     }
 
+    followMovement();
     placeEnemies();
 
     // One short step, so that the first picture already has the characters in their poses.
     session.step(1.0 / 120, std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
 
-    camera.frame(world.bounds());
+    followCamera();
+    const director::Subject start = subjectOf(session.controls().driven(0).value_or(play::CharacterRef{
+        session.batterCount() > 0 ? play::CharacterKind::Batter : play::CharacterKind::Crawler, 0}));
+    camera.begin(start, options.practice ? practiceWidthM : followWidthM);
+    backdropHome = camera.restingOn(start).center;
     if (options.focus) {
-        camera.lookWide(followWidthM); // (what play goes back to)
-        camera.fly();
-        camera.focus(*options.focus, options.focusWidthM);
-    } else {
-        const prkos::WorldPoint start = levelArena.toMetres(
-            session.batterCount() > 0 ? session.batter(0).drawnPosition
-                                      : prkos::math::Vec2{session.crawler(0).drawnPose().position.x,
-                                                          session.crawler(0).drawnPose().position.y});
-        camera.focus({start.x, start.y - lookAboveFeetM}, followWidthM);
-        followed = session.controls().driven(0);
+        camera.fly({*options.focus, options.focusWidthM});
     }
     if (pictures.valid()) {
         pictures.get();
@@ -493,8 +520,9 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
     look.gridColumns = options.grid;
     look.segmentMetres = options.segment;
     look.shadowDetail = quality.shadows();
-    if (!options.daySeconds || *options.daySeconds > 0) {
-        day.emplace(options.daySeconds.value_or(0), options.dayStart, options.lanternHall);
+    if (day) {
+        backdrop.finish();
+        SDL_Log("Backdrop ready: %.1f MiB of pictures", double(backdrop.textureBytes()) / (1024 * 1024));
     }
     if (options.lamps) {
         if (auto lamps = levelLamps(); !lamps.empty() || !lightingFile().empty()) {
@@ -549,12 +577,15 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
 }
 
 std::optional<enemies::Quarry> Game::quarry() const {
+    if (options.practice) {
+        return {}; // they stay where one practises on them
+    }
     const auto who = session.controls().driven(0);
     const prkos::Viewport viewport = window.viewport();
     if (!who || !prkos::platform::drawable(viewport)) {
         return {};
     }
-    const auto at = who->kind == play::CharacterKind::Batter ? play::reachFrom(session.batter(who->index))
+    const auto at = who->kind == play::CharacterKind::Batter ? play::shouldersOf(session.batter(who->index))
                                                              : levelArena.toUnits(lookPoint(*who));
     const auto corner = [&](double x, double y) {
         return levelArena.toUnits(shown.unproject({x, y}, viewport));
@@ -562,7 +593,70 @@ std::optional<enemies::Quarry> Game::quarry() const {
     return enemies::Quarry{at, corner(0, 0), corner(viewport.pixelWidth, viewport.pixelHeight)};
 }
 
+void Game::followMovement() {
+    const auto follow = [this](const std::filesystem::path& usual, const std::filesystem::path& given,
+                               const char* practised, const FileWatch::Read& read) {
+        std::vector<std::filesystem::path> files;
+        if (!options.builtInMovement) {
+            files.push_back(usual);
+        }
+        if (!given.empty()) {
+            files.push_back(given);
+        } else if (options.practice) {
+            // What was tried out before the last export is in it: whichever is newer goes on top.
+            const auto written = [](const std::filesystem::path& path) {
+                std::error_code missing; // (that is as old as can be)
+                return std::filesystem::last_write_time(path, missing);
+            };
+            const bool older = !files.empty() && written(practised) < written(usual);
+            files.insert(older ? files.begin() : files.end(), practised);
+        }
+        for (const auto& file : files) {
+            watches.emplace_back(file, read).follow(SDL_GetTicksNS());
+        }
+    };
+    const play::MovementFiles usual(play::defaultMovement(prkos::platform::assetRoot()));
+    follow(usual.tuning, options.tuning, "play-tuning.json",
+           [this](const auto& path) { play::loadTuning(tuning, path); });
+    follow(usual.animation, options.animation, "play-animation.json",
+           [this](const auto& path) { tuning.batter.animation = prkos::layers::load(path); });
+}
+
+void Game::followCamera() {
+    watches.emplace_back(prkos::platform::assetRoot() / "director" / "active-gameplay.json",
+                         [this](const auto& path) { camera.tune(director::loadTuning(path)); });
+    watches.back().follow(SDL_GetTicksNS());
+}
+
+void Game::followBackdrop() {
+    const auto file = options.backdrop.empty() ? prkos::platform::assetRoot() / "backdrops" / "default.json"
+                                               : options.backdrop;
+    watches.emplace_back(file, [this](const std::filesystem::path& path) {
+        std::ifstream in(path, std::ios::binary);
+        std::ostringstream text;
+        text << in.rdbuf();
+        prkos::aether::BackdropFile read = prkos::aether::parseBackdrop(text.str(), path.filename().string());
+        if (!read.backdrop) {
+            throw std::runtime_error(read.problems.front().text());
+        }
+        backdrop.show(std::move(*read.backdrop));
+    });
+    watches.back().follow(SDL_GetTicksNS());
+}
+
 void Game::placeEnemies() {
+    if (options.practice && options.film.empty()) {
+        practice.emplace(session, foes, levelArena.arena(), tuning,
+                         options.tuning.empty() ? "play-tuning.json" : options.tuning);
+        practice->reset();
+        return;
+    }
+    // A level whose rooms say how many live in them has as many; a measurement and a film have only what
+    // they are given.
+    if (options.frames == 0 && options.route.empty() && options.film.empty()) {
+        const auto& starts = levelArena.arena().spawns.batters;
+        enemies::fillRooms(foes, starts.empty() ? prkos::math::Vec2{} : starts.front(), 1);
+    }
     if (options.enemies == 0) {
         return;
     }
@@ -590,8 +684,8 @@ bool Game::coverGround(LoadingScreen& loading) {
             return false;
         }
         if (const auto viewport = window.viewport(); prkos::platform::drawable(viewport)) {
-            takeLight(camera.interpolated(1), viewport);
-            terrainLayer.prepare(camera.interpolated(1), viewport, look.shadowRay);
+            takeLight(camera.view(1), viewport);
+            terrainLayer.prepare(camera.view(1), viewport, look.shadowRay);
         }
         const auto kept = terrainLayer.resident();
         const bool settled = kept.tiles > 0 && kept.ready + kept.failed == kept.tiles;
@@ -622,6 +716,9 @@ int Game::runWorld(LoadingScreen& loading) {
     clicked.reset(); // nothing was shown yet to click on
     for (const auto point : options.explosions) {
         explodeAt(point);
+    }
+    if (!options.film.empty()) {
+        return shoot(loadFilm(options.film));
     }
     struct Probe {
         size_t id, step;
@@ -671,7 +768,7 @@ int Game::runWorld(LoadingScreen& loading) {
     Uint64 previous = SDL_GetTicksNS();
     Uint64 deadline = previous; // when the next frame may start, for the frame limit
     frameRate.since = previous;
-    double accumulator = 0;
+    accumulator = 0;
     bool running = true;
     while (running) {
         running = handleEvents();
@@ -698,7 +795,6 @@ int Game::runWorld(LoadingScreen& loading) {
             if (diagnostics.fly() && !beforeFlight) {
                 beforeFlight = camera;
                 camera.fly();
-                camera.stopTravelling();
             }
             if (!diagnostics.fly() && beforeFlight) {
                 camera = *beforeFlight;
@@ -717,9 +813,9 @@ int Game::runWorld(LoadingScreen& loading) {
 #endif
 
         if (playing) {
+            accumulator += playSeconds;
             runSession(playSeconds);
         }
-        accumulator += playing ? playSeconds : 0;
         while (accumulator >= stepSeconds) {
             simulate(stepSeconds);
             accumulator -= stepSeconds;
@@ -739,7 +835,7 @@ int Game::runWorld(LoadingScreen& loading) {
         const bool warm = measure && (!lab.warmup || now - lab.warmup < 5000000000ull);
         if (measure && !warm) {
             if (options.grassTest == "seam") {
-                camera.place({76. + 8. * (frameMs.size() % 600) / 599., 0}, 8);
+                camera.place({{76. + 8. * (frameMs.size() % 600) / 599., 0}, 8});
             }
             if (options.grassTest == "edit" && frameMs.size() % 60 == 0 && !lab.job.valid() && !lab.pending) {
                 labEdit(false);
@@ -750,7 +846,7 @@ int Game::runWorld(LoadingScreen& loading) {
             if (step == 30 || step == 60)
                 labKey(SDLK_F7);
             if (step % 40 == 0)
-                camera.place({step % 120 == 0 ? 4. : step % 120 == 40 ? 64. : 100., 0}, 8);
+                camera.place({{step % 120 == 0 ? 4. : step % 120 == 40 ? 64. : 100., 0}, 8});
             if (step == 80 && options.grassLab)
                 labEdit(false);
         }
@@ -761,7 +857,7 @@ int Game::runWorld(LoadingScreen& loading) {
             reloadPlants();
         if (options.sweep) {
             const double t = double(frameMs.size() % 30) / 29;
-            camera.place({options.focus->x + 4 * t, options.focus->y}, options.focusWidthM * (1 + .25 * t));
+            camera.place({{options.focus->x + 4 * t, options.focus->y}, options.focusWidthM * (1 + .25 * t)});
         }
         ++frameId;
         if (meter) {
@@ -897,13 +993,6 @@ int Game::runWorld(LoadingScreen& loading) {
     return route ? reportRoute() : 0;
 }
 
-void Game::followRoute() {
-    if (route) {
-        const RouteView view = route->at(simulatedSeconds);
-        camera.place(view.centre, view.widthM);
-    }
-}
-
 void Game::savePlay() const {
     std::ofstream out(options.playLog);
     out << "frame,fixed_steps,digest,events,happened,poses\n";
@@ -949,6 +1038,9 @@ bool Game::handleEvents() {
             if (event.key.key == SDLK_ESCAPE) {
                 return false;
             }
+            if (practice && practiceKey(event.key.key, event.key.repeat)) {
+                break;
+            }
             if (options.grassLab && !event.key.repeat && labKey(event.key.key)) {
                 if (lab.switchLevel) {
                     return false;
@@ -993,27 +1085,29 @@ bool Game::handleEvents() {
             if (event.key.key == SDLK_F3 && !event.key.repeat) {
                 frameRate.shown = !frameRate.shown;
             }
+            if (event.key.key == SDLK_L && !event.key.repeat) {
+                tuning.batter.layered = !tuning.batter.layered;
+                SDL_Log("Layered animation %s", tuning.batter.layered ? "on" : "off");
+            }
             if (event.key.key == SDLK_F && !event.key.repeat) {
-                camera.fly();
-                if (options.features.transition) {
-                    camera.travelTo(world.bounds());
-                } else {
-                    camera.frame(world.bounds());
-                }
+                camera.flyTo(world.bounds());
             }
             if (event.key.key == SDLK_V && !event.key.repeat) {
                 if (camera.flying()) {
                     camera.land();
                 } else {
                     camera.fly();
-                    camera.stopTravelling();
                 }
             }
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             if (const prkos::Viewport viewport = window.viewport(); prkos::platform::drawable(viewport)) {
-                const auto point =
-                    shown.unproject(viewport.toPixels(event.button.x, event.button.y), viewport);
+                const auto pixel = viewport.toPixels(event.button.x, event.button.y);
+                if (event.button.button == SDL_BUTTON_LEFT &&
+                    ((frameRate.shown && cornerPanel.press(pixel)) || sliderPanel.press(pixel))) {
+                    break;
+                }
+                const auto point = shown.unproject(pixel, viewport);
                 if (event.button.button == SDL_BUTTON_LEFT) {
                     clicked = point;
                 } else if (event.button.button == SDL_BUTTON_RIGHT && frameId && options.aether &&
@@ -1022,8 +1116,18 @@ bool Game::handleEvents() {
                 }
             }
             break;
+        case SDL_EVENT_MOUSE_MOTION:
+            if (const prkos::Viewport viewport = window.viewport(); prkos::platform::drawable(viewport)) {
+                sliderPanel.drag(viewport.toPixels(event.motion.x, event.motion.y));
+            }
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (event.button.button == SDL_BUTTON_LEFT) {
+                sliderPanel.release();
+            }
+            break;
         case SDL_EVENT_MOUSE_WHEEL:
-            camera.nudgeZoom(event.wheel.y);
+            camera.zoomBy(event.wheel.y);
             break;
         default:
             break;
@@ -1060,6 +1164,25 @@ void Game::rereadLighting() {
     }
 }
 
+/// @param repeat The key is held on: only the enemies go on.
+bool Game::practiceKey(SDL_Keycode key, bool repeat) {
+    using Act = Practice::Act;
+    constexpr std::array<std::pair<SDL_Keycode, Act>, 6> keys{{{SDLK_N, Act::More},
+                                                               {SDLK_T, Act::Few},
+                                                               {SDLK_H, Act::Aim},
+                                                               {SDLK_P, Act::Sliders},
+                                                               {SDLK_G, Act::Slower},
+                                                               {SDLK_BACKSPACE, Act::Reset}}};
+    const auto found = std::ranges::find(keys, key, &std::pair<SDL_Keycode, Act>::first);
+    if (found == keys.end()) {
+        return false;
+    }
+    if (!repeat || found->second == Act::More) {
+        practice->act(found->second);
+    }
+    return true;
+}
+
 void Game::startAt(prkos::WorldPoint point) {
     const auto who = session.controls().driven(0);
     const auto& params = tuning.batter.model.params;
@@ -1069,10 +1192,16 @@ void Game::startAt(prkos::WorldPoint point) {
         return;
     }
     session.moveSpawn(*who, *at);
+    if (practice) {
+        practice->reset();
+    }
     camera.land();
 }
 
 void Game::runSession(double frameSeconds) {
+    for (FileWatch& watch : watches) {
+        watch.follow(SDL_GetTicksNS());
+    }
     if (clicked) {
         startAt(*clicked);
         clicked.reset();
@@ -1093,13 +1222,17 @@ void Game::runSession(double frameSeconds) {
     }
     const auto before = session.controls().driven(0);
     if (session.waiting(0) && !camera.flying() && before &&
-        camera.shows(lookPoint(*before), options.handOverWidths)) {
+        camera.rig().shows(lookPoint(*before), options.handOverWidths)) {
         session.handOver();
     }
-    const double playedBefore = session.simulatedSeconds();
+    foes.beginFrame(quarry());
     session.step(frameSeconds,
                  std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
-    foes.step(session.simulatedSeconds() - playedBefore, session.strikeables(), session.events(), quarry());
+    foes.endFrame(session.stepShare());
+    if (std::ranges::find(foes.events(), enemies::EnemyEvent::Kind::Cleared, &enemies::EnemyEvent::kind) !=
+        foes.events().end()) {
+        notice.say("ROOM CLEAN", session.simulatedSeconds());
+    }
     launchTrails.follow(foes, session.simulatedSeconds());
     batTrails.resize(std::size_t(session.batterCount()));
     for (int i = 0; i < session.batterCount(); ++i) {
@@ -1164,19 +1297,30 @@ void Game::runSession(double frameSeconds) {
 
 void Game::followDriven() {
     const auto who = session.controls().driven(0);
-    if (!who || camera.flying()) {
-        followed.reset();
-        return;
+    camera.follow(who ? std::optional(subjectOf(*who)) : std::nullopt, accumulator);
+}
+
+director::Subject Game::subjectOf(play::CharacterRef who) const {
+    const prkos::WorldPoint middle = lookPoint(who);
+    const auto metres = [](prkos::math::Vec2 units) {
+        return prkos::WorldPoint{units.x / play::unitsPerMetre, units.y / play::unitsPerMetre};
+    };
+    director::Subject seen{.id = 2 * who.index, .feet = {middle.x, middle.y + middleAboveFeetM}};
+    if (who.kind == play::CharacterKind::Crawler) {
+        const auto& state = session.crawler(who.index).state;
+        seen.id += 1;
+        seen.onGround = !state.air;
+        seen.velocity = metres(state.air ? state.fallVelocity : state.driveVelocity);
+        return seen;
     }
-    const prkos::WorldPoint at = lookPoint(*who), aimed = camera.aimedAt();
-    const bool elsewhereNow =
-        who != followed || std::hypot(at.x - aimed.x, at.y - aimed.y) > camera.aimedWidth() / 2;
-    if (options.features.transition && elsewhereNow) {
-        camera.travelTo(at, camera.aimedWidth());
-    } else {
-        camera.lookAt(at);
+    const play::Batter& her = session.batter(who.index);
+    seen.velocity = metres(her.drawnVelocity);
+    seen.onGround = her.body.onGround;
+    if (const auto landing = session.landingAhead(who.index, camera.tuning().ground.fallSeconds)) {
+        seen.landing = {.y = std::min(levelArena.toMetres(landing->at).y, world.bounds().bottom),
+                        .seconds = landing->seconds};
     }
-    followed = who;
+    return seen;
 }
 
 prkos::WorldPoint Game::lookPoint(play::CharacterRef who) const {
@@ -1189,19 +1333,20 @@ prkos::WorldPoint Game::lookPoint(play::CharacterRef who) const {
     }
     const prkos::WorldPoint at = levelArena.toMetres(feet);
     const prkos::Bounds box = world.bounds();
-    return {std::clamp(at.x, box.left, box.right), std::clamp(at.y - lookAboveFeetM, box.top, box.bottom)};
+    return {std::clamp(at.x, box.left, box.right), std::clamp(at.y - middleAboveFeetM, box.top, box.bottom)};
 }
 
 void Game::lookAlong() {
     way.clear();
-    if (!options.features.way || !camera.travelling()) {
+    const director::CameraRig& rig = camera.rig();
+    if (!options.features.way || !rig.travelling()) {
         return;
     }
-    const double arrives = camera.secondsToAim();
+    const double arrives = rig.secondsToAim();
     for (double at = 0; at < arrives; at += waySeconds) {
-        way.push_back({camera.after(at), at});
+        way.push_back({rig.after(at), at});
     }
-    way.push_back({FreeCamera::resting(camera.aimedAt(), camera.aimedWidth()), arrives});
+    way.push_back({director::CameraRig::resting(rig.aimedAt(), rig.aimedWidth()), arrives});
 }
 
 void Game::lookElsewhere() {
@@ -1209,14 +1354,15 @@ void Game::lookElsewhere() {
     if (!options.features.elsewhere) {
         return;
     }
+    const director::CameraRig& rig = camera.rig();
     const auto add = [&](play::CharacterRef who) {
-        elsewhere.push_back({.camera = FreeCamera::resting(lookPoint(who), camera.playWidth()),
+        elsewhere.push_back({.camera = camera.restingOn(subjectOf(who)),
                              .soonest = switchSeconds,
                              .id = 2 * who.index + (who.kind == play::CharacterKind::Crawler)});
     };
-    if (camera.leaving() && way.empty()) {
-        elsewhere.push_back({.camera = FreeCamera::resting(camera.aimedAt(), camera.aimedWidth()),
-                             .soonest = camera.secondsToAim(),
+    if (rig.leaving() && way.empty()) {
+        elsewhere.push_back({.camera = director::CameraRig::resting(rig.aimedAt(), rig.aimedWidth()),
+                             .soonest = rig.secondsToAim(),
                              .id = -1});
     }
     const auto driven = session.controls().driven(0), next = session.controls().next(0);
@@ -1230,15 +1376,11 @@ void Game::lookElsewhere() {
 
 void Game::simulate(double seconds) {
     simulatedSeconds += seconds;
-    if (route && route->leads()) {
-        followRoute();
-        return;
-    }
     // Held keys are sampled per step, so movement speed does not depend on the frame rate.
     const prkos::input::Devices& keys = inputDevices.state();
     using prkos::input::Key;
     const auto held = [&](Key first, Key second) { return keys.key(first) || keys.key(second); };
-    CameraInput input;
+    director::CameraInput input;
     if (camera.flying()) {
         input.moveX = (held(Key::Right, Key::D) ? 1.0 : 0.0) - (held(Key::Left, Key::A) ? 1.0 : 0.0);
         input.moveY = (held(Key::Down, Key::S) ? 1.0 : 0.0) - (held(Key::Up, Key::W) ? 1.0 : 0.0);
@@ -1269,13 +1411,21 @@ bool Game::draw(double alpha) {
         return true;
     }
     SDL_Renderer* renderer = graphics.renderer();
-    if (day) {
-        day->drawSky(renderer, viewport);
-    } else {
-        checkSdl(SDL_SetRenderDrawColor(renderer, 18, 27, 33, 255), "Set background colour");
-        checkSdl(SDL_RenderClear(renderer), "Clear frame");
+    if (alone != Alone::No) {
+        return drawAlone(alpha);
     }
-    const prkos::Camera view = shown = camera.interpolated(alpha);
+    checkSdl(SDL_SetRenderDrawColor(renderer, 18, 27, 33, 255), "Set background colour");
+    checkSdl(SDL_RenderClear(renderer), "Clear frame");
+    if (day) {
+        prkos::aether::BackdropView sky = day->backdrop();
+        const prkos::Camera view = camera.view(alpha);
+        sky.centre = {view.center.x - backdropHome.x, view.center.y - backdropHome.y};
+        sky.heightM = viewport.pixelHeight / view.pixelsPerMeter(viewport);
+        sky.aspect = double(viewport.pixelWidth) / viewport.pixelHeight;
+        sky.seconds = simulatedSeconds;
+        backdrop.draw(sky, viewport.pixelHeight);
+    }
+    const prkos::Camera view = shown = camera.view(alpha);
     look.shadowFocus.reset();
     if (options.focusShadows) {
         const auto who = session.controls().driven(0);
@@ -1380,12 +1530,6 @@ bool Game::draw(double alpha) {
         trail.draw(renderer, view, viewport, levelArena.originM(), look.perspective.rise,
                    session.simulatedSeconds());
     }
-    for (int i = 0; i < session.batterCount(); ++i) {
-        for (const auto& launch : session.launchesOf(i)) {
-            drawLaunchArrow(renderer, view, viewport, levelArena.toMetres(launch.from), launch.direction,
-                            session.simulatedSeconds());
-        }
-    }
     if (options.grassMode == "reveal")
         labShutter(viewport.pixelWidth, viewport.pixelHeight);
 
@@ -1428,13 +1572,26 @@ bool Game::draw(double alpha) {
     if (options.grassLab && lab.help) {
         labOverlay();
     }
-    if (frameRate.shown && options.frames == 0 &&
+    if (options.frames == 0 &&
 #ifdef PRKOS_ATLAS
         !diagnostics.active() &&
 #endif
 
         !route) { // a measurement's frames and captures stay as they were
-        drawFrameRate(renderer);
+        if (practice && practice->showsAim() && session.batterCount() > 0) {
+            drawAim(renderer, session.aimPictureOf(0), [&](prkos::math::Vec2 units) {
+                const auto pixel = view.project(levelArena.toMetres(units), viewport);
+                return SDL_FPoint{float(pixel.x), float(pixel.y)};
+            });
+        }
+        notice.draw(renderer, viewport.pixelWidth, viewport.pixelHeight, session.simulatedSeconds());
+        if (frameRate.shown) {
+            drawFrameRate(renderer);
+        }
+        if (practice) {
+            sliderPanel.place(practice->sliders(), viewport.pixelWidth, viewport.pixelHeight);
+            drawSliders(renderer, sliderPanel);
+        }
     }
 
 #ifdef PRKOS_ATLAS
@@ -1442,6 +1599,9 @@ bool Game::draw(double alpha) {
         diagnostics.presenting();
     }
 #endif
+    if (photograph) {
+        photograph(renderer);
+    }
     checkSdl(SDL_RenderPresent(renderer), "Present frame");
     return finished;
 }
@@ -1456,7 +1616,8 @@ int Game::lanternCarrier() const {
 void Game::followLoad(double seconds, double workMs) {
     // Not a moment of loading, a stall of the machine, the picture that is saved, or the way to another
     // character.
-    const bool counts = seconds < longestFrameSeconds && !session.paused && !captured && !camera.travelling();
+    const bool counts =
+        seconds < longestFrameSeconds && !session.paused && !captured && !camera.rig().travelling();
 
 #ifdef PRKOS_ATLAS
     if (diagnostics.hold()) {
@@ -1518,28 +1679,21 @@ void Game::countFrame(Uint64 now, double workMs) {
     f.workMs = f.worstMs = 0;
 }
 
-void Game::drawFrameRate(SDL_Renderer* renderer) const {
+void Game::drawFrameRate(SDL_Renderer* renderer) {
     const char* text = frameRate.text.data();
     if (!*text) {
         return; // the first period has not ended yet
     }
-    constexpr float scale = 2, margin = 4, glyph = SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE;
-    const char* lighting = frameRate.lighting.data();
-    const auto columns = std::max(std::strlen(text), std::strlen(lighting));
-    const SDL_FRect back{0, 0, glyph * static_cast<float>(columns) + 2 * margin,
-                         (*lighting ? 2 * glyph + margin : glyph) + 2 * margin};
-    checkSdl(SDL_SetRenderScale(renderer, scale, scale), "Scale the frame rate");
-    checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND), "Blend the frame rate");
-    checkSdl(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 170), "Colour the frame rate's ground");
-    checkSdl(SDL_RenderFillRect(renderer, &back), "Draw the frame rate's ground");
-    checkSdl(SDL_SetRenderDrawColor(renderer, 235, 240, 235, 255), "Colour the frame rate");
-    checkSdl(SDL_RenderDebugText(renderer, margin, margin, text), "Write the frame rate");
-    if (*lighting) {
-        checkSdl(SDL_RenderDebugText(renderer, margin, 2 * margin + glyph, lighting),
-                 "Write the lighting controls");
+    std::vector<CornerRow> rows{{.text = text}};
+    if (*frameRate.lighting.data()) {
+        rows.push_back({.text = frameRate.lighting.data()});
     }
-    checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE), "Blend no more");
-    checkSdl(SDL_SetRenderScale(renderer, 1, 1), "Scale back");
+    if (practice) {
+        auto more = practice->rows();
+        std::ranges::move(more, std::back_inserter(rows));
+    }
+    cornerPanel.place(std::move(rows));
+    drawCorner(renderer, cornerPanel);
 }
 
 void Game::reportTimings() const {

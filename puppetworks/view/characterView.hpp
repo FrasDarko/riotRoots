@@ -30,6 +30,7 @@
 #include "workbench/viewing.hpp"
 
 #include "prkos/geometry/camera.hpp"
+#include "prkos/platform/sdl.hpp"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -48,8 +49,10 @@ struct ViewScene {
     prkos::math::Vec3 pivotM{};  ///< The orbit's centre (her pelvis), metres.
     prkos::math::Vec2 followM{}; ///< The picture's centre before panning, metres.
     double groundY = 0;          ///< The ground under her, game units: the orbit's grid lies on it.
+    bool holdStill = false;      ///< The page has the mouse: a drag moves something of its own, not the view.
     /// The ground's top, metres, left to right, for the picture's walk band; empty: flat at `groundY`.
     std::span<const prkos::math::Vec2> groundM{};
+    bool alone = false; ///< Nothing but her, on nothing: for a picture that is taken of her (`photograph`).
 };
 
 /// @brief The Light group of a view's controls (sun direction, ambient, sun), drawn in the current ImGui
@@ -77,6 +80,8 @@ public:
     /// @brief The skin chooser and the Display, Light and View groups.
     /// @param body The bones the joint-range chooser lists.
     void controls(const prkos::biped::Body& body);
+    /// @return The picture last drawn, without the overlay; where nothing was painted it is clear.
+    prkos::platform::SdlOwner<SDL_Surface, SDL_DestroySurface> photograph() const;
 
     /// @return The camera and the drawable extent of the last frame, for a page's own overlay.
     const prkos::Camera& camera() const {
@@ -84,6 +89,8 @@ public:
     }
     /// @return Where a point in picture metres is on the screen, logical units, for the last frame.
     ImVec2 toScreen(prkos::math::Vec2 pictureM) const;
+    /// @return The point in picture metres under a place on the screen, for the last frame.
+    prkos::math::Vec2 toPicture(ImVec2 screen) const;
 
 private:
     void ensureTarget();

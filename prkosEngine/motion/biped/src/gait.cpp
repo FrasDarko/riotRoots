@@ -62,8 +62,9 @@ double envelopeAt(const Tuning::Gait::Foothold& fh, double unitsPerCm, const Pro
 }
 
 /// The footprint for a heel whose nominal place is hx: good when heel and ball are on the ground, the
-/// slope between them within `maxSlope`, the foot's line nowhere below the envelope by more than `bump`
-/// and the ground under the mid-foot and the toe tip at most `drop` below it; the shifts tried in turn
+/// slope between them within `maxSlope` and `maxFall`, the foot's line nowhere below the envelope by more
+/// than `bump` and the ground under the mid-foot and the toe tip at most `drop` below it; the shifts tried in
+/// turn
 /// (`prefer`, last frame's, first). `fixed`: no search. Nowhere good: at hx, the slope clamped, resting on
 /// the sole point that meets the ground first. Prototype: `footholdAt(S, dir, probe, hx, fixed, fallbackY,
 /// prefer)`.
@@ -80,7 +81,7 @@ Foothold footholdAt(const Tuning::Gait::Foothold& fh, double unitsPerCm, double 
             return std::nullopt;
         }
         const double sl = std::atan2(*gh - *gb, 18.4 * S) * 180 / pi;
-        if (std::abs(sl) > fh.maxSlope) {
+        if (sl > fh.maxSlope || sl < -fh.maxFall) {
             return std::nullopt;
         }
         const auto line = [&](double d) { return *gh + (*gb - *gh) * d / 18.4; };
@@ -134,7 +135,7 @@ Foothold footholdAt(const Tuning::Gait::Foothold& fh, double unitsPerCm, double 
     const std::optional<double> g0 = at(hx, 0);
     const std::optional<double> g1 = at(hx, 18.4);
     const double raw = g0 && g1 ? std::atan2(*g0 - *g1, 18.4 * S) * 180 / pi : 0;
-    const double sl = std::max(-fh.maxSlope, std::min(fh.maxSlope, raw));
+    const double sl = std::max(-fh.maxFall, std::min(fh.maxSlope, raw));
     const double tn = std::tan(sl * pi / 180);
     double y = infinity;
     for (std::size_t k = 0; k < count; ++k) {
@@ -394,8 +395,10 @@ private:
     Clearance clearSwing(Side s, double ax, double ay, double shank, double rel0, double kb, double pk,
                          double toe, std::optional<double> fix = std::nullopt) {
         const double lim = body_.bone(sided(FootR, s)).dof->a.maxDeg - 2;
+        const double u = foot(s).swingU;
+        const double over = in.swingOverCm * S * smoothstep(u / 0.2) * (1 - smoothstep((u - 0.7) / 0.3));
         const auto lowFor = [&](double ra) {
-            return floorAt(ax, ((1 - kb) * (shank + ra) + kb * pk) * d2r, toe);
+            return floorAt(ax, ((1 - kb) * (shank + ra) + kb * pk) * d2r, toe) - over;
         };
         if (fix) {
             return {lowFor(*fix), *fix};
@@ -512,7 +515,7 @@ private:
         P = detail::mixSetup(Pw, Pr, *st.runK);
         runK = *st.runK;
         running = runK >= 0.5;
-        Lu = P.Lu;
+        Lu = P.Lu * (1 - G.downhill.shorter * st.downhill);
         duty = P.duty;
         alpha = P.alpha;
         toeOff = P.toeOff;
@@ -653,8 +656,10 @@ private:
             plan.pitch = u < 0.5 ? -toeOff * (1 - smoothstep(u / 0.5)) : alpha * smoothstep((u - 0.5) / 0.5);
             plan.zoff = right * (side * P.stepWidth * S);
             // The next footprint, predicted from the current speed every frame; the swing ends on it.
+            // (down a slope it comes down nearer to her: that far ahead the ground is out of reach)
             const double nom = heelFor(in.x + dir * (1 - p) * Lu);
-            const Foothold pr = foothold(nom, f.predicted ? f.predicted->shiftCm : std::nullopt);
+            const Foothold pr = foothold(nom - dir * G.downhill.nearerCm * st.downhill * S,
+                                         f.predicted ? f.predicted->shiftCm : std::nullopt);
             f.predicted = pr;
             plan.pitch += pr.slopeDeg * smoothstep((u - 0.5) / 0.5);
             // The shift and the height followed by critically damped springs.
@@ -768,6 +773,28 @@ private:
         return (T * std::cos(a[0] * d2r) + Lsh * std::cos(a[1] * d2r)) * S;
     }
 
+    /// How much of a way downhill it is: by the fall from the planted foot to the next footprint, where that
+    /// one slopes as well (a step down does not).
+    void followDownhill(Vec2 planted, const std::optional<Vec2>& next) {
+        const Tuning::Gait::Downhill& D = G.downhill;
+        double share = 0;
+        if (next && !in.air && (next->x - planted.x) * dir > S) {
+            double sloped = 0;
+            for (const GaitFoot& f : st.feet) {
+                if (!f.stance && f.predicted) {
+                    sloped = std::max(sloped, -f.predicted->slopeDeg);
+                }
+            }
+            const double fall = std::atan2(next->y - planted.y, std::abs(next->x - planted.x)) / d2r;
+            share = std::clamp((std::min(fall, sloped) - D.fromDeg) / (D.fullDeg - D.fromDeg), 0., 1.);
+        }
+        if (dt > 0) {
+            detail::followCritically(st.downhill, st.downhillV, share, D.omega, dt);
+        } else {
+            st.downhill = share;
+        }
+    }
+
     /// The pelvis's height: walking, over the lower of the stance legs above their rolling feet; running, a
     /// spring-mass runner (contact, a dip to mid-stance, a rise to toe-off, a ballistic flight); on the
     /// support line between the feet, followed by springs. Sets the root and solves.
@@ -805,6 +832,7 @@ private:
         if (key != 0) {
             st.lastSupport = a;
         }
+        followDownhill(a, b);
         double gT = a.y;
         double vT = 0;
         if (b && (b->x - a.x) * dir > 1e-6) {
@@ -899,6 +927,7 @@ private:
             hipH = std::clamp(hipH, *st.lastHip - step, *st.lastHip + step);
         }
         st.lastHip = hipH;
+        hipH -= G.downhill.lowerCm * st.downhill * S;
         const double lat = (1.5 - runK) * S * (stanceR - stanceL);
         pose.joints = j;
         pose.yawDeg = in.yawDeg;
@@ -1338,7 +1367,8 @@ Pose gaitStart(const Body& body, const Tuning& tuning, GaitState& st, const Gait
                : land                  ? pOf(land->at ? *land->at * duty : 0.03, ahead)
                : behind == Side::Right ? std::fmod(duty + 0.02, 1)
                                        : std::fmod(duty + 0.02 + 0.5, 1);
-    const std::optional<Solved> ra = land ? std::optional(solve(body, land->pose, fo)) : std::nullopt;
+    const std::optional<Solved> ra =
+        !land ? std::nullopt : std::optional(land->drawn ? *land->drawn : solve(body, land->pose, fo));
     const auto angles = [](const Solved& r, Side s) {
         const Vec3 fwd = math::rotate(r.worldRotation, {1, 0, 0});
         const Vec3 up = math::rotate(r.worldRotation, {0, 1, 0});
@@ -1403,7 +1433,7 @@ Pose gaitStart(const Body& body, const Tuning& tuning, GaitState& st, const Gait
     st.hipOff = st.hipOffV = 0;
     st.x = in.x;
     // The pelvis starts from the drawn pose's angles.
-    const Pose* p0 = land ? &land->pose : stand;
+    const Pose* p0 = !land ? stand : land->drawn ? nullptr : &land->pose;
     st.pelvisFrom = p0 ? std::optional(p0->hasRotation(Pelvis)
                                            ? rig::quatToParams(body.bone(Pelvis), p0->rotations[Pelvis])
                                            : p0->joints[Pelvis])

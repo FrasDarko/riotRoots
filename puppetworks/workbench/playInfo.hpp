@@ -38,8 +38,8 @@ const char* crawlerGaitName(prkos::crawler::GaitKind kind);
 /// @return The machine's size and the gait it reaches on open ground.
 std::vector<InfoLine> crawlerInfo(const prkos::crawler::Dimensions& dimensions,
                                   const seedAndSprocket::play::CrawlerTuning& steer, double batterWidthUnits);
-/// @return How the swing works in the chosen mode.
-std::string swingInfo(const seedAndSprocket::play::SwingSettings& settings, double twoHandsFrom);
+/// @return How the swing works with the numbers set.
+std::string swingInfo(const seedAndSprocket::play::SwingSettings& settings);
 /// @return What the pod card says of the pitch and the hit with the numbers set.
 std::string podInfo(const seedAndSprocket::play::ThrowTuning& pitch,
                     const seedAndSprocket::play::ShotTuning& shot,

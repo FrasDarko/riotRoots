@@ -374,6 +374,9 @@ Json buildingWindowsJson(const std::vector<buildings::Window>& windows) {
         if (window.roof) {
             record["roof"] = true;
         }
+        if (window.glazed) {
+            record["glazed"] = true;
+        }
         const auto usual = buildings::windowOf(window.kind, b, window.roof);
         for (const auto& [name, field] : windowFields) {
             if (window.*field != usual.*field) {
@@ -412,6 +415,10 @@ std::vector<buildings::Window> buildingWindowsFrom(const Json& owner) {
             roof = record.at("roof").get<bool>();
         }
         auto window = buildings::windowOf(kind, bounds(record), roof);
+        if (record.contains("glazed")) {
+            ensure(record.at("glazed").is_boolean(), "Whether a window has glass must be true or false");
+            window.glazed = record.at("glazed").get<bool>();
+        }
         for (const auto& [name, field] : windowFields) {
             if (record.contains(name)) {
                 ensure(record.at(name).is_number(), std::string("A window's ") + name + " must be a number");
@@ -457,7 +464,20 @@ Json buildingTunnelJson(const buildings::Tunnel& tunnel) {
     if (!tunnel.windows.empty()) {
         record["windows"] = buildingWindowsJson(tunnel.windows);
     }
+    if (tunnel.inhabitants) {
+        record["inhabitants"] = *tunnel.inhabitants;
+    }
     return record;
+}
+/// @return How many live in a room or a tunnel, if the level says so.
+std::optional<int> inhabitantsFrom(const Json& record) {
+    if (!record.contains("inhabitants")) {
+        return std::nullopt;
+    }
+    const auto& number = record.at("inhabitants");
+    ensure(number.is_number_unsigned() && number <= buildings::mostInhabitants,
+           "The inhabitants must be a whole number from 0 to 1000");
+    return number.get<int>();
 }
 buildings::Tunnel buildingTunnelFrom(const Json& record) {
     ensure(record.is_object(), "Expected a building tunnel object");
@@ -493,6 +513,7 @@ buildings::Tunnel buildingTunnelFrom(const Json& record) {
         }
     }
     tunnel.windows = buildingWindowsFrom(record);
+    tunnel.inhabitants = inhabitantsFrom(record);
     return tunnel;
 }
 Json buildingPlatformJson(const buildings::Platform& platform) {
@@ -624,6 +645,9 @@ Json buildingsJson(const std::vector<buildings::Room>& rooms, const buildings::S
         if (!room.terrainMasking) {
             saved["terrainMasking"] = false;
         }
+        if (room.inhabitants) {
+            saved["inhabitants"] = *room.inhabitants;
+        }
         list.push_back(std::move(saved));
     }
     record["rooms"] = std::move(list);
@@ -678,6 +702,7 @@ void buildingsFrom(const Json& record, std::vector<buildings::Room>& rooms, buil
             ensure(item.at("terrainMasking").is_boolean(), "A room's terrainMasking must be true or false");
             room.terrainMasking = item.at("terrainMasking").get<bool>();
         }
+        room.inhabitants = inhabitantsFrom(item);
         rooms.push_back(std::move(room));
     }
     if (record.contains("style")) {
@@ -791,6 +816,10 @@ Json written(const LevelDocument& doc) {
         inside["rooms"].push_back({{"id", idText(room)}, {"use", interiors::nameOf(use)}});
     }
     saved["vegetationV1"] = plantingJson(doc.vegetation);
+    saved["places"] = Json::array();
+    for (const auto& place : doc.places) {
+        saved["places"].push_back({{"id", idText(place.id)}, {"x", place.at.x}, {"y", place.at.y}});
+    }
     saved["buildingsV1"] = buildingsJson(doc.buildingRooms, doc.buildingStyle, doc.buildingOpenings,
                                          doc.buildingTunnels, doc.buildingPlatforms);
     saved["buildingsV1"]["material"] = buildingMaterialJson(doc.buildingMaterial);
@@ -869,7 +898,7 @@ void tidy(Json& saved) {
             inside.erase(part);
         }
     }
-    for (const auto* part : {"buildingsV1", "interiorsV1", "view"}) {
+    for (const auto* part : {"buildingsV1", "interiorsV1", "view", "places"}) {
         if (blank(saved.at(part))) {
             saved.erase(part);
         }
@@ -914,7 +943,7 @@ Id LevelDocument::allocateId(std::string_view prefix) {
         auto has = [&](const auto& group) {
             return std::any_of(group.begin(), group.end(), [&](const auto& item) { return item.id == id; });
         };
-        return retainedIds.contains(id) || has(atmosphere.lamps) || has(buildingRooms) ||
+        return retainedIds.contains(id) || has(atmosphere.lamps) || has(places) || has(buildingRooms) ||
                has(buildingTunnels) || has(buildingPlatforms) || (terrain && has(terrain->curves));
     };
     for (;;) {
@@ -979,6 +1008,11 @@ void LevelDocument::validate() const {
     std::set<Id> used;
     for (const auto& [room, use] : interiors.uses) {
         ensure(!room.empty() && used.insert(room).second, "Two uses of one room");
+    }
+    for (const auto& place : places) {
+        ensure(!place.id.empty() && ids.insert(place.id).second && std::isfinite(place.at.x) &&
+                   std::isfinite(place.at.y),
+               "Invalid or duplicate place");
     }
     const auto validateWindows = [](const std::vector<buildings::Window>& windows) {
         for (const auto& window : windows) {
@@ -1099,6 +1133,11 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         std::ranges::move(unknownFields(record, {"lighting", "rooms"}, "interiorsV1."),
                           std::back_inserter(doc.preservedFields));
     }
+    if (raw.contains("places")) {
+        for (const auto& place : array(raw, "places")) {
+            doc.places.push_back({owner(place), point(place)});
+        }
+    }
     if (raw.contains("vegetationV1")) {
         const auto& record = raw.at("vegetationV1");
         ensure(record.is_object(), "vegetationV1 must be an object");
@@ -1151,9 +1190,10 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         doc.terrain = terrainFromRetiredWalks(raw);
     }
     // `generation` was the header of earlier files: names of generators, no objects.
-    std::ranges::move(unknownFields(raw, {"version", "units", "generation", "nextObjectId", "view", "terrain",
-                                          "buildingsV1", "vegetationV1", "atmosphereV1", "interiorsV1"}),
-                      std::back_inserter(doc.preservedFields));
+    std::ranges::move(
+        unknownFields(raw, {"version", "units", "generation", "nextObjectId", "view", "terrain",
+                            "buildingsV1", "vegetationV1", "atmosphereV1", "interiorsV1", "places"}),
+        std::back_inserter(doc.preservedFields));
     std::ranges::sort(doc.preservedFields);
     doc.validate();
     return doc;

@@ -48,6 +48,16 @@ struct Style : Brush {
     bool operator==(const Style&) const = default;
 };
 Style preset(int index);
+/// Another colouring of a bed's blades, over that of its Style, from the root up (Bed::palette). Colours are
+/// sRGB, `strength` how much of it replaces the style's colour, `variation` how far a whole clump may be
+/// lighter or darker in linear light, and `tipStart` where on the clump's height the tips' colour begins.
+struct Palette {
+    std::uint32_t root{}, middle{}, tip{};
+    double tipStart = .55, strength{}, variation{};
+    bool operator==(const Palette&) const = default;
+};
+/// Read a .palette.json. @throws std::runtime_error naming the file and what is wrong in it.
+Palette loadPalette(const std::filesystem::path& file);
 /// Shared domains for sliders, import and invalidation. K brush, M mesh, A atlas, U blade or G ground
 /// uniform.
 struct Parameter {
@@ -71,6 +81,10 @@ inline constexpr size_t atlasBytes = [] {
     return bytes * atlasLayers;
 }();
 Atlas bake(const Style& style);
+/// The mean light of what is leaf in the first `layers` layers, 0 to 1: a texel's tone, the darker the deeper
+/// in the clump it lies, as grass.frag draws it. A texel's own light over it is the detail without the
+/// colour. Reads every texel: once per atlas.
+double meanLight(const Atlas& atlas, int layers);
 /// Store a validated snapshot including the prepared atlas and content checksum.
 void save(const Style& style, const std::filesystem::path& file);
 Style load(const std::filesystem::path& file, Atlas* atlas = nullptr);
@@ -92,9 +106,15 @@ struct Sample {
 struct Surface {
     std::vector<Knot> line;
     double halfSpan = 1. / 3;
+    double front = 0; ///< `Bed::front`, taken over by `Patch::rasterize`.
     void measure();
     double arcAt(double x) const;
     Sample project(double s, double d, double depth) const;
+    /// @return How far below the walk a root is drawn, metres. @param u Its depth: 0 the front edge, 1 the
+    /// rear.
+    double below(double u) const {
+        return (halfSpan + (u < .5 ? front : 0)) * (1 - 2 * u);
+    }
 };
 /// Logical pages are 8 x 2 m at both resolutions.
 using Key = std::pair<int, int>;
@@ -150,6 +170,7 @@ struct Slice {
 struct Patch {
     Bed bed;
     Style style;
+    std::optional<Palette> palette; ///< `Bed::palette`, read. Only colours: no mesh depends on it.
     Surface surface;
     Mask mask, cover;
     bool oneRow = false; ///< Development comparison, never serialized.

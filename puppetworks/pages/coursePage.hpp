@@ -12,7 +12,7 @@
 /// - **The session** (play library): batters and Crawlers in the counts the Players group sets, each driven
 /// by
 ///   a control source (the keyboard, then a gamepad) through `prkos::input`; Pitch a pod, Clear the pods,
-///   Pause, 1x, 1/4x, 1/10x, respawn.
+///   respawn. Its slow motion and its pause are the window's playback.
 /// - **The drawing** (view/playView.hpp, playOverlay.hpp): the characters as lit models, the course and the
 ///   overlay over them on one transform: the seeds, their paths and the release's prediction, the strike's
 ///   trail and contact, hit marks.
@@ -26,11 +26,12 @@
 ///
 /// Keys: those of the game (arrows or A D, Space Z K W up, Shift, C, J X, B, R, Tab), and the editor's:
 /// 1-5 the tools, Enter closes a polygon, Backspace takes its last corner back, Esc drops a shape, Ctrl+Z
-/// undoes, P pauses.
+/// undoes.
 ///
 /// `--demo` runs the analysis and plays a script: a pod pitched and hit, a run and a jump, then a rectangle
 /// and a freehand shape added to the course by the same editor calls the mouse makes.
 #pragma once
+#include "pages/layersPanel.hpp"
 #include "pages/movementCards.hpp"
 #include "pages/page.hpp"
 #include "stage/machines.hpp"
@@ -80,10 +81,11 @@ private:
     void loadLevel(seedAndSprocket::play::Course course);
     void loadFile(const std::filesystem::path& path);
     // the panels
-    void playback(const PageFrame& frame);
+    void movementPanel();
     void playersPanel();
     void crawlerPanel();
     void swingPanel();
+    void settingsPanel();
     void podPanel();
     void timingPanel();
     void analysisPanel();
@@ -92,6 +94,7 @@ private:
     PageContext& context_;
     SharedTuning& shared_;
     MovementCards cards_;
+    LayersPanel layers_;
     std::filesystem::path assets_;
     CourseEditor editor_;
     std::uint64_t seen_ = 0;
@@ -113,6 +116,10 @@ private:
     prkos::math::Vec2 waysFrom_{}; ///< ... from where the batter last stood on the ground ...
     int waysTo_ = 1;               ///< ... the way she faced: 1 right, -1 left.
     char profilePath_[512]{};
+    char tuningPath_[512]{};
+    bool tuningFollows_ = false; ///< The file is written again at every change.
+    std::string tuningWritten_;  ///< Its text as last written or opened.
+    std::string tuningMessage_;
     std::string profileMessage_;
     bool testKeysWere_ = false;
     double clock_ = 0;
@@ -125,7 +132,6 @@ private:
     double demoAnchorX_ = 0; ///< Where the batter stood when the script began to draw.
 
     bool boxes_ = false, crawlerWay_ = false;
-    int rateIndex_ = 0;
     char path_[512]{};
     std::string message_;
     ImVec2 viewSize_{};

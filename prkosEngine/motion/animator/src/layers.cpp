@@ -318,13 +318,14 @@ static void clearSlideTurn(Context& c, biped::Pose& pose) {
 
 // The bat swing, an overlay on the generator's pose after the style layer (its springs would drag a 0.2 s
 // swing behind them): where a generator can swing - standing, walking, in the air - a swing under way
-// goes on; elsewhere it fades out. Then the head on the target, and the striker's track.
+// goes on; elsewhere it fades out, unless it runs on the caller's clock, which no move stops. Then the head
+// on the target, and the striker's track.
 biped::Pose overlays(Context& c, const biped::Pose& styled) {
     State& S = c.S;
     const Overlay& ov = c.in.overlay;
     const bool swingOk = S.mode == Move::Idle || S.mode == Move::Gait || S.mode == Move::Air;
     biped::SwingInput si = ov.swing;
-    si.allowed = swingOk;
+    si.allowed = swingOk || si.cue.has_value();
     if (ov.swingAimHelp) {
         // (the game's aim help: from the swing as the last frame left it and this frame's move)
         const SwingAim aim = (*ov.swingAimHelp)(S.swing, si, c.dt);

@@ -504,6 +504,8 @@ struct Tuning {
             /// deg: the steepest foothold: the ankle's 30 deg dorsiflexion minus a margin for the shank's own
             /// inclination [D].
             double maxSlope = 25;
+            /// deg: and where the ground falls away ahead, which is the way the ankle has more of.
+            double maxFall = 38;
             double bump = 1.5; ///< cm the foot's line may lie below the envelope.
             /// cm the ground may lie below the mid-foot and the toe tip (the toes push off there).
             double drop = 1.5;
@@ -513,6 +515,16 @@ struct Tuning {
             double every = 2; ///< cm: the spacing of the envelope's world grid.
         };
         Foothold foothold{};
+        /// Down a slope the ground ahead is out of a level stride's reach: shorter steps, which come down
+        /// nearer to her, and the hips lower [D].
+        struct Downhill {
+            double fromDeg = 10, fullDeg = 35; ///< None of it up to one fall, all of it from the other on.
+            double shorter = .35;              ///< The stride's share that is gone.
+            double nearerCm = 16;
+            double lowerCm = 16;
+            double omega = 12; ///< 1/s: the spring that follows the ground.
+        };
+        Downhill downhill{};
         /// the swing's first part (its fraction) in which the ankle and the toes leave the angles the stance
         /// ended with.
         double liftBlend = 0.2;
@@ -877,6 +889,18 @@ struct Tuning {
         /// The wrist's farthest from the shoulder, of the arm's length, where the knob is placed and lands
         /// (it leaves at 0.96).
         double handReach = 0.9;
+        /// [none below, all from] m/s: how much of a run the climb is.
+        std::array<double, 2> haste{2.5, 6};
+        /// The share of a run's swing the foot takes to get off the ground, and to come to rest on it [D].
+        double kickOff = 0.4;
+        /// [all below, none from] deg: up to here a runner's arms pump as in a run on the level [D].
+        std::array<double, 2> runArms{46, 57};
+        double entryT = 0.12;     ///< s: the least time a foot taken over in the air has to land.
+        double hasteEnter = 0.35; ///< The share of `enterT` a run's entry is shorter by [D].
+        double overBend = 6; ///< cm over its lift: how high a runner's foot goes past a slope's foot [D].
+        /// cm: how far a runner's hips come down, at most, for a leg to go on standing: then it lets go [D]
+        double runDrop = 3;
+
         /// The dagger's stab: the bat's knob dug into the slope by the right hand [D].
         struct Stab {
             double dig = 3; ///< cm the knob goes into the slope.
@@ -968,6 +992,26 @@ struct Tuning {
         /// s: the toes as the last pose had them (the gait's toe-off: 42 deg up) straighten over this, the
         /// shoe tip kept [D].
         double toeT = 0.2;
+        /// She keeps to her box (`SlopeInput::inBox`): her hips over its middle, as she runs and stands, and
+        /// the legs under them - not back down the slope, where a run's legs have no room.
+        struct InBox {
+            /// [deg, share]: the pelvis off the smoothed surface, x the standing hip height, in a run.
+            std::array<std::array<double, 2>, 7> hipRun{
+                {{0, 0.93}, {20, 0.87}, {35, 0.81}, {45, 0.79}, {55, 0.79}, {65, 0.79}, {80, 0.76}}};
+            /// ... and in a steady climb or holding on, near enough for the hands.
+            std::array<std::array<double, 2>, 7> hipSlow{
+                {{0, 0.93}, {20, 0.87}, {35, 0.78}, {45, 0.74}, {55, 0.69}, {65, 0.65}, {80, 0.55}}};
+            /// [none to, all from] deg: how far her hips come over the box's middle.
+            std::array<double, 2> over{8, 30};
+            /// The share of the trunk's pump a run leaves out: five times a second it is a shake.
+            double steady = 0.75;
+            /// deg: over a slope's top, where the ground ahead is this much less steep than the slope, her
+            /// hips go round the top at their distance from it.
+            double top = 25;
+            /// cm along the slope: how far one foot stands from the other where she holds on.
+            double apart = 34;
+        };
+        InBox inBox{};
     };
     Slope slope{};
 

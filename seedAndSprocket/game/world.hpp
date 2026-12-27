@@ -52,6 +52,18 @@ public:
     const std::vector<prkos::buildings::Room>& rooms() const {
         return document.buildingRooms;
     }
+    /// The authored tunnels between them.
+    const std::vector<prkos::buildings::Tunnel>& tunnels() const {
+        return document.buildingTunnels;
+    }
+    /// @return The level's named points (`prkos::LevelPlace`).
+    const std::vector<prkos::LevelPlace>& places() const {
+        return document.places;
+    }
+    /// @return How the buildings are cast: how thick their walls are.
+    const prkos::buildings::Style& style() const {
+        return document.buildingStyle;
+    }
     const prkos::LevelAtmosphere& atmosphere() const {
         return document.atmosphere;
     }

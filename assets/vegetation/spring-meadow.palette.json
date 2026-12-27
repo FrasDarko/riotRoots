@@ -1,0 +1,11 @@
+{
+  "format": "prkos.grass-palette",
+  "version": 1,
+  "name": "Spring Meadow",
+  "root": "#38583D",
+  "middle": "#71964B",
+  "tip": "#BED66D",
+  "tipStart": 0.70,
+  "blendStrength": 0.55,
+  "clumpVariation": 0.08
+}

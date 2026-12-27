@@ -67,6 +67,12 @@ struct LevelInteriors {
     std::vector<interiors::RoomUse> uses; ///< What rooms are for, where their shape does not tell it.
     bool operator==(const LevelInteriors&) const = default;
 };
+/// @brief A named point: what it is for is the game's to know, by its name ("crawler-start").
+struct LevelPlace {
+    Id id;
+    WorldPoint at{};
+    bool operator==(const LevelPlace&) const = default;
+};
 /// @brief Authored planting policy. The editor's preview switch is always local to its window.
 /// A named Nursery assembly, garden or library lives next to the level or in the staged vegetation directory.
 struct LevelVegetation {
@@ -91,9 +97,10 @@ struct LevelDocument {
     /// How the level is seen: the view angle and the sun of the rock and the buildings alike. Saved as
     /// `view` when it differs from the default.
     Perspective perspective{};
-    LevelAtmosphere atmosphere{}; ///< Fog, wind and placed lights. No derived masks.
-    LevelInteriors interiors{};   ///< Saved as `interiorsV1` when it says something.
-    LevelVegetation vegetation{}; ///< Omitted when unchanged. No derived plants or view state.
+    LevelAtmosphere atmosphere{};   ///< Fog, wind and placed lights. No derived masks.
+    LevelInteriors interiors{};     ///< Saved as `interiorsV1` when it says something.
+    LevelVegetation vegetation{};   ///< Omitted when unchanged. No derived plants or view state.
+    std::vector<LevelPlace> places; ///< Where the game puts something, such as who starts where.
     /// Rooms of the buildings, each cast in one piece with what it touches (prkos/procgen/buildings), as
     /// drawn, with their windows; saved with `buildingStyle`, `buildingOpenings`, `buildingTunnels` and
     /// `buildingPlatforms` as `buildingsV1`.

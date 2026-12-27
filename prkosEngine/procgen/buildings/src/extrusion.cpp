@@ -883,6 +883,26 @@ struct Builder {
         fillMerged(frames, like, rear);
     }
 
+    // A pane of glass in an opening, so far behind the front, with its cut edge.
+    void glaze(const Ring& opening, double back, Face face) {
+        const Ring* ring = &opening;
+        fillMerged({&ring, 1}, {0, 0, float(back), towardsViewer, face}, glass);
+        const auto n = normalsOf(opening); // out of the opening
+        const size_t before = glass.size();
+        for (size_t k = 0; k < opening.size(); ++k) {
+            const size_t j = (k + 1) % opening.size();
+            const auto corner = [&](size_t v, double in) {
+                return at(along(opening[v], n.corners[v], -in), back, towardsViewer, face);
+            };
+            const auto a0 = corner(k, 0), b0 = corner(j, 0), b1 = corner(j, glassEdgeM),
+                       a1 = corner(k, glassEdgeM);
+            glass.insert(glass.end(), {a0, b0, b1, a0, b1, a1});
+        }
+        for (size_t k = before; k < glass.size(); ++k) {
+            glass[k].clean = 1;
+        }
+    }
+
     // The roofs that have windows (Building::roofs), as the view shows them: their ceramic with the frames
     // and the ribs into `rear`, the panes into `glass`, all of it still flat, for RoofCover::over.
     void roofs(const Building& building) {
@@ -915,22 +935,7 @@ struct Builder {
             onWall(window);
             for (const auto& frame : window.frames) {
                 for (const auto& pane : frame.panes) {
-                    const Ring* ring = &pane.ring;
-                    fillMerged({&ring, 1}, {0, 0, 0, towardsViewer, Face::Front}, glass);
-                    const auto n = normalsOf(pane.ring); // out of the opening
-                    const size_t before = glass.size();
-                    for (size_t k = 0; k < pane.ring.size(); ++k) {
-                        const size_t j = (k + 1) % pane.ring.size();
-                        const auto corner = [&](size_t v, double in) {
-                            return at(along(pane.ring[v], n.corners[v], -in), 0, towardsViewer, Face::Front);
-                        };
-                        const auto a0 = corner(k, 0), b0 = corner(j, 0), b1 = corner(j, glassEdgeM),
-                                   a1 = corner(k, glassEdgeM);
-                        glass.insert(glass.end(), {a0, b0, b1, a0, b1, a1});
-                    }
-                    for (size_t k = before; k < glass.size(); ++k) {
-                        glass[k].clean = 1;
-                    }
+                    glaze(pane.ring, 0, Face::Front);
                 }
             }
         }
@@ -1128,6 +1133,13 @@ Extruder::Part partOf(const Building& building, const Style& style, double rise)
             builder.fillMerged(back, {0, 0, float(inside.depthM), towardsViewer, Face::Rear}, builder.rear);
             for (const auto* window : windows) {
                 builder.onWall(*window);
+                if (window->glazed) { // where the opening is narrowest
+                    for (const auto& frame : window->frames) {
+                        for (const auto& pane : frame.panes) {
+                            builder.glaze(pane.ring, window->faceM + window->thicknessM / 2, Face::Rear);
+                        }
+                    }
+                }
             }
         }
         part.rears.push_back({inside.depthM, std::exchange(builder.rear, {})});
@@ -1182,6 +1194,7 @@ Extruder::Part partOf(const Building& building, const Style& style, double rise)
     if (covers.empty()) {
         part.banded = std::move(builder.banded);
     }
+    part.glass = std::exchange(builder.glass, {});
     part.front = std::move(builder.front);
     part.edge = std::move(builder.edge);
     if (!covers.empty()) {

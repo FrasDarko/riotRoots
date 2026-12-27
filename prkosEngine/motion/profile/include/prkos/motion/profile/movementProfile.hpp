@@ -25,6 +25,10 @@
 
 namespace prkos::profile {
 
+/// Where in the asset folder the profile is that programs start with, if there is one: the abilities of the
+/// character as it moves by default.
+inline constexpr std::string_view defaultPlace = "movement/movement-profile.json";
+
 /// @brief What a profile may hold, by the symbols designers use.
 enum class Measure {
     H,   ///< The character's height.

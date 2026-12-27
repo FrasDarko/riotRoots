@@ -1,5 +1,7 @@
 #include "prkos/motion/platformer/climbRhythm.hpp"
 
+#include "prkos/math/easing.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -120,17 +122,30 @@ double ClimbRhythm::trough() const {
     return params_.betweenShare + (1 - params_.betweenShare) * std::exp(-2 * params_.sharpness) / bumpMean_;
 }
 
+double ClimbRhythm::pushShare(double speed) const {
+    return 1 - math::smoothstep((speed / params_.steadySpeed - 1) / 1.5);
+}
+
 ClimbRhythm::Cycle ClimbRhythm::cycle(double speed, double average, std::optional<double> legRoomCm) const {
     const double V = std::max(0.05, average);
     const double u = std::max(0.0, speed);
+    const double steady = std::min(1.0, params_.steadySpeed / std::max(0.05, u));
+    double duty = params_.duty * std::pow(steady, 0.75);
     // Off the average speed the steps are longer and quicker both: the length goes with sqrt(u / V).
     const double L0 = 100 * V * params_.cycleSeconds * std::max(0.3, std::sqrt(u / V));
     // A stance covers at most the leg's room less its margins (2 cm at the bottom, the gap at the top,
     // 2 to spare: 16 cm), and at least 15 cm.
-    const double Lc =
-        legRoomCm ? std::min(L0, std::max(15.0, *legRoomCm - 16) / std::max(0.05, ahead(0, params_.duty)))
-                  : L0;
-    return {Lc, u * 100 / Lc};
+    double Lc = L0;
+    if (legRoomCm) {
+        const double push = pushShare(u);
+        const auto covered = [&] { return std::max(0.05, duty + (ahead(0, duty) - duty) * push); };
+        const double most = std::max(15.0, *legRoomCm - 16) / L0;
+        if (covered() > most) {
+            duty = std::max(params_.duty * std::pow(steady, 1.25), duty * most / covered());
+            Lc = L0 * std::min(1.0, most / covered());
+        }
+    }
+    return {Lc, u * 100 / Lc, duty};
 }
 
 double ClimbRhythm::sharpnessForPeak(double betweenShare, double peak) {

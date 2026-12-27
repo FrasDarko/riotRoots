@@ -17,6 +17,7 @@
 ///   seed-and-sprocket --focus 290 -45 8 --route fall44 --report fall.csv    a measured trip of the camera
 ///   seed-and-sprocket --spawn 112 20 --crawler-spawn 290 20 --route switch    change characters far apart
 ///   seed-and-sprocket --without resident           play without one of the parts of SOKRAT, to compare
+///   seed-and-sprocket --practice                   the mechanics room, to practise moves in
 ///   seed-and-sprocket --version
 /// @endcode
 #pragma once
@@ -107,6 +108,19 @@ struct Options {
     /// Enemies in the level, at most. Unless given, only the lantern hall has them, and there an automated
     /// run (`frames`, `route`) has none, so that its pictures and counts stay comparable.
     int enemies = 160;
+    /// Practise a move (practice/practice.hpp): enemies on a switch, everything back at once, slow motion.
+    /// Opens the mechanics room unless a level is given.
+    bool practice = false;
+    /// The build's own numbers instead of the default movement (play/defaultMovement.hpp): a test must not
+    /// depend on what somebody exported.
+    bool builtInMovement = false;
+    /// Play tunings read from this file over the default movement's (play/tuningFile.hpp), and again whenever
+    /// it changes. With `practice` "play-tuning.json" in the current folder unless another is given, where it
+    /// is newer than the default movement.
+    std::filesystem::path tuning;
+    /// What the batter's layered animation goes by, read like `tuning`. With `practice`
+    /// "play-animation.json".
+    std::filesystem::path animation;
     std::string skin = "design-b"; ///< The batter's skin (a folder of assets/characters/batter/skins).
     std::string crawlerSkin = "crawler-j"; ///< Folder under assets/characters/crawler/skins.
     bool demo = false; ///< A script plays the first source instead of the keys, at 60 frames a second.
@@ -115,6 +129,9 @@ struct Options {
     /// The hour play starts at, as a share of the day: 0 sunrise, .25 noon, .5 sunset, .75 midnight.
     double dayStart = .01; ///< A summer morning around 05:30, sun 3.6 degrees above the horizon.
     std::optional<double> fog;
+    /// The sky and the layers behind the level (prkos/aether/BACKDROPS.md), read again whenever the file
+    /// changes. Empty: assets/backdrops/default.json.
+    std::filesystem::path backdrop;
     prkos::aether::ShadowMethod shadowMethod = prkos::aether::ShadowMethod::Automatic;
     prkos::aether::FogEdges fogEdges = prkos::aether::FogEdges::Adaptive;
     bool aether = true;
@@ -139,6 +156,8 @@ struct Options {
     /// Write how play stood after every played frame here (play/playState.hpp): the fixed steps, and digests
     /// of the state, of what happened and of the characters' poses.
     std::filesystem::path playLog;
+    /// Play this film (film.hpp) instead of taking keys and save its pictures as one sheet to `filmTo`.
+    std::filesystem::path film, filmTo;
     bool requireCover = false; ///< With a route: exit with 3 when any frame had a hole in the rock.
     Features features;
     bool version = false; ///< Print the version and exit.

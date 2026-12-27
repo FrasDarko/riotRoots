@@ -165,12 +165,22 @@ void run(EditorDriver& d) {
     d.click(maskX, maskY);
     saved = d.save();
     requireThat(!tunnel(saved, 1).value("terrainMasking", true), "the inspector turns terrain masking off");
+    const auto [orbsX, orbsY] = reveal(d, "Orbs per room##tunnel", "Find owner");
+    d.click(orbsX - 60, orbsY); // (the trace gives the middle of field and label)
+    SDL_Event letters{};
+    letters.type = SDL_EVENT_TEXT_INPUT;
+    letters.text.windowID = SDL_GetWindowID(d.window);
+    letters.text.text = "6";
+    d.send(letters);
+    d.press(SDLK_RETURN, SDL_SCANCODE_RETURN);
+    saved = d.save();
+    requireThat(tunnel(saved, 1).value("inhabitants", -1) == 6, "typed, so many orbs live in the tunnel");
     bool hidden = false;
     for (const auto& building : cast(d)) {
         hidden |= building.rooms.empty() && building.tunnels.size() == 1 && !building.masksTerrain;
     }
     requireThat(hidden, "a tunnel that leaves the terrain whole is cast so");
-    d.undo(2);
+    d.undo(3);
 
     // Delete removes a tunnel selected as a whole; undo brings it back.
     d.click(d.x(8.75), d.y(-2));

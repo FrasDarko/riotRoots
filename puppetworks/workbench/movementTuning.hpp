@@ -47,8 +47,8 @@ struct ParamGroup {
 };
 
 /// @return The sliders of `prkos::platformer::paramSliders()` under the sections of `Params`: ground and
-/// air, the wall, landing, steep ground, the aerial, crouching; any slider of no section last, under
-/// "Other". Every slider appears once.
+/// air, the wall, landing, steep ground, the aerial; any slider of no section last, under "Other". Every
+/// slider appears once, but for those of the crouch, which the game does not have.
 const std::vector<ParamGroup>& paramGroups();
 
 /// @brief What the parameters and the jump curves add up to, as the prototype's physics card says it.
