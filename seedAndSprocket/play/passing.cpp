@@ -50,13 +50,13 @@ PassingDepth::Foot PassingDepth::foot(std::size_t group, double alpha) const {
 }
 
 std::optional<biped::Solved> Batter::poseForPass(biped::Pose pose, const biped::Solved& base,
-                                                 const biped::SolveOptions& options) const {
+                                                 const biped::SolveOptions& options,
+                                                 prkos::animator::Move move, double a) const {
     using prkos::animator::Move;
-    const bool hop = crossing && frame->move == Move::Air;
-    if (!hop && (!depth.stepping() || (frame->move != Move::Idle && frame->move != Move::Gait))) {
+    const bool hop = crossing && move == Move::Air;
+    if (!hop && (!depth.stepping() || (move != Move::Idle && move != Move::Gait))) {
         return {};
     }
-    const double a = blend.alpha;
     const auto right = depth.foot(0, a);
     const auto left = depth.foot(1, a);
     const double span = std::abs(right.depth - left.depth);
@@ -64,7 +64,7 @@ std::optional<biped::Solved> Batter::poseForPass(biped::Pose pose, const biped::
     const double speed =
         std::sqrt(2 * tuning_->model.params.gravity * PassingDepth::hopMetres * unitsPerMetre);
     // At take-off the previous tick may still have zero velocity.
-    const double vy = std::min(body.velocity.y, drawnVelocity.y);
+    const double vy = std::min(body.velocity.y, math::lerp(blend.previousVelocity.y, body.velocity.y, a));
     const double tuck = hop ? math::smoothstep(1 - std::abs(vy) / speed) : 0;
     if (!hop) {
         // Flex through the wide stance. The shoulders balance over the supporting boot.

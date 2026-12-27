@@ -273,7 +273,8 @@ private:
     bool overlap(const Batter& b, const CrawlerBot& c) const;
     void changePlaces(CharacterRef before, CharacterRef after);
     void stepDepth();
-    void animateBatter(int index, double dt, double alpha);
+    prkos::animator::Overlay batterOverlay(prkos::math::Vec2 at) const;
+    void animateBatter(int index, double dt, double sampleSeconds, double alpha);
     MeetWorld meetWorld(const Batter& b) const;
     StrikeRules strikeRules() const;
     /// @brief The swing's part of a fixed step: what it hits, and its events.

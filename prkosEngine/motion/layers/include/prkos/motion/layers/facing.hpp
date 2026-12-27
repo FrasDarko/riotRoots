@@ -17,7 +17,7 @@ struct FacingRules {
     double fastestDegPerSecond = 1900; ///< Half a turn takes about a tenth of a second.
     double asideDegPerSecond = 600;    ///< The turn toward the viewer: legs stretched out go round with it.
     // How far she is turned toward the viewer, degrees: no limb hides another.
-    double ground = 25, air = 25, cartwheel = 90, tuck = 10, wall = 30;
+    double ground = 25, air = 25, cartwheel = 90, tuck = 10, wall = 15;
     double head = 40; ///< The head goes no further: she looks where she goes.
     bool operator==(const FacingRules&) const = default;
 };

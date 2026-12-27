@@ -50,6 +50,14 @@ struct AerialStart {
     std::optional<double> wallSeconds;
 };
 
+/// @brief A reachable lip, the box where it caught and where it will stand on top.
+struct Ledge {
+    math::Vec2 edge, from, stand;
+    int side = 1;
+    double elapsed = 0;
+    double duration = 0;
+};
+
 /// @brief A character's body between two steps.
 struct Body {
     // ---- where it is
@@ -105,6 +113,11 @@ struct Body {
     double wallBackSeconds = 0;
     /// Wall jumps made so far: a change is the wall jump's cue for the animation.
     int wallJumpCount = 0;
+
+    /// The fixed-step pull-up, including the hand target for the animation.
+    std::optional<Ledge> ledge;
+    /// After letting go, do not catch the same side again until a landing or the next ascent.
+    int releasedLedgeSide = 0;
 
     // ---- steep ground: the climb
     /// The slope being climbed, if any. For the animation (which faces up it while this is set).

@@ -21,10 +21,10 @@ struct Way {
 };
 /// A knee and an elbow only bend; legs that stand are bent by their feet's places.
 constexpr std::array<Way, biped::boneCount> ways{{
-    {biped::Pelvis, {.7, .9, .5}, {1.5, 2.5, 1.5}, {3, 4, 4}, 1, 0},
-    {biped::Spine1, {.6, .6, .8}, {1.2, 1.5, 1.2}, {2.5, 2.5, 3}, 1, .12},
-    {biped::Spine2, {.6, .6, .8}, {1.2, 1.5, 1.2}, {2.5, 2.5, 3}, 1, .2},
-    {biped::Spine3, {.5, .8, 1.1}, {1.2, 1.5, 1.4}, {2.5, 3, 3}, 1, .28},
+    {biped::Pelvis, {.7, .9, .5}, {1.5, 2.5, 1.5}, {1, 1.5, 1.4}, 1, 0},
+    {biped::Spine1, {.6, .6, .8}, {1.2, 1.5, 1.2}, {.8, 1.2, 1}, 1, .12},
+    {biped::Spine2, {.6, .6, .8}, {1.2, 1.5, 1.2}, {.8, 1.2, 1}, 1, .2},
+    {biped::Spine3, {.5, .8, 1.1}, {1.2, 1.5, 1.4}, {1, 1.5, 1.3}, 1, .28},
     {biped::Neck, {.5, 1.2, 1}, {1, 1.5, 1}, {2, 2, 2}, .83, .45},
     {biped::Head, {.8, 2.2, 1.5}, {1.5, 2.4, 1.8}, {3, 3, 3}, .83, .5},
     {biped::ClavicleR, {1.4, .8, .9}, {2, 1.5, 1.5}, {4, 3, 4}, 1.13, .1},
@@ -45,7 +45,7 @@ constexpr std::array<Way, biped::boneCount> ways{{
     {biped::ToesL, {0, 0, 1.2}, {0, 0, 4}, {0, 0, 4}, 1.17, .25},
 }};
 /// Where the hips go: forward, up and to her right, cm. (In the air her centre of mass stays.)
-constexpr Vec3 hipsOnGround{1.3, .5, 1.2}, hipsOnWall{2, 3, 2};
+constexpr Vec3 hipsOnGround{1.3, .5, 1.2}, hipsOnWall{.8, 3, 1};
 
 double approach(double value, double target, double by) {
     return value < target ? std::min(target, value + by) : std::max(target, value - by);
@@ -106,7 +106,7 @@ void Alive::apply(const AliveRules& rules, double weight, NeutralPose& pose) con
 
 std::array<Contacts::Shift, Contacts::limbCount> Alive::shifts(const AliveRules& rules, double awayFromWall,
                                                                double weight) const {
-    constexpr double rollDeg = 1.4, toesDeg = 2, mostLift = .4;
+    constexpr double rollDeg = 1.4, toesDeg = 2, mostLift = .1;
     constexpr std::array<double, Contacts::limbCount> behind{0, .5, .28}, pace{1, 1, .77},
         reach{1, 1, .8}; // (the bat's arm: none)
     std::array<Contacts::Shift, Contacts::limbCount> out{};

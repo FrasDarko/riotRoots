@@ -22,7 +22,7 @@ void Batter::poseForPlay(const biped::SolveOptions& options) {
         poseForCarry(options);
         return;
     }
-    playPose_ = poseForPass(frame->pose, frame->solved, options);
+    playPose_ = poseForPass(frame->pose, frame->solved, options, frame->move, blend.alpha);
 }
 
 void Batter::poseForCarry(const biped::SolveOptions& options) {

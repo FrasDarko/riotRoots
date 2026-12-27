@@ -8,11 +8,11 @@
 ///
 /// @code
 ///   play::BasePose base(rig, tunings);
-///   // every drawn frame, on either side of her own animator's update:
+///   // Once per visual sample. Only the last one advances the gameplay animator:
 ///   base.update(input, drawnLast, animation.spin.rollSeconds);
-///   animator.update(input);
+///   if (lastSample) animator.update(input);
 ///   base.follow(input.body);
-///   const prkos::animator::Frame& ground = base.frame();
+///   const prkos::animator::Frame& ground = *base.frame();
 /// @endcode
 #pragma once
 #include "prkos/motion/animator/bipedAnimator.hpp"
@@ -29,9 +29,11 @@ public:
     /// @param drawn The pose she was drawn in last; null when there is none to go on from.
     /// @param rollSeconds `Overlay::rollSeconds`.
     void update(const prkos::animator::Input& input, const prkos::biped::Solved* drawn, double rollSeconds);
-    /// @param body As her own animator has left it in this frame.
+    /// @param body After each sample, including after the gameplay animator consumes its cues.
     void follow(const prkos::platformer::Body& body) {
         ahead_ = climbPhase_ - body.climbPhase;
+        sawAerial_ = body.aerialStarted.has_value();
+        sawSlope_ = body.leftSlopeAtSpeed;
     }
     /// @return The last update's; null before the first.
     const prkos::animator::Frame* frame() const {
@@ -41,6 +43,7 @@ public:
 private:
     prkos::animator::BipedAnimator animator_;
     const prkos::animator::Frame* frame_ = nullptr;
+    bool sawAerial_ = false, sawSlope_ = false;
     double climbPhase_ = 0;
     double ahead_ = 0; ///< How far its climb is ahead of the body's: they may begin on different feet.
 };

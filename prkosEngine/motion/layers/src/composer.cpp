@@ -38,6 +38,26 @@ double awayFromWall(const Moment& now) {
 double approach(double value, double target, double by) {
     return value < target ? std::min(target, value + by) : std::max(target, value - by);
 }
+
+// During a half turn the position of a hand changes both with the yaw and with its sweep
+// around the shoulder. Follow the sweep in the level, so the two speeds do not add up.
+void followArms(const biped::Body& body, const NeutralPose& last, double yawBefore, double yaw,
+                double seconds, double weight, NeutralPose& pose) {
+    constexpr double followSeconds = .018;
+    const double behind = weight * std::exp(-seconds / followSeconds);
+    const auto back = math::rotY((yawBefore - yaw) * std::numbers::pi / 180);
+    const detail::Turned was(body, last.local);
+    detail::Turned now(body, pose.local);
+    for (const auto side : biped::sides) {
+        const auto upper = biped::sided(biped::UpperarmR, side);
+        now.set(upper, math::slerp(now[upper], back * was[upper], behind));
+        for (auto part : {biped::ForearmR, biped::HandR}) {
+            const auto bone = biped::sided(part, side);
+            now.local[bone] = math::slerp(now.local[bone], last.local[bone], behind);
+        }
+    }
+    pose.local = now.local;
+}
 } // namespace
 
 Composer::Composer(const biped::Body& body, const Animation& animation)
@@ -58,8 +78,17 @@ std::optional<Shape> Composer::shapeOf(const Moment& now) const {
         return shape(ShapeName::Rise, ShapeName::Middle);
     case State::Middle:
         return shape(ShapeName::Middle, ShapeName::Reach);
-    case State::Reach:
-        return animation_->shapes[ShapeName::Reach];
+    case State::Reach: {
+        const auto& reach = animation_->shapes[ShapeName::Reach];
+        // Gather the legs before a hard landing. Keep the arms out until the feet touch.
+        constexpr double gatherSeconds = .105;
+        if (!now.landsIn || *now.landsIn >= gatherSeconds || now.risePerJump >= -1) {
+            return reach;
+        }
+        const double gather = math::smoothstep(1 - *now.landsIn / gatherSeconds) *
+                              math::smoothstep((-now.risePerJump - 1) / .4);
+        return between(reach, animation_->shapes[ShapeName::Landing], gather);
+    }
     case State::Cartwheel:
         return animation_->shapes[ShapeName::Cartwheel];
     case State::Tuck:
@@ -116,6 +145,7 @@ double Composer::secondsInto(State state) const {
     case State::Cartwheel:
         return t.cartwheel;
     case State::Tuck:
+    case State::Ledge:
     case State::Over:
         return t.tuck;
     case State::Rise:
@@ -207,7 +237,10 @@ double Composer::raisedUnits(const NeutralPose& pose, const Placement& at, const
     const bool changes =
         animation_->layers.weight(Layer::Transition) > 0 && (change_.left() > 0 || settling());
     // (on steep ground the generators know best how near she lies to it)
-    const bool near = now.landsIn && *now.landsIn < settleSeconds && now.state != State::Slope;
+    // With the legs already gathering, lifting the whole body too early makes it hover on the way down.
+    constexpr double reachSeconds = .055;
+    const double lead = now.state == State::Reach ? reachSeconds : settleSeconds;
+    const bool near = now.landsIn && *now.landsIn < lead && now.state != State::Slope;
     stands_ = approach(stands_, near && (turns || changes || inAir(now.state)) ? 1 : 0, 2 * by);
     if (rests_ <= 0 && stands_ <= 0) {
         return 0;
@@ -231,20 +264,6 @@ double Composer::raisedUnits(const NeutralPose& pose, const Placement& at, const
         }
     }
     return rests * deep + (1 - rests) * stands * std::max(0., inGround);
-}
-
-/// On the wall the bat's arm holds nothing by itself. Where the generators have it on the wall, the body
-/// makes room for it: turned further to the viewer, its shoulder is nearer the wall.
-void Composer::keepOffWall(const Moment& now, const Placement& at, NeutralPose& pose) const {
-    const double weight = animation_->layers.weight(Layer::Contacts);
-    if (now.state != State::Wall || !now.support.arms[biped::index(biped::Side::Right)] || weight <= 0) {
-        return;
-    }
-    constexpr double mostCm = 10;
-    const double wrist = now.generated.bones[biped::HandR].start.x, away = wrist < now.box.x ? 1 : -1;
-    const double inWall = (wrist - placed(*body_, pose, at).bones[biped::HandR].start.x) * away;
-    const double by = std::clamp(inWall / body_->unitsPerCm(), 0., mostCm) * away * weight;
-    pose.pelvisCm = pose.pelvisCm + math::rotate(math::conjugate(frameOf(at)), {by, 0, 0});
 }
 
 /// Turned against the generators' pose her hips are elsewhere, and a leg that was just long enough no longer
@@ -295,10 +314,26 @@ void Composer::holdContacts(const Moment& now, const Placement& at, Contacts& co
 /// Head and limbs no faster than they may go. @return How far each comes behind.
 Late Composer::hold(const Moment& now, const Placement& at, NeutralPose& pose) const {
     const double weight = animation_->layers.weight(Layer::Transition);
-    const double most = fastestCmPerSecond * std::max(now.seconds, shortestFrame);
     if (!final_ || weight <= 0) {
         return {};
     }
+    // Let the limbs lag a fast change of direction, especially as the hand leaves the wall.
+    // Once upright, ease that drag away before touchdown so the feet can meet the ground.
+    const double seconds = std::max(now.seconds, shortestFrame);
+    constexpr double freeCmPerSecond = 1100, fastYawDegPerSecond = 360, tiltedDeg = 15, plantSeconds = .12;
+    double brake = 0;
+    if (!now.strike) {
+        if (now.state == State::PushOff) {
+            brake = change_.left();
+        } else if (now.state == State::Middle || now.state == State::Reach) {
+            const double yawSpeed = std::abs(std::remainder(at.yawDeg - finalAt_.yawDeg, 360.)) / seconds;
+            const double tilt = std::abs(std::remainder(now.spinDeg, 360.));
+            const double free = std::max(math::smoothstep(tilt / tiltedDeg),
+                                         math::smoothstep(now.landsIn.value_or(1.) / plantSeconds));
+            brake = math::smoothstep(yawSpeed / fastYawDegPerSecond) * free;
+        }
+    }
+    const double most = math::lerp(fastestCmPerSecond, freeCmPerSecond, brake) * seconds;
     Late still{};
     if (inAir(now.state)) { // (on the ground a foot has to be there when it stands)
         for (std::size_t i = 0; i < still.size(); ++i) {
@@ -362,11 +397,14 @@ const biped::Solved& Composer::compose(const Moment& now) {
     }
     NeutralPose pose =
         shape ? posed(*body_, *shape, standingCm_, stance.turn) : neutralOf(*body_, now.generated, now.box);
+    if (now.state == State::Roll && now.outOfFall) {
+        // A diagonal roll takes her over one shoulder, leaving room for the tucked head.
+        pose = facing(pose, -38, 0);
+    }
     if (!shape) {
         const math::Quat back = math::rotY(stance.turnedAsideDeg * std::numbers::pi / 180);
         pose.local[biped::Pelvis] = back * pose.local[biped::Pelvis];
         pose.pelvisCm = math::rotate(back, pose.pelvisCm);
-        keepOffWall(now, at, pose);
     }
     const bool lets = letGo(now);
     pose.curl = now.generated.curl;
@@ -409,9 +447,10 @@ const biped::Solved& Composer::compose(const Moment& now) {
     } else if (last_ && (now.state != state_ || (now.state == State::Leap && !leapsOn) || afresh || lets)) {
         const bool sink = !inAir(now.state) && now.state != State::Wall && now.state != State::Roll;
         change_.start(*body_, *last_, pose, secondsInto(now.state),
-                      sink                       ? Transition::Pace::ArmsAfter
-                      : now.state == State::Leap ? Transition::Pace::ArmsApart
-                                                 : Transition::Pace::Unhurried);
+                      sink ? Transition::Pace::ArmsAfter
+                      : now.state == State::Leap || now.state == State::PushOff
+                          ? Transition::Pace::ArmsApart
+                          : Transition::Pace::Unhurried);
         inertia_.restart();
     }
     state_ = now.state;
@@ -428,6 +467,9 @@ const biped::Solved& Composer::compose(const Moment& now) {
         InertiaRules rules = animation_->inertia;
         rules.settleSeconds *= inTime ? .3 : 1;
         inertia_.apply(*body_, rules, at.yawDeg, now.seconds, changing, pose);
+        if (now.state == State::Leap && !now.strike) {
+            followArms(*body_, *last_, lastYawDeg_, at.yawDeg, seconds, changing, pose);
+        }
         lowerHips(now, at, true, pose);
         limit(); // (what is carried on stops where the joint does)
         limitWay(pose, at, changing, seconds, now.strike.has_value());
@@ -461,6 +503,7 @@ const biped::Solved& Composer::compose(const Moment& now) {
                pose);
     time.went(Layer::Bat);
     limitTrunk(*body_, animation_->limits, layers.weight(Layer::Limits), pose);
+    limitLook(*body_, animation_->limits, layers.weight(Layer::Limits), pose);
     time.went(Layer::Limits);
     holdContacts(now, at, contacts_, pose);
     time.went(Layer::Contacts);

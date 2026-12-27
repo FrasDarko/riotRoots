@@ -2,6 +2,7 @@
 #include "prkos/math/easing.hpp"
 #include "prkos/motion/platformer/jumpCurve.hpp"
 #include "prkos/motion/platformer/step.hpp"
+#include "prkos/motion/rig/ik.hpp"
 #include "state.hpp"
 
 #include <algorithm>
@@ -14,6 +15,65 @@ using biped::Side;
 
 std::optional<Feet> feetOf(const std::array<biped::GaitFoot, 2>& f) {
     return Feet{f[0].ankle.value_or(math::Vec3{}), f[1].ankle.value_or(math::Vec3{})};
+}
+
+double ledgePhase(const Context& c, const platformer::Ledge& lip) {
+    const double elapsed = lip.elapsed - (1 - c.in.blend.alpha) * platformer::fixedStepSeconds;
+    return std::clamp(elapsed / lip.duration, 0., 1.);
+}
+
+// The empty hand takes the weight while the bat trails behind. All targets are relative to the
+// lip, not to the moving box. A shallow miss needs only a high step and a brief palm plant.
+biped::Pose ledgePose(const Context& c, const platformer::Ledge& lip) {
+    const double cm = c.unit, side = lip.side;
+    const double u = ledgePhase(c, lip);
+    const auto phase = [u](double from, double to) { return math::smoothstep((u - from) / (to - from)); };
+    const double height = (lip.from.y - lip.edge.y) / cm;
+    const double hang = math::smoothstep((height - 35) / 110);
+    const double lift = phase(.14, .59), across = phase(.46, .95), stand = phase(.66, 1);
+    const auto at = [&](double ahead, double up, double z = 0.) {
+        return math::Vec3{lip.edge.x + side * ahead * cm, lip.edge.y - up * cm, z};
+    };
+    const double hip = math::lerp(std::clamp(84 - height, -68., 19.), 32., lift) + 60 * stand;
+    const double lean = math::lerp(65 - 45 * hang, 72., lift) - 58 * stand;
+    biped::Pose pose;
+    pose.joints = c.stand;
+    pose.yawDeg = side > 0 ? 0 : -180;
+    pose.root = at(-43 + 83 * across, hip);
+    pose.joints[biped::Pelvis] = {.34 * lean, 0, 0};
+    pose.joints[biped::Spine1] = {.28 * lean, 0, 0};
+    pose.joints[biped::Spine2] = {.22 * lean, 0, 0};
+    pose.joints[biped::Spine3] = {.16 * lean, 0, 0};
+    pose.joints[biped::Neck] = {-.58 * lean, 0, 0};
+    pose.joints[biped::UpperarmR] = {-38 + 32 * stand, 26, 0};
+    pose.joints[biped::ForearmR] = {24 + 18 * stand, 0, 40};
+    const biped::Solved base = biped::solve(c.body, pose, c.opts);
+    const auto reach = [&](biped::Bone upper, biped::Bone lower, math::Vec3 target, math::Vec3 pole,
+                           double bend) {
+        const auto limb = rig::twoBone(c.body.skeleton(), base, upper, lower, target, pole, bend);
+        pose.setRotation(upper, limb.upper);
+        pose.setRotation(lower, limb.lower);
+    };
+    const auto shoulder = base.bones[biped::UpperarmL].start;
+    const auto wrist = ledgeWrist(c, shoulder);
+    const auto arm = math::normalized(wrist - shoulder);
+    reach(biped::UpperarmL, biped::ForearmL, wrist, {-side * arm.y, side * arm.x, side * .55}, -1);
+    pose.curl[biped::index(Side::Left)] = .25 + .45 * hang * (1 - lift);
+    // Fold the leading knee first, bring the toes clear of the edge, then plant the foot.
+    for (Side s : biped::sides) {
+        const auto thigh = biped::sided(biped::ThighR, s);
+        const bool front = s == Side::Right;
+        const double tuck = front ? phase(.1, .47) : phase(.27, .73);
+        const double over = front ? phase(.39, .72) : phase(.58, .98);
+        const double down = front ? phase(.57, .76) : phase(.8, .99);
+        const double x = math::lerp(front ? -53. : -79., front ? 52. : 26., over);
+        const double y = std::min(hip - 17, math::lerp(hip - (front ? 51 : 75), front ? 28. : 24., tuck) -
+                                                (front ? 21 : 17) * down);
+        reach(thigh, biped::sided(biped::ShankR, s), at(x, y, base.bones[thigh].start.z),
+              {side, -.32, front ? -.25 : .25}, 1);
+        pose.joints[biped::sided(biped::FootR, s)] = {28 * (1 - down), 0, 0};
+    }
+    return pose;
 }
 
 biped::Pose wallPose(Context& c) {
@@ -32,7 +92,8 @@ biped::Pose wallPose(Context& c) {
     in.cheat = c.in.overlay.cheat;
     in.base = c.stand;
     in.projection = c.in.overlay.projection;
-    const biped::Pose pose = biped::wall(c.body, c.tu(), S.wall, in);
+    const biped::Pose pose = c.in.overlay.bracedSlide ? biped::bracedSlide(c.body, S.wall, in)
+                                                      : biped::wall(c.body, c.tu(), S.wall, in);
     S.vyAir = p.velocity.y;
     return pose;
 }
@@ -282,7 +343,19 @@ biped::Pose idlePose(Context& c) {
 
 } // namespace
 
+math::Vec3 ledgeWrist(const Context& c, math::Vec3 shoulder) {
+    const auto& lip = *c.p.ledge;
+    const double release = math::smoothstep((ledgePhase(c, lip) - .47) / .42);
+    const math::Vec3 grip{lip.edge.x + lip.side * 3 * c.unit, lip.edge.y - 5 * c.unit, shoulder.z};
+    const auto lead = shoulder + math::Vec3{lip.side * 44 * c.unit, 28 * c.unit, 0};
+    return math::lerp(grip, lead, release);
+}
+
 biped::Pose generate(Context& c) {
+    if (c.p.ledge) {
+        c.S.vyAir = 0;
+        return ledgePose(c, *c.p.ledge);
+    }
     State& S = c.S;
     switch (S.mode) {
     case Move::Wall:

@@ -112,15 +112,18 @@ public:
     PassingDepth depth; ///< Visual separation from the other character.
     /// Apply the steps under a carried bat and passing footfalls after locomotion.
     void poseForPlay(const prkos::biped::SolveOptions& options);
-    /// @brief Have the generators pose what the layers begin with, when the tuning asks for them.
-    /// @param input What `animator()` is updated with next.
-    void poseBase(const prkos::animator::Input& input);
+    /// Advance the visual layers, including any intervening simulation steps in a long frame.
+    void advanceLayers(const Arena& arena, const prkos::animator::Input& input);
+    /// Retain the difference in climb phase after the gameplay animator has updated the body.
+    void followAnimator() {
+        if (base_) {
+            base_->follow(body);
+        }
+    }
     /// @return The generators' frame she is drawn from: the layers' own, or `frame`.
     const prkos::animator::Frame& baseFrame() const {
         return base_ ? *base_->frame() : *frame;
     }
-    /// @brief Put her pose together from its layers for this frame, when the tuning asks for it.
-    void composeLayers(const Arena& arena, const prkos::biped::SolveOptions& options);
     const prkos::biped::Solved& drawnPose() const {
         return layered_ ? *layered_ : generatedPose();
     }
@@ -175,7 +178,8 @@ private:
     /// @return `pose`, solved as `base`, with the steps aside of passing another character; none when she
     /// passes nobody.
     std::optional<prkos::biped::Solved> poseForPass(prkos::biped::Pose pose, const prkos::biped::Solved& base,
-                                                    const prkos::biped::SolveOptions& options) const;
+                                                    const prkos::biped::SolveOptions& options,
+                                                    prkos::animator::Move move, double alpha) const;
     void poseForCarry(const prkos::biped::SolveOptions& options);
     const prkos::biped::Body* rig_;
     const BatterTuning* tuning_;

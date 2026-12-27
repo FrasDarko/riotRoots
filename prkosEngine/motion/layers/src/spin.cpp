@@ -15,6 +15,17 @@ constexpr double groundPerSecond = 14, groundSlowest = 200;
 /// The tuck of a jump without a turn opens this long before the contact.
 constexpr double openBeforeSeconds = .12;
 
+// Integral of a trapezoidal speed profile. The first and last quarters ramp up and down.
+double rollLeft(const SpinRules& rules, double seconds) {
+    constexpr double ramp = .25;
+    const double u = std::clamp(seconds / std::max(rules.rollSeconds, .05), 0., 1.);
+    const auto edge = [](double x) { return x * x / (2 * ramp * (1 - ramp)); };
+    if (u < ramp) {
+        return edge(u);
+    }
+    return u > 1 - ramp ? 1 - edge(1 - u) : (u - ramp / 2) / (1 - ramp);
+}
+
 /// The whole turn next to an angle, going one way.
 double nextUpright(double angle, int way) {
     constexpr double hardly = 1e-6;
@@ -26,15 +37,19 @@ double Spin::leftDeg() const {
     return std::abs(target_ - angle_);
 }
 
+void Spin::finishTurn(const SpinRules& rules) {
+    target_ = std::round(angle_ / turn) * turn;
+    quickSeconds_ = leftDeg() > 1e-6 || speed_ != 0 ? rules.leftSeconds : 0;
+    tucked_ = true; // (what goes round fast is small)
+}
+
 void Spin::ask(const SpinRules& rules, const SpinInput& in) {
     if (in.takeOff == TakeOff::None) {
         return;
     }
     hopSeconds_ = quickSeconds_ = 0;
     if (in.takeOff == TakeOff::Wall || in.takeOff == TakeOff::Jump) {
-        target_ = std::round(angle_ / turn) * turn;
-        quickSeconds_ = leftDeg() > 1e-6 || speed_ != 0 ? rules.leftSeconds : 0;
-        tucked_ = true; // (what goes round fast is small)
+        finishTurn(rules);
         return;
     }
     tucked_ = in.takeOff == TakeOff::Double;
@@ -145,7 +160,7 @@ void Spin::step(const SpinRules& rules, const SpinInput& in, double seconds) {
         return;
     }
     const auto follow = [&](double wanted) {
-        const double most = in.roll && in.roll->outOfFall ? rules.fastestRoll() : fastest(rules);
+        const double most = fastest(rules);
         wanted = std::clamp(wanted, -most, most);
         speed_ += (wanted - speed_) * (1 - std::exp(-rules.followPerSecond * seconds));
     };
@@ -154,7 +169,17 @@ void Spin::step(const SpinRules& rules, const SpinInput& in, double seconds) {
             turnOnce(in, in.roll->secondsLeft); // (a roll out of an upright landing is a turn of its own)
         }
         rolled_ = in.roll->share;
-        follow((target_ - angle_) / std::max(in.roll->secondsLeft, seconds));
+        if (in.roll->outOfFall) {
+            // A single roll eases in on the shoulder and brakes onto the feet. Follow the remaining
+            // fraction of the curve, so a short last step and a turn begun in the air finish upright.
+            const double time = in.roll->secondsLeft;
+            const double part =
+                time <= seconds ? 1 : 1 - rollLeft(rules, time - seconds) / rollLeft(rules, time);
+            speed_ =
+                std::clamp((target_ - angle_) * part / seconds, -rules.fastestRoll(), rules.fastestRoll());
+        } else {
+            follow((target_ - angle_) / std::max(in.roll->secondsLeft, seconds));
+        }
     } else {
         rolled_.reset();
         if (touches) {
@@ -170,7 +195,7 @@ void Spin::step(const SpinRules& rules, const SpinInput& in, double seconds) {
     const double left = target_ - angle_, way = speed_ * seconds;
     if (std::abs(left) <= std::abs(way) && left * way >= 0) { // (there: she does not turn past the upright)
         angle_ = target_;
-        speed_ = in.roll ? speed_ : 0; // (one roll goes over into the next)
+        speed_ = in.roll && !in.roll->outOfFall ? speed_ : 0; // (one roll goes over into the next)
     } else {
         angle_ += way;
     }

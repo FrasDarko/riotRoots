@@ -65,6 +65,17 @@ std::optional<LeapInput::Onto> Drivers::ontoWall(const platformer::Body& body, i
 
 void Drivers::step(const Animation& animation, const DriverStep& s) {
     flight_.step(s.body, s.intent, s.level, s.model, s.walkCycle);
+    if (s.body.ledge) {
+        leap_ = {};
+        if (!s.before.ledge) {
+            spin_.finishTurn(animation.spin);
+        }
+        spin_.step(animation.spin, {}, s.seconds);
+        sincePushOff_ = 1e9;
+        aside_.step(animation.facing.asideDegPerSecond, animation.facing.wall, s.seconds);
+        facing_.step(animation.facing.fastestDegPerSecond, s.body.ledge->side < 0 ? -180 : 0, s.seconds);
+        return;
+    }
     sincePushOff_ = s.body.wallJumpCount != s.before.wallJumpCount ? 0 : sincePushOff_ + s.seconds;
     const TakeOff takeOff = takeOffOf(s);
     const int pushedOff = takeOff == TakeOff::Wall ? s.body.wallJumpSide : 0;
@@ -106,6 +117,7 @@ Moment Drivers::at(const Animation& animation, const DrawnMoment& m) {
                                 .risePerJump = rise,
                                 .sincePushOff = sincePushOff_ - (1 - m.share) * platformer::fixedStepSeconds,
                                 .onGround = m.body.onGround,
+                                .ledge = m.body.ledge.has_value(),
                                 .over = m.over,
                                 .leaping = leap_.on(),
                                 .turning = (spin_.hopping() && !leap_.on()) ||

@@ -16,6 +16,7 @@ double asideOf(const FacingRules& rules, State state) {
     case State::Tuck:
     case State::Roll:
         return rules.tuck;
+    case State::Leap:
     case State::Wall:
         return rules.wall;
     default:

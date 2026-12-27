@@ -226,7 +226,13 @@ void Reach::plan(const biped::Body& body, const ReachRules& rules, const Grasp& 
     plan_ = {plan_.bend * keeps, plan_.twist * keeps, plan_.shift * keeps};
     constexpr double thereCm = .5;
     if (const double missing = goOn(plan_); missing > thereCm) {
-        if (Lean other = best(); goOn(other) < missing) {
+        Lean other = best();
+        const double alternative = goOn(other);
+        // Once the lean is visible, reversing it to gain a fraction of a centimetre can throw the
+        // head across the body in a single tick. Let the final translation cover small corrections.
+        constexpr double correctionCm = 3;
+        const bool reverses = math::dot(other.bend, lean_.bend) < 0 && math::length(lean_.bend) > 5 * d2r;
+        if (alternative < missing && (!reverses || missing > correctionCm)) {
             plan_ = other;
         }
     }
@@ -241,7 +247,7 @@ void Reach::apply(const biped::Body& body, const ReachRules& rules, const Grasp&
     elbow_ = laid.elbow;
     pose.local = laid.bones.local;
     // (what is still missing at the contact she makes up as a whole)
-    constexpr double mostMissing = 20;
+    const double mostMissing = rules.shiftCm;
     const Vec3 missing =
         laid.missing * (g.firm * std::min(1., mostMissing / std::max(1e-9, math::length(laid.missing))));
     pose.pelvisCm = pose.pelvisCm + lean_.shift + missing;

@@ -228,6 +228,8 @@ biped::Pose overlays(Context& c, const biped::Pose& styled);
 // shared helpers (bipedAnimator.cpp)
 std::optional<biped::Absorption> sumBrake(const State& s);
 std::optional<biped::Absorption> withCarry(const State& s, const std::optional<biped::Absorption>& b);
+// World-space target for the ledge arm, before and after the layers turn the shoulders.
+math::Vec3 ledgeWrist(const Context& c, math::Vec3 shoulder);
 Feet tplFeet(Context& c);
 Feet landedFeet(Context& c);
 std::optional<Carry> carryOf(Context& c, const biped::Pose& p0, bool up);

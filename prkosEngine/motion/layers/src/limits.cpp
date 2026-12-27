@@ -37,6 +37,16 @@ Quat within(const rig::Bone& bone, const rig::Bone& range, Quat local, bool turn
     }
     return in == asIs ? local : rig::paramsToQuat(bone, in);
 }
+
+Quat limitJoint(const biped::Body& body, const LimitRules& rules, double weight, NeutralPose& pose,
+                biped::Bone bone, bool turnsFreely = false) {
+    Quat& local = pose.local[std::size_t(bone)];
+    const Quat before = local;
+    const Quat in =
+        within(body.bone(bone), widened(body.bone(bone), rules.beyondDeg, false), local, turnsFreely);
+    local = weight < 1 ? math::slerp(local, in, weight) : in;
+    return math::conjugate(local) * before;
+}
 } // namespace
 
 Excess excessOf(const biped::Body& body, biped::Bone id, Quat local) {
@@ -48,23 +58,26 @@ Excess excessOf(const biped::Body& body, biped::Bone id, Quat local) {
     return {std::hypot(is.x - in.x, is.y - in.y), std::abs(is.z - in.z)};
 }
 
+void limitLook(const biped::Body& body, const LimitRules& rules, double weight, NeutralPose& pose) {
+    if (weight <= 0) {
+        return;
+    }
+    // (she looks where she looked, as far as the head goes)
+    Quat& head = pose.local[biped::Head];
+    const Quat left = limitJoint(body, rules, weight, pose, biped::Neck);
+    head = math::normalized(left * head);
+    limitJoint(body, rules, weight, pose, biped::Head);
+}
+
 void limitLimbs(const biped::Body& body, const LimitRules& rules, double weight, NeutralPose& pose) {
     if (weight <= 0) {
         return;
     }
+    limitLook(body, rules, weight, pose);
     const auto limit = [&](biped::Bone bone, bool turnsFreely = false) {
-        Quat& local = pose.local[std::size_t(bone)];
-        const Quat before = local;
-        const Quat in =
-            within(body.bone(bone), widened(body.bone(bone), rules.beyondDeg, false), local, turnsFreely);
-        local = weight < 1 ? math::slerp(local, in, weight) : in;
-        return math::conjugate(local) * before;
+        limitJoint(body, rules, weight, pose, bone, turnsFreely);
     };
-    // (she looks where she looked, as far as the head goes)
-    Quat& head = pose.local[biped::Head];
-    const Quat left = limit(biped::Neck);
-    head = math::normalized(left * head);
-    limit(biped::Head);
+    limit(biped::UpperarmR, true);
     limit(biped::UpperarmL, true);
     for (const biped::Bone bone : {biped::ClavicleL, biped::ForearmL, biped::HandL}) {
         limit(bone);

@@ -116,6 +116,8 @@ struct Overlay {
     bool strikeFrameWanted = false;
     /// What stands and holds is wanted as well (`Frame::support`), for a character that is posed further.
     bool supportWanted = false;
+    /// Slide with the back to the wall, keeping the right arm free for a carried bat.
+    bool bracedSlide = false;
     /// The pose she was drawn in last, for a character that is drawn otherwise in the air than the generators
     /// have her and changes its pose by other means: she lands on the feet she is drawn on, and out of the
     /// air and on a wall a generator begins with its own pose. Without one it begins with the pose before it:

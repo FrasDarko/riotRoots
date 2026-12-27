@@ -26,8 +26,9 @@ enum class State {
     Rise,
     Middle,
     Reach,
+    Ledge, ///< Catch the lip and bring a foot onto the platform.
 };
-inline constexpr std::size_t stateCount = 14;
+inline constexpr std::size_t stateCount = 15;
 /// @return What a tool calls it ("Sliding down a wall").
 std::string_view labelOf(State state);
 
@@ -48,6 +49,7 @@ struct StateInput {
     double risePerJump = 0;    ///< The speed upwards as a share of the jump's speed.
     double sincePushOff = 1e9; ///< Seconds since the last jump off a wall.
     bool onGround = false;
+    bool ledge = false;    ///< Pulling up to the top of a ledge.
     bool over = false;     ///< She hops over somebody.
     bool leaping = false;  ///< She is about to come to a wall.
     bool turning = false;  ///< There is enough left of a turn to hold its shape.

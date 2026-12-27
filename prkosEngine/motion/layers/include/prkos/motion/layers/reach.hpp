@@ -32,7 +32,7 @@ struct ReachRules {
     double bendForwardDeg = 80, bendBackDeg = 50;
     double twistDeg = 50;
     double shiftCm = 25;   ///< How far the body may move against its box.
-    double stretch = 1.18; ///< Of the arm.
+    double stretch = 1.07; ///< Of the arm.
     bool operator==(const ReachRules&) const = default;
 };
 

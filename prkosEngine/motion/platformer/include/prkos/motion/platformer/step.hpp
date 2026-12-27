@@ -87,6 +87,8 @@ struct Intent {
     /// `Body::facing` stays as it is (a swing keeps its side); the movement goes on as if it did not, and
     /// `Body::facingAfter` says which way she turns when this ends.
     bool holdFacing = false;
+    /// Catch a walkable lip while pushing into it on descent. Clear to let go before the transfer.
+    bool grabLedge = false;
 };
 
 /// @brief The part of a level the body may be in.

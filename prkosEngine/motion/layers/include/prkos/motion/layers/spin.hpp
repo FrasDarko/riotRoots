@@ -23,8 +23,8 @@
 namespace prkos::layers {
 
 struct SpinRules {
-    double openSeconds = .43;                        ///< An open turn takes this long,
-    double tuckedSeconds = .37;                      ///< a tucked one this,
+    double openSeconds = .44;                        ///< An open turn takes this long,
+    double tuckedSeconds = .39;                      ///< a tucked one this,
     double inFlight = .92;                           ///< and neither more than this share of the flight.
     double fastestOpen = 1000, fastestTucked = 1150; ///< Degrees in a second: stretched out she is slower.
     double leftSeconds = .1; ///< What is left of a turn when she jumps off ground or wall is over by then.
@@ -34,7 +34,7 @@ struct SpinRules {
     double tuckBelowSeconds = .35;  ///< Without more flight than this there is no turn: she tucks and opens.
     double shapeUntilDeg = 45;      ///< The open and the tucked shape are held while more is left.
     double rollAboveDeg = 60;       ///< A landing with more left is rolled out.
-    double rollSeconds = .28;       ///< The controller's roll out of a fall takes this long.
+    double rollSeconds = .32;       ///< The controller's roll out of a fall takes this long.
     /// @return Degrees in a second: it sets out from the landing, and is over in its time all the same.
     double fastestRoll() const {
         return 1.5 * 360 / std::max(rollSeconds, .05);
@@ -68,6 +68,8 @@ struct SpinInput {
 class Spin {
 public:
     void step(const SpinRules& rules, const SpinInput& input, double seconds);
+    /// @brief End a turn at the nearer upright on a push-off or a ledge catch.
+    void finishTurn(const SpinRules& rules);
     /// @brief She is put somewhere else: upright, at rest.
     void reset() {
         *this = {};

@@ -5,11 +5,12 @@
 namespace prkos::layers {
 namespace {
 bool touches(const platformer::Body& body) {
-    return body.onGround || body.wallSliding;
+    return body.onGround || body.wallSliding || body.ledge.has_value();
 }
 /// The same is asked for, as far as a flight goes by it.
 bool sameAsked(const platformer::Intent& a, const platformer::Intent& b) {
-    return a.move == b.move && a.walk == b.walk && a.jumpHeld == b.jumpHeld && a.crouch == b.crouch;
+    return a.move == b.move && a.walk == b.walk && a.jumpHeld == b.jumpHeld && a.crouch == b.crouch &&
+           a.grabLedge == b.grabLedge;
 }
 } // namespace
 

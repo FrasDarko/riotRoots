@@ -401,10 +401,10 @@ void layerBench() {
         const double wall = bench.wallX().value();
         require(left ? wall > 0 : wall < 0, "the wall is behind her");
         const auto off = [&](int point) { return std::abs(bench.solved().points[point].x - wall) * 4; };
-        // (the generator has the thick soles' tips a little in the wall)
-        require(off(biped::TipR) < 17 && off(biped::TipL) < 17, "her toes are on the wall");
+        require(off(biped::HeelR) < 5 && off(biped::HeelL) < 5, "both heels slide on the wall");
+        require(off(biped::TipR) > 8 && off(biped::TipL) > 8, "her toes point away from the wall");
         const double wrist = std::abs(bench.solved().bones[biped::HandL].start.x - wall) * 4;
-        require(!left || wrist < 10, "and so is her free hand, on its side");
+        require(wrist < 5, "her free hand braces against either wall");
     }
     require(!LayerBench(animation).wallX(), "there is no wall in the other states");
     // What the layers took is measured, and is the whole of it.

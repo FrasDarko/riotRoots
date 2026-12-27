@@ -140,6 +140,136 @@ double apart(const biped::Solved& a, const biped::Solved& b) {
     return most * 4;
 }
 
+// The same jump clears a low shelf, catches a higher one, and slides down an unreachable wall.
+void ledges() {
+    constexpr double edge = 500;
+    const auto course = [](int side, double height, double width = 160., bool roof = false,
+                           bool thin = false) {
+        auto c = ground();
+        const double far = edge + side * width, top = floorY - height, bottom = thin ? top + 8 : floorY;
+        c.polygons.push_back({{edge, top}, {far, top}, {far, bottom}, {edge, bottom}});
+        if (roof) {
+            const double x = edge + side * 4;
+            c.polygons.push_back({{x, top - 40}, {far, top - 40}, {far, top - 35}, {x, top - 35}});
+        }
+        return c;
+    };
+    for (const int side : {-1, 1}) {
+        const Vec2 start{edge - side * 70, 599};
+        const auto jump = [side](Play& p) {
+            p.hold(side > 0 ? "right" : "left", .1, .7);
+            p.hold("jump", .3, .4);
+        };
+        for (const int hz : {120, 60, 30}) {
+            Play p(start, course(side, 125, 160, false, hz == 60), hz != 30);
+            jump(p);
+            bool gripped = false;
+            for (int i = 0; i < hz * 3 / 2; ++i) {
+                const auto& her = p.step(1. / hz);
+                const auto& b = her.body;
+                if (b.ledge) {
+                    const auto& lip = *b.ledge;
+                    require(!b.onGround && !b.wallSliding && lip.side == side, "conflicting ledge state");
+                    require(!prkos::platformer::boxHits(p.arena.solid, b.position, 18, 44),
+                            "climbed through the lip");
+                    const double u = lip.elapsed / lip.duration;
+                    if (u > .23 && u < .43) {
+                        if (p.tuning.batter.layered) {
+                            require(her.layers().state() == State::Ledge, "no pull-up pose");
+                        }
+                        const auto wrist = her.drawnPose().bones[biped::HandL].start;
+                        require(std::hypot(wrist.x - edge, wrist.y - 475) < 12 * her.rig().unitsPerCm(),
+                                "hand missed the edge");
+                        gripped = true;
+                    }
+                }
+            }
+            const auto& b = p.her().body;
+            require(gripped && !b.ledge && b.onGround && b.jumpsMade == 0 &&
+                        (b.position.x - edge) * side > 8 && std::abs(b.position.y - 475) < 1,
+                    "did not finish the pull-up on the shelf");
+        }
+        for (const auto& c :
+             {course(side, 75), course(side, 145), course(side, 125, 10), course(side, 125, 160, true)}) {
+            Play p(start, c);
+            jump(p);
+            for (int i = 0; i < 180; ++i) {
+                require(!p.step().body.ledge, "grabbed an unnecessary or unsafe ledge");
+            }
+        }
+        // The aerial ends at the catch, even when its generated pose had time left to turn.
+        {
+            Play p(start, course(side, 75));
+            p.hold(side > 0 ? "right" : "left", .1, .6);
+            p.hold("aerial", .3, .1);
+            bool caught = false;
+            for (int i = 0; i < 165; ++i) {
+                const auto& her = p.step();
+                caught = caught || her.body.ledge.has_value();
+                if (caught) {
+                    require(her.baseFrame().move != prkos::animator::Move::Cartwheel,
+                            "carried a cartwheel over the lip");
+                }
+            }
+            require(caught && p.her().body.onGround && std::abs(p.her().body.position.y - 525) < 1,
+                    "missed the ledge from an aerial");
+        }
+        for (const bool leap : {false, true}) {
+            Play p(start, course(side, 125));
+            jump(p);
+            p.hold(side > 0 ? "right" : "left", .8, .3);
+            p.hold(leap ? "jump" : "down", .8, .05);
+            for (int i = 0; i < 96; ++i) {
+                p.step();
+            }
+            require(p.her().body.ledge.has_value(), "missed the catch before letting go");
+            for (int i = 0; i < 20; ++i) {
+                require(!p.step().body.ledge, "could not let go of the ledge");
+            }
+            const auto& b = p.her().body;
+            require(leap ? b.velocity.x * side < 0 && b.velocity.y < 0 : b.velocity.y > 0,
+                    "did not jump away or drop");
+        }
+    }
+}
+
+// A frame can include several ticks. The same inputs at the same tick boundaries should give
+// the same picture, even on a frame that contains both a take-off and part of the turn.
+void cadence() {
+    enum class Move { Salto, Roll, Strike };
+    for (const int ticks : {2, 4}) {
+        for (const Move move : {Move::Salto, Move::Roll, Move::Strike}) {
+            const bool rolls = move == Move::Roll;
+            const Vec2 start = rolls ? Vec2{1550, 399} : Vec2{150, 599};
+            Play reference(start), grouped(start);
+            for (Play* play : {&reference, &grouped}) {
+                play->hold("right", 0, 2);
+                if (!rolls) {
+                    play->hold("jump", .5, .3);
+                    play->hold("jump", .9, .3);
+                }
+                if (move == Move::Strike) {
+                    play->hold("swing", 1, .05);
+                }
+            }
+            double difference = 0;
+            Vec3 head{};
+            for (int i = 0; i < 216; i += ticks) {
+                for (int k = 0; k < ticks; ++k) {
+                    const auto& sample = reference.step();
+                    const Vec3 at = sample.drawnPose().bones[biped::Head].end - sample.layers().centre();
+                    require(i + k == 0 || length(at - head) < 21 * sample.rig().unitsPerCm(),
+                            "the head jumps during a turn");
+                    head = at;
+                }
+                const auto& her = grouped.step(ticks * tick);
+                difference = std::max(difference, apart(reference.her().drawnPose(), her.drawnPose()));
+            }
+            require(difference < .1, "the pose depends on how ticks are grouped into frames");
+        }
+    }
+}
+
 // Between two changes the ground, a slope and a wall show the generators' pose, without the swing.
 void through() {
     double most = 0;
@@ -424,7 +554,7 @@ void pops() {
 void smooth() {
     constexpr double jolt = 20, most = 40, bodysMost = 22; // m/s
     int steps = 0, jolts = 0;
-    double worst = 0, body = 0;
+    double worst = 0, body = 0, airborne = 0;
     for (unsigned seed = 100; seed < 112; ++seed) { // (six minutes)
         Play play({700, 599});
         play.random(seed, 30, false);
@@ -448,6 +578,9 @@ void smooth() {
             if (i < 5) { // (she only comes into being)
                 continue;
             }
+            if (inAir(*her.layers().state())) {
+                airborne = std::max(airborne, change);
+            }
             ++steps;
             jolts += change > jolt;
             worst = std::max(worst, change);
@@ -456,6 +589,8 @@ void smooth() {
     }
     std::printf("  %d jolts in %d steps, at most %.1f m/s; of her body at most %.1f m/s\n", jolts, steps,
                 worst, body);
+    std::printf("  in flight at most %.2f m/s\n", airborne);
+    require(airborne <= jolt, "a limb snaps in flight or on release from a wall");
     require(jolts * 800 < steps, "her motions do not run into each other");
     require(worst < most, "a joint is jolted");
     require(body < bodysMost, "her body is jolted");
@@ -1026,6 +1161,10 @@ void arms() {
             const play::Batter& her = play.step();
             const auto& bones = her.drawnPose().bones;
             flown = inAir(*her.layers().state()) ? flown + 1 : 0;
+            if (alive && flown > 18) {
+                const Vec3 span = bones[biped::HandR].start - bones[biped::HandL].start;
+                require(std::hypot(span.x, span.y) > 65 * her.rig().unitsPerCm(), "arms close in mid-air");
+            }
             for (const biped::Side side : biped::sides) {
                 Vec3 hand =
                     bones[std::size_t(biped::sided(biped::HandR, side))].start - bones[biped::Spine3].start;
@@ -1107,6 +1246,43 @@ play::Course shaft(double gap) {
                   {{0, 0}, {shaftLeft, 0}, {shaftLeft, high}, {0, high}},
                   {{right, 0}, {wide, 0}, {wide, high}, {right, high}}};
     return c;
+}
+
+// Holding the feet to their targets is not enough. Measure the actual torso and wrist
+// against the wall after the catch, throughout several cycles of sliding and braking.
+void sliding() {
+    constexpr double gap = 140;
+    for (const int side : {-1, 1}) {
+        const double edge = side > 0 ? shaftLeft + gap : shaftLeft;
+        Play play({edge - side * 10, 1000}, shaft(gap));
+        play.hold(side > 0 ? "right" : "left", 0, 3);
+        for (int i = 0; i < 240; ++i) {
+            const auto& her = play.step();
+            if (i < 48) {
+                continue;
+            }
+            require(her.layers().state() == State::Wall, "expected a sustained slide");
+            const auto& drawn = her.drawnPose();
+            const auto distance = [&](Vec3 point) {
+                return side * (edge - point.x) / her.rig().unitsPerCm();
+            };
+            const auto clearance = [&](const biped::Section& section) {
+                const auto turn = drawn.bones[section.bone].rotation;
+                const double radius = std::hypot(rotate(turn, {section.halfDepth, 0, 0}).x,
+                                                 rotate(turn, {0, 0, section.halfWidth}).x);
+                return distance(drawn.at(section.bone, {section.x, section.y, 0})) - radius;
+            };
+            const auto& torso = her.rig().spec().torso;
+            const double back = std::min(clearance(torso[4]), clearance(torso[5]));
+            require(std::abs(clearance(torso[0])) < 4 && back > -2 && back < 6, "back off the wall");
+            require(std::abs(distance(drawn.bones[biped::HandL].start)) < 5, "free hand off the wall");
+            for (const auto foot : biped::sides) {
+                const double heel = distance(drawn.points[biped::sided(biped::HeelR, foot)]);
+                require(heel > -1 && heel < 5 && distance(drawn.points[biped::sided(biped::TipR, foot)]) > 8,
+                        "boot through the wall");
+            }
+        }
+    }
 }
 
 // From wall to wall she does not turn over. Her legs go to the wall she leaves, then arms and legs work for
@@ -1627,7 +1803,8 @@ void rolls() {
     std::printf("  %d falls: she rolls for %.2f s and is upright %.2f s after the landing; %.1f cm into the "
                 "ground, the bat %.1f\n",
                 falls, longest, upright, deepest, batDeepest);
-    require(longest < .3 && upright < .45, "the roll is slow");
+    const double duration = prkos::layers::SpinRules{}.rollSeconds;
+    require(std::abs(longest - duration) <= tick && upright < .45, "roll and recovery timing");
     require(deepest < 6 && batDeepest < 6, "she rolls through the ground");
 }
 
@@ -1744,6 +1921,12 @@ int main(int argc, char** argv) try {
     const std::string_view rule = argc > 1 ? argv[1] : "";
     if (rule == "through") {
         through();
+    } else if (rule == "cadence") {
+        cadence();
+    } else if (rule == "ledges") {
+        ledges();
+    } else if (rule == "sliding") {
+        sliding();
     } else if (rule == "pops") {
         pops();
     } else if (rule == "smooth") {
@@ -1796,7 +1979,8 @@ int main(int argc, char** argv) try {
         reads();
     } else {
         std::fprintf(stderr, "usage: layered_tests "
-                             "through|pops|smooth|slopes|alive|replay|holds|contact|jump|arms|turns|leaps|"
+                             "through|cadence|ledges|sliding|pops|smooth|slopes|alive|replay|holds|contact|"
+                             "jump|arms|turns|leaps|"
                              "onto-walls|leaps-back|"
                              "ends-turns|catches|chain|steer|rolls-out|rolls|ready|reads\n"
                              "       layered_tests course|stands <course file>\n");
