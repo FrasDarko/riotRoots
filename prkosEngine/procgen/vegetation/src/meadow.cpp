@@ -274,7 +274,7 @@ private:
         double height = maxHeight * (.39 + .47 * f.height + .27 * f.vigour) * (.68 + .52 * draw(key, 7));
         double scale = std::min(1., std::min(height, maxHeight) / (form.axis.back().y + form.flowerRadius));
         auto root = patch.surface.project(s, d, w);
-        double offset = patch.surface.halfSpan * (1 - 2 * z);
+        double offset = patch.surface.below(z);
         if (!fits(support, root.x, model.radius * scale + std::max(0., -offset))) {
             return;
         }

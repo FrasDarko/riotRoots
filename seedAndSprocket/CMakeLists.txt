@@ -32,7 +32,7 @@ add_library(seedAndSprocket_enemies STATIC ${enemies_sources})
 add_library(seedAndSprocket::enemies ALIAS seedAndSprocket_enemies)
 target_include_directories(seedAndSprocket_enemies PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(seedAndSprocket_enemies PUBLIC cxx_std_20)
-target_link_libraries(seedAndSprocket_enemies PUBLIC seedAndSprocket::play prkos::schrodinger)
+target_link_libraries(seedAndSprocket_enemies PUBLIC seedAndSprocket::play prkos::schrodinger prkos::buildings)
 prkos_warnings(seedAndSprocket_enemies)
 prkos_deterministic_math(seedAndSprocket_enemies)
 

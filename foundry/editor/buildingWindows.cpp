@@ -476,8 +476,10 @@ void LevelEditor::inspectWindows(const prkos::Id& ownerId, const Bounds& wall) {
                 if (option(choice.label, choice.hint, choice.kind == w.kind) && choice.kind != w.kind) {
                     // With the sizes that suit it, where it is and with its arrangement.
                     const auto seed = w.seed;
+                    const bool glazed = w.glazed;
                     w = prkos::buildings::windowOf(choice.kind, w.bounds,
                                                    w.roof && choice.kind != WindowKind::Vent);
+                    w.glazed = glazed;
                     w.seed = seed;
                 }
             }
@@ -497,6 +499,11 @@ void LevelEditor::inspectWindows(const prkos::Id& ownerId, const Bounds& wall) {
             }
             traceItem("In the roof##window");
             tip(roofHint);
+        }
+        if (w.kind != WindowKind::Vent && !w.roof) {
+            ImGui::Checkbox("Glass##window", &w.glazed);
+            traceItem("Glass##window");
+            tip("Glass in its openings. A window in a roof always has it.");
         }
         const auto slider = [&](const char* label, double& field, float low, float high, const char* hint) {
             float shown = float(field);

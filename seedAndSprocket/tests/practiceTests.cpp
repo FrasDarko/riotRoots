@@ -74,8 +74,11 @@ struct Room {
         }
         return {};
     }
-    /// @return The slider whose label it is, before its number.
+    /// @return The slider whose label it is, before its number; they are shown for it.
     PanelSlider slider(std::string_view label) {
+        if (auto show = button("P sliders off")) {
+            show->press();
+        }
         for (PanelSlider& one : practice.sliders()) {
             if (one.text.starts_with(std::string(label) + " ")) {
                 return one;
@@ -241,16 +244,17 @@ void numbers() {
     const std::filesystem::path file = std::filesystem::temp_directory_path() / "practice-numbers-test.json";
     Room room(file);
     const play::SwingSettings& swing = room.tuning.batter.swingSettings;
+    require(room.practice.sliders().empty(), "none are shown until they are asked for");
     const auto shown = [&](std::string_view label) { return room.slider(label).text; };
     require(shown("Orb speed") == "Orb speed 2.2x", shown("Orb speed"));
     require(shown("Air auto aim") == "Air auto aim 5\u00b0", shown("Air auto aim"));
     room.slider("Orb speed").set(1);
     room.slider("Bounce speed").set(.5);
-    room.slider("Bounces").set(.26);
+    room.slider("Bounces").set(.5);
     room.slider("Contact").set((90. - 20) / 280);
     room.slider("Air auto aim").set(8.2 / 45);
     require(room.tuning.flight.speed == 5 && room.tuning.flight.keeps == .75 &&
-                room.tuning.flight.bounces == 5,
+                room.tuning.flight.bounces == 10,
             "the flight's");
     room.slider("Divides every").set(.5);
     room.slider("Orbs per room").set(1); // (a room without a number of its own)

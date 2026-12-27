@@ -19,7 +19,7 @@ bool Tunnel::valid() const {
         return std::isfinite(v) && v >= low && v <= high;
     };
     if (!in(clearWidthM, .5, 12) || !in(wallM, .1, 2) || !in(depthM, .5, 20) || !in(cornerRadiusM, 0, 10) ||
-        !in(junctionRadiusM, 0, 5)) {
+        !in(junctionRadiusM, 0, 5) || (inhabitants && !in(*inhabitants, 0, mostInhabitants))) {
         return false;
     }
     size_t distinct = 0;

@@ -21,7 +21,8 @@
 ///   (Building::roofs) its front and its top are drawn as they are, with the frames and the ribs of these on
 ///   them; in their openings shows the top of the rear wall, which runs on up through the roof there and
 ///   is open where they reach over the far edge;
-/// - apart from the rest, for a pass that blends, the glass in those openings (Mesh::glass).
+/// - apart from the rest, for a pass that blends, the glass in those openings and in glazed windows of the
+/// rear walls (Mesh::glass).
 ///
 /// There is no depth buffer: the order is the depth. The faces running back and the supports are drawn
 /// lower first, a sloping face in pieces that each rise 3 cm at most and take their place by their lower
@@ -103,8 +104,8 @@ inline constexpr double grooveDepthM = .004;
 /// drawn later lies in front.
 struct Mesh {
     std::vector<MeshVertex> vertices;
-    /// The glass of the roof windows, back to front, drawn over all of `vertices`: what lies behind it shows
-    /// through, and it casts no shadow. MeshVertex::clean is 1 on the edge of a pane, else 0.
+    /// The glass of the windows that have it, back to front, drawn over all of `vertices`: what lies behind
+    /// it shows through, and it casts no shadow. MeshVertex::clean is 1 on the edge of a pane, else 0.
     std::vector<MeshVertex> glass;
     Bounds bounds{}; ///< Of the drawn positions; all zero for an empty mesh.
     double rise{};   ///< The view's rise it was drawn with.

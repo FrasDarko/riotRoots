@@ -959,6 +959,7 @@ CastWindow castWindow(const Window& window, size_t index, const WindowSite& site
     cast.thicknessM = site.wallM;
     cast.roof = site.roof;
     cast.blind = window.kind == WindowKind::Vent;
+    cast.glazed = !cast.blind && (site.roof || window.glazed);
     if (cast.blind) {
         cast.thicknessM = std::min(ventDeepM, .6 * site.wallM);
     }
@@ -973,6 +974,7 @@ CastWindow castWindow(const Window& window, size_t index, const WindowSite& site
             auto same = *known;
             same.owner = site.owner;
             same.index = index;
+            same.glazed = cast.glazed; // (no part of the key: the opening is the same)
             return same;
         }
     }

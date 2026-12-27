@@ -149,7 +149,7 @@ void Practice::setMost(int room, std::optional<int> most) {
     }
     const prkos::math::Vec2 her = shoulders(session_->batter(0).spawn);
     foes_->clear(session_->strikeables(), room);
-    enemies::fillRoom(*foes_, *arena_, room, her, draw_);
+    enemies::fillRoom(*foes_, room, her, draw_);
     if (room == foes_->roomAt(her)) {
         places_ = most.value_or(0);
         addToHers(count_);
@@ -164,7 +164,7 @@ void Practice::placeEnemies() {
     }
     places_ = 0;
     if (full_) {
-        enemies::fillRooms(*foes_, *arena_, shoulders(session_->batter(0).spawn), draw_);
+        enemies::fillRooms(*foes_, shoulders(session_->batter(0).spawn), draw_);
         places_ = herRoom().most.value_or(0);
     }
     addToHers(count_);
@@ -176,8 +176,9 @@ void Practice::addToHers(int count) {
     }
     enemies::PollenPlacement placement = enemies::inRoom;
     placement.count = places_ + count;
-    const auto homes =
-        enemies::pollenHomesIn(*arena_, herRoom(), shoulders(session_->batter(0).spawn), draw_, placement);
+    const enemies::Room room = herRoom();
+    const auto homes = enemies::pollenHomesIn(foes_->wallsIn(room), room,
+                                              shoulders(session_->batter(0).spawn), draw_, placement);
     for (; places_ < int(homes.size()); ++places_) {
         foes_->spawn(enemies::EnemyKind::PollenOrb, homes[std::size_t(places_)]);
     }

@@ -46,8 +46,10 @@ It does no harm yet.
 
 An orb belongs to the room it was made in and never leaves it. The doors and the tunnels' mouths are open to the
 characters, but to an orb they are wall, in flight too: it is mirrored there as by any wall. For those outside the
-rooms they are closed as well (`Walls`). The level says how many live in a room (`inhabitants`, set in Foundry; `Room::most`):
-`fillRooms()` starts it with so many.
+rooms they are closed as well (`Walls`). The level says how many live in a room (`inhabitants`, set in Foundry;
+`Room::most`): `fillRooms()` starts it with so many. A tunnel with a number is a room too, as wide as it is dug along
+its line (`Room::way`) and less the rooms it runs into; one without a number is outside. `levelRooms()` makes them all
+from the level.
 
 When the last orb that floats in a room is sent flying the room is clean, also while others still fly: `Cleared`,
 once. The game shows it for a moment (`game/notice`).
@@ -55,7 +57,7 @@ once. The game shows it for a moment (`game/notice`).
 ## Division
 
 Nothing comes from nothing: an orb that has burst is gone, and only those that float make new ones. The numbers are
-`play::DivisionTuning`. One left alone divides after 20 s on average, each at a time of its own between half of that
+`play::DivisionTuning`. One left alone divides after 6 s on average, each at a time of its own between half of that
 and one and a half times as much. The two part from its place at 4 m/s, opposite ways, evenly slower, and stop 4 m
 apart, nearer where a wall is in the way. Where there is another way neither goes higher than she reaches. A room
 never has more than its number, those in flight counted; one that has no number holds 6. In a full room each begins
@@ -64,7 +66,7 @@ its time anew, so that one sent off is not made up for at once.
 ## In flight
 
 The numbers are `play::FlightTuning`. The bat presses an enemy for 45 ms, then it flies straight at 2.2 times her
-running speed, without gravity. Each wall, floor and ceiling mirrors it, 15 times (`prkos::schrodinger::ricochet`):
+running speed, without gravity. Each wall, floor and ceiling mirrors it, 5 times (`prkos::schrodinger::ricochet`):
 by the way the surface runs over 40 cm to either side, not by the bump it touched, and it keeps 95 % of its speed.
 At the next contact, or 15 seconds after the hit, it bursts. The same place and direction give the same way.
 

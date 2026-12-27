@@ -54,7 +54,7 @@ std::string usage() {
            "  --occlusion off|observe|on|adaptive [--occ-grid 96|128|160] [--occ-4m]  F10 disables at once\n"
            "  --probe CSV [--probe-images DIR] [--sweep]  bounded frame diagnostics\n"
            "  --grass-lab    Nursery / Grass Lab. --grass-100m loads its flat control. F1 shows controls.\n"
-           "  --lantern-hall 480 m of moonlit mazes. F4 actor shadows, F6 fog shadows.\n"
+           "  --lantern-hall 480 m of lantern-lit mazes. F4 actor shadows, F6 fog shadows.\n"
            "  --meadow-lab   Play the 30 m Nursery meadow with four connected planting zones.\n"
            "  --grass-mode   off, base, one, two, wind, close, wire, mask, seams, joined, cut or fragments\n"
            "  --grass-test   normal, dense, stress, seam, edit or walk\n"
@@ -88,7 +88,7 @@ std::string usage() {
            "  --focus X Y W start with the free camera on (X, Y) level metres, W metres across\n"
            "  --spawn X Y   the characters start at (X, Y) level metres, dropped onto the ground\n"
            "                (default: the start of the first walkable line)\n"
-           "  --crawler-spawn X Y  the first Crawler starts there instead\n"
+           "  --crawler-spawn X Y  the first Crawler starts there instead (default: where the level says)\n"
            "  --batters N   batters in the session (default 1); the second is driven by the first gamepad\n"
            "  --crawlers N  Crawlers in the session (default 1)\n"
            "  --enemies N   at most N enemies in the level, 0 to 400 (default 160 with --lantern-hall,\n"
@@ -542,9 +542,6 @@ Options parseOptions(int argc, char** argv) {
         }
         if (options.level.empty() && !options.spawn) {
             options.spawn = prkos::WorldPoint{4, 0};
-            if (options.crawlers > 0 && !options.crawlerSpawn) {
-                options.crawlerSpawn = prkos::WorldPoint{1.6, 0}; // out of the way
-            }
         }
         if (!explicitDay) {
             options.dayStart = .2;

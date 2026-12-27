@@ -22,10 +22,10 @@ same number of questions however many lines filled it. The rock's outline is mad
 on as it goes down a wall. What is drawn stays as generated; the buildings' mass is filled as it is cast and
 drawn, its curves in cells.
 
-Start rules, until a level document has spawn points: the given point dropped onto the ground, else the
+Start rules: the given point dropped onto the ground, else the
 start of the first walkable line, else the centre of the top edge dropped onto the ground; the Crawler three
 metres beside the batter on the same ground, more batters and Crawlers beside them. `spawnAt` is for a point
-chosen while playing (the game's click): the point itself in the air, else the nearest place with room.
+chosen while playing (the game's click) and for the level's place `crawler-start`, where the first Crawler starts: the point itself in the air, else the nearest place with room.
 
 ```cpp
 const prkos::Bounds bounds = arena::levelExtent(document, built);             // built: prkos::castBuildings

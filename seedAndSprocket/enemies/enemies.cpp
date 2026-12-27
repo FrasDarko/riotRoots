@@ -55,6 +55,19 @@ void Enemies::clear(play::Strikeables& things, int room) {
     }
 }
 
+bool Room::byTheWay(Vec2 p) const {
+    for (std::size_t i = 1; i < way.size(); ++i) {
+        const Vec2 along = way[i] - way[i - 1], to = p - way[i - 1];
+        const double far = dot(along, along);
+        const double share = far > 0 ? std::clamp(dot(to, along) / far, 0., 1.) : 0;
+        const Vec2 off = to - along * share;
+        if (dot(off, off) <= reach * reach) {
+            return true;
+        }
+    }
+    return false;
+}
+
 Rooms::Rooms(std::vector<Room> rooms) : all_(std::move(rooms)) {
     if (all_.empty()) {
         return;

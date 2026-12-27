@@ -745,6 +745,14 @@ void roofs() {
     }
     expect(open, "through a roof window the rear wall shows, or the sky");
     expect(glazed, "every opening has its glass");
+    Room rear = closed;
+    rear.windows = {windowOf(WindowKind::Honeycomb, rear.bounds)};
+    expect(extrude(cast(rear), style, view).glass.empty(), "a window in the rear wall is open");
+    rear.windows[0].glazed = true;
+    const auto panes = extrude(cast(rear), style, view).glass;
+    expect(!panes.empty() &&
+               std::ranges::all_of(panes, [&](const auto& v) { return v.depth > style.depthM; }),
+           "or has glass, in the wall");
     const auto& roof = built[0].roofs[0];
     for (const double y : {roof.ceiling[1].y - .03, roof.top[1].y - .3, roof.top[1].y - .64}) {
         const double x = roof.top.front().x + .03;

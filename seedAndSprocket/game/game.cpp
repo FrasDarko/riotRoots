@@ -1,5 +1,6 @@
 #include "game/game.hpp"
 
+#include "enemies/levelRooms.hpp"
 #include "enemies/pollenOrb.hpp"
 #include "game/aimDrawing.hpp"
 #include "game/cornerDrawing.hpp"
@@ -44,6 +45,10 @@ std::filesystem::path levelToLoad(const Options& options) {
 
 /// How wide the follow camera shows the level, metres: a 1.75 m batter fills a third of the height.
 constexpr double followWidthM = 8;
+/// The same in `--practice`: most of a room, for strikes that cross it.
+constexpr double practiceWidthM = 25;
+/// The place in a level (`prkos::LevelPlace`) where the first Crawler starts.
+constexpr std::u16string_view crawlerStartPlace = u"crawler-start";
 /// Metres above her feet the follow camera looks at: her middle, a little more of the ground than the sky.
 constexpr double lookAboveFeetM = 1.2;
 /// The frame the scripted player's session runs at.
@@ -233,20 +238,6 @@ void Game::pollLevel() {
 }
 #endif
 
-namespace {
-/// The level's rooms as the enemies know them: between the walls, the deck above and the floor.
-std::vector<enemies::Room> roomsOf(const World& world, const arena::LevelArena& level) {
-    std::vector<enemies::Room> rooms;
-    const double wall = world.style().partitionM;
-    for (const auto& room : world.rooms()) {
-        const prkos::Bounds& b = room.bounds; // (half a side wall lies in it, and all of the deck)
-        rooms.push_back({level.toUnits({b.left + wall / 2, b.top + wall}),
-                         level.toUnits({b.right - wall / 2, b.bottom}), room.inhabitants});
-    }
-    return rooms;
-}
-} // namespace
-
 Game::Game(const Options& requested, prkos::platform::Window& display,
            prkos::platform::GraphicsDevice& device, std::unique_ptr<World> prepared, LoadingScreen& loading)
     : options(requested), window(display), graphics(device),
@@ -263,9 +254,10 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
       levelArena(world.ground(), world.bounds(), startOf(requested)),
       seedKinds(play::loadSeedKinds(prkos::platform::assetRoot() / "seeds" / "kinds.json", behaviours)),
       session(levelArena.arena(), tuning, seedKinds, behaviours, setupOf(requested)),
-      foes(levelArena.arena(), roomsOf(world, levelArena)), wardrobe(prkos::platform::assetRoot(), &painter),
-      machines(prkos::platform::assetRoot(), &painter), pods(&painter), cast(wardrobe, machines, pods),
-      scripted(session.actions().set),
+      foes(levelArena.arena(),
+           enemies::levelRooms(world.rooms(), world.tunnels(), world.style(), levelArena.originM())),
+      wardrobe(prkos::platform::assetRoot(), &painter), machines(prkos::platform::assetRoot(), &painter),
+      pods(&painter), cast(wardrobe, machines, pods), scripted(session.actions().set),
       backdrop(graphics.gpu(), graphics.renderer(), prkos::platform::assetRoot() / "shaders"),
       shadowSteps({.pixels = requested.features.shadowSteps ? requested.shadowStepPixels : 0,
                    .depth = prkos::terrainUnitsPerMetre}),
@@ -306,7 +298,8 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
             preload("furnace-burst");
             preload("spark-burst");
             const auto lived = [](const auto& room) { return room.inhabitants.value_or(0) > 0; };
-            if (options.enemies > 0 || options.practice || std::ranges::any_of(world.rooms(), lived)) {
+            if (options.enemies > 0 || options.practice || std::ranges::any_of(world.rooms(), lived) ||
+                std::ranges::any_of(world.tunnels(), lived)) {
                 preload("pollen-orb");
                 preload("pollen-burst");
             }
@@ -377,13 +370,17 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
         demoScript.tap(actions.jump, 3.7, 0.3);
     }
 
-    if (options.crawlerSpawn) {
-        if (const auto at = levelArena.spawnAt(*options.crawlerSpawn, {tuning.batter.model.params.width,
-                                                                       tuning.batter.model.params.height})) {
+    auto crawlerStart = options.crawlerSpawn;
+    if (const auto place = std::ranges::find(world.places(), crawlerStartPlace, &prkos::LevelPlace::id);
+        !crawlerStart && session.crawlerCount() > 0 && place != world.places().end()) {
+        crawlerStart = place->at;
+    }
+    if (crawlerStart) {
+        if (const auto at = levelArena.spawnAt(
+                *crawlerStart, {tuning.batter.model.params.width, tuning.batter.model.params.height})) {
             session.moveSpawn({play::CharacterKind::Crawler, 0}, *at);
         } else {
-            SDL_Log("No ground for the Crawler at (%.1f, %.1f) m", options.crawlerSpawn->x,
-                    options.crawlerSpawn->y);
+            SDL_Log("No ground for the Crawler at (%.1f, %.1f) m", crawlerStart->x, crawlerStart->y);
         }
     }
     if (!options.route.empty()) {
@@ -406,12 +403,13 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
                                   : prkos::math::Vec2{session.crawler(0).drawnPose().position.x,
                                                       session.crawler(0).drawnPose().position.y});
     backdropHome = {start.x, start.y - lookAboveFeetM};
+    const double widthM = options.practice ? practiceWidthM : followWidthM;
     if (options.focus) {
-        camera.lookWide(followWidthM); // (what play goes back to)
+        camera.lookWide(widthM); // (what play goes back to)
         camera.fly();
         camera.focus(*options.focus, options.focusWidthM);
     } else {
-        camera.focus(backdropHome, followWidthM);
+        camera.focus(backdropHome, widthM);
         followed = session.controls().driven(0);
     }
     if (pictures.valid()) {
@@ -649,8 +647,7 @@ void Game::placeEnemies() {
     // they are given.
     if (options.frames == 0 && options.route.empty() && options.film.empty()) {
         const auto& starts = levelArena.arena().spawns.batters;
-        enemies::fillRooms(foes, levelArena.arena(), starts.empty() ? prkos::math::Vec2{} : starts.front(),
-                           1);
+        enemies::fillRooms(foes, starts.empty() ? prkos::math::Vec2{} : starts.front(), 1);
     }
     if (options.enemies == 0) {
         return;

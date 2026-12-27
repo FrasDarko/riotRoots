@@ -99,8 +99,8 @@ std::vector<Vec2> pollenHomes(const play::Arena& arena, std::span<const std::vec
     return homes;
 }
 
-std::vector<Vec2> pollenHomesIn(const play::Arena& arena, const Room& room, Vec2 start, std::uint32_t draw,
-                                const PollenPlacement& placement) {
+std::vector<Vec2> pollenHomesIn(prkos::collision::SolidQuery solid, const Room& room, Vec2 start,
+                                std::uint32_t draw, const PollenPlacement& placement) {
     // Steps by the plastic number's shares fill a rectangle evenly, without rows, however many are taken.
     constexpr int tries = 400;
     const Vec2 size = room.max - room.min;
@@ -123,7 +123,7 @@ std::vector<Vec2> pollenHomesIn(const play::Arena& arena, const Room& room, Vec2
         const auto near = [&](double limitM) {
             return [=](Vec2 other) { return length(home - other) < limitM * unitsPerMetre; };
         };
-        if (!physics::discTouches(arena.solid, home, placement.clearM * unitsPerMetre) &&
+        if (!physics::discTouches(solid, home, placement.clearM * unitsPerMetre) &&
             !near(placement.fromSpawnM)(start) && std::ranges::none_of(homes, near(spacingM))) {
             homes.push_back(home);
         }
@@ -131,18 +131,19 @@ std::vector<Vec2> pollenHomesIn(const play::Arena& arena, const Room& room, Vec2
     return homes;
 }
 
-void fillRoom(Enemies& foes, const play::Arena& arena, int room, Vec2 start, std::uint32_t draw) {
+void fillRoom(Enemies& foes, int room, Vec2 start, std::uint32_t draw) {
     const Room which = foes.rooms()[std::size_t(room)];
     PollenPlacement placement = inRoom;
     placement.count = which.most.value_or(0);
-    for (const Vec2 home : pollenHomesIn(arena, which, start, draw, placement)) {
+    const Walls walls = foes.wallsIn(foes.rooms()[std::size_t(room)]);
+    for (const Vec2 home : pollenHomesIn(walls, which, start, draw, placement)) {
         foes.spawn(EnemyKind::PollenOrb, home);
     }
 }
 
-void fillRooms(Enemies& foes, const play::Arena& arena, Vec2 start, std::uint32_t draw) {
+void fillRooms(Enemies& foes, Vec2 start, std::uint32_t draw) {
     for (int room = 0; room < int(foes.rooms().size()); ++room) {
-        fillRoom(foes, arena, room, start, draw);
+        fillRoom(foes, room, start, draw);
     }
 }
 } // namespace seedAndSprocket::enemies

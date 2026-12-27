@@ -279,6 +279,8 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     profiles. Frames and ribs are the building's ceramic without its pigment pattern and wear
     (`MeshVertex::clean`), with a shallow groove round each frame that only bends the light.
 
+    A window in a rear wall is open, or has glass halfway through the wall (`Window::glazed`).
+
     Windows are for the eye: no floor, no collision. A cast window carries a `key` of what it was derived
     from, its own values and whatever of the building and the rock is near enough to matter, so a change
     elsewhere takes it over from the previous cast (`Surroundings::previous`).

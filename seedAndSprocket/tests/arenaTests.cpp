@@ -27,6 +27,7 @@
 // Usage: arena_tests <case> <assets folder> [level names in levels/examples]
 #include "arena/levelArena.hpp"
 #include "arena/outline.hpp"
+#include "enemies/levelRooms.hpp"
 #include "enemies/pollenOrb.hpp"
 #include "play/defaultMovement.hpp"
 #include "play/session.hpp"
@@ -571,6 +572,9 @@ void threeRooms(const fs::path& assets) {
         asked = {};
         return std::abs(here().x - toX) <= .15;
     };
+    session.moveSpawn({play::CharacterKind::Batter, 0}, level.toUnits({-6, -.2}));
+    require(run(5), "she runs in from outside: a lintel is no steep rock, the step under it no obstacle");
+    require(run(-6) && run(5), "and out, and in again");
     require(run(below.bounds.left + 3) && here().y > below.bounds.bottom - .5, "she runs down the tunnel");
     require(run(tower.bounds.left + 3) && here().y > -.5 && here().y < .1, "and up again");
     require(run(below.bounds.left + 3), "and down");
@@ -625,23 +629,29 @@ void threeRooms(const fs::path& assets) {
     require(hops({lowStep.x - 1.2, leftHigh, left}), "by the left wall onto the left high one");
 
     // ---- its orbs
-    std::vector<enemies::Room> rooms;
-    for (const auto& room : document.buildingRooms) {
-        const prkos::Bounds& b = room.bounds;
-        rooms.push_back({level.toUnits({b.left + .16, b.top + .32}), level.toUnits({b.right - .16, b.bottom}),
-                         room.inhabitants});
-    }
+    const auto rooms = enemies::levelRooms(document.buildingRooms, document.buildingTunnels,
+                                           document.buildingStyle, level.originM());
+    require(rooms.size() == 4 && !rooms[3].way.empty(), "the tunnel is the fourth of its rooms");
     enemies::Enemies foes(level.arena(), rooms);
-    enemies::fillRooms(foes, level.arena(), level.toUnits({3, -1}), 1);
+    enemies::fillRooms(foes, level.toUnits({3, -1}), 1);
     const auto count = [&] {
-        std::array<int, 3> in{};
-        for (const auto& orb : foes.all()) {
-            require(orb.room >= 0 && rooms[std::size_t(orb.room)].holds(orb.position), "one is out");
+        std::array<int, 4> in{};
+        for (const auto& orb : foes.all()) { // (where two spaces meet, the room has the place)
+            require(orb.room >= 0 && foes.roomAt(orb.position) == orb.room, "one is out");
             ++in[std::size_t(orb.room)];
         }
         return in;
     };
-    require(count() == std::array{6, 10, 20}, "each room is full at the start");
+    require(count() == std::array{5, 7, 13, 6}, "each room is full at the start");
+    const enemies::Room passage = rooms[3]; // (a copy, as the practice has it)
+    enemies::PollenPlacement more = enemies::inRoom;
+    more.count = 8;
+    const auto homes =
+        enemies::pollenHomesIn(foes.wallsIn(passage), passage, level.toUnits({3, -1}), 1, more);
+    require(homes.size() == 8, "there is room for two more in the tunnel");
+    for (const auto home : homes) {
+        require(foes.roomAt(home) == 3, "and they are in it, not in the rooms it joins");
+    }
     play::Strikeables things;
     std::vector<play::PlayEvent> hits;
     const auto flight = tuning.flight.rules(tuning.batter.model.params);
@@ -658,7 +668,7 @@ void threeRooms(const fs::path& assets) {
         foes.beginFrame();
         foes.step(1. / 120, things, hits, flight, {.meanSeconds = 4});
         const auto in = count();
-        require(in[0] <= 6 && in[1] <= 10 && in[2] <= 20, "more in a room than its number");
+        require(in[0] <= 5 && in[1] <= 7 && in[2] <= 13 && in[3] <= 6, "more in a room than its number");
     }
     std::puts("  three rooms: ok");
 }

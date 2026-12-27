@@ -8,7 +8,7 @@
 //   bat    a swing, however short the press, sends off the nearest orb of those in the zone before her, once,
 //          none behind her, and it flies where launchOf() showed
 //   wall   a struck orb is pressed for 45 ms, then flies straight and comes back from walls, floors and
-//          ceilings like from a mirror, 15 times and 5 % slower each; it bursts at the next, or in the air
+//          ceilings like from a mirror, 5 times and 5 % slower each; it bursts at the next, or in the air
 //          after 15 seconds, and is no more; the same way to the last bit at every frame rate
 //   thin   none gets through walls of one cell, out of corners or a narrow passage, at 3.5 times her speed
 //   floor  straight along a flat floor uses no bounce
@@ -348,7 +348,7 @@ void wall() {
             const double seconds = double(i + 1) / hz;
             for (const auto& orb : foes.all()) {
                 if (orb.state == enemies::Enemy::State::Launched) {
-                    const double kept = std::pow(.95, 15 - orb.bouncesLeft);
+                    const double kept = std::pow(.95, alone.flight.bounces - orb.bouncesLeft);
                     require(std::abs(length(orb.velocity) - alone.flight.launchSpeed * kept) < 1e-6,
                             "it must lose a twentieth of its speed in a bounce, and nothing else");
                 }
@@ -363,7 +363,8 @@ void wall() {
                 } else if (event.kind == enemies::EnemyEvent::Kind::Exploded) {
                     ++exploded[event.enemy];
                     require(!arena.solid(event.position.x, event.position.y), "it burst inside the wall");
-                    require(bounced[event.enemy] == 15 || seconds > most - .1, "it burst too early");
+                    require(bounced[event.enemy] == alone.flight.bounces || seconds > most - .1,
+                            "it burst too early");
                     require(seconds < most + .2, "it flew too long");
                 }
             }
@@ -1112,7 +1113,7 @@ void anywhere() {
     const enemies::PollenPlacement five{.count = 5, .spacingM = 1.5, .fromSpawnM = 1.5};
     std::vector<Vec2> all;
     for (std::uint32_t draw = 0; draw < 40; ++draw) {
-        const auto places = enemies::pollenHomesIn(arena, room, start, draw, five);
+        const auto places = enemies::pollenHomesIn(arena.solid, room, start, draw, five);
         require(places.size() == 5, "a large room has room for all");
         for (std::size_t i = 0; i < places.size(); ++i) {
             require(!prkos::schrodinger::discTouches(arena.solid, places[i], .45 * 25), "no room around it");
@@ -1124,7 +1125,7 @@ void anywhere() {
                 require(distance(places[i], places[j]) >= 1.5 * 25, "two too close");
             }
         }
-        require(places == enemies::pollenHomesIn(arena, room, start, draw, five),
+        require(places == enemies::pollenHomesIn(arena.solid, room, start, draw, five),
                 "they differ from call to call");
         require(all.empty() || places.front() != all[all.size() - 5], "another draw gives the same places");
         all.insert(all.end(), places.begin(), places.end());
@@ -1138,7 +1139,8 @@ void anywhere() {
         const auto along = std::ranges::count_if(all, [&](Vec2 p) { return in(p.x, 20, 700); });
         require(high > 45 && along > 45, "they are not spread over all of the room");
     }
-    require(enemies::pollenHomesIn(arena, {{0, 560}, {700, 700}}, start, 0, five).empty(), "one in the rock");
+    require(enemies::pollenHomesIn(arena.solid, {{0, 560}, {700, 700}}, start, 0, five).empty(),
+            "one in the rock");
     const enemies::Enemies foes(arena, {room});
     require(foes.roomOf(start).has_value() && !foes.roomOf({900, 500}), "a place's room");
 }

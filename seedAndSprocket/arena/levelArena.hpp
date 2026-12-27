@@ -15,7 +15,7 @@
 /// right, y down, from the top left of the rectangle it was made for. `originM` is where unit (0, 0) lies in
 /// the level, so `metres = originM + units / 25`.
 ///
-/// Where characters start (the level document has no spawn points yet): the point given (`StartOptions::
+/// Where characters start: the point given (`StartOptions::
 /// spawnM`) dropped onto the ground, else the start of the first walkable line, else the centre of the top
 /// edge dropped onto the ground. Further batters and the Crawlers stand beside, a metre or more apart, on
 /// the same ground.

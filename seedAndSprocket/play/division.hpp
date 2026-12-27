@@ -15,8 +15,8 @@
 
 namespace seedAndSprocket::play {
 struct DivisionTuning {
-    double meanSeconds = 20; ///< From one division of an enemy to its next, on average. 0: none divides.
-    int mostInRoom = 6;      ///< With so many in its room none divides.
+    double meanSeconds = 6; ///< From one division of an enemy to its next, on average. 0: none divides.
+    int mostInRoom = 6;     ///< With so many in its room none divides.
     double speed = 4 * unitsPerMetre; ///< Of each as they part, units/s.
     double apart = 4 * unitsPerMetre; ///< Between the two where they stop, if the room lets them, units.
     bool operator==(const DivisionTuning&) const = default;

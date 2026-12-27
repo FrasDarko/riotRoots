@@ -61,7 +61,7 @@ public:
     void setBuildingRoomMasking(const prkos::Id& id, bool masking);
     /// @brief Set how many creatures live in a building room (prkos::buildings::Room::inhabitants) as one
     /// undo step; nothing: the level does not say.
-    /// @throws std::invalid_argument for an unknown room, or a number below 0 or over Room::mostInhabitants.
+    /// @throws std::invalid_argument for an unknown room, or a number below 0 or over mostInhabitants.
     void setBuildingRoomInhabitants(const prkos::Id& id, std::optional<int> inhabitants);
     /// @brief Draw a tunnel of the level's buildings as one undo step. Its identifier is replaced by a
     /// new one.

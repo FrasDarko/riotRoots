@@ -64,14 +64,16 @@ document.save("my-level.json");
   `LevelDocument::retainedFields` names the fields outside records, and Foundry and the game say so when
   they open such a level. An unknown kind of something that is known (a window, an opening, a
   look) is refused, so that nothing is shown as what it is not.
-- `terrain`, `view` and `buildingsV1` are written only where they say something. Files made before
+- `places` are named points (`{"id": "crawler-start", "x": 29.7, "y": -26.5}`); what a name means is the game's to
+  know.
+- `terrain`, `view`, `places` and `buildingsV1` are written only where they say something. Files made before
   December 2026 also have a `generation` header and a `paths` table: they mean nothing any more and stay
   in those files.
 - Generation is pure: the same document gives the same result on every machine and thread. No
   clocks, no globals.
 - Building rooms, tunnels, platforms and how they are cast (`buildingsV1`: its `rooms` with their
   `windows`, `inhabitants` (how many creatures live in it, for the game) and, when off, `terrainMasking`,
-  its `tunnels`, with `windows` too, and `platforms` with their points and the settings that differ from their defaults, and the `style` values that differ from their
+  its `tunnels`, with `windows` and `inhabitants` too, and `platforms` with their points and the settings that differ from their defaults, and the `style` values that differ from their
   defaults, `contactM` among them) are decisions. The buildings themselves (`prkos/procgen/buildings`),
   their openings, windows and supports and what they take of the rock among them, are cast again from them,
   so the terrain is never saved cut. A window is saved as its rectangle, its kind and the values that differ from that
