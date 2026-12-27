@@ -1,6 +1,7 @@
 #include "prkos/character/skinModel.hpp"
 
 #include "prkos/model/gltf.hpp"
+#include "prkos/procgen/bipedShell/shell.hpp"
 #include "prkos/procgen/figures/batter.hpp"
 #include "prkos/procgen/figures/crawler.hpp"
 
@@ -63,6 +64,13 @@ model::Model withoutParts(const model::Model& in, const std::vector<std::string>
 }
 } // namespace
 
+std::optional<bipedShell::Design> shellDesign(const SkinInfo& skin) {
+    if (skin.generator == "biped-shell") {
+        return bipedShell::read(skin.folder / "sections.json");
+    }
+    return std::nullopt;
+}
+
 model::Model skinModel(const SkinInfo& skin, const SkinSubject& subject) {
     if (skin.generator.empty()) {
         model::Model loaded = model::loadGlb(skin.modelFile(), skin.facing);
@@ -74,6 +82,10 @@ model::Model skinModel(const SkinInfo& skin, const SkinSubject& subject) {
                                      what);
         }
     };
+    if (const auto design = shellDesign(skin)) {
+        needs(subject.body, "a body");
+        return bipedShell::build(*subject.body, *design);
+    }
     if (skin.generator == "batter") {
         needs(subject.body, "a body");
         return figures::batterModel(*subject.body);

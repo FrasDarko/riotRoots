@@ -129,6 +129,12 @@ void BipedSkin::pose(const biped::Body& body, const biped::Solved& solved, SkinP
 }
 
 SkinPose itemPose(const rig::AttachmentState& a, Quat handRotation, double unitsPerMetre) {
+    SkinPose out;
+    itemPose(a, handRotation, unitsPerMetre, out);
+    return out;
+}
+
+void itemPose(const rig::AttachmentState& a, Quat handRotation, double unitsPerMetre, SkinPose& out) {
     const Vec3 y = a.direction;
     // The roll about the item's axis: the hand's forward axis, as far as it lies across the item.
     Vec3 x = math::rotate(handRotation, {1, 0, 0});
@@ -138,10 +144,9 @@ SkinPose itemPose(const rig::AttachmentState& a, Quat handRotation, double units
         x = x - y * math::dot(x, y);
     }
     x = math::normalized(x);
-    SkinPose out;
     out.originM = a.start * (1 / unitsPerMetre);
-    out.palette = {model::toJointMatrix({x, y, math::cross(x, y), {}})};
-    return out;
+    out.palette.resize(1);
+    out.palette.front() = model::toJointMatrix({x, y, math::cross(x, y), {}});
 }
 
 } // namespace prkos::character

@@ -123,38 +123,34 @@ SkinBinding::SkinBinding(const model::Model& model, const rig::Skeleton& skeleto
 
 void SkinBinding::pose(const rig::Solved& solved, double unitsPerMetre, std::span<const Quat> extra,
                        SkinPose& out) const {
-    struct Placed {
-        Vec3 x, y, z; // where the model's axes point now
-        Vec3 pivot;   // where the joint is now, metres from the origin
-    };
     const double metres = 1 / unitsPerMetre;
     const Vec3 origin = solved.bones[0].start * metres;
     out.originM = origin;
     out.palette.resize(links_.size());
-    std::vector<Placed> placed(links_.size());
+    out.frames.resize(links_.size());
 
     const auto driven = [&](const Link& link) {
         const rig::BoneState& bone = solved.bones[static_cast<std::size_t>(link.bone)];
-        return Placed{math::rotate(bone.rotation, link.axisX), math::rotate(bone.rotation, link.axisY),
-                      math::rotate(bone.rotation, link.axisZ), bone.start * metres - origin};
+        return math::Affine{math::rotate(bone.rotation, link.axisX), math::rotate(bone.rotation, link.axisY),
+                            math::rotate(bone.rotation, link.axisZ), bone.start * metres - origin};
     };
     // Carried rigidly by joint `by`, already placed as `up`.
-    const auto carried = [&](const Link& link, const Link& by, const Placed& up) {
+    const auto carried = [&](const Link& link, const Link& by, const math::Affine& up) {
         const Vec3 offset = link.bindM - by.bindM;
-        Placed p = up;
-        p.pivot = up.pivot + up.x * offset.x + up.y * offset.y + up.z * offset.z;
+        math::Affine p = up;
+        p.t = up.point(offset);
         return p;
     };
 
     for (const int j : order_) {
         const auto k = static_cast<std::size_t>(j);
         const Link& link = links_[k];
-        Placed& p = placed[k];
+        math::Affine& p = out.frames[k];
         if (link.bone >= 0) {
             p = driven(link);
         } else if (link.parent >= 0) {
             p = carried(link, links_[static_cast<std::size_t>(link.parent)],
-                        placed[static_cast<std::size_t>(link.parent)]);
+                        out.frames[static_cast<std::size_t>(link.parent)]);
         } else if (anchor_ >= 0) {
             const Link& anchor = links_[static_cast<std::size_t>(anchor_)];
             p = carried(link, anchor, driven(anchor));
@@ -169,8 +165,7 @@ void SkinBinding::pose(const rig::Solved& solved, double unitsPerMetre, std::spa
             p.y = math::rotate(turn, p.y);
             p.z = math::rotate(turn, p.z);
         }
-        const math::Affine world{p.x, p.y, p.z, p.pivot};
-        out.palette[k] = model::toJointMatrix(world * math::Affine::translation(-link.bindM));
+        out.palette[k] = model::toJointMatrix(p * math::Affine::translation(-link.bindM));
     }
 }
 

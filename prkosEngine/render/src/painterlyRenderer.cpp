@@ -521,7 +521,9 @@ struct PainterlyRenderer::Impl {
     /// Take this frame's view of the level and the lamps that light it.
     void lookAlong(const Perspective& seen, std::span<const Lamp> given, const Bounds& view) {
         rise = seen.rise;
-        gameplayDepthM = seen.gameplayDepthM();
+        // An orthographic model preview has no walk band. Dividing by zero here
+        // would collapse its depth buffer and let the last material cover the rest.
+        gameplayDepthM = rise == 0 ? 0 : seen.gameplayDepthM();
         lamps.choose(given, rise, view);
     }
     /// Take this frame's light of the sky (Appearance::sky): the level's sun and light (`seen`), or `given`.

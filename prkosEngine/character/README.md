@@ -12,7 +12,7 @@ skins on disk. Changing how a character looks is choosing another folder: no ski
 | `prkos/character/skins.hpp` | `SkinInfo`, `readSkinInfo`, `listSkins`: the skin folders and their `skin.json` |
 | `prkos/character/skinModel.hpp` | `skinModel`: a skin's model, read from its file or made by the generator it names |
 
-Depends on: `math`, `model`, `rig`, `biped`, `crawler`, `figures` (JSON privately). Target: `prkos::character`.
+Depends on: `math`, `model`, `rig`, `biped`, `crawler`, `figures`, `bipedShell` (JSON privately). Target: `prkos::character`.
 
 At upload, `skin.shadowJoints()` groups the spine and shoulders into one chest, the neck with the
 head, each hand with its fingers and each foot with its toes. The pelvis, head and main limb
@@ -48,8 +48,10 @@ machine.pose(crawler::step(rig, state, input), it);
 ## What a skin has to be
 
 A folder `assets/characters/<character>/skins/<skin>/` with a `skin.json` and either a model file
-(`"model": "model.glb"`) or the name of a generator in `prkos::figures` that makes the model when the skin
-is loaded (`"generator": "batter"`, `"bat"` or `"crawler"`; `skinModel.hpp`). A file and a generated model
+(`"model": "model.glb"`) or the name of a generator that makes the model at load time. The `batter`,
+`bat` and `crawler` generators use `prkos::figures`. The `biped-shell` generator uses
+[`prkos::bipedShell`](../procgen/bipedShell/) with the folder’s `sections.json`. Editors can keep the
+result of `shellDesign` to rebuild it with changed measurements. A file and a generated model
 obey the same contract and go through the same code. The model is in glTF space (metres, +Y up, facing +Z,
 its left at +X), its lowest point on Y = 0, flat colours or textures as it likes.
 
