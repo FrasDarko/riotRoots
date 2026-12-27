@@ -68,10 +68,15 @@ VegetationScene prepareVegetation(LevelVegetation settings, std::uint32_t terrai
             p.surface = std::move(surface);
             p.bed = std::move(source);
             const auto& bed = p.bed;
-            auto local = levelFile.parent_path() / bed.style;
-            auto path = !levelFile.empty() && std::filesystem::exists(local)
-                            ? local
-                            : assets / "vegetation" / bed.style;
+            auto find = [&](const std::string& name) {
+                auto local = levelFile.parent_path() / name;
+                return !levelFile.empty() && std::filesystem::exists(local) ? local
+                                                                            : assets / "vegetation" / name;
+            };
+            auto path = find(bed.style);
+            if (!bed.palette.empty()) {
+                p.palette = grass::loadPalette(find(bed.palette));
+            }
             auto [entry, first] = profiles.emplace(path, scene.patches.size() - 1);
             if (first) {
                 p.style = grass::load(path, atlases, o.atlas);

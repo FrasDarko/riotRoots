@@ -173,6 +173,15 @@ checks the content hash before publication. It validates old R8 and RG8 data bef
 regenerating the current atlas for version 1 and 2 profiles. Beds referencing the same
 file in one scene share both the CPU atlas and its GPU texture.
 
+A bed can colour its blades differently from its profile: `"palette": "spring-meadow.palette.json"` in the
+level (`Bed::palette`, a file beside the level or in `assets/vegetation`). `root`, `middle` and `tip` are sRGB
+colours up the clump, `tipStart` is where on its height the tips begin, `blendStrength` how much of the
+profile's colour they replace, and `clumpVariation` how far each clump may be lighter or darker. The blades
+keep the light and shade of the atlas, compared with its mean (`meanLight`). Only the fragment uniforms differ:
+no mesh, texture or draw call. The ground cover, rosettes and flowers keep their colour. A `blendStrength` of
+0, or no palette, gives the profile's own look. A copy of the profile with other colours would need its own
+11 MB atlas, for its checksum covers both.
+
 ## Meadow profiles
 
 A version 5 Grass Patch profile adds six layer switches, material and wind switches,

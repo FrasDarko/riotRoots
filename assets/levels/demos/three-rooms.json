@@ -150,6 +150,7 @@
         "walk": "terrain-walk-8",
         "plane": "ground",
         "style": "meadow.grass.json",
+        "palette": "spring-meadow.palette.json",
         "left": -13.9,
         "right": -0.3,
         "depth": 1.5,

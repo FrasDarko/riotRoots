@@ -167,8 +167,67 @@ void sharedProfiles(const std::filesystem::path& directory) {
     }
     check(rejected && output == original, "A cached atlas still needs a matching checksum");
 }
+// The palette is a choice of one bed: it survives the level file, reaches that bed's patch alone and leaves
+// its geometry as it was.
+void palettes(const std::filesystem::path& assets) {
+    const auto spring = grass::loadPalette(assets / "vegetation/spring-meadow.palette.json");
+    check(spring == grass::Palette{0x38583d, 0x71964b, 0xbed66d, .70, .55, .08}, "Spring Meadow changed");
+    bool rejected = false;
+    try {
+        grass::loadPalette(assets / "vegetation/meadow.garden.json");
+    } catch (const std::runtime_error&) {
+        rejected = true;
+    }
+    check(rejected, "Another file taken for a palette");
+
+    auto path = assets / "levels/demos/three-rooms.json";
+    auto doc = LevelDocument::load(path);
+    check(LevelDocument::parse(doc.serialize()).vegetation == doc.vegetation, "Palette did not survive load");
+    for (auto name : {"../spring-meadow.palette.json", "meadow.grass.json"}) {
+        auto wrong = doc;
+        wrong.vegetation.patches.front().palette = name;
+        rejected = false;
+        try {
+            LevelDocument::parse(wrong.serialize());
+        } catch (const std::exception&) {
+            rejected = true;
+        }
+        check(rejected, "Palette outside the assets accepted");
+    }
+    auto terrain =
+        generateTerrain(*doc.terrain, TerrainDetail::Full, nullptr, doc.perspective, doc.contentBounds());
+    BuiltGround ground(terrain->ground, castBuildings(doc, terrain));
+    auto bake = [&] {
+        return paint::prepareVegetation(doc.vegetation, doc.terrain->seed, ground, assets, path);
+    };
+    const auto painted = bake();
+    for (const auto& object : painted.patches) {
+        check(object.patch.palette.has_value() == (object.patch.bed.id == "before-the-hall"),
+              "Palette on the wrong bed");
+    }
+    doc.vegetation.patches.front().palette.clear();
+    const auto plain = bake();
+    check(painted.patches.size() == plain.patches.size() && !plain.patches.front().patch.palette,
+          "Palette without a bed");
+    for (const auto& [page, slice] : painted.patches.front().patch.slices) {
+        const auto& other = plain.patches.front().patch.slices.at(page);
+        check(slice.pixels == other.pixels, "A palette changed the ground");
+        for (size_t lod = 0; lod < slice.strips.size(); ++lod) {
+            for (size_t side = 0; side < 2; ++side) {
+                check(slice.strips[lod][side].vertices == other.strips[lod][side].vertices,
+                      "A palette changed the clumps");
+            }
+        }
+    }
+    // Half covered texels count half: the mean is over what is leaf.
+    grass::Atlas atlas(grass::atlasBytes, 0);
+    atlas[0] = 200, atlas[1] = 100, atlas[2] = 200;
+    atlas[4] = 100, atlas[5] = 20;
+    check(std::abs(grass::meanLight(atlas, 6) - (100 * 1.08 + 20 * .78) / 300) < 1e-12, "Mean light");
+}
 void verify(const std::filesystem::path& assets) {
     sharedProfiles(assets / "vegetation");
+    palettes(assets);
     distribution();
     auto path = assets / "levels/examples/nursery_meadow_lab.json";
     auto doc = LevelDocument::load(path);

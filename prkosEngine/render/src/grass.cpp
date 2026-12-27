@@ -123,6 +123,7 @@ struct Group {
     size_t cpu{};
     std::weak_ptr<const grass::Atlas> source;
     std::shared_ptr<SDL_GPUTexture> atlas;
+    double meanLight = 1; ///< grass::meanLight, for beds with a palette.
     std::map<int, Resident> pages;
 };
 Vec color(unsigned rgb, double a) {
@@ -329,6 +330,9 @@ void GrassRenderer::update(size_t index, const GrassObject& object, bool geometr
         }
         group.atlas = std::move(next);
         group.source = object.atlas;
+        if (object.patch.palette) { // the last two layers of a profile are not blades
+            group.meanLight = grass::meanLight(*object.atlas, object.patch.style.profile ? 4 : 6);
+        }
         if (create) {
             p.stats.bytes += grass::atlasBytes;
             // Keep the staging block and the device image separate while uploading.
@@ -664,6 +668,7 @@ void GrassRenderer::record(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, s
             for (int j = 0; j < actors; ++j)
                 if (placement.linked[j] && view.motion.trail[j][0].radius > 0 && placement.response[1] > 0)
                     ++p.stats.contacts;
+        const auto palette = patch.palette.value_or(grass::Palette{});
         Vec profile[] = {color(s.mossColor, s.baseStrength),
                          color(s.rootColor, s.alphaCutoff),
                          color(s.midColor, s.edgeThinning),
@@ -684,7 +689,11 @@ void GrassRenderer::record(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, s
                          placement.size,
                          placement.depth,
                          color(region ? region->tint : 0, region ? region->strength : 0),
-                         {region ? float(region->softness) : 0.f, 0, 0, 0}};
+                         {region ? float(region->softness) : 0.f, 0, 0, 0},
+                         color(palette.root, palette.strength),
+                         color(palette.middle, palette.variation),
+                         color(palette.tip, palette.tipStart),
+                         {float(1 / group.meanLight), 0, 0, 0}};
         SDL_PushGPUVertexUniformData(cmd, 0, &placement, sizeof(placement));
         SDL_PushGPUFragmentUniformData(cmd, 0, profile, sizeof(profile));
         double pad = m ? 3. : 1.;

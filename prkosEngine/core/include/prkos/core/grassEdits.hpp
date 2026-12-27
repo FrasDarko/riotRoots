@@ -43,6 +43,7 @@ struct Gap {
 /// Depth keys are (s, width). The first and last widths extend to the ends.
 struct Bed {
     std::string id, walk, style = "meadow.grass.json", plane = "ground";
+    std::string palette; ///< Another colouring of the blades, a .palette.json. Empty: the style's own.
     double left{}, right{}, depth = 1.5;
     double front =
         0; ///< Metres that the front row stands further forward: over the edge of the rock's plate.
