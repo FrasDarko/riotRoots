@@ -210,7 +210,7 @@ if(BUILD_TESTING)
                          "$<TARGET_FILE:seed-and-sprocket>"
                          "${PROJECT_SOURCE_DIR}/assets/levels/examples/set-in-rock.json")
         set_tests_properties(seed-and-sprocket.play-apart-from-drawing PROPERTIES LABELS gui)
-        # Shadows kept from frame to frame are those cast anew, in the sun, the moon and the lamps.
+        # Shadows kept from frame to frame are those cast anew, in the sun, the night light and the lamps.
         add_test(NAME seed-and-sprocket.shadows-through-a-day
                  COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/compareDay.py"
                          "$<TARGET_FILE:seed-and-sprocket>"
