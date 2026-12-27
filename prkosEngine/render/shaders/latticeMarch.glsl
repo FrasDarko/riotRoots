@@ -31,30 +31,31 @@ vec2 inverseOf(vec2 step) {
     return vec2(step.x != 0. ? 1. / step.x : 0., step.y != 0. ? 1. / step.y : 0.);
 }
 
-// Whether the ray meets anything in front of it by more than `bias` within `last` steps: not once it comes
-// nearer than `nearest` - 1, which nothing is.
-bool latticeMeets(sampler2D depth, sampler2D min4, sampler2D min16, vec2 f, float z, vec2 step, float dz,
+// How much of its light the ray loses, 0 to 1, to what lies in front of it by more than `bias` within `last`
+// steps: no more once it comes nearer than `nearest` - 1, which nothing is.
+float latticeMeets(sampler2D depth, sampler2D min4, sampler2D min16, vec2 f, float z, vec2 step, float dz,
                   float bias, int last, vec2 size, float nearest) {
     vec2 inverse = inverseOf(step);
     // Far behind something thin at the last texel. A roof runs back by more than it is thick from one texel to
     // the next, so a ray may be under it here and over it there: then it went through.
     bool under = false;
+    float lost = 0.;
     for (int s = 0; s < last;) {
         f += step;
         z += dz;
         s++;
         if (f.x < 0. || f.y < 0. || f.x >= size.x || f.y >= size.y) {
-            return false;
+            return lost;
         }
         if (under) {
             float held = texelFetch(depth, ivec2(f), 0).r;
             if (isThin(held) && z - depthOf(held) <= bias) {
-                return true;
+                return 1.;
             }
             under = false;
         }
         if (dz <= 0. && z < nearest - 1.) {
-            return false;
+            return lost;
         }
         int n;
         if (passesBlock(min16, 16, f, step, inverse, z, dz, bias, last - s, n) ||
@@ -67,22 +68,22 @@ bool latticeMeets(sampler2D depth, sampler2D min4, sampler2D min16, vec2 f, floa
             continue;
         }
         float held = texelFetch(depth, ivec2(f), 0).r;
-        if (stops(held, z, bias)) {
-            return true;
+        lost = max(lost, stopped(held, z, bias));
+        if (lost >= 1.) {
+            return 1.;
         }
         under = isThin(held) && z - depthOf(held) > bias;
     }
-    return false;
+    return lost;
 }
 
-// Whether the ray meets anything in front of it on its way to the point `to` (texels) at depth `toZ`, a
-// texel per step: the lamps' march.
-bool latticeMeetsTowards(sampler2D depth, sampler2D min4, sampler2D min16, vec2 f, float z, vec2 to, float toZ,
+// The same on the ray's way to the point `to` (texels) at depth `toZ`, a texel per step: the lamps' march.
+float latticeMeetsTowards(sampler2D depth, sampler2D min4, sampler2D min16, vec2 f, float z, vec2 to, float toZ,
                          float bias, vec2 size, float nearest) {
     vec2 away = to - f;
     float length2d = length(away);
     if (length2d < 1.) {
-        return false;
+        return 0.;
     }
     return latticeMeets(depth, min4, min16, f, z, away / length2d, (toZ - z) / length2d, bias, int(length2d),
                         size, nearest);

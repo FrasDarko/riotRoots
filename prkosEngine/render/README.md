@@ -223,8 +223,9 @@ The glass of windows that have it, in roofs and rear walls (`Backdrop::glass`, `
 drawn, lit by the sky alone; it is left out of the shadow lattice, so sun and moon shine through it, and out of
 every view but `View::Lit`. The lattice takes everything to be solid behind its nearest depth, and so the front of
 a roof would shut its windows. What is on such a roof (`MeshVertex::thin`) is marked in the depth it writes
-(`shaders/latticeDepth.glsl`) and stops only light that passes through it or within a quarter of a metre behind it: frames and
-ribs cast shadows, and light that came in through the panes goes on behind them.
+(`shaders/latticeDepth.glsl`) and stops only light that passes through it or within about a quarter of a metre behind it, less and less
+towards the far end of that, for a sharp end would show the lattice's texels as teeth along the shadow: frames
+and ribs cast shadows, and light that came in through the panes goes on behind them.
 A change of the material uploads nothing. In Foundry `--focus x y width --channel albedo` captures the colour
 without light, `uv` slanting bands cut through space, which break where a surface's place does, and `normal`
 the normal the light takes.

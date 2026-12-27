@@ -1,7 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-// The shadows the lamps cast on a texel of the shadow lattice: in channel i, 1 where the ray towards lamp i
-// meets rock or a building in front of it. The sun's march (latticeMarch.glsl) towards a point: one
+// The shadows the lamps cast on a texel of the shadow lattice: in channel i, how much of its light the ray
+// towards lamp i loses to rock or a building in front of it. The sun's march (latticeMarch.glsl) towards a point: one
 // texel per step, its depth changing in a straight line from the texel's to the lamp's, skipping 16 x 16 and
 // 4 x 4 blocks whose nearest depth lies behind the ray all the way through them.
 layout(location = 0) out vec4 shadow;
@@ -24,8 +24,7 @@ float march(vec2 f, float z, vec4 lamp) {
     if (lamp.w <= 0. || length(metres) >= lamp.w) {
         return 0.;
     }
-    return latticeMeetsTowards(depth, min4, min16, f, z, lamp.xy, lamp.z, limits.x, limits.zw, limits.y) ? 1.
-                                                                                                         : 0.;
+    return latticeMeetsTowards(depth, min4, min16, f, z, lamp.xy, lamp.z, limits.x, limits.zw, limits.y);
 }
 
 void main() {

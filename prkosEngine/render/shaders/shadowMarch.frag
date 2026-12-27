@@ -1,7 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-// The shadow the rock and the buildings cast on a texel of the shadow lattice: 1
-// where a ray towards the light meets any of them in front of it. Step 4 of the terrain painter
+// The shadow the rock and the buildings cast on a texel of the shadow lattice: how much of its light a ray
+// towards the light loses to any of them in front of it, all of it but at the edge of what is thin. Step 4 of the terrain painter
 // (prkos::terrain::paint), the same march (latticeMarch.glsl): one texel per step, skipping 16 x 16 and
 // 4 x 4 blocks whose nearest depth lies behind the ray.
 layout(location = 0) out float shadow;
@@ -22,7 +22,5 @@ void main() {
         return;
     }
     shadow = latticeMeets(depth, min4, min16, vec2(here) + .5, z, ray.xy, -ray.z, ray.w, int(limits.y),
-                          limits.zw, limits.x)
-                 ? 1.
-                 : 0.;
+                          limits.zw, limits.x);
 }

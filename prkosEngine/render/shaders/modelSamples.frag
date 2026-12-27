@@ -46,9 +46,8 @@ void main() {
             within(at, sunCast)) {
             softAt(at, atZ, false, shadow.r, lamp);
         } else {
-            bool meets =
+            shadow.r =
                 latticeMeets(depth, min4, min16, f, z, ray.xy, -ray.z, ray.w, steps, limits.zw, limits.x);
-            shadow.r = meets ? 1. : 0.;
         }
         return;
     }
@@ -74,9 +73,8 @@ void main() {
             softAt(at, atZ, true, sun, lamp);
             shadow[i] = lamp[i];
         } else {
-            bool meets =
+            shadow[i] =
                 latticeMeetsTowards(depth, min4, min16, f, z, hangs.xy, hangs.z, ray.w, limits.zw, limits.x);
-            shadow[i] = meets ? 1. : 0.;
         }
     }
 }
