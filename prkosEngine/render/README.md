@@ -219,7 +219,7 @@ The frames and ribs of windows are the same ceramic left clean (`MeshVertex::cle
 colour alone, about a quarter of the fine relief (`buildings::cleanRelief`) and none of the skin, the wear or
 the minerals. The groove round a frame is not in the mesh: `MeshVertex::groove` says how far across it a pixel
 lies, and `grooveSlope` bends the normal there by the mean slope over the pixel, so it fades from afar.
-The glass of roof windows (`Backdrop::glass`, `shaders/glass.frag`) is blended over its buildings once they are
+The glass of windows that have it, in roofs and rear walls (`Backdrop::glass`, `shaders/glass.frag`) is blended over its buildings once they are
 drawn, lit by the sky alone; it is left out of the shadow lattice, so sun and moon shine through it, and out of
 every view but `View::Lit`. The lattice takes everything to be solid behind its nearest depth, and so the front of
 a roof would shut its windows. What is on such a roof (`MeshVertex::thin`) is marked in the depth it writes

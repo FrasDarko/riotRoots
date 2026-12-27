@@ -42,7 +42,7 @@
         "bottom": 0,
         "inhabitants": 5,
         "windows": [
-          {"left": 1.5, "right": 24.5, "top": -7, "bottom": -1.2, "kind": "honeycomb", "seed": 4},
+          {"left": 1.5, "right": 24.5, "top": -7, "bottom": -1.2, "kind": "honeycomb", "seed": 4, "glazed": true},
           {"left": 0, "right": 26.62, "top": -8.5, "bottom": -7.5, "kind": "honeycomb", "roof": true, "seed": 4}
         ]
       },

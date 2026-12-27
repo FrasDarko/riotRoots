@@ -572,6 +572,9 @@ void threeRooms(const fs::path& assets) {
         asked = {};
         return std::abs(here().x - toX) <= .15;
     };
+    session.moveSpawn({play::CharacterKind::Batter, 0}, level.toUnits({-6, -.2}));
+    require(run(5), "she runs in from outside: a lintel is no steep rock, the step under it no obstacle");
+    require(run(-6) && run(5), "and out, and in again");
     require(run(below.bounds.left + 3) && here().y > below.bounds.bottom - .5, "she runs down the tunnel");
     require(run(tower.bounds.left + 3) && here().y > -.5 && here().y < .1, "and up again");
     require(run(below.bounds.left + 3), "and down");

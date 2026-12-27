@@ -241,9 +241,10 @@ bool fallsAway(collision::SolidQuery solid, const Params& params, math::Vec2 pos
 bool steepFaceBeside(collision::SolidQuery solid, const Params& params, math::Vec2 position, int s) {
     // Looked for close by, or twice as far off with room for what stands out of the face: a chip she stands
     // on holds her off it.
+    // A face goes on down from there; what has air under it is a doorway's lintel or an overhang.
     const auto rock = [&](double off, double slack) {
-        return solid(position.x + s * (params.width / 2 + off + slack),
-                     position.y - off * steepestRise(params));
+        const double x = position.x + s * (params.width / 2 + off + slack), up = off * steepestRise(params);
+        return solid(x, position.y - up) && solid(x, position.y - up / 2);
     };
     return rock(10, 0) || rock(20, rough);
 }

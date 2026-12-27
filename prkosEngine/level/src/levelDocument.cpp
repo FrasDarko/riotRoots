@@ -373,6 +373,9 @@ Json buildingWindowsJson(const std::vector<buildings::Window>& windows) {
         if (window.roof) {
             record["roof"] = true;
         }
+        if (window.glazed) {
+            record["glazed"] = true;
+        }
         const auto usual = buildings::windowOf(window.kind, b, window.roof);
         for (const auto& [name, field] : windowFields) {
             if (window.*field != usual.*field) {
@@ -411,6 +414,10 @@ std::vector<buildings::Window> buildingWindowsFrom(const Json& owner) {
             roof = record.at("roof").get<bool>();
         }
         auto window = buildings::windowOf(kind, bounds(record), roof);
+        if (record.contains("glazed")) {
+            ensure(record.at("glazed").is_boolean(), "Whether a window has glass must be true or false");
+            window.glazed = record.at("glazed").get<bool>();
+        }
         for (const auto& [name, field] : windowFields) {
             if (record.contains(name)) {
                 ensure(record.at(name).is_number(), std::string("A window's ") + name + " must be a number");

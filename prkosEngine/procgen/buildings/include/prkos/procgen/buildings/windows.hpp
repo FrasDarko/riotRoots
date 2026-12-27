@@ -18,7 +18,8 @@
 ///    their middle in the middle of the wall, and widen into the frame in one smooth surface.
 ///
 /// The frame and the ribs are the building's own ceramic, left clean, and a shallow groove runs round each
-/// frame. Windows are open: what lies behind the building shows through them. A vent is blind: a recess with
+/// frame. Windows are open: what lies behind the building shows through them, or through the glass in them
+/// (Window::glazed). A vent is blind: a recess with
 /// a bottom, for tunnels and rooms inside the rock.
 ///
 /// **In a roof.** A window of a room can lie in its roof instead of its rear wall (Window::roof): the same
@@ -66,7 +67,8 @@ struct Window {
     Bounds bounds{};    ///< Where windows are wanted, in the level's plane; never changed by what is cast.
     double radiusM = 1; ///< How round the corners of its openings are at most.
     WindowKind kind = WindowKind::Plain;
-    bool roof = false; ///< In the roof of its room, over the rectangle's width, not in its rear wall.
+    bool roof = false;   ///< In the roof of its room, over the rectangle's width, not in its rear wall.
+    bool glazed = false; ///< With glass in its openings. In a roof they always have it, a vent never.
     /// How many openings a mosaic or cells a honeycomb aims for; 0: by the area.
     int cells = 0;
     double variety = 1; ///< How unlike in size the cells are: 0 all alike, 1 the three classes.
@@ -120,6 +122,7 @@ struct CastWindow {
     /// the front and the top: a place `z` behind the front is the default view's rise times z higher. Over
     /// the top's far edge they go on down the back.
     bool roof{};
+    bool glazed{};    ///< Its openings have glass.
     double roundM{};  ///< The radius its frames' inner edges curve back with, at most.
     double grooveM{}; ///< How wide the groove round each frame is.
     std::vector<WindowFrame> frames;
