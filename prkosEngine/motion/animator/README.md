@@ -91,10 +91,15 @@ test against a thing), the striker's sweep (`StrikerSweep`: the barrel's two seg
 strike frames, to test with `prkos::strike` while `active`), and `landed` and `tookOff` for
 sounds.
 
+While `Body::ledge` is set, its fixed-step clock drives the pose. The empty hand reaches for the edge,
+the bat trails behind and the knees fold in sequence. The feet clear the lip before she stands.
+The pose and the wrist target in `Frame::support` share the same position on the platform.
+
 A game that draws her otherwise than these generators pose her and lays its own strikes and changes on top
 (`prkos::layers`) gives what it drew last as `Overlay::drawn`: she lands on the feet she is drawn on, and out of the
 air and on a wall a generator begins with its own pose, taking nothing over from the one before. `supportWanted` tells
-it what stands and holds (`Frame::support`). Such a character also puts its feet where they can stand
+it what stands and holds (`Frame::support`). The optional `bracedSlide` puts her back to the wall, probes the
+surface at the hips, heels and empty left hand, and keeps her right arm free. Such a character also puts its feet where they can stand
 (`src/footing.cpp`):
 
 - At rest she stands: on stairs and on slopes up to 47 degrees too, where the body still climbs. On steeper ones she

@@ -109,4 +109,7 @@ void wallStart(WallState& state, std::optional<WallEntry> entry = std::nullopt);
 /// rotations from their inverse kinematics, the root placing the centre of mass over the box.
 Pose wall(const Body& body, const Tuning& tuning, WallState& state, const WallInput& input);
 
+/// @brief Back to the wall, heels and free left hand braced. The layers handle entry and slipping.
+Pose bracedSlide(const Body& body, WallState& state, const WallInput& input);
+
 } // namespace prkos::biped

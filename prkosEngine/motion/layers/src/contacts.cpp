@@ -44,8 +44,8 @@ constexpr std::array<Chain, Contacts::limbCount> chains{
 const animator::Frame::Support::Arm* armOf(std::size_t limb, State state,
                                            const animator::Frame::Support& support, bool strikes) {
     const bool bats = limb == Contacts::BatArm;
-    if (limb < Contacts::FreeArm || !(state == State::Slope || (state == State::Wall && !bats)) ||
-        (bats && strikes)) {
+    const bool freeHand = !bats && (state == State::Wall || state == State::Ledge);
+    if (limb < Contacts::FreeArm || !(state == State::Slope || freeHand) || (bats && strikes)) {
         return nullptr;
     }
     const auto& arm = support.arms[biped::index(bats ? Side::Right : Side::Left)];
@@ -393,7 +393,12 @@ Contacts::Bones Contacts::reached(const biped::Body& body, const ContactRules& r
     const auto generated = placeOf(now, limb);
     const Vec3 root = own.bones[std::size_t(chain.upper)].start;
     Vec3 bendsAbout = hingeOf(own.bones[std::size_t(chain.upper)]);
-    if (chain.last >= 0) { // (the knee goes with the foot more than with the hip: an ankle hardly turns)
+    if (now.state == State::Wall && chain.last >= 0) {
+        // The slide already supplies a stable hinge. During a catch the incoming knee can still be
+        // facing the opposite way and has no unique shorter turn to the wall's hinge.
+        bendsAbout = hingeOf(generated[0]);
+    } else if (chain.last >= 0) {
+        // The knee goes with the foot more than with the hip. An ankle hardly turns.
         constexpr double withFoot = .7;
         bendsAbout = toward(bendsAbout, hingeOf(generated[0]), withFoot * held_[limb].taken);
     }

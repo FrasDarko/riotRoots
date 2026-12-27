@@ -3,6 +3,7 @@
 #include "common.hpp"
 #include "limbs.hpp"
 #include "prkos/math/easing.hpp"
+#include "prkos/motion/rig/ik.hpp"
 #include "prkos/motion/rig/skeleton.hpp"
 #include "wallProps.hpp"
 
@@ -19,6 +20,49 @@ using math::Vec3;
 void wallStart(WallState& state, std::optional<WallEntry> entry) {
     state = WallState{};
     state.entry = std::move(entry);
+}
+
+// Measure each contact at its own height. Keep the weight on the back and the empty hand,
+// leaving the knees out in front and room for the bat to move independently.
+Pose bracedSlide(const Body& body, WallState& state, const WallInput& in) {
+    const double side = in.side < 0 ? -1 : 1;
+    state.params = {side, Side::Left};
+    const auto face = [&](double y) {
+        const auto x = in.surface ? (*in.surface)(y) : std::nullopt;
+        return x.value_or(in.edge.value_or(in.x + side * 9));
+    };
+    const double cm = body.unitsPerCm(), hipY = in.y - 80 * cm;
+    Pose pose;
+    pose.joints = in.base ? *in.base : namedPose("stand");
+    pose.yawDeg = side > 0 ? -180 : 0;
+    pose.root = {face(hipY) - side * 16 * cm, hipY, 0};
+    pose.joints[Pelvis] = {};
+    pose.joints[Spine1] = {-4, 0, 0};
+    pose.joints[Spine2] = {4, 0, 0};
+    pose.joints[Spine3] = {6, 0, 0};
+    pose.joints[Neck] = {8, 0, 0};
+    pose.joints[UpperarmR] = {48, 28, 0};
+    pose.joints[ForearmR] = {37, 0, 55};
+    const Solved base = solve(body, pose, {.cheat = in.cheat});
+    const auto reach = [&](Bone upper, Bone lower, math::Vec3 target, math::Vec3 pole, double bend) {
+        const auto limb = rig::twoBone(body.skeleton(), base, upper, lower, target, pole, bend);
+        pose.setRotation(upper, limb.upper);
+        pose.setRotation(lower, limb.lower);
+    };
+    for (Side s : sides) {
+        const auto thigh = sided(ThighR, s);
+        const bool right = s == Side::Right;
+        const double y = in.y - (right ? 16 : 39) * cm;
+        reach(thigh, sided(ShankR, s), {face(y) - side * 10 * cm, y, base.bones[thigh].start.z},
+              {-side, 0, right ? -.18 : .18}, 1);
+        pose.joints[sided(FootR, s)] = {24, 0, 0};
+    }
+    const auto shoulder = base.bones[UpperarmL].start;
+    const double y = shoulder.y + (side > 0 ? 48 : 40) * cm;
+    reach(UpperarmL, ForearmL, {face(y) - side * 2.8 * cm, y, shoulder.z - side * 12 * cm},
+          {side > 0 ? .9 : -.55, 0, -side}, -1);
+    pose.curl[index(Side::Left)] = .2;
+    return pose;
 }
 
 Pose wall(const Body& body, const Tuning& tuning, WallState& st, const WallInput& in) {

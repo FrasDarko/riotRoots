@@ -317,7 +317,9 @@ Frame::Support supportOf(const Context& c, const biped::Pose& pose) {
     const State& S = c.S;
     Frame::Support out;
     std::array<std::optional<bool>, 2> hands{}; // on something; whether the hand stands there
-    if (S.mode == Move::Wall) {
+    if (c.p.ledge) {
+        hands[biped::index(Side::Left)] = false;
+    } else if (S.mode == Move::Wall) {
         hands[biped::index(S.wall.params.arm)] = false;
     }
     const bool climbs = S.mode == Move::Climb && S.climb.stabShare.value_or(0) > 0;
@@ -342,6 +344,13 @@ Frame::Support supportOf(const Context& c, const biped::Pose& pose) {
                                                  solved.bones[biped::sided(biped::ForearmR, side)],
                                                  solved.bones[biped::sided(biped::HandR, side)]},
                                                 *stands};
+                if (c.p.ledge && side == Side::Left) {
+                    // The hand must not follow the offset caused by clavicle rhythm or joint limits.
+                    auto& arm = out.arms[biped::index(side)]->bones;
+                    const auto wrist = ledgeWrist(c, arm[0].start);
+                    arm[2].end = arm[2].end + (wrist - arm[2].start);
+                    arm[1].end = arm[2].start = wrist;
+                }
             }
         }
     }

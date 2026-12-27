@@ -42,7 +42,7 @@ namespace prkos::layers {
 struct TransitionTimes {
     double landing = .07; ///< Out of the air to the ground.
     double roll = .07;
-    double pushOff = .07;
+    double pushOff = .06;
     double leap = .13; ///< Onto a wall.
     double tuck = .1;
     double rise = .12;

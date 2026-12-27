@@ -117,7 +117,7 @@ Ported from the same prototype and within 1e-9 of it.
 
 | Header | Gives you |
 | --- | --- |
-| `prkos/motion/biped/wall.hpp` | `wall`: hanging on a wall - the shoe tips on it, the nearer hand planted (an empty one's palm), the other arm out; `wallStart` (entering from the last pose, a turn left undone); `WallQuery` (a wall's surface x by height) |
+| `prkos/motion/biped/wall.hpp` | `wallStart` and `wall` enter a hanging slide with the toes and nearer hand planted. `bracedSlide` supports the layered pose on the back, heels and free left hand. Both read the surface at each height through `WallQuery`. |
 | `prkos/motion/biped/slide.hpp` | `slide`: down steep ground on the heels, the arms waving for balance; `slideStart` (from the last pose) |
 | `prkos/motion/biped/roll.hpp` | `roll`: a hard landing turned into a forward roll, the feet pinned and set down again; `rollStart` |
 | `prkos/motion/biped/cartwheel.hpp` | `cartwheel`: the front aerial, and backward off a wall jump with a half twist, a wall across or ahead; `cartStart` |

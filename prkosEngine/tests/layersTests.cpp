@@ -622,6 +622,19 @@ void spin() {
             require(turning.angleDeg() == end, "and stays so");
         }
     }
+    // A single roll starts and ends at rest, including when its last tick is shorter.
+    layers::Spin fall;
+    double peak = 0, previous = 0;
+    for (double left = rules.rollSeconds; left > 0; left -= dt) {
+        fall.step(rules,
+                  {.way = 1, .roll = layers::SpinInput::Roll{1 - left / rules.rollSeconds, left, true}}, dt);
+        const double speed = (fall.angleDeg() - fall.angleDeg(0)) / dt;
+        require(speed >= 0 && std::abs(speed - previous) < 220, "a roll starts or stops abruptly");
+        peak = std::max(peak, speed);
+        previous = speed;
+    }
+    require(fall.angleDeg() == 360 && peak <= rules.fastestRoll() && fall.speedDegPerSecond() == 0,
+            "a single roll finishes upright at rest");
     // The controller's roll is one turn over its time, each of a row of them.
     layers::Spin roll;
     for (int n = 1; n <= 3; ++n) {

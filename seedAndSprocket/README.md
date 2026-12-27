@@ -49,9 +49,9 @@ corner with the frame rate what is lowered. `--without quality` fixes it.
 
 | Keys | |
 | --- | --- |
-| A D or left right | run |
-| Z, K or Space | jump, and again in the air for a salto (the Crawler needs a run-up). Space also releases a wall or ceiling grip |
-| W S or up down | aim the swing; W and up also make the Crawler jump |
+| A D or left right | run or reach for a platform while jumping toward it |
+| Z, K or Space | jump, and again in the air for a salto (the Crawler needs a run-up). Jump pushes the batter off a ledge. Space also releases the Crawler from a wall or ceiling |
+| W S or up down | aim the swing. Down lets go of a ledge. W and up also make the Crawler jump |
 | J or X | swing the bat, at full strength every time |
 | B | the Crawler throws a seed to the batter |
 | C | the batter's aerial; Shift walks |
@@ -66,6 +66,11 @@ corner with the frame rate what is lowered. `--without quality` fixes it.
 | Home | reset fog to the level or the launch value of `--fog` |
 | F3 | show or hide the frame rate and the keys, hidden at the start (top left: frames a second, the time a frame takes, rock tiles in view that are late) |
 | Esc | quit |
+
+If a jump falls short, hold the direction toward the platform. The batter catches a reachable edge
+and pulls herself up when she has room to stand. You can release the direction after the catch.
+Before her weight goes over the edge, press away or down to drop, or jump to push off. Hold down
+as you approach a wall to skip the catch.
 
 Crawler J is the default skin. Press Tab to drive it and change direction with A and D. The two
 lamps look around independently at rest, sometimes tapping their brims together. The stalks lag

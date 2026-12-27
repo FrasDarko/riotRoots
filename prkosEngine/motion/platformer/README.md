@@ -61,6 +61,17 @@ for (int i = 0; i < 30; ++i) { step(ahead, fixedStepSeconds, intent, level, mode
   switch from the run to the walk) and `Params::wallAheadSeconds` (the longest turn of the aerial off a
   wall).
 
+## Pulling up to a ledge
+
+Set `Intent::grabLedge` while a character may catch a platform. On descent, pushing into its side
+checks for a lip up to 1.08 standing heights above the feet. The whole box must clear the route up
+and across and have a nearly level top to stand on. A jump that clears the edge lands as usual.
+
+`Body::ledge` records the edge, the starting and standing positions and the time of the pull-up.
+The box rises clear of the lip before it crosses it. Releasing the direction finishes the move.
+Before the transfer, clearing `grabLedge` or steering away lets go and a jump pushes off the side.
+Letting go disables that side until the next ascent or landing.
+
 ## Which jump a press is
 
 The first of these that is there; one press is one jump:

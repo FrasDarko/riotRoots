@@ -120,7 +120,6 @@ private:
     void limitWay(NeutralPose& pose, Placement& at, double weight, double seconds, bool strikes);
     double depthOf(const Moment& moment, const biped::Solved& her) const;
     double raisedUnits(const NeutralPose& pose, const Placement& at, const Moment& now);
-    void keepOffWall(const Moment& now, const Placement& at, NeutralPose& pose) const;
     void lowerHips(const Moment& now, const Placement& at, bool bent, NeutralPose& pose) const;
     Contacts::Moment contactsAt(const Moment& now) const;
     void holdContacts(const Moment& now, const Placement& at, Contacts& contacts, NeutralPose& pose) const;

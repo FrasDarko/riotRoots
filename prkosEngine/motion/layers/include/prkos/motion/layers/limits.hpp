@@ -23,11 +23,14 @@
 namespace prkos::layers {
 
 struct LimitRules {
-    double beyondDeg = 30; ///< Over the end of a joint's range; a narrow one becomes twice as wide at most.
+    double beyondDeg = 16; ///< Over the end of a joint's range; a narrow one becomes twice as wide at most.
     bool operator==(const LimitRules&) const = default;
 };
 
-/// @brief Neck, head, legs, and the arm without the bat.
+/// @brief Share the bend between neck and head, including after following a strike.
+void limitLook(const biped::Body& body, const LimitRules& rules, double weight, NeutralPose& pose);
+
+/// @brief Neck, head, legs, both upper arms and the rest of the free arm.
 /// @param weight 0 leaves the pose as it is, 1 brings it all the way.
 void limitLimbs(const biped::Body& body, const LimitRules& rules, double weight, NeutralPose& pose);
 

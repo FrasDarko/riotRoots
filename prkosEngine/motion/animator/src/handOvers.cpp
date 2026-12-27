@@ -151,7 +151,8 @@ void handOverCart(Context& c) {
         S.rollChain = false;
         return;
     }
-    if (!(S.mode == Move::Cartwheel && S.cart.done)) {
+    // Catching a lip takes over the pose and its clock. Never resume the aerial on top.
+    if (S.mode != Move::Cartwheel || (!S.cart.done && !p.ledge)) {
         return;
     }
     // It ends on the kick foot's landing: as a jump's.
@@ -161,7 +162,9 @@ void handOverCart(Context& c) {
         biped::airStart(c.body, c.tu(), S.air,
                         airStartFrom(c, biped::AirKind::Fall, std::min(1.0, c.sp / 125)));
         S.mode = Move::Air;
-        S.ubBlend = upperBlend(S, pelvisBone | upperBones | legBones, Move::Air, 0.15);
+        if (!p.ledge) {
+            S.ubBlend = upperBlend(S, pelvisBone | upperBones | legBones, Move::Air, 0.15);
+        }
         return;
     }
     const biped::Landing L =

@@ -36,12 +36,12 @@ std::optional<double> LayerBench::wallX() const {
 void LayerBench::slide(double seconds) {
     const RigControls& look = bench_.controls;
     const auto stand = biped::namedPose("stand");
-    const biped::Pose pose = biped::wall(body(), bench_.tuning(), slide_.state,
-                                         {.side = controls.left ? 1. : -1.,
-                                          .dtSeconds = seconds,
-                                          .yawDeg = look.facingDeg,
-                                          .cheat = look.cheat,
-                                          .base = stand});
+    const biped::Pose pose = biped::bracedSlide(body(), slide_.state,
+                                                {.side = controls.left ? 1. : -1.,
+                                                 .dtSeconds = seconds,
+                                                 .yawDeg = look.facingDeg,
+                                                 .cheat = look.cheat,
+                                                 .base = stand});
     const biped::Pose styled = biped::applyStyle(body(), bench_.tuning(), {}, slide_.style, pose, seconds,
                                                  {.level = look.style, .base = stand, .cheat = look.cheat});
     slide_.solved = biped::solve(body(), styled, bench_.solveOptions());
@@ -116,6 +116,7 @@ void LayerBench::compose(double seconds) {
                             .generatedAsideDeg = bench_.controls.cheat.pelvis,
                             .spinDeg = controls.left ? -controls.spinDeg : controls.spinDeg,
                             .turning = controls.spinDeg != 0,
+                            .outOfFall = controls.state == State::Roll,
                             .landsIn = slides || inAir(controls.state) ? std::nullopt : std::optional(0.),
                             .ground = stands ? std::optional<biped::GroundQuery>(level) : std::nullopt,
                             .support = support,

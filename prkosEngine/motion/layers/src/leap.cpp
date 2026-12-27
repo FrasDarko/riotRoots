@@ -78,7 +78,7 @@ Shape leapShape(const Shapes& shapes, const LeapMoment& now) {
         shape.armSpread += out * halfWay;
         shape.forearmSpread += out * halfWay;
     } else { // The bat's arm comes round behind her, the free one before her, both close to her on the way.
-        constexpr double down = 50;
+        constexpr double down = 30;
         shape = between(faced, there, now.turned);
         for (double Shape::* part : {&Shape::batArm, &Shape::batForearm}) {
             shape.*part += down * halfWay;

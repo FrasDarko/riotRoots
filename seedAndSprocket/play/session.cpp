@@ -224,7 +224,25 @@ MeetWorld Session::meetWorld(const Batter& b) const {
                      T.batter.swingSettings.seedTempo};
 }
 
-void Session::animateBatter(int index, double dt, double a) {
+prkos::animator::Overlay Session::batterOverlay(Vec2 at) const {
+    prkos::animator::Overlay ov;
+    ov.projection = tuning_->batter.projection;
+    ov.styleLevel = tuning_->batter.styleLevel;
+    // (her head on the seed in the air nearest her)
+    double best = tuning_->batter.lookRangeUnits;
+    for (const Seed& s : seeds_.all()) {
+        if (!s.ball.atRest && !s.ball.rolling) {
+            const double dd = std::hypot(s.drawnPosition.x - at.x, s.drawnPosition.y - at.y);
+            if (dd < best) {
+                best = dd;
+                ov.lookTarget = prkos::math::Vec3{s.drawnPosition.x, s.drawnPosition.y, 0};
+            }
+        }
+    }
+    return ov;
+}
+
+void Session::animateBatter(int index, double dt, double sampleSeconds, double a) {
     Batter& b = batter(index);
     const SessionTuning& T = *tuning_;
     // (drawn between its last two steps: the place and the speed)
@@ -265,7 +283,9 @@ void Session::animateBatter(int index, double dt, double a) {
         }
         return prkos::animator::SwingAim{b.swingIn.aim, 0};
     };
-    prkos::animator::Overlay ov;
+    auto ov = batterOverlay(b.drawnPosition);
+    b.advanceLayers(*arena_, {b.body, b.blend, T.batter.model, arena_->solid, sampleSeconds, b.intent.move,
+                              arena_->solidCellsPerUnit, ov, b.intent.walk});
     // Keep the same shoulder leading a right-handed swing in either
     // direction. The usual turn toward the camera reverses that shoulder
     // when facing left, pulling the lower hand off the handle.
@@ -275,30 +295,15 @@ void Session::animateBatter(int index, double dt, double a) {
         ov.cheat.chest *= turn;
         ov.cheat.head *= turn;
     }
-    ov.projection = T.batter.projection;
-    ov.styleLevel = T.batter.styleLevel;
     ov.swing = si;
     ov.swingAimHelp.emplace(help);
     ov.strikeFrameWanted = !seeds_.all().empty() || !things_.all().empty();
-    // (her head on the seed in the air nearest her)
-    double best = T.batter.lookRangeUnits;
-    for (const Seed& s : seeds_.all()) {
-        if (!s.ball.atRest && !s.ball.rolling) {
-            const double dd =
-                std::hypot(s.drawnPosition.x - b.drawnPosition.x, s.drawnPosition.y - b.drawnPosition.y);
-            if (dd < best) {
-                best = dd;
-                ov.lookTarget = prkos::math::Vec3{s.drawnPosition.x, s.drawnPosition.y, 0};
-            }
-        }
-    }
     const prkos::animator::Input in{
         b.body, b.blend,      T.batter.model, arena_->solid, dt, b.intent.move, arena_->solidCellsPerUnit,
         ov,     b.intent.walk};
-    b.poseBase(in);
     b.frame = &b.animator().update(in);
     b.poseForPlay({.cheat = ov.cheat});
-    b.composeLayers(*arena_, {.cheat = ov.cheat});
+    b.followAnimator();
     // (a strike's shot level: the meet's as it started, for the seed it met)
     for (const biped::SwingEvent& e : b.frame->swingEvents) {
         if (e.kind == biped::SwingEvent::Kind::Strike) {
@@ -512,9 +517,14 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
         crawlers_[c].fixedStep(seconds, crawlerButtons_[c], *arena_, T.crawler, T.batter.model,
                                T.batter.projection);
     };
+    // A long frame still visits every pose on the way, including a push-off, strike or roll that
+    // starts between pictures. Interpolate the fractional tick too, so all samples are equally spaced.
+    const double from = accumulator_ / STEP;
     accumulator_ += dt;
-    // At 144 Hz six frames add up to five ticks within rounding error.
-    while (accumulator_ + 1e-12 >= STEP) {
+    const int steps = int((accumulator_ + 1e-12) / STEP);
+    const double to = std::max(0., accumulator_ / STEP - steps);
+    const double sampleSeconds = dt / std::max(steps, 1);
+    for (int n = 1; n <= steps; ++n) {
         askPrograms();
         for (auto& b : batters_) {
             b->fixedStep(b->intent, level_, *arena_, STEP);
@@ -524,6 +534,15 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
             crawlerButtons_[c].jumpPressed = false;
         }
         stepDepth();
+        if (T.batter.layered && n < steps) {
+            for (auto& b : batters_) {
+                auto blend = b->blend;
+                blend.alpha = std::lerp(from, to, double(n) / steps);
+                b->advanceLayers(*arena_, {b->body, blend, T.batter.model, arena_->solid, sampleSeconds,
+                                           b->intent.move, arena_->solidCellsPerUnit,
+                                           batterOverlay(blend.drawn(b->body)), b->intent.walk});
+            }
+        }
         const std::size_t before = events_.size();
         for (int i = 0; i < batterCount(); ++i) {
             swingStep(i);
@@ -541,7 +560,7 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
 
     // The same fraction of the last tick for all the actors.
     for (int i = 0; i < batterCount(); ++i) {
-        animateBatter(i, dt, alpha);
+        animateBatter(i, dt, sampleSeconds, alpha);
     }
     for (std::size_t c = 0; c < crawlers_.size(); ++c) {
         if (!crawlers_[c].state.hasPose) {

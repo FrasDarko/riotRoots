@@ -74,17 +74,22 @@ sideways hop with both knees tucked. The pair trades depth during the jump and s
 separated until landing. An existing jump continues uninterrupted. Under a low ceiling
 both characters sidestep instead.
 
+The batter can catch a platform edge on descent by holding toward it. The controller checks the route
+and advances the pull-up on the fixed clock. Holding down, swinging and the sideways hop prevent a catch.
+Before she moves across the edge, down or away releases her and jump pushes her off like a wall jump.
+The test `game.layered.ledges` covers both sides, clearance, contact and letting go.
+
 `battingSwing()` sets the batter's forward reach and barrel angle. The strike planner, the
 hands and the seed collision test all use those keys, including during assisted swings.
 
-A swing runs on a clock of fixed steps (`strikeClock.hpp`): for 100 ms after the press she gets ready, and 70 ms later
-the bat is there, in every state, on the ground, in the air, on a wall or in a roll. It takes nothing from her movement
-and gives nothing to it but the recoil of a hit; only the way she faces waits for its end. The bat follows the clock, not the other way round, and never waits for a seed. Only the
-press counts: a key held on does nothing more.
+A swing runs on a clock of fixed steps (`strikeClock.hpp`). She gets ready for 100 ms after the press and
+the bat arrives 70 ms later, on the ground, in the air, on a wall or in a roll. The swing holds her facing
+and can release a ledge before she moves over it. The bat follows the clock and never waits for a seed.
+Each press gives one swing.
 
-What it hits is decided in the fixed steps by a zone about the middle of her box (`strikes.hpp`), never by her pose or
-the bat. One swing sends off one thing, the nearest. Up and down only aim, and are read at the contact; a batter jumps
-with the jump's own keys. While she stands or walks, and on a wall, they send it 60 degrees up or down ahead of her.
+The strike zone around the middle of her box (`strikes.hpp`) determines what she hits on each fixed step.
+One swing sends off the nearest thing in front of her. The swing reads up and down at contact.
+While she stands or walks, and on a wall, these keys send it 60 degrees up or down ahead of her.
 While she runs, jumps or falls they send it upright, and it takes her own speed sideways: it stays above or below her
 as she goes on, and comes back to her. Another thing is gone for within 15 degrees of the way, up and down in the air
 within 5.

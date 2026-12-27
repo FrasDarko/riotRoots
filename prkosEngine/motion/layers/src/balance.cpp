@@ -20,7 +20,7 @@ constexpr double byChange = .55, byTurn = 1;
 constexpr double reaching = .45;
 
 // The most of each, degrees.
-constexpr double freeRound = 34, batArmRound = 48, elbowRound = 22, batRound = 18,
+constexpr double freeRound = 34, batArmRound = 56, elbowRound = 22, batRound = 18,
                  spreadRound = 16;                                 // (the arms' round)
 constexpr double armThrow = 48;                                    // (at the take-off)
 constexpr double armOpens = 26, elbowOpens = 12, spreadOpens = 14; // (coming down)
@@ -37,7 +37,7 @@ bool turnsOver(State state) {
 }
 /// @return Whether she is in the air in a shape of her own.
 bool flies(State state) {
-    return inAir(state) && state != State::Over;
+    return inAir(state) && state != State::Over && state != State::Ledge;
 }
 } // namespace
 
@@ -113,18 +113,34 @@ void Balance::apply(const BalanceRules& rules, double weight, Shape& shape) cons
     // (the one a little out of step with the other)
     const double up = armThrow * thrown + armOpens * opens,
                  aside = spreadOpens * opens + spreadUpset * std::abs(tilt);
+    const bool open = state_ == State::Rise || state_ == State::Middle || state_ == State::Reach ||
+                      state_ == State::PushOff;
     const auto arm = [&](double& upper, double& lower, double most, double behind, double upwards) {
         const double bends = std::remainder(lower - upper, 360);
         const double least = std::min(elbowLeast, std::abs(bends));
         const double bent =
             std::max(least, std::abs(bends) + arms * elbowRound * round(behind + .2) + elbowOpens * opens);
-        upper += arms * most * round(behind) + upwards * up + armUpset * tilt;
-        lower = upper + std::copysign(bent, bends);
+        // Lift the leading arm and counter with the trailing one, even when the hands swap roles.
+        // Soften the sweep at its extremes. The midpoint of the two bones controls the visible span.
+        const bool front = std::cos(upper * whole / 360) > 0;
+        const double lift = open ? (front ? 1 : -1) : upwards;
+        upper += arms * most * round(behind) + lift * up + armUpset * tilt;
+        const double elbow = std::copysign(open ? std::min(bent, 48.) : bent, bends);
+        if (open) {
+            const double level = front ? 14 : 198;
+            const double offset = std::remainder(upper + .5 * elbow - level, 360);
+            upper += 46 * std::tanh(offset / 42) - offset;
+        }
+        lower = upper + elbow;
     };
     arm(shape.freeArm, shape.freeForearm, freeRound, 0, 1);
-    arm(shape.batArm, shape.batForearm, batArmRound, .08, -1);
+    arm(shape.batArm, shape.batForearm, batArmRound, .21, -1);
     shape.armSpread += arms * spreadRound * round(.25) + aside;
     shape.forearmSpread += arms * spreadRound * round(.4) + aside;
+    if (open) {
+        shape.armSpread = std::clamp(shape.armSpread, 12., 36.);
+        shape.forearmSpread = std::clamp(shape.forearmSpread, 2., 22.);
+    }
     shape.bat += arms * batRound * round(.33);
     const double trunk = more * rules.trunk, leans = tiltLean * tilt * rules.trunk;
     shape.spineLow -= trunk * lowLean * round(.06) + leans;

@@ -8,7 +8,7 @@
 /// so no player ever controls another's character, and any number of sources and characters may play.
 /// `ControlReader` turns a source's frame into what a character is asked (`CharacterButtons`), with the
 /// prototype's key rules: a jump's press counts only when it was up before. Up jumps with the Crawler; with
-/// a batter up and down only aim the swing: she does not crouch.
+/// a batter up and down aim the swing. Down also skips or releases a ledge catch.
 ///
 /// The prototype's keys are the keyboard defaults (`keyboardBindings`): A / D or the arrows to move, W / S or
 /// the arrows to aim, Z, K, Space to jump (the Crawler: W and the up arrow too), Space also lets the Crawler

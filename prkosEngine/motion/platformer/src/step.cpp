@@ -423,6 +423,119 @@ void leaveOrKeepGround(Body& p, const Frame& f, double boxHeight) {
     }
 }
 
+// Look up the face only when she actually ran into it. A useful lip has space for both feet
+// and a clear way up *and* across. The side of a thin shelf can be above the bottom of the box.
+void catchLedge(Body& p, const Frame& f) {
+    const Params& pl = f.PL;
+    const int side = f.dir;
+    if (!f.intent.grabLedge || side == 0 || side == p.releasedLedgeSide || p.onGround || p.crouching ||
+        p.velocity.y < 0 || p.velocity.x != 0 || f.intent.holdFacing || p.wallBackSeconds > 0) {
+        return;
+    }
+    const double half = pl.width / 2, reach = pl.height * 1.08;
+    const double lipX = p.position.x + side * (half + 1);
+    const double highest = p.position.y - reach;
+    if (f.solid(lipX, highest)) {
+        return;
+    }
+    double y = highest;
+    while (y < p.position.y && !f.solid(lipX, y)) {
+        y += 1;
+    }
+    if (y >= p.position.y) {
+        return;
+    }
+    const auto top = detail::surfaceAt(f.solid, lipX, y, 2, 0);
+    if (!top || *top < highest || *top >= p.position.y) {
+        return;
+    }
+    // A chipped but nearly level top is fine. Reject a spike, a steep slope and a narrow post.
+    double floor = *top;
+    for (double dx = 1; dx <= pl.width; dx += 1) {
+        const auto under = detail::surfaceAt(f.solid, lipX + side * dx, *top, 2, 2);
+        if (!under || std::abs(*under - *top) > 1.5) {
+            return;
+        }
+        floor = std::min(floor, *under);
+    }
+    floor -= .02; // Keep the box outside the last interval of the surface probe.
+    const math::Vec2 stand{lipX + side * half, floor};
+    if (stand.x - half < f.level.bounds.left || stand.x + half > f.level.bounds.right ||
+        floor - pl.height < f.level.bounds.top) {
+        return;
+    }
+    // Sweep the box up and across so a low ceiling or an overhang blocks the pull-up.
+    for (double up = p.position.y; up > floor; up -= 1) {
+        if (detail::hit(f.solid, pl, p.position.x, up, pl.height)) {
+            return;
+        }
+    }
+    for (double dx = 0; dx < pl.width + 1; dx += 1) {
+        if (detail::hit(f.solid, pl, p.position.x + side * dx, floor, pl.height)) {
+            return;
+        }
+    }
+    if (boxHits(f.solid, stand, pl.width, pl.height) ||
+        !boxHits(f.solid, {stand.x, stand.y + 1}, pl.width, pl.height)) {
+        return;
+    }
+    p.ledge = Ledge{.edge = {lipX, *top},
+                    .from = p.position,
+                    .stand = stand,
+                    .side = side,
+                    .duration = .31 + .28 * (p.position.y - floor) / reach};
+    p.facing = side;
+    p.velocity = {};
+    p.jump.reset();
+    p.aerialDirection = 0;
+    p.aerialStarted.reset();
+    p.slopeFlight = p.leftSlopeAtSpeed = false;
+    p.wall = p.wallInReach = 0;
+    p.wallSliding = false;
+    p.wallCoyoteSeconds = p.coyoteSeconds = 0;
+    p.jumpBufferSeconds = p.aerialBufferSeconds = 0;
+}
+
+// Pull vertically until the box clears the lip. Transfer the weight only then.
+// Releasing the direction completes the move. Back or down lets go before the transfer.
+bool pullUp(Body& p, const Frame& f) {
+    Ledge& ledge = *p.ledge;
+    constexpr double transfer = .58;
+    if (ledge.elapsed < transfer * ledge.duration &&
+        (!f.intent.grabLedge || f.dir == -ledge.side || f.intent.jumpPressed)) {
+        p.releasedLedgeSide = ledge.side;
+        p.lastWallSide = ledge.side;
+        p.wallCoyoteSeconds = f.PL.wallCoyoteSeconds;
+        p.ledge.reset();
+        p.velocity = {};
+        return false;
+    }
+    p.jumpBufferSeconds = std::max(0., p.jumpBufferSeconds - f.dt);
+    p.aerialBufferSeconds = std::max(0., p.aerialBufferSeconds - f.dt);
+    ledge.elapsed = std::min(ledge.duration, ledge.elapsed + f.dt);
+    const double u = ledge.elapsed / ledge.duration;
+    const math::Vec2 to{
+        math::lerp(ledge.from.x, ledge.stand.x, math::smoothstep((u - transfer) / (1 - transfer))),
+        math::lerp(ledge.from.y, ledge.stand.y, math::smoothstep((u - .14) / (transfer - .14)))};
+    if (boxHits(f.solid, to, f.PL.width, f.PL.height) || !f.solid(ledge.edge.x, ledge.edge.y + .5)) {
+        p.ledge.reset();
+        p.velocity = {};
+        return false;
+    }
+    p.velocity = (to - p.position) * (1 / f.dt);
+    p.position = to;
+    p.drawnBelow = p.drawnLag = p.drawnLagSpeed = 0;
+    if (u >= 1) {
+        p.ledge.reset();
+        p.velocity = {};
+        p.onGround = true;
+        p.jumpsMade = 0;
+        p.wallJumpSide = p.wallJumpsInRow = 0;
+        p.lastWallSide = 0;
+    }
+    return true;
+}
+
 // Where she is drawn: on the ground under her middle while she stands, where the box is in the air. What that
 // place jumps by beyond the way she goes - a step, a landing on a slope, the box's whole units - fades.
 void drawnHeight(Body& p, const Frame& f, math::Vec2 from, bool stood) {
@@ -505,6 +618,8 @@ void place(Body& body, const Params& params, const Level& level, math::Vec2 at) 
     body.wall = body.wallInReach = 0;
     body.lastWallSide = 0;
     body.wallCoyoteSeconds = 0;
+    body.ledge.reset();
+    body.releasedLedgeSide = 0;
     body.wallSliding = false;
     body.wallJumpSide = body.wallJumpsInRow = 0;
     body.wallBackSeconds = 0;
@@ -537,6 +652,11 @@ void step(Body& p, double dt, const Intent& intent, const Level& level, const Mo
         p.facing = dir;
     }
     const Frame f{dt, intent, level, level.solid, model, PL, walkCycle, dir};
+
+    if (p.ledge && pullUp(p, f)) {
+        p.facing = p.ledge ? p.ledge->side : heldFacing;
+        return;
+    }
 
     // Steep ground under or ahead of the box: a climb, else a slide.
     const bool wasClimb = p.climb.has_value();
@@ -601,6 +721,11 @@ void step(Body& p, double dt, const Intent& intent, const Level& level, const Mo
                      : 0.0;
     p.position.x =
         math::clamp(p.position.x, level.bounds.left + PL.width / 2, level.bounds.right - PL.width / 2);
+    if (p.onGround || p.velocity.y < 0) {
+        p.releasedLedgeSide = 0;
+    } else if (!was) {
+        catchLedge(p, f);
+    }
     drawnHeight(p, f, from, was);
 
     p.facingAfter = intent.holdFacing ? std::optional(p.facing) : std::nullopt;
