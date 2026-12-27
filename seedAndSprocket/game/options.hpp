@@ -129,6 +129,9 @@ struct Options {
     /// The hour play starts at, as a share of the day: 0 sunrise, .25 noon, .5 sunset, .75 midnight.
     double dayStart = .01; ///< A summer morning around 05:30, sun 3.6 degrees above the horizon.
     std::optional<double> fog;
+    /// The sky and the layers behind the level (prkos/aether/BACKDROPS.md), read again whenever the file
+    /// changes. Empty: assets/backdrops/default.json.
+    std::filesystem::path backdrop;
     prkos::aether::ShadowMethod shadowMethod = prkos::aether::ShadowMethod::Automatic;
     prkos::aether::FogEdges fogEdges = prkos::aether::FogEdges::Adaptive;
     bool aether = true;

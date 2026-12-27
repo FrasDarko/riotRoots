@@ -43,7 +43,8 @@ ENGINE_MODULES: dict[str, set[str]] = {
                   "procgen/figures"},
     "geometry": {"core"},
     "sokrat": {"core", "geometry"},
-    "aether": {"core", "math", "geometry", "schrodinger"},
+    "procgen/backdrops": set(),
+    "aether": {"core", "math", "geometry", "schrodinger", "procgen/backdrops"},
     "procgen/terrain": set(),                     # standard library only: a faithful port
     "procgen/terrainPaint": {"procgen/terrain"},
     "procgen/buildings": {"core", "geometry"},

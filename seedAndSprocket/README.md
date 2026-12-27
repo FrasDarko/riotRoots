@@ -92,7 +92,7 @@ Run from the repository root.
 build/release/bin/seed-and-sprocket --lantern-hall
 ```
 
-Both characters start in the hall of the fourth house. The moon stands behind the buildings at day phase
+Both characters start in the hall of the fourth house. The light of the night comes from behind the buildings at day phase
 0.72: it shines through the rear windows on floors, platforms and characters, and a smaller share of it
 falls from the front. Light strips hang under ceilings and platforms and on the walls of the halls.
 
@@ -275,7 +275,7 @@ seedAndSprocket/
   app/main.cpp        options, error reporting, exit codes (0 ok, 1 runtime error, 2 wrong usage)
   game/options.*      the command line
   game/world.*        a loaded level: document → terrain → buildings → drawable scene
-  game/dayCycle.*     the day passing: the sun's and the moon's light, the sky drawn behind the level
+  game/dayCycle.*     the day passing: the sun's and the night sky's light, the hour of the backdrop
   game/lanterns.*     the lamps: lanterns hung along the ground, the one on the batter's head, their glow
   game/batTrail.*     the glowing ribbon a swing leaves in the air, and its light
   game/launchTrail.*  the way a struck enemy has flown, given to its streak effect
@@ -287,7 +287,7 @@ seedAndSprocket/
   game/cornerDrawing.*  the text and the buttons in the corner
   game/loadingScreen.* the bar while a level loads
   game/quality.*      how finely the rock and the shadows are drawn, by how long the frames take
-  game/glow.*         a round patch of light drawn on the SDL renderer (the sun, the moon, a lamp's glow)
+  game/glow.*         a round patch of light drawn on the SDL renderer (a lamp's glow)
   game/game.*         window, renderer, input, the play session, the frame loop
   play/               the play rules, headless: batters, Crawlers, seeds, hits, the batting help,
                       the session that steps them (see play/README.md)

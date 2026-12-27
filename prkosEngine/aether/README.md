@@ -16,6 +16,7 @@ and of the composition, and the plan of the GPU passes are C++ here; the GPU pas
 | `prkos/aether/system.hpp` | `EffectSystem`: instances, particles in fixed steps, events, what a frame shows |
 | `prkos/aether/frame.hpp` | the frame's inputs: time, camera, light sources, obstacles and their masks |
 | `prkos/aether/fogEdges.hpp` | `makeFogMask` builds world-aligned cover for the renderer from the same contours as `WorldMasks` |
+| `prkos/aether/backdrop.hpp` | the sky and the far layers behind everything, as data ([BACKDROPS.md](BACKDROPS.md)), and where each lies in a view |
 | `prkos/aether/medium.hpp` | `Medium`: density and flow on a lattice fixed in the plane |
 | `prkos/aether/flipbook.hpp` | atlas frames over time, cell rectangles, the safe mip |
 | `prkos/aether/transfer.hpp` | `transferLight`: R-HRC on the CPU, and its memory |
@@ -26,8 +27,8 @@ and of the composition, and the plan of the GPU passes are C++ here; the GPU pas
 | `prkos/aether/plane.hpp` | the plane in 3D, grids on it, lattices that hold still as the view moves |
 | `prkos/aether/handles.hpp`, `random.hpp`, `curves.hpp`, `types.hpp`, `retire.hpp`, `telemetry.hpp` | the parts these share |
 
-Depends on: `core`, `math`, `geometry`; privately on `schrodinger` (how particles bounce) and nlohmann_json. Target: `prkos::aether`. Tool:
-`aether-validate`. Tests: `aether.*` in [tests/](tests).
+Depends on: `core`, `math`, `geometry`, `backdrops`; privately on `schrodinger` (how particles bounce) and nlohmann_json. Target: `prkos::aether`. Tool:
+`aether-validate`, `aether-backdrop` (a backdrop as a picture). Tests: `aether.*` in [tests/](tests).
 
 ## Example
 

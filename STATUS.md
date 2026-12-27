@@ -7,7 +7,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - Seed & Sprocket runs Aether in both builds. Seeds that are hit make sparks and bursts use the furnace effect.
   Lantern Hall is generated (`prkosEngine/procgen/warren`): 270 rooms in six houses over a canyon and
   five buried under them, over 540 m, joined by doors, hatches, shared corners, ramps, bridges and
-  tunnels. Moonlight shines through the rear windows on rooms and characters alike, a little of it from
+  tunnels. The light of the night shines through the rear windows on rooms and characters alike, a little of it from
   the front; light strips and the lamp on the batter's head do the rest. A ring of the
   explosion's shards marks an orb in reach, and ways of them lead to the orbs it would run into, ringed too: one for
   each aim (ahead, up, down), the one held now standing out.
@@ -125,7 +125,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   drawn first, and only the windows a change reaches are worked out again. A platform can ask for columns
   inside a room. Windows in walls are open, without glass. The same windows can lie in the roof of a
   room, with glass, where nothing lies on it: they reach over its front and its back edge, sun and
-  moon shine in, their frames and ribs cast shadows into the room, and the roof stays solid to walk
+  the night sky shine in, their frames and ribs cast shadows into the room, and the roof stays solid to walk
   on.
 - Buildings also have tunnels: the designer clicks their points in the Building tool's Tunnel mode,
   with snapping (tunnel ends, openings, tunnel lines, room floors, the grid), 15 degree steps and a
@@ -200,7 +200,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   the level: characters walk on their floors, through their openings and tunnels and over their platforms
   (supports let them pass), and they look as in Foundry, set into the rock with their material and the traces
   where they meet it (`prkos/runtime/buildingScene.hpp`), in the day's light and the lamps'. Play starts in fixed
-  summer dawn light. The sun and moon move when `--day S` supplies a positive period. Lanterns hang
+  summer dawn light. Behind every level stand a sky and four ranges of mountains in
+  parallax, with stars, a nebula, a galaxy and a bright star at night (`assets/backdrops/default.json`). There is
+  no moon; the night sky lights the level. The sun and that light move when `--day S` supplies a positive period. Lanterns hang
   along the ground and the batter has a lamp on her head that shines where she looks.
 - Puppetworks, the character workbench, with one playback speed for all its pages at the window's foot: a Course page (the course edited with the mouse while
   playing, players and who drives what, panels of every tuning, the reaction test), a Layers page (the layered

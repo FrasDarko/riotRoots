@@ -102,7 +102,8 @@ the table below on every test run.
 | warren | `procgen/warren/` | levels of buildings grown room by room, over and under the ground, for one character's jumps | core, geometry, profile, buildings | no |
 | level | `level/` | the level document (load, save, validate) and what is generated from it | core, geometry, terrain, buildings, profile, playground, warren | no |
 | sokrat | `sokrat/` | decides what of a large scene is prepared when, and what stands in while it is late | core, geometry | no |
-| aether | `aether/` | particles, fog, world masks and light transfer (R-HRC and local rays), GPU plans and CPU reference | core, math, geometry, schrodinger | no |
+| backdrops | `procgen/backdrops/` | pictures of what lies far behind a level: stars, nebula, galaxy, clouds, mountains | — | no |
+| aether | `aether/` | particles, fog, world masks and light transfer (R-HRC and local rays), the backdrop with its parallax, GPU plans and CPU reference | core, math, geometry, schrodinger, backdrops | no |
 | render | `render/` | GPU renderer: terrain tiles, buildings, 3D models, shared atmosphere and Aether passes | vegetation, sokrat, aether, terrain, terrainPaint, buildings, terrainContact, model (and math), geometry, core | yes |
 | runtime | `runtime/` | glue: from a generated level to a drawable scene | level, render and what they use | no |
 | platform | `platform/` | window, GPU device, input devices, asset folder (thin SDL wrappers) | core, geometry, input | yes |

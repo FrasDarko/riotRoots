@@ -10,9 +10,13 @@ prkos_warnings(aether_tests)
 prkos_windows_runtime(aether_tests)
 
 foreach(rule loader lifetime time collisions subemitters atlas mapping medium transmittance barrier reciprocity edges
-        gatherScatter memory quality composition housing random gpuPlan worldMasks fogEdges beams)
+        gatherScatter memory quality composition housing random gpuPlan worldMasks fogEdges beams backdrop)
     add_test(NAME aether.${rule} COMMAND aether_tests ${rule} "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endforeach()
+
+# The backdrop the game starts with can be read.
+add_test(NAME aether.backdrop.default COMMAND aether-backdrop
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../assets/backdrops/default.json" "${CMAKE_CURRENT_BINARY_DIR}/backdrop.ppm" w 64 h 36)
 
 # The validator on the fixtures: valid files pass, every invalid one is refused.
 add_test(NAME aether.validate.valid COMMAND aether-validate "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/valid/sparks.json"

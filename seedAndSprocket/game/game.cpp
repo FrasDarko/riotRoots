@@ -17,6 +17,7 @@
 #include <future>
 #include <iterator>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 
 namespace seedAndSprocket {
@@ -265,6 +266,7 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
       foes(levelArena.arena(), roomsOf(world, levelArena)), wardrobe(prkos::platform::assetRoot(), &painter),
       machines(prkos::platform::assetRoot(), &painter), pods(&painter), cast(wardrobe, machines, pods),
       scripted(session.actions().set),
+      backdrop(graphics.gpu(), graphics.renderer(), prkos::platform::assetRoot() / "shaders"),
       shadowSteps({.pixels = requested.features.shadowSteps ? requested.shadowStepPixels : 0,
                    .depth = prkos::terrainUnitsPerMetre}),
       quality(options, options.fog ? *options.fog > 0
@@ -314,6 +316,10 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
     // Prepare static vegetation alongside the skins. No GPU objects leave the main thread.
     const auto startPlants = SDL_GetTicksNS();
     auto plants = preparePlants(requested);
+    if (!options.daySeconds || *options.daySeconds > 0) {
+        day.emplace(options.daySeconds.value_or(0), options.dayStart, options.lanternHall);
+        followBackdrop(); // its pictures are painted alongside, too
+    }
 
     loading.begin(LoadStage::Characters);
     // Both skins are selected by folder id, independent of the order on disk.
@@ -395,16 +401,17 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
     session.step(1.0 / 120, std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
 
     camera.frame(world.bounds());
+    const prkos::WorldPoint start = levelArena.toMetres(
+        session.batterCount() > 0 ? session.batter(0).drawnPosition
+                                  : prkos::math::Vec2{session.crawler(0).drawnPose().position.x,
+                                                      session.crawler(0).drawnPose().position.y});
+    backdropHome = {start.x, start.y - lookAboveFeetM};
     if (options.focus) {
         camera.lookWide(followWidthM); // (what play goes back to)
         camera.fly();
         camera.focus(*options.focus, options.focusWidthM);
     } else {
-        const prkos::WorldPoint start = levelArena.toMetres(
-            session.batterCount() > 0 ? session.batter(0).drawnPosition
-                                      : prkos::math::Vec2{session.crawler(0).drawnPose().position.x,
-                                                          session.crawler(0).drawnPose().position.y});
-        camera.focus({start.x, start.y - lookAboveFeetM}, followWidthM);
+        camera.focus(backdropHome, followWidthM);
         followed = session.controls().driven(0);
     }
     if (pictures.valid()) {
@@ -516,8 +523,9 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
     look.gridColumns = options.grid;
     look.segmentMetres = options.segment;
     look.shadowDetail = quality.shadows();
-    if (!options.daySeconds || *options.daySeconds > 0) {
-        day.emplace(options.daySeconds.value_or(0), options.dayStart, options.lanternHall);
+    if (day) {
+        backdrop.finish();
+        SDL_Log("Backdrop ready: %.1f MiB of pictures", double(backdrop.textureBytes()) / (1024 * 1024));
     }
     if (options.lamps && (!options.lanternHall || !world.atmosphere().lamps.empty())) {
         lanterns.emplace(levelArena,
@@ -612,6 +620,22 @@ void Game::followMovement() {
            [this](const auto& path) { play::loadTuning(tuning, path); });
     follow(usual.animation, options.animation, "play-animation.json",
            [this](const auto& path) { tuning.batter.animation = prkos::layers::load(path); });
+}
+
+void Game::followBackdrop() {
+    const auto file = options.backdrop.empty() ? prkos::platform::assetRoot() / "backdrops" / "default.json"
+                                               : options.backdrop;
+    watches.emplace_back(file, [this](const std::filesystem::path& path) {
+        std::ifstream in(path, std::ios::binary);
+        std::ostringstream text;
+        text << in.rdbuf();
+        prkos::aether::BackdropFile read = prkos::aether::parseBackdrop(text.str(), path.filename().string());
+        if (!read.backdrop) {
+            throw std::runtime_error(read.problems.front().text());
+        }
+        backdrop.show(std::move(*read.backdrop));
+    });
+    watches.back().follow(SDL_GetTicksNS());
 }
 
 void Game::placeEnemies() {
@@ -1359,11 +1383,16 @@ bool Game::draw(double alpha) {
     if (alone != Alone::No) {
         return drawAlone(alpha);
     }
+    checkSdl(SDL_SetRenderDrawColor(renderer, 18, 27, 33, 255), "Set background colour");
+    checkSdl(SDL_RenderClear(renderer), "Clear frame");
     if (day) {
-        day->drawSky(renderer, viewport);
-    } else {
-        checkSdl(SDL_SetRenderDrawColor(renderer, 18, 27, 33, 255), "Set background colour");
-        checkSdl(SDL_RenderClear(renderer), "Clear frame");
+        prkos::aether::BackdropView sky = day->backdrop();
+        const prkos::Camera view = camera.interpolated(alpha);
+        sky.centre = {view.center.x - backdropHome.x, view.center.y - backdropHome.y};
+        sky.heightM = viewport.pixelHeight / view.pixelsPerMeter(viewport);
+        sky.aspect = double(viewport.pixelWidth) / viewport.pixelHeight;
+        sky.seconds = simulatedSeconds;
+        backdrop.draw(sky, viewport.pixelHeight);
     }
     const prkos::Camera view = shown = camera.interpolated(alpha);
     look.shadowFocus.reset();

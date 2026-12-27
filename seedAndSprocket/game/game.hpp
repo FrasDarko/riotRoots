@@ -42,6 +42,7 @@
 #include "prkos/platform/inputDevices.hpp"
 #include "prkos/platform/window.hpp"
 #include "prkos/render/atmosphere.hpp"
+#include "prkos/render/backdrop.hpp"
 #include "prkos/render/terrainLayer.hpp"
 #include "prkos/runtime/vegetationScene.hpp"
 #include "prkos/sokrat/lightSteps.hpp"
@@ -229,7 +230,11 @@ private:
     prkos::input::Controls scripted; ///< The demo's script, as source 0.
     prkos::input::ActionScript demoScript;
     double demoSeconds = 0;
-    std::optional<DayCycle> day;           ///< Fixed or moving sky, absent for authored level lighting.
+    std::optional<DayCycle> day;              ///< Fixed or moving sky, absent for authored level lighting.
+    prkos::render::BackdropRenderer backdrop; ///< The sky and the far layers, with `day`.
+    prkos::WorldPoint backdropHome{};         ///< Where the camera sees the layers as the file places them.
+    /// @brief Read the backdrop (Options::backdrop) and follow its file.
+    void followBackdrop();
     prkos::sokrat::LightSteps shadowSteps; ///< When the day's shadows are cast anew.
     double shadowsMovedPx = 0;             ///< How far they moved in this frame when they were.
     LaunchTrails launchTrails;

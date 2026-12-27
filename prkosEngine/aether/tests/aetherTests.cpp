@@ -5,6 +5,7 @@
 // One rule per behaviour AETHER_10 asks to check, plus the parts the work order relies on (plans, the
 // composition's arithmetic, the random streams the GPU shares). The R-HRC rules run the CPU reference; they
 // say nothing about the GPU's shaders, which are not compiled here.
+#include "prkos/aether/backdrop.hpp"
 #include "prkos/aether/composite.hpp"
 #include "prkos/aether/flipbook.hpp"
 #include "prkos/aether/fogEdges.hpp"
@@ -1277,6 +1278,60 @@ void gpuPlan() {
 }
 } // namespace
 
+// Far layers pass more slowly than near ones, never leave the view upwards, and join where they repeat.
+void backdrops() {
+    const std::string text = R"({"schema": "prkos.aether.backdrop/1", "viewHeight": 10, "verticalLimit": 0.1,
+        "sky": {"zenith": {"day": "#ffffff", "twilight": "#800000", "night": "#000000"}},
+        "layers": [
+          {"id": "far", "picture": {"kind": "mountains", "seed": 1, "size": [256, 64]}, "parallax": [0.1, 0.05]},
+          {"id": "sun", "picture": "sun", "height": 0.05},
+          {"id": "near", "picture": {"kind": "mountains", "seed": 2, "size": [256, 64]}, "parallax": [0.2, 0.1],
+           "opacity": {"day": 1, "twilight": 0.5, "night": 0}}]})";
+    const BackdropFile file = parseBackdrop(text);
+    require(file.backdrop.has_value(), listOf(file.problems));
+    const BackdropDefinition& backdrop = *file.backdrop;
+    const auto moved = [&](std::size_t layer, WorldPoint by) {
+        const auto from = placeBackdrop(backdrop, {}).layers[layer];
+        const auto to = placeBackdrop(backdrop, {.centre = by}).layers[layer];
+        return WorldPoint{(to.map[2] - from.map[2]) / from.map[0], (to.map[3] - from.map[3]) / from.map[1]};
+    };
+    require(std::abs(moved(0, {5, 0}).x - .05) < 1e-5 && std::abs(moved(2, {5, 0}).x - .1) < 1e-5,
+            "a layer does not pass by its share of the camera's movement");
+    require(moved(0, {0, 1}).y > 0 && moved(2, {0, 1}).y > moved(0, {0, 1}).y, "layers do not part upwards");
+    require(moved(2, {0, 1e5}).y <= .1 + 1e-6, "a deep level loses its horizon");
+
+    // One picture's width further the view is the same again: 4 view heights at a share of 0.1 are 400 m.
+    const auto pictures = paintBackdrop(backdrop);
+    const auto shown = [&](double x, double day) {
+        const BackdropPass pass = placeBackdrop(backdrop, {.centre = {x, 0}, .day = day}, 36);
+        return renderBackdrop(backdrop, pass, pictures, {64, 36});
+    };
+    const Grid<Rgb> here = shown(3, 1), there = shown(403, 1);
+    for (std::size_t i = 0; i < here.cells.size(); ++i) {
+        require(std::abs(here.cells[i].r - there.cells[i].r) < 1e-3F,
+                "the layers do not repeat without a seam");
+    }
+    const auto hour = [&](double day, double twilight) {
+        return placeBackdrop(backdrop, {.day = day, .twilight = twilight});
+    };
+    require(hour(1, 0).sky[0][0] == 1 && hour(0, 0).sky[0][0] == 0 && hour(0, 0).layers[2].shade[3] == 0 &&
+                std::abs(hour(.5, 1).sky[0][0] - 128.F / 255) < 1e-5F,
+            "the hour does not choose the colours");
+    require(hour(1, 0).layers[1].shade[3] == 0, "a sun under the horizon is shown");
+
+    const auto wrong = [](const std::string& json) { return parseBackdrop(json).problems; };
+    require(hasProblemAt(wrong(R"({"schema": "prkos.aether.backdrop/1", "sped": 1})"), "/sped") &&
+                hasProblemAt(wrong(R"({"schema": "prkos.aether.backdrop/2"})"), "/schema") &&
+                hasProblemAt(
+                    wrong(R"({"schema": "prkos.aether.backdrop/1", "sky": {"air": {"day": "#ffffff"}}})"),
+                    "/sky/air/night") &&
+                hasProblemAt(wrong(R"({"schema": "prkos.aether.backdrop/1",
+                                       "layers": [{"id": "a", "picture": {"kind": "moon"}}]})"),
+                             "/layers/0/picture") &&
+                !wrong("{").empty(),
+            "a mistake in a backdrop has no address");
+}
+
 int main(int argc, char** argv) {
     const std::map<std::string, void (*)()> rules{{"loader", loader},
                                                   {"lifetime", lifetime},
@@ -1303,6 +1358,7 @@ int main(int argc, char** argv) {
                                                   {"worldMasks", worldMasks},
                                                   {"fogEdges", fogEdges},
                                                   {"beams", beams},
+                                                  {"backdrop", backdrops},
                                                   {"gpuPlan", gpuPlan}};
     try {
         const auto rule = rules.find(argc > 1 ? argv[1] : "");

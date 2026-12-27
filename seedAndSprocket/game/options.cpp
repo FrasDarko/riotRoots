@@ -44,7 +44,7 @@ std::string usage() {
            "[--practice] [--built-in-movement] [--tuning file.json] [--animation file.json] "
            "[--film f.json --film-to f.png] "
            "[--demo] [--day S] "
-           "[--day-start F] [--no-lamps] [--sync] "
+           "[--day-start F] [--backdrop file.json] [--no-lamps] [--sync] "
            "[--route name] [--report file.csv] "
            "[--require-cover] [--rock-memory M] "
            "[--shadow-step P] [--hand-over W] [--without part,...] [--play-log file.csv] [--version] "
@@ -116,6 +116,8 @@ std::string usage() {
            "  --day S       run a day in S seconds (default fixed summer dawn); 0 uses level light\n"
            "  --day-start F start at F of the day: 0 sunrise, .25 noon, .5 sunset, .75 midnight (default "
            ".01)\n"
+           "  --backdrop F  the sky and the layers behind the level from F, read again whenever it changes\n"
+           "                (default assets/backdrops/default.json)\n"
            "  --fog D       fog density 0 to 3. Adjust with -/+ or F1/F2 in play. Home resets it.\n"
            "  --fog-edges MODE   low, sdf, native or adaptive (default adaptive)\n"
            "  --aether-shadows METHOD   auto, rhrc or local (default auto)\n"
@@ -411,6 +413,8 @@ Options parseOptions(int argc, char** argv) {
             if (options.shadowStepPixels <= 0) {
                 throw std::invalid_argument("--shadow-step needs more than zero pixels");
             }
+        } else if (argument == "--backdrop") {
+            options.backdrop = textAfter("--backdrop", "a file", argc, argv, i);
         } else if (argument == "--fog") {
             options.fog = numberAfter("--fog", argc, argv, i);
             if (!(*options.fog >= 0 && *options.fog <= 3)) {
