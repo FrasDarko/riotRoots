@@ -39,9 +39,9 @@ the level moves the start of the one you drive (with F and a click you are anywh
 The game holds the light at summer dawn, around 05:30. The low sun on the left lights the horizon
 under a cooler sky. Use `--day-start F` to hold another hour, `--day S` for a moving day lasting S
 seconds or `--day 0` for the level's authored light. In a level without lamps six lanterns hang along the
-ground around where play starts. The batter has a lamp on her head that shines where she looks (`--no-lamps`
-takes them all away). On a weak GPU both are expensive; see
-`docs/PERFORMANCE.md`.
+ground around where play starts. Each eye casts light in the direction the head faces, even during
+wall jumps and turns. Use `--no-lamps` to switch off the eye beams and lanterns. See
+[performance](../docs/PERFORMANCE.md) for the cost on slower GPUs.
 
 When frames are late for two seconds on end (60 a second, `--target-fps`), the game draws coarser: the shadows
 down to half the resolution, the rock only if `--least-detail` allows it. It takes a step back that did not
@@ -60,6 +60,7 @@ corner with the frame rate what is lowered. `--without quality` fixes it.
 | right click | trigger a plasma explosion at the cursor in `--lantern-hall` or `--demo` |
 | R | respawn the one you drive, at its start or where you last clicked |
 | Tab | drive the other of the batter and the Crawler |
+| Left or right Ctrl | switch between Model D and Design B once per press, keeping the pose and position. Start with `--skin design-b` for the earlier look. |
 | V | free camera (arrows or WASD fly it, the characters stand); V again: it goes back and follows |
 | F | frame the whole level (free camera) |
 | mouse wheel, Q / E | zoom |
@@ -154,8 +155,8 @@ Rooms and tunnels under the ground without windows are lit as at night, whatever
 daylight comes in through openings.
 
 The rooms are lit by a plan of rules, `assets/lighting/default.json`: strips above the ground, and under it only
-dim lights in the openings, in tunnels and under some platforms, so that one finds the way by the lamp on her
-head. To change it, start with `--lighting assets/lighting/default.json`, edit the file and press **F9**
+dim lights in the openings, in tunnels and under some platforms. The light from the batter's eyes shows the
+way. To change the plan, start with `--lighting assets/lighting/default.json`, edit the file and press **F9**
 ([interiors](../prkosEngine/procgen/interiors/README.md)).
 
 ## The default movement
@@ -266,7 +267,7 @@ preserve the authored vertical profile. The HUD shows the density at the level's
 `--no-aether` disables level fog and gameplay effects. `--no-lamps` removes scene lanterns.
 
 The optional [level record](../prkosEngine/level/README.md#atmosphere) sets colour, density, wind and
-lamps. Placed lamps replace automatic posts. The batter keeps the lamp on her head.
+lamps. Placed lamps replace automatic posts. The batter keeps both eye beams.
 With no fog, smoke or effects the game skips optical rendering. SOKRAT can reduce resolution and
 transfer quality in interactive foggy levels down to step 5 (96 cells on the long axis), keeping the
 lights on.
@@ -291,7 +292,7 @@ seedAndSprocket/
   game/options.*      the command line
   game/world.*        a loaded level: document → terrain → buildings → drawable scene
   game/dayCycle.*     the day passing: the sun's and the night sky's light, the hour of the backdrop
-  game/lanterns.*     the lamps: lanterns hung along the ground, the one on the batter's head, their glow
+  game/lanterns.*     the lamps: lanterns hung along the ground, the batter's eye beams, their glow
   game/batTrail.*     the glowing ribbon a swing leaves in the air, and its light
   game/launchTrail.*  the way a struck enemy has flown, given to its streak effect
   game/enemyEffects.* the effects that draw the enemies and their end

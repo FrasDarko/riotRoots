@@ -69,7 +69,7 @@ int runShell(const Options& options) {
     toolkit::UiContext ui(window->handle(), renderer, {.keyboardNavigation = false});
     platform::InputDevices input;
     stage::Wardrobe wardrobe(platform::assetRoot(), painter.get());
-    wardrobe.choose(0);
+    wardrobe.choose(std::max(0, wardrobe.indexOf("model-d")));
     stage::Machines machines(platform::assetRoot(), painter.get());
     std::unique_ptr<SharedTuning> tuning;
     try {

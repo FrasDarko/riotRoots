@@ -8,7 +8,7 @@
 /// instances the renderer lights and shadows with the level. The camera is the director's
 /// (`director::Director`): it follows the character the keyboard drives, or flies free (V); a click puts that
 /// character, and its spawn, where it points. The sun stays low by default. DayCycle can also advance with
-/// play. Lanterns hang along the ground and the batter has a lamp on her head (Lanterns).
+/// play. Lanterns hang along the ground and the batter shines light from her eyes (Lanterns).
 ///
 /// @code
 ///   seedAndSprocket::Options options = seedAndSprocket::parseOptions(argc, argv);
@@ -92,6 +92,8 @@ private:
     static constexpr double frameRateSeconds = 0.5;
 
     bool handleEvents();
+    /// Change the batter's outfit in place, keeping the session and its current pose.
+    void switchSkin();
     /// @brief The last part of loading: until something stands in for every tile of rock that will be late
     /// (TerrainLayer::covered), so that play never shows a hole. It does not wait for the detail, nor for
     /// ever.
@@ -138,7 +140,7 @@ private:
     void savePlay() const;
     /// @return The exit code of a route that has ended, once its report is written.
     int reportRoute() const;
-    /// @return The batter who carries the lantern: the one the keyboard drives, else the first; -1 for none.
+    /// @return The batter whose eyes light the level. Prefer the one at the keyboard, then the first, or -1.
     int lanternCarrier() const;
     /// @brief Let the quality follow how long the frame took that was just shown.
     /// @param seconds What it stands for in play. @param workMs Making it, without the wait for the limit.

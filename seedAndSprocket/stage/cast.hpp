@@ -56,6 +56,11 @@ public:
                    ? batterInstances_[static_cast<std::size_t>(batter)]
                    : -1;
     }
+    /// @return The current skin's eye centres in head-local centimetres.
+    const auto& eyeOffsetsCm() const {
+        return wardrobe_.eyeOffsetsCm();
+    }
+
     /// @return The characters' placements of the last `dress` (a batter, her bat; or a Crawler), for a view
     /// that transforms their palettes before drawing (Puppetworks' oblique picture). The instances point
     /// into them.
