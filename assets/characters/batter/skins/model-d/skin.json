@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "character": "batter",
+  "label": "Model D",
+  "generator": "biped-shell",
+  "items": { "bat": "design-b" }
+}

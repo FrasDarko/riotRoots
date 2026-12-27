@@ -1,12 +1,8 @@
 /// @file
-/// @brief The lamps of a level in play: lanterns hung along the ground around where play starts, and the lamp
-/// on the head of the batter the keyboard drives.
-/// @details A level that has lamps, its own or by a lighting plan, shows those. Otherwise hang one every
-/// `spacingM` along the level from a little behind the start to well ahead of it, a post's height above the
-/// ground there (arena::LevelArena::dropOnto); none where there is no ground. The one on her head shines
-/// where her head points, a little into the depth so that its beam lies on the walls behind, and lights the
-/// level without her shadow (prkos::paint::Lamp::carrier). The renderer draws the lights themselves
-/// (prkos::paint::Lamp::seen); only the beam in the air is drawn here.
+/// @brief Level lanterns and the beams cast by the controlled batter's eyes.
+/// @details With no placed lamps the game hangs lanterns along the ground. Each eye lights the
+/// level from its animated centre without casting its owner's shadow. The eyes themselves are
+/// part of the skin, so only the hanging lamps need visible lenses.
 ///
 /// @code
 ///   Lanterns lanterns(levelArena, startM);
@@ -39,7 +35,7 @@ public:
     /// @param placed The level's lamps (prkos::paint::levelLamps); it hangs no lanterns.
     explicit Lanterns(std::vector<prkos::paint::Lamp> placed) : hung(std::move(placed)) {}
 
-    /// @brief This frame's lamps into `out` (replaced): the lamp on batter `carrier`'s head, as `cast`
+    /// @brief This frame's lamps into `out` (replaced): the eyes of batter `carrier`, as `cast`
     /// shows her, then all hanging lamps in stable level order.
     /// @param originM Where the session's unit (0, 0) lies in the level (arena::LevelArena::originM).
     /// @param rise The level's view (Perspective::rise): a head behind the gameplay plane is drawn higher.
@@ -59,14 +55,12 @@ public:
     std::size_t countHung() const {
         return (hung.size() + stride - 1) / stride;
     }
-    /// Draw the beam of the lamp on her head in the air, as far as the level lets it.
+    /// Draw the beams from both eyes in the air, as far as the level lets it.
     static void drawBeam(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& viewport,
                          const std::vector<prkos::paint::Lamp>& lamps, const arena::LevelArena& level);
 
 private:
     std::size_t stride = 1;
-    prkos::math::Vec3 beam{}; ///< Where the head's lamp shines, following the head softly; zero at first.
-    double beamAt = 0;        ///< The session's time then.
     std::vector<prkos::paint::Lamp> hung;
 };
 } // namespace seedAndSprocket

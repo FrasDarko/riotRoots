@@ -8,7 +8,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   Lantern Hall is generated (`prkosEngine/procgen/warren`): 270 rooms in six houses over a canyon and
   five buried under them, over 540 m, joined by doors, hatches, shared corners, ramps, bridges and
   tunnels. The light of the night shines through the rear windows on rooms and characters alike, a little of it from
-  the front; the rest is the lamp on the batter's head and the lights that rules hang in the rooms
+  the front; the rest comes from the batter's eyes and the lights that rules hang in the rooms
   (`prkosEngine/procgen/interiors`, `assets/lighting/default.json`): strips above the ground, dim guides under
   it, spotlights over the roof windows of greenhouses and in rooms marked as power plants. The lights have no
   fixtures yet, no states and no editor in Foundry. A ring of the
@@ -194,7 +194,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   not throw the pelvis back; and a pose that leaves the body, or jumps against it, is brought back to it.
 - Characters are 3D models that follow the rig. A skin is a folder
   (`assets/characters/<character>/skins/<skin>`) that holds a GLB or names a generator; the batter has
-  three (`design-b`, `protagonistica-b`, the generated `prototype`). The Crawler defaults to `crawler-j`,
+  four. The game and Puppetworks start with `model-d`. Its 25 measurements in Puppetworks adjust
+  the clothing and body around the same rig. Press Ctrl to switch to `design-b` and back. The other
+  skins are `protagonistica-b` and `prototype`. The Crawler defaults to `crawler-j`,
   whose weathered enamel and brass share three embedded material maps. Its eyes glance around, tap
   together and follow the predicted path. Springs and sliding pistons build on the GLB's keyed turn. The generated Crawler remains
   available with `--crawler-skin prototype`. The bat and seed come from `procgen/figures`.
@@ -212,7 +214,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   summer dawn light. Behind every level stand a sky and four ranges of mountains in
   parallax, with stars, a nebula, a galaxy and a bright star at night (`assets/backdrops/default.json`). There is
   no moon; the night sky lights the level. The sun and that light move when `--day S` supplies a positive period. Lanterns hang
-  along the ground and the batter has a lamp on her head that shines where she looks.
+  along the ground and the batter's eyes light the way as her head turns.
 - Puppetworks, the character workbench, with one playback speed for all its pages at the window's foot: a Course page (the course edited with the mouse while
   playing, players and who drives what, panels of every tuning, the reaction test), a Layers page (the layered
   animation: its layers and what each takes, every number, the bat's arcs, strips of twelve pictures), a Rig page (poses,

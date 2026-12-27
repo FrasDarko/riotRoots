@@ -25,6 +25,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <cstdio>
 #include <iostream>
 #include <memory>
@@ -161,8 +162,8 @@ int compareSkins(Studio& studio, paint::PainterlyRenderer& painter, const std::f
             [&](const biped::Body& who, double x) { return figurePoses::swinging(who, 0.38, x); });
     picture("crouch", whole, 1.6, true,
             [&](const biped::Body& who, double x) { return figurePoses::crouched(who, x); });
-    picture("front", whole, 1.2, true, standingAt("stand", 90));
-    picture("back", whole, 1.2, true, standingAt("stand", -90));
+    picture("front", whole, 1.2, true, standingAt("stand", -90));
+    picture("back", whole, 1.2, true, standingAt("stand", 90));
     picture("apose", whole, 1.2, false,
             [&](const biped::Body& who, double x) { return figurePoses::aPose(who, x); });
     picture("hands", Camera{{0.2, -0.9}, 16 / 1.5}, 1.2, true, standingAt("stand", 20));
@@ -173,6 +174,49 @@ int compareSkins(Studio& studio, paint::PainterlyRenderer& painter, const std::f
     }
     std::cout << (failures == 0 ? "ok" : "failed") << '\n';
     return failures == 0 ? 0 : 1;
+}
+
+// With an orthographic camera a depth of walkFrontM / rise would be infinite.
+// The bright eyes are then overwritten by the visor, which is submitted later.
+void checkOrthographic(Studio& studio, paint::PainterlyRenderer& painter,
+                       const std::filesystem::path& sources, const std::filesystem::path& output) {
+    const biped::Body body(biped::release(biped::defaultBodySpec(), biped::Side::Right));
+    const auto info = character::readSkinInfo(sources / "characters/batter/skins/model-d");
+    const auto model = std::make_shared<const model::Model>(character::skinModel(info, {.body = &body}));
+    const character::BipedSkin skin(model, body);
+    const auto handle = painter.uploadModel(*model, skin.shadowJoints());
+    std::array<character::SkinPose, 3> placed;
+    std::array<paint::ModelInstance, 3> shown;
+    const biped::SolveOptions plain{.cheat = {}, .rhythm = false, .limits = false};
+    constexpr std::array<double, 3> yaw{-90, -180, 90};
+    for (std::size_t i = 0; i < yaw.size(); ++i) {
+        biped::Pose pose;
+        pose.joints[biped::UpperarmR] = pose.joints[biped::UpperarmL] = {0, 15, 0};
+        pose.yawDeg = yaw[i];
+        const double x = (double(i) - 1) * body.unitsPerCm() * 110;
+        const auto solved = biped::solve(body, biped::grounded(body, pose, x, 0, plain), plain);
+        skin.pose(body, solved, placed[i]);
+        shown[i] = instance(handle, placed[i]);
+    }
+    check(SDL_SetRenderDrawColor(studio.renderer, 18, 27, 33, 255) && SDL_RenderClear(studio.renderer),
+          "Clear the target");
+    const auto stats = painter.drawModels(shown, {{0, -.96}, 16 / 3.4}, studio.viewport(), {.rise = 0}, true);
+    check(stats.draws == shown.size() * model->parts.size(), "One draw per material");
+    studio.save(output / "figures-model-d.png");
+    SDL_Surface* read = SDL_RenderReadPixels(studio.renderer, nullptr);
+    check(read != nullptr, "Read orthographic preview");
+    int eyes = 0;
+    for (int y = 0; y < studio.height / 3; ++y) {
+        for (int x = 0; x < studio.width / 3; ++x) {
+            Uint8 r, g, b, a;
+            if (SDL_ReadSurfacePixel(read, x, y, &r, &g, &b, &a) && r > 220 && g > 210 && b > 110) {
+                ++eyes;
+            }
+        }
+    }
+    SDL_DestroySurface(read);
+    painter.releaseModel(handle);
+    check(eyes > 20, "The eyes must be visible in front of the visor");
 }
 
 int run(int argc, char** argv) {
@@ -191,6 +235,8 @@ int run(int argc, char** argv) {
         if (argc > 4) {
             return compareSkins(studio, painter, sources, output, argv[4]);
         }
+
+        checkOrthographic(studio, painter, sources, output);
 
         // The skins as the game finds them: folders that name their generators.
         const biped::Body body(biped::defaultBodySpec());

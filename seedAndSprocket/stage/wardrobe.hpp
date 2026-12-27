@@ -5,7 +5,7 @@
 /// names the skin of her bat in its `items` (`"bat": "design-b"`), found in `assets/items/bat/skins`. A
 /// skin's model is read or generated (`character::skinModel`) and uploaded the first time it is chosen,
 /// and kept: going back to it costs nothing. Every page shares one wardrobe, so the choice is the same on
-/// all of them and nothing is uploaded twice.
+/// all of them. Applying a change of shape replaces only the body mesh.
 ///
 /// Her placement for a frame (`dress`) is the game's: `BipedSkin::pose` for her, `character::itemPose` on
 /// the body's bat attachment for the bat, written into a `Placement` the caller keeps, so the palettes'
@@ -14,8 +14,8 @@
 /// Without a GPU (the software renderer) nothing is loaded: the views draw her skeleton only.
 ///
 /// @code
-///   seedAndSprocket::stage::Wardrobe wardrobe(prkos::platform::assetRoot(), painter);   // painter may be
-///   null wardrobe.choose(0);                                // loads and uploads the first skin
+///   seedAndSprocket::stage::Wardrobe wardrobe(prkos::platform::assetRoot(), painter);
+///   wardrobe.choose(wardrobe.indexOf("model-d"));
 ///   seedAndSprocket::stage::Placement placed;
 ///   if (wardrobe.ready()) {
 ///       wardrobe.dress(body, solved, true, placed);    // every frame
@@ -25,6 +25,7 @@
 #pragma once
 #include "prkos/character/bipedSkin.hpp"
 #include "prkos/character/skins.hpp"
+#include "prkos/procgen/bipedShell/shell.hpp"
 #include "prkos/render/painterlyRenderer.hpp"
 
 #include <array>
@@ -76,6 +77,17 @@ public:
     /// @return The chosen skin's model, for its numbers; null when it is not loaded.
     const prkos::model::Model* model() const;
 
+    /// @return Centres of the eyes in head-local centimetres, anatomical right then left.
+    const std::array<prkos::math::Vec3, 2>& eyeOffsetsCm() const;
+
+    /// @return A draft shared by the views while this editable skin is chosen, else null.
+    prkos::bipedShell::Measurements* shape();
+    /// @return Authored centre of each slider for the editable skin.
+    const prkos::bipedShell::Measurements& defaults() const;
+    /// @brief Commit a draft on the render thread between draws. No work for an unchanged draft.
+    /// On failure the previous skin remains active and problem() describes the error.
+    void applyShape();
+
     /// @brief Place her for a frame, and her bat if `bat` and the body has a bat attachment.
     /// @pre ready().
     void dress(const prkos::biped::Body& body, const prkos::biped::Solved& solved, bool bat,
@@ -87,6 +99,9 @@ private:
         prkos::paint::ModelHandle model{}, bat{};
         std::string problem;
         bool tried = false;
+        std::array<prkos::math::Vec3, 2> eyes{};
+        std::optional<prkos::bipedShell::Design> design;
+        prkos::bipedShell::Measurements draft{}, applied{};
     };
     void load(int index);
 

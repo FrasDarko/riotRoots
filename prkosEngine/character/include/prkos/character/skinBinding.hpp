@@ -44,8 +44,9 @@ namespace prkos::character {
 
 /// @brief A model placed for one frame.
 struct SkinPose {
-    math::Vec3 originM;     ///< World metres (x right, y down, z away from the viewer).
-    model::Palette palette; ///< Model space to metres from `originM`, in the world's axes.
+    math::Vec3 originM;               ///< World metres (x right, y down, z away from the viewer).
+    model::Palette palette;           ///< Model space to metres from `originM`, in the world's axes.
+    std::vector<math::Affine> frames; ///< Joint frames before inverse bind, reused between calls to pose().
 };
 
 /// @brief How a model's joints are matched to a rig's bones.

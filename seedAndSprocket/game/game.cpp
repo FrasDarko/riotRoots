@@ -1017,6 +1017,22 @@ int Game::reportRoute() const {
     return options.requireCover && routeReport.framesWithHoles() > 0 ? 3 : 0;
 }
 
+void Game::switchSkin() {
+    const char* next = options.skin == "model-d" ? "design-b" : "model-d";
+    const int target = wardrobe.indexOf(next);
+    if (target >= 0) {
+        const int previous = wardrobe.chosen();
+        wardrobe.choose(target);
+        if (wardrobe.ready()) {
+            options.skin = next;
+            return;
+        }
+        SDL_Log("%s", wardrobe.problem().c_str());
+        wardrobe.choose(previous);
+    }
+    notice.say("SKIN UNAVAILABLE", session.simulatedSeconds());
+}
+
 bool Game::handleEvents() {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
@@ -1037,6 +1053,12 @@ bool Game::handleEvents() {
             }
             if (event.key.key == SDLK_ESCAPE) {
                 return false;
+            }
+            if (event.key.key == SDLK_LCTRL || event.key.key == SDLK_RCTRL) {
+                if (!event.key.repeat && session.batterCount() > 0) {
+                    switchSkin();
+                }
+                break;
             }
             if (practice && practiceKey(event.key.key, event.key.repeat)) {
                 break;

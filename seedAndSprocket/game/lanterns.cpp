@@ -1,7 +1,7 @@
 #include "game/lanterns.hpp"
 
-#include "prkos/motion/biped/body.hpp"
 #include "prkos/platform/sdl.hpp"
+#include "stage/eyeLights.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -13,34 +13,24 @@ constexpr double behindStartM = 10.5;
 /// Their reach and strength (prkos::paint::Lamp), and their colours in turn: a candle's, an oil lamp's.
 constexpr float hungReachM = 4.5f, hungStrength = 1.5f;
 constexpr std::array<std::array<float, 3>, 2> hungColours{{{1, .78f, .52f}, {1, .64f, .38f}}};
-/// The head's lamp: its reach, strength, opening and colour, how far before the head's
-/// middle it sits, how much it shines into the depth, and how fast it follows the head, 1/s.
-constexpr float headReachM = 16, headStrength = 38, headApertureRad = .8f;
-constexpr std::array<float, 3> headColour{1, .93f, .8f};
-constexpr double beforeHeadM = .14, intoDepth = .35, followsHead = 14;
-} // namespace
-
 // The fog's grid is too coarse for a source this small and strong, so the beam in the air is drawn: a fan of
 // rays, each as far as the level lets it, fading along its way and towards both edges.
-void Lanterns::drawBeam(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& viewport,
-                        const std::vector<prkos::paint::Lamp>& lamps, const arena::LevelArena& level) {
-    const auto lamp = std::ranges::find_if(lamps, [](const auto& l) { return l.carrier >= 0; });
-    if (lamp == lamps.end()) {
-        return;
-    }
+void drawEyeBeam(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& viewport,
+                 const prkos::paint::Lamp& lamp, const arena::LevelArena& level) {
     constexpr int rays = 48;
-    constexpr std::array rings{.05, .4, .9, 1.7, 2.8, 4.2, 6., 8.5, 11.};
-    constexpr double stepM = .08, haze = .32, fadeM = 4.5;
-    const double flat = std::hypot(lamp->direction[0], lamp->direction[1]);
-    const double middle = std::atan2(lamp->direction[1], lamp->direction[0]);
-    std::vector<SDL_Vertex> vertices;
-    std::vector<int> triangles;
+    constexpr std::array rings{0., .4, .9, 1.7, 2.8, 4.2, 6., 8.5, 11.};
+    constexpr double stepM = .08, haze = .16, fadeM = 4.5;
+    const double flat = std::hypot(lamp.direction[0], lamp.direction[1]);
+    const double middle = std::atan2(lamp.direction[1], lamp.direction[0]);
+    std::array<SDL_Vertex, (rays + 1) * rings.size()> vertices;
+    std::array<int, rays*(rings.size() - 1) * 6> triangles;
+    int vertex = 0, index = 0;
     for (int i = 0; i <= rays; ++i) {
         const double across = 2. * i / rays - 1; // -1 and 1: the edges
-        const double angle = middle + across * lamp->apertureRad / 2;
+        const double angle = middle + across * lamp.apertureRad / 2;
         const prkos::WorldPoint way{std::cos(angle), std::sin(angle)};
         const auto at = [&](double d) {
-            return prkos::WorldPoint{lamp->position.x + way.x * d, lamp->position.y + way.y * d};
+            return prkos::WorldPoint{lamp.position.x + way.x * d, lamp.position.y + way.y * d};
         };
         double free = 0;
         while (free < rings.back() && !level.solidAt(at(free + stepM))) {
@@ -51,12 +41,15 @@ void Lanterns::drawBeam(SDL_Renderer* renderer, const prkos::Camera& camera, con
             const double d = std::min(rings[k], free);
             const auto p = camera.project(at(d), viewport);
             const double alpha = haze * flat * edge * std::exp(-d / fadeM) * (1 - d / rings.back());
-            const auto& c = lamp->colour;
-            vertices.push_back({{float(p.x), float(p.y)}, {c[0], c[1], c[2], float(alpha)}, {}});
+            const auto& c = lamp.colour;
+            vertices[vertex] = {{float(p.x), float(p.y)}, {c[0], c[1], c[2], float(alpha)}, {}};
             if (i > 0 && k > 0) {
-                const int here = int(vertices.size()) - 1, before = here - int(rings.size());
-                triangles.insert(triangles.end(), {before - 1, here - 1, here, before - 1, here, before});
+                const int before = vertex - int(rings.size());
+                for (int corner : {before - 1, vertex - 1, vertex, before - 1, vertex, before}) {
+                    triangles[index++] = corner;
+                }
             }
+            ++vertex;
         }
     }
     prkos::platform::checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_ADD), "Blend the beam");
@@ -64,6 +57,17 @@ void Lanterns::drawBeam(SDL_Renderer* renderer, const prkos::Camera& camera, con
                                                  triangles.data(), int(triangles.size())),
                               "Draw the beam");
     prkos::platform::checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE), "End the beam");
+}
+
+} // namespace
+
+void Lanterns::drawBeam(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& viewport,
+                        const std::vector<prkos::paint::Lamp>& lamps, const arena::LevelArena& level) {
+    for (const auto& lamp : lamps) {
+        if (lamp.carrier >= 0) {
+            drawEyeBeam(renderer, camera, viewport, lamp, level);
+        }
+    }
 }
 
 Lanterns::Lanterns(const arena::LevelArena& level, prkos::WorldPoint startM) {
@@ -80,7 +84,7 @@ Lanterns::Lanterns(const arena::LevelArena& level, prkos::WorldPoint startM) {
                         .reachM = hungReachM,
                         .strength = hungStrength,
                         .colour = hungColours[std::size_t(i) % hungColours.size()],
-                        .id = std::uint64_t(i) + 2,
+                        .id = std::uint64_t(i) + 3,
                         .seen = true});
     }
 }
@@ -95,33 +99,10 @@ void Lanterns::gather(const play::Session& session, int carrier, const stage::Ca
     }
     const int shown = cast.batterInstance(carrier);
     if (shown >= 0 && session.batter(carrier).frame) {
-        // the middle of her head, in the session's units, drawn rise x its depth higher; forward is square to
-        // the way up through it
         const auto& batter = session.batter(carrier);
-        const auto& head = batter.drawnPose().bones[prkos::biped::Head];
-        const prkos::math::Vec3 middle = (head.start + head.end) * .5;
-        const prkos::math::Vec3 up = prkos::math::normalized(head.end - head.start);
-        const double side = batter.body.facing;
-        const auto wanted = prkos::math::normalized(prkos::math::Vec3{-side * up.y, side * up.x, -intoDepth});
-        const double now = session.simulatedSeconds();
-        const double share = beam == prkos::math::Vec3{} ? 1 : 1 - std::exp(-followsHead * (now - beamAt));
-        // (turning round it passes the depth, not the ceiling)
-        beam = prkos::math::normalized(beam + (wanted - beam) * std::clamp(share, 0., 1.));
-        beamAt = now;
-        const double depthM = middle.z / play::unitsPerMetre + batter.depth.drawn(batter.blend.alpha);
-        out.push_back(
-            {.position = {originM.x + middle.x / play::unitsPerMetre + beforeHeadM * beam.x,
-                          originM.y + middle.y / play::unitsPerMetre - rise * depthM + beforeHeadM * beam.y},
-             .depthM = depthM,
-             .reachM = headReachM,
-             .strength = headStrength,
-             .colour = headColour,
-             .carrier = shown,
-             .id = 1,
-             .apertureRad = headApertureRad,
-             .direction = {float(beam.x), float(beam.y), float(beam.z)},
-             .fogShare = 0,
-             .seen = true});
+        const auto lights = stage::eyeLights(cast.eyeOffsetsCm(), batter.drawnPose(), originM,
+                                             batter.depth.drawn(batter.blend.alpha), rise, shown);
+        out.insert(out.end(), lights.begin(), lights.end());
     }
     for (std::size_t i = 0; i < hung.size(); i += stride) {
         out.push_back(hung[i]);

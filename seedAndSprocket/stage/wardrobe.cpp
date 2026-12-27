@@ -1,5 +1,7 @@
 #include "stage/wardrobe.hpp"
 
+#include "stage/eyeLights.hpp"
+
 #include "prkos/character/skinModel.hpp"
 
 #include <memory>
@@ -45,20 +47,56 @@ void Wardrobe::choose(int index) {
     }
 }
 
+const std::array<prkos::math::Vec3, 2>& Wardrobe::eyeOffsetsCm() const {
+    return ready() ? outfits_[std::size_t(chosen_)].eyes : body_.spec().eyes;
+}
+
+prkos::bipedShell::Measurements* Wardrobe::shape() {
+    if (!ready() || !outfits_[std::size_t(chosen_)].design) {
+        return nullptr;
+    }
+    return &outfits_[std::size_t(chosen_)].draft;
+}
+
+const prkos::bipedShell::Measurements& Wardrobe::defaults() const {
+    return outfits_.at(std::size_t(chosen_)).design.value().cm;
+}
+
+void Wardrobe::applyShape() {
+    if (const auto* draft = shape(); draft && *draft != outfits_[std::size_t(chosen_)].applied) {
+        load(chosen_);
+    }
+}
+
 void Wardrobe::load(int index) {
     Outfit& o = outfits_[std::size_t(index)];
     const ch::SkinInfo& info = infos_[std::size_t(index)];
     o.tried = true;
     try {
-        auto model = std::make_shared<const prkos::model::Model>(ch::skinModel(info, {.body = &body_}));
-        o.skin.emplace(model, body_, ch::BindingOptions{.jointOfBone = info.jointOfBone});
-        o.model = painter_->uploadModel(*model, o.skin->shadowJoints());
-        if (const auto item = info.items.find("bat"); item != info.items.end()) {
+        if (!o.design) {
+            o.design = ch::shellDesign(info);
+            if (o.design) {
+                o.applied = o.draft = o.design->cm;
+            }
+        }
+        auto model = std::make_shared<const prkos::model::Model>(
+            o.design ? prkos::bipedShell::build(body_, *o.design, o.draft)
+                     : ch::skinModel(info, {.body = &body_}));
+        ch::BipedSkin skin(model, body_, ch::BindingOptions{.jointOfBone = info.jointOfBone});
+        if (const auto item = info.items.find("bat"); !o.bat && item != info.items.end()) {
             const ch::SkinInfo bat = ch::readSkinInfo(assets_ / "items/bat/skins" / item->second);
             o.bat = painter_->uploadModel(ch::skinModel(bat, {.body = &body_}));
         }
+        const auto eyes = o.design ? eyeOffsets(*model, body_) : body_.spec().eyes;
+        const auto next = painter_->uploadModel(*model, skin.shadowJoints());
+        painter_->releaseModel(o.model);
+        o.skin = std::move(skin);
+        o.model = next;
+        o.eyes = eyes;
+        o.applied = o.draft;
+        o.problem.clear();
     } catch (const std::exception& error) {
-        o.skin.reset();
+        o.draft = o.applied;
         o.problem = info.label + ": " + error.what();
     }
 }
@@ -100,11 +138,8 @@ void Wardrobe::dress(const prkos::biped::Body& body, const prkos::biped::Solved&
     const int attachment = body.attachment("bat");
     if (bat && o.bat && attachment >= 0) {
         const double unitsPerMetre = solved.unitsPerCm * 100;
-        ch::SkinPose& placed = out.poses[1];
-        const ch::SkinPose item = ch::itemPose(solved.attachments[std::size_t(attachment)],
-                                               solved.bones[prkos::biped::HandR].rotation, unitsPerMetre);
-        placed.originM = item.originM;
-        placed.palette.assign(item.palette.begin(), item.palette.end());
+        ch::itemPose(solved.attachments[std::size_t(attachment)], solved.bones[prkos::biped::HandR].rotation,
+                     unitsPerMetre, out.poses[1]);
         add(o.bat);
     }
 }

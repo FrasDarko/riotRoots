@@ -338,6 +338,39 @@ void CharacterView::controls(const prkos::biped::Body& body) {
                               bat == info.items.end() ? "none" : bat->second.c_str());
         }
     }
+    if (auto* shape = wardrobe_.shape();
+        shape && ImGui::CollapsingHeader("Body shape", ImGuiTreeNodeFlags_DefaultOpen)) {
+        // Keep a draft while dragging. One upload when released, even for a long drag.
+        const auto& base = wardrobe_.defaults();
+        bool apply = false;
+        bool expanded = true;
+        for (const auto& d : prkos::bipedShell::dimensions) {
+            if (d.value == &prkos::bipedShell::Measurements::chestWidth) {
+                expanded = ImGui::TreeNode("More measurements");
+            }
+            if (!expanded) {
+                break;
+            }
+            const float centre = base.*d.value;
+            const float range = centre * prkos::bipedShell::editLimit;
+            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * .54f);
+            ImGui::SliderFloat(d.label, &(shape->*d.value), centre - range, centre + range, "%.2f cm",
+                               ImGuiSliderFlags_AlwaysClamp);
+            apply |= ImGui::IsItemDeactivatedAfterEdit();
+        }
+        if (expanded) {
+            ImGui::TreePop();
+        }
+        if (ImGui::Button("Reset shape")) {
+            *shape = base;
+            apply = true;
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("Preview only");
+        if (apply) {
+            wardrobe_.applyShape();
+        }
+    }
     if (!wardrobe_.problem().empty()) {
         ImGui::PushTextWrapPos(0);
         ImGui::TextColored({1, .6f, .48f, 1}, "%s", wardrobe_.problem().c_str());

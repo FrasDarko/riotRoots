@@ -15,7 +15,12 @@ build/release/bin/puppetworks --page curves --demo    # the Curves page, her scr
 build/release/bin/puppetworks --page rig --frames 90 --hidden --capture rig.png
 ```
 
-It starts with the default movement, `assets/movement`.
+It starts with the default movement, `assets/movement`, and the Model D skin.
+On the Rig page, open **Body shape** to adjust the waist, hips, thighs and front and back depths
+in centimetres. **More measurements** includes the chest, limbs, hands, mask, crest, vest, belt,
+shorts and boots. All 23 settings allow ±5% around the authored value. Release a slider
+to rebuild the skin. The preview lasts for this session and follows
+the same character across pages. **Reset shape** restores the authored sections.
 
 Options: `--page course|layers|rig|curves`, `--course name|file.json` (a course of `assets/courses`, or a file),
 `--frames N` (that many frames of 1/60 s, then quit), `--capture file.png`

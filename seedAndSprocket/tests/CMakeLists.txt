@@ -15,6 +15,14 @@ endfunction()
 play_test_program(play_reference_tests playReferenceTests.cpp)
 play_test_program(play_rules_tests playRulesTests.cpp)
 
+# Keep the rendering test with stage. The play tests have no dependency on the renderer.
+add_executable(eye_lights_tests ../stage/tests/eyeLightsTests.cpp)
+target_link_libraries(eye_lights_tests PRIVATE seedAndSprocket::stage)
+prkos_warnings(eye_lights_tests)
+prkos_windows_runtime(eye_lights_tests)
+add_test(NAME game.stage.eye-lights COMMAND eye_lights_tests
+         "${PROJECT_SOURCE_DIR}/assets/characters/batter/skins/model-d")
+
 # game.movement.*: fixed input sequences against the recordings kept in fixtures/movement.
 play_test_program(movement_baseline movementBaseline.cpp)
 add_test(NAME game.movement.repeats COMMAND movement_baseline twice)

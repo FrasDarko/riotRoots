@@ -85,4 +85,8 @@ private:
 /// roll taken from the hand that holds it.
 SkinPose itemPose(const rig::AttachmentState& attachment, math::Quat handRotation, double unitsPerMetre);
 
+/// @brief Place an item in reusable storage. After the first call the palette needs no allocation.
+void itemPose(const rig::AttachmentState& attachment, math::Quat handRotation, double unitsPerMetre,
+              SkinPose& out);
+
 } // namespace prkos::character
