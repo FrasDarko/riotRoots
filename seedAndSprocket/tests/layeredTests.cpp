@@ -1706,6 +1706,38 @@ void reads() {
         }
     }
 }
+// Where the camera is told she lands is where she does, as long as her keys stay as they are.
+void lands() {
+    play::Course steps;
+    steps.width = 4000;
+    steps.height = 1400;
+    steps.polygons = {
+        {{0, 600}, {900, 600}, {900, 540}, {1300, 540}, {1300, 1100}, {4000, 1100}, {4000, 1400}, {0, 1400}}};
+    Play play({500, 599}, steps);
+    play.hold("right", 0, 20);
+    play.hold("jump", .5, .3); // up onto the step, and off it down to the lower ground
+    int foretold = 0, landings = 0;
+    std::optional<std::pair<int, double>> promised;
+    for (int i = 0; i < 4 * 120; ++i) {
+        const bool flew = !play.her().body.onGround;
+        const play::Batter& her = play.step();
+        if (flew && her.body.onGround) {
+            require(promised && std::abs(promised->first - i) <= 1 &&
+                        std::abs(promised->second - (her.body.position.y + her.body.drawnBelow)) < 1,
+                    "she lands where and when it was foretold");
+            ++landings;
+        }
+        promised.reset();
+        if (const auto ahead = play.session->landingAhead(0, .6)) {
+            require(!her.body.onGround && ahead->seconds <= .6, "only in the air, and in time");
+            promised = {i + int(std::lround(ahead->seconds / tick)), ahead->at.y};
+            ++foretold;
+        }
+    }
+    std::printf("  %d landings, foretold in %d steps\n", landings, foretold);
+    require(landings >= 2 && foretold > 60, "she jumped and fell");
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -1758,6 +1790,8 @@ int main(int argc, char** argv) try {
         rolls();
     } else if (rule == "ready") {
         ready();
+    } else if (rule == "lands") {
+        lands();
     } else if (rule == "reads") {
         reads();
     } else {

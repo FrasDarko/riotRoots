@@ -1,35 +1,36 @@
 /// @file
-/// @brief The game's camera: flown with the keyboard, following a character with the same smoothing, or on
-/// its way to another one.
+/// @brief The camera's mechanics: a view that eases to where it is aimed, shows exactly what a shot asks for,
+/// or is on its way to another place.
 /// @details Movement is simulated in fixed time steps so it behaves the same at every frame rate;
-/// the renderer blends the last two simulated states for smooth motion between steps.
+/// the renderer blends the last two simulated states for smooth motion between steps. Whom it shows and
+/// how is the director's to say (director/director.hpp).
 ///
 /// @code
-///   seedAndSprocket::FreeCamera camera;
-///   camera.frame(world.bounds());                      // show the whole level
-///   camera.focus({20, 42}, 16);                         // or 16 m across around a point
-///   camera.step(1.0 / 120, {.moveX = 1});              // one simulation step, moving right
-///   camera.lookAt({20, 41});                            // or follow something: the view eases toward it
-///   camera.travelTo({290, 20}, 8);                      // out, across and in again, while lookAt() follows
-///   on prkos::Camera view = camera.interpolated(0.5);      // halfway to the next step
+///   CameraRig rig;
+///   rig.frame(world.bounds());                      // show the whole level
+///   rig.focus({20, 42}, 16);                        // or 16 m across around a point
+///   rig.step(1.0 / 120, {.moveX = 1});              // one simulation step, moving right
+///   rig.lookAt({20, 41});                           // the view eases toward a place
+///   rig.travelTo({290, 20}, 8);                     // out, across and in again, while track() follows
+///   const prkos::Camera view = rig.interpolated(0.5);   // halfway to the next step
 /// @endcode
 #pragma once
-#include "prkos/geometry/camera.hpp"
+#include "director/framing.hpp"
 #include "prkos/geometry/shapes.hpp"
 #include "prkos/sokrat/viewPath.hpp"
 
 #include <algorithm>
 #include <cmath>
 
-namespace seedAndSprocket {
+namespace seedAndSprocket::director {
 /// @brief What the player asks of the camera during one simulation step.
 struct CameraInput {
     double moveX{}, moveY{}; ///< Direction in [-1, 1] per axis. +X right, +Y down.
     double zoom{};           ///< Positive zooms in, negative out. One unit is one wheel notch per second.
 };
 
-/// @brief Smoothly moving view of the level.
-class FreeCamera {
+/// @brief The view and how it moves. It knows nobody and no rules of framing.
+class CameraRig {
 public:
     /// @brief Centre on a rectangle of the world and zoom so that all of it is visible.
     void frame(const prkos::Bounds& bounds) {
@@ -43,7 +44,8 @@ public:
         standStill();
     }
     /// @brief Go to `centre`, `widthM` metres across, in one movement however far it is (sokrat::ViewPath),
-    /// from wherever the view is and however it moves. What is there may move meanwhile: go on with lookAt().
+    /// from wherever the view is and however it moves. What is there may move meanwhile: go on with
+    /// lookAt() or track().
     void travelTo(prkos::WorldPoint centre, double widthM) {
         lookAt(centre);
         lookWide(widthM);
@@ -55,12 +57,9 @@ public:
         const prkos::Camera all = around(bounds);
         travelTo(all.center, 16 / all.zoom);
     }
-    /// @brief Go no further on the way of travelTo(): the view comes to rest close by, as softly as it would
-    /// there, and is flown from there.
-    void stopTravelling() {
-        if (!path.underWay()) {
-            return;
-        }
+    /// @brief Whatever moves it, go no further: the view comes to rest close by, as softly as at the end of
+    /// travelTo(), and is flown from there.
+    void comeToRest() {
         const prkos::sokrat::PathView rest = path.settle(pathView(current), rate());
         lookAt({rest.x, rest.y});
         lookWide(rest.width);
@@ -83,13 +82,20 @@ public:
                target.zoom <= times * current.zoom * (1 + 1e-9);
     }
     /// @brief Be there at the next simulation step, without easing: for a camera led along a way of its own
-    /// (Route), called instead of step().
+    /// (a staged shot), called instead of step().
     void place(prkos::WorldPoint centre, double widthM) {
         previous = current;
         path.stop();
         lookAt(centre);
         lookWide(widthM);
         current = follows = target;
+    }
+    /// @brief Show just this from the next step on, without easing: for a shot that is smooth by itself. On
+    /// the way of travelTo() it is what the view arrives at.
+    void track(const Framing& framing) {
+        lookAt(framing.centre);
+        lookWide(framing.widthM);
+        follows = target;
     }
     /// @brief Aim at a point: the view eases toward it over the next steps (`focus` jumps).
     void lookAt(prkos::WorldPoint centre) {
@@ -98,23 +104,6 @@ public:
     /// @brief Aim to show `widthM` metres across: the view eases to it as well.
     void lookWide(double widthM) {
         target.zoom = std::clamp(16 / std::max(widthM, .1), minimumZoom, maximumZoom);
-    }
-    /// @brief The player flies it from now on. How wide play was shown is kept for land().
-    void fly() {
-        playZoom = flies ? playZoom : target.zoom;
-        flies = true;
-    }
-    /// @brief Back to play: aim to show as much as before fly(), wherever travelTo() or lookAt() leads next.
-    void land() {
-        target.zoom = flies ? playZoom : target.zoom;
-        flies = false;
-    }
-    bool flying() const {
-        return flies;
-    }
-    /// @return How many metres across play is shown, also while the player flies the camera.
-    double playWidth() const {
-        return 16 / (flies ? playZoom : target.zoom);
     }
     /// @return Where the view is aimed.
     prkos::WorldPoint aimedAt() const {
@@ -137,7 +126,7 @@ public:
     }
     /// @return The view of `widthM` metres across on `centre`, once it would rest there.
     static prkos::Camera resting(prkos::WorldPoint centre, double widthM) {
-        FreeCamera camera;
+        CameraRig camera;
         camera.focus(centre, widthM);
         return camera.current;
     }
@@ -169,7 +158,11 @@ public:
     }
     /// @brief Zoom at once by wheel notches (positive in), for mouse wheel events.
     void nudgeZoom(double notches) {
-        target.zoom = std::clamp(target.zoom * std::pow(zoomPerNotch, notches), minimumZoom, maximumZoom);
+        lookWide(widthAfter(aimedWidth(), notches));
+    }
+    /// @return How many metres across a view shows after so many notches of the wheel, within its limits.
+    static double widthAfter(double widthM, double notches) {
+        return std::clamp(widthM / std::pow(zoomPerNotch, notches), 16 / maximumZoom, 16 / minimumZoom);
     }
     /// @param alpha Position between the previous (0) and the latest (1) simulation step.
     prkos::Camera interpolated(double alpha) const {
@@ -218,7 +211,5 @@ private:
     prkos::Camera follows{}; ///< Eases toward the target; what is shown, but for while it travels there.
     prkos::sokrat::ViewPath path{{.widest = 16 / minimumZoom}};
     double lastStep = 0; ///< Seconds between `previous` and `current`.
-    bool flies = false;  ///< The player flies it: between fly() and land().
-    double playZoom = 1; ///< The target's when that began.
 };
-} // namespace seedAndSprocket
+} // namespace seedAndSprocket::director

@@ -111,6 +111,12 @@ struct SessionSetup {
     bool experiment = false;
 };
 
+/// @brief Where a batter in the air comes down.
+struct LandingAhead {
+    prkos::math::Vec2 at{}; ///< Where she is drawn then, units.
+    double seconds = 0;     ///< Until then.
+};
+
 /// @brief One frame as given to a session: enough to replay it.
 struct RecordedFrame {
     double frameSeconds = 0;
@@ -214,6 +220,10 @@ public:
     /// @param aim Up (+1), down (-1) or straight ahead (0); none: as the keys are now.
     /// @return The thing batter `index` hits if she swings now, and where it would fly.
     std::optional<Launch> launchOf(int index, std::optional<int> aim = {}) const;
+    /// @return Where batter `index`, who is in the air, comes down if her keys stay as they are; none when
+    /// that takes longer than `withinSeconds`, or while she stands. A copy of her is stepped ahead by the
+    /// rules, so it costs as much as so many seconds of her movement.
+    std::optional<LandingAhead> landingAhead(int index, double withinSeconds) const;
     /// @return How a swing of batter `index` aims now, for a tool that draws it.
     AimPicture aimPictureOf(int index) const;
     /// @brief A Crawler throws a seed to a batter (the throw action does this for the source's Crawlers,

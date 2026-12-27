@@ -8,26 +8,21 @@
 /// them as it does for a player.
 ///
 /// @code
-///   const auto route = seedAndSprocket::Route::named("fall44", {{290, -45}, 8});
-///   camera.place(route->at(seconds).centre, route->at(seconds).widthM);   // every simulation step
+///   const auto route = Route::named("fall44", {{290, -45}, 8});
+///   director.stage(std::make_shared<Route>(*route));
 ///   bool over = seconds >= route->seconds();
 /// @endcode
 #pragma once
-#include "prkos/geometry/camera.hpp"
+#include "director/shot.hpp"
 
 #include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
 
-namespace seedAndSprocket {
-/// @brief What a camera shows: a point of the level, metres, and how many metres across.
-struct RouteView {
-    prkos::WorldPoint centre{};
-    double widthM = 8;
-};
+namespace seedAndSprocket::director {
 /// @brief A way of the camera in time.
-class Route {
+class Route : public Shot {
 public:
     /// The names `named` knows, for the usage text.
     static constexpr std::string_view names = "still, pan10, pan20, turn20, fall44, zoom, overview, switch";
@@ -36,9 +31,12 @@ public:
     /// width it starts at to 200 m and back, 1.5 s each way; switch: 9 s of play, in which the next character
     /// is taken after 3, 5, 7 and, at once back again, 7.3 s.
     /// @return None for a name it does not know.
-    static std::optional<Route> named(std::string_view name, const RouteView& start);
+    static std::optional<Route> named(std::string_view name, const Framing& start);
     /// @return What the camera shows after `seconds`; the end's view after the end.
-    RouteView at(double seconds) const;
+    Framing at(double seconds) const;
+    Framing frame(const Moment& now) override {
+        return at(now.elapsed);
+    }
     /// @return How long it takes.
     double seconds() const;
     /// @return When the next character is taken, seconds; none for a route that leads the camera.
@@ -55,8 +53,8 @@ private:
     struct Leg {
         double seconds{}, dx{}, dy{}, widthM{};
     };
-    RouteView from;
+    Framing from;
     std::vector<Leg> legs;
     std::vector<double> moments; ///< switches().
 };
-} // namespace seedAndSprocket
+} // namespace seedAndSprocket::director

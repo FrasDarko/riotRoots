@@ -117,7 +117,7 @@ bool Game::drawAlone(double alpha) {
     const SDL_Color g = above ? SDL_Color{46, 54, 60, 255} : silhouetteGround;
     checkSdl(SDL_SetRenderDrawColor(renderer, g.r, g.g, g.b, g.a), "Set the ground's colour");
     checkSdl(SDL_RenderClear(renderer), "Clear frame");
-    shown = camera.interpolated(alpha);
+    shown = camera.view(alpha);
     cast.dress(session, levelArena.originM(), {.seeds = !above});
     prkos::paint::PlainLight light{};
     if (above) {
@@ -200,7 +200,7 @@ int Game::shoot(const Film& film) {
             }
         }
         if (const auto who = session.controls().driven(0)) {
-            camera.place(film.focus.value_or(lookPoint(*who)), film.widthM);
+            camera.place({film.focus.value_or(lookPoint(*who)), film.widthM});
         }
         for (; next < film.steps.size() && film.steps[next] == step; ++next) {
             // Until all of the rock in view is painted; a picture short of detail is better than none.

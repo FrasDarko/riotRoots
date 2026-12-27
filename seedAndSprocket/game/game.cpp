@@ -1,5 +1,7 @@
 #include "game/game.hpp"
 
+#include "director/tuningFile.hpp"
+
 #include "enemies/levelRooms.hpp"
 #include "enemies/pollenOrb.hpp"
 #include "game/aimDrawing.hpp"
@@ -49,8 +51,8 @@ constexpr double followWidthM = 8;
 constexpr double practiceWidthM = 25;
 /// The place in a level (`prkos::LevelPlace`) where the first Crawler starts.
 constexpr std::u16string_view crawlerStartPlace = u"crawler-start";
-/// Metres above her feet the follow camera looks at: her middle, a little more of the ground than the sky.
-constexpr double lookAboveFeetM = 1.2;
+/// Metres above her feet her middle is.
+constexpr double middleAboveFeetM = 1.2;
 /// The frame the scripted player's session runs at.
 constexpr double demoFrameSeconds = 1.0 / 60;
 
@@ -262,7 +264,8 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
       shadowSteps({.pixels = requested.features.shadowSteps ? requested.shadowStepPixels : 0,
                    .depth = prkos::terrainUnitsPerMetre}),
       quality(options, options.fog ? *options.fog > 0
-                                   : world.atmosphere().density > 0 || world.atmosphere().gradient != 0)
+                                   : world.atmosphere().density > 0 || world.atmosphere().gradient != 0),
+      camera(requested.features.transition)
 #ifdef PRKOS_ATLAS
       ,
       diagnostics(window.handle(), graphics.renderer(), prkos::platform::assetRoot(),
@@ -384,10 +387,13 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
         }
     }
     if (!options.route.empty()) {
-        route =
-            Route::named(options.route, {options.focus.value_or(prkos::WorldPoint{}), options.focusWidthM});
+        route = director::Route::named(options.route,
+                                       {options.focus.value_or(prkos::WorldPoint{}), options.focusWidthM});
         for (const double at : route->switches()) {
             demoScript.tap(actions.switchCharacter, at);
+        }
+        if (route->leads()) {
+            camera.stage(std::make_shared<director::Route>(*route));
         }
     }
 
@@ -397,20 +403,13 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
     // One short step, so that the first picture already has the characters in their poses.
     session.step(1.0 / 120, std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
 
-    camera.frame(world.bounds());
-    const prkos::WorldPoint start = levelArena.toMetres(
-        session.batterCount() > 0 ? session.batter(0).drawnPosition
-                                  : prkos::math::Vec2{session.crawler(0).drawnPose().position.x,
-                                                      session.crawler(0).drawnPose().position.y});
-    backdropHome = {start.x, start.y - lookAboveFeetM};
-    const double widthM = options.practice ? practiceWidthM : followWidthM;
+    followCamera();
+    const director::Subject start = subjectOf(session.controls().driven(0).value_or(play::CharacterRef{
+        session.batterCount() > 0 ? play::CharacterKind::Batter : play::CharacterKind::Crawler, 0}));
+    camera.begin(start, options.practice ? practiceWidthM : followWidthM);
+    backdropHome = camera.restingOn(start).center;
     if (options.focus) {
-        camera.lookWide(widthM); // (what play goes back to)
-        camera.fly();
-        camera.focus(*options.focus, options.focusWidthM);
-    } else {
-        camera.focus(backdropHome, widthM);
-        followed = session.controls().driven(0);
+        camera.fly({*options.focus, options.focusWidthM});
     }
     if (pictures.valid()) {
         pictures.get();
@@ -620,6 +619,12 @@ void Game::followMovement() {
            [this](const auto& path) { tuning.batter.animation = prkos::layers::load(path); });
 }
 
+void Game::followCamera() {
+    watches.emplace_back(prkos::platform::assetRoot() / "director" / "active-gameplay.json",
+                         [this](const auto& path) { camera.tune(director::loadTuning(path)); });
+    watches.back().follow(SDL_GetTicksNS());
+}
+
 void Game::followBackdrop() {
     const auto file = options.backdrop.empty() ? prkos::platform::assetRoot() / "backdrops" / "default.json"
                                                : options.backdrop;
@@ -676,8 +681,8 @@ bool Game::coverGround(LoadingScreen& loading) {
             return false;
         }
         if (const auto viewport = window.viewport(); prkos::platform::drawable(viewport)) {
-            takeLight(camera.interpolated(1), viewport);
-            terrainLayer.prepare(camera.interpolated(1), viewport, look.shadowRay);
+            takeLight(camera.view(1), viewport);
+            terrainLayer.prepare(camera.view(1), viewport, look.shadowRay);
         }
         const auto kept = terrainLayer.resident();
         const bool settled = kept.tiles > 0 && kept.ready + kept.failed == kept.tiles;
@@ -760,7 +765,7 @@ int Game::runWorld(LoadingScreen& loading) {
     Uint64 previous = SDL_GetTicksNS();
     Uint64 deadline = previous; // when the next frame may start, for the frame limit
     frameRate.since = previous;
-    double accumulator = 0;
+    accumulator = 0;
     bool running = true;
     while (running) {
         running = handleEvents();
@@ -787,7 +792,6 @@ int Game::runWorld(LoadingScreen& loading) {
             if (diagnostics.fly() && !beforeFlight) {
                 beforeFlight = camera;
                 camera.fly();
-                camera.stopTravelling();
             }
             if (!diagnostics.fly() && beforeFlight) {
                 camera = *beforeFlight;
@@ -806,9 +810,9 @@ int Game::runWorld(LoadingScreen& loading) {
 #endif
 
         if (playing) {
+            accumulator += playSeconds;
             runSession(playSeconds);
         }
-        accumulator += playing ? playSeconds : 0;
         while (accumulator >= stepSeconds) {
             simulate(stepSeconds);
             accumulator -= stepSeconds;
@@ -828,7 +832,7 @@ int Game::runWorld(LoadingScreen& loading) {
         const bool warm = measure && (!lab.warmup || now - lab.warmup < 5000000000ull);
         if (measure && !warm) {
             if (options.grassTest == "seam") {
-                camera.place({76. + 8. * (frameMs.size() % 600) / 599., 0}, 8);
+                camera.place({{76. + 8. * (frameMs.size() % 600) / 599., 0}, 8});
             }
             if (options.grassTest == "edit" && frameMs.size() % 60 == 0 && !lab.job.valid() && !lab.pending) {
                 labEdit(false);
@@ -839,7 +843,7 @@ int Game::runWorld(LoadingScreen& loading) {
             if (step == 30 || step == 60)
                 labKey(SDLK_F7);
             if (step % 40 == 0)
-                camera.place({step % 120 == 0 ? 4. : step % 120 == 40 ? 64. : 100., 0}, 8);
+                camera.place({{step % 120 == 0 ? 4. : step % 120 == 40 ? 64. : 100., 0}, 8});
             if (step == 80 && options.grassLab)
                 labEdit(false);
         }
@@ -850,7 +854,7 @@ int Game::runWorld(LoadingScreen& loading) {
             reloadPlants();
         if (options.sweep) {
             const double t = double(frameMs.size() % 30) / 29;
-            camera.place({options.focus->x + 4 * t, options.focus->y}, options.focusWidthM * (1 + .25 * t));
+            camera.place({{options.focus->x + 4 * t, options.focus->y}, options.focusWidthM * (1 + .25 * t)});
         }
         ++frameId;
         if (meter) {
@@ -986,13 +990,6 @@ int Game::runWorld(LoadingScreen& loading) {
     return route ? reportRoute() : 0;
 }
 
-void Game::followRoute() {
-    if (route) {
-        const RouteView view = route->at(simulatedSeconds);
-        camera.place(view.centre, view.widthM);
-    }
-}
-
 void Game::savePlay() const {
     std::ofstream out(options.playLog);
     out << "frame,fixed_steps,digest,events,happened,poses\n";
@@ -1087,19 +1084,13 @@ bool Game::handleEvents() {
                 SDL_Log("Layered animation %s", tuning.batter.layered ? "on" : "off");
             }
             if (event.key.key == SDLK_F && !event.key.repeat) {
-                camera.fly();
-                if (options.features.transition) {
-                    camera.travelTo(world.bounds());
-                } else {
-                    camera.frame(world.bounds());
-                }
+                camera.flyTo(world.bounds());
             }
             if (event.key.key == SDLK_V && !event.key.repeat) {
                 if (camera.flying()) {
                     camera.land();
                 } else {
                     camera.fly();
-                    camera.stopTravelling();
                 }
             }
             break;
@@ -1130,7 +1121,7 @@ bool Game::handleEvents() {
             }
             break;
         case SDL_EVENT_MOUSE_WHEEL:
-            camera.nudgeZoom(event.wheel.y);
+            camera.zoomBy(event.wheel.y);
             break;
         default:
             break;
@@ -1197,7 +1188,7 @@ void Game::runSession(double frameSeconds) {
     }
     const auto before = session.controls().driven(0);
     if (session.waiting(0) && !camera.flying() && before &&
-        camera.shows(lookPoint(*before), options.handOverWidths)) {
+        camera.rig().shows(lookPoint(*before), options.handOverWidths)) {
         session.handOver();
     }
     foes.beginFrame(quarry());
@@ -1272,19 +1263,30 @@ void Game::runSession(double frameSeconds) {
 
 void Game::followDriven() {
     const auto who = session.controls().driven(0);
-    if (!who || camera.flying()) {
-        followed.reset();
-        return;
+    camera.follow(who ? std::optional(subjectOf(*who)) : std::nullopt, accumulator);
+}
+
+director::Subject Game::subjectOf(play::CharacterRef who) const {
+    const prkos::WorldPoint middle = lookPoint(who);
+    const auto metres = [](prkos::math::Vec2 units) {
+        return prkos::WorldPoint{units.x / play::unitsPerMetre, units.y / play::unitsPerMetre};
+    };
+    director::Subject seen{.id = 2 * who.index, .feet = {middle.x, middle.y + middleAboveFeetM}};
+    if (who.kind == play::CharacterKind::Crawler) {
+        const auto& state = session.crawler(who.index).state;
+        seen.id += 1;
+        seen.onGround = !state.air;
+        seen.velocity = metres(state.air ? state.fallVelocity : state.driveVelocity);
+        return seen;
     }
-    const prkos::WorldPoint at = lookPoint(*who), aimed = camera.aimedAt();
-    const bool elsewhereNow =
-        who != followed || std::hypot(at.x - aimed.x, at.y - aimed.y) > camera.aimedWidth() / 2;
-    if (options.features.transition && elsewhereNow) {
-        camera.travelTo(at, camera.aimedWidth());
-    } else {
-        camera.lookAt(at);
+    const play::Batter& her = session.batter(who.index);
+    seen.velocity = metres(her.drawnVelocity);
+    seen.onGround = her.body.onGround;
+    if (const auto landing = session.landingAhead(who.index, camera.tuning().ground.fallSeconds)) {
+        seen.landing = {.y = std::min(levelArena.toMetres(landing->at).y, world.bounds().bottom),
+                        .seconds = landing->seconds};
     }
-    followed = who;
+    return seen;
 }
 
 prkos::WorldPoint Game::lookPoint(play::CharacterRef who) const {
@@ -1297,19 +1299,20 @@ prkos::WorldPoint Game::lookPoint(play::CharacterRef who) const {
     }
     const prkos::WorldPoint at = levelArena.toMetres(feet);
     const prkos::Bounds box = world.bounds();
-    return {std::clamp(at.x, box.left, box.right), std::clamp(at.y - lookAboveFeetM, box.top, box.bottom)};
+    return {std::clamp(at.x, box.left, box.right), std::clamp(at.y - middleAboveFeetM, box.top, box.bottom)};
 }
 
 void Game::lookAlong() {
     way.clear();
-    if (!options.features.way || !camera.travelling()) {
+    const director::CameraRig& rig = camera.rig();
+    if (!options.features.way || !rig.travelling()) {
         return;
     }
-    const double arrives = camera.secondsToAim();
+    const double arrives = rig.secondsToAim();
     for (double at = 0; at < arrives; at += waySeconds) {
-        way.push_back({camera.after(at), at});
+        way.push_back({rig.after(at), at});
     }
-    way.push_back({FreeCamera::resting(camera.aimedAt(), camera.aimedWidth()), arrives});
+    way.push_back({director::CameraRig::resting(rig.aimedAt(), rig.aimedWidth()), arrives});
 }
 
 void Game::lookElsewhere() {
@@ -1317,14 +1320,15 @@ void Game::lookElsewhere() {
     if (!options.features.elsewhere) {
         return;
     }
+    const director::CameraRig& rig = camera.rig();
     const auto add = [&](play::CharacterRef who) {
-        elsewhere.push_back({.camera = FreeCamera::resting(lookPoint(who), camera.playWidth()),
+        elsewhere.push_back({.camera = camera.restingOn(subjectOf(who)),
                              .soonest = switchSeconds,
                              .id = 2 * who.index + (who.kind == play::CharacterKind::Crawler)});
     };
-    if (camera.leaving() && way.empty()) {
-        elsewhere.push_back({.camera = FreeCamera::resting(camera.aimedAt(), camera.aimedWidth()),
-                             .soonest = camera.secondsToAim(),
+    if (rig.leaving() && way.empty()) {
+        elsewhere.push_back({.camera = director::CameraRig::resting(rig.aimedAt(), rig.aimedWidth()),
+                             .soonest = rig.secondsToAim(),
                              .id = -1});
     }
     const auto driven = session.controls().driven(0), next = session.controls().next(0);
@@ -1338,15 +1342,11 @@ void Game::lookElsewhere() {
 
 void Game::simulate(double seconds) {
     simulatedSeconds += seconds;
-    if (route && route->leads()) {
-        followRoute();
-        return;
-    }
     // Held keys are sampled per step, so movement speed does not depend on the frame rate.
     const prkos::input::Devices& keys = inputDevices.state();
     using prkos::input::Key;
     const auto held = [&](Key first, Key second) { return keys.key(first) || keys.key(second); };
-    CameraInput input;
+    director::CameraInput input;
     if (camera.flying()) {
         input.moveX = (held(Key::Right, Key::D) ? 1.0 : 0.0) - (held(Key::Left, Key::A) ? 1.0 : 0.0);
         input.moveY = (held(Key::Down, Key::S) ? 1.0 : 0.0) - (held(Key::Up, Key::W) ? 1.0 : 0.0);
@@ -1384,14 +1384,14 @@ bool Game::draw(double alpha) {
     checkSdl(SDL_RenderClear(renderer), "Clear frame");
     if (day) {
         prkos::aether::BackdropView sky = day->backdrop();
-        const prkos::Camera view = camera.interpolated(alpha);
+        const prkos::Camera view = camera.view(alpha);
         sky.centre = {view.center.x - backdropHome.x, view.center.y - backdropHome.y};
         sky.heightM = viewport.pixelHeight / view.pixelsPerMeter(viewport);
         sky.aspect = double(viewport.pixelWidth) / viewport.pixelHeight;
         sky.seconds = simulatedSeconds;
         backdrop.draw(sky, viewport.pixelHeight);
     }
-    const prkos::Camera view = shown = camera.interpolated(alpha);
+    const prkos::Camera view = shown = camera.view(alpha);
     look.shadowFocus.reset();
     if (options.focusShadows) {
         const auto who = session.controls().driven(0);
@@ -1583,7 +1583,8 @@ int Game::lanternCarrier() const {
 void Game::followLoad(double seconds, double workMs) {
     // Not a moment of loading, a stall of the machine, the picture that is saved, or the way to another
     // character.
-    const bool counts = seconds < longestFrameSeconds && !session.paused && !captured && !camera.travelling();
+    const bool counts =
+        seconds < longestFrameSeconds && !session.paused && !captured && !camera.rig().travelling();
 
 #ifdef PRKOS_ATLAS
     if (diagnostics.hold()) {

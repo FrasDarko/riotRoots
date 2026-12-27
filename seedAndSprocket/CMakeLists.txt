@@ -5,7 +5,8 @@
 #   arena/  a level's ground as the arena they are played in, and where characters start (headless)
 #   enemies/  a level's enemies: how each kind moves, what a bat does to it and what it runs into (headless)
 #   practice/  what --practice adds: any number of enemies, slow motion, the strike's numbers (headless)
-#   view/   the camera: flown, following or on its way to another character; how far loading is (headless)
+#   director/  the camera: play, the player's own flight and staged shots (headless)
+#   view/   what is worked out about a picture: panels, marks, how far loading is (headless)
 #   stage/  a session shown with the renderer: skins on the GPU, characters and seeds as model instances
 #   app/    process entry point
 #   game/   the session: options, loaded world, simulation loop and drawing
@@ -70,7 +71,17 @@ target_compile_features(seedAndSprocket_arena PUBLIC cxx_std_20)
 target_link_libraries(seedAndSprocket_arena PUBLIC seedAndSprocket::play prkos::level)
 prkos_warnings(seedAndSprocket_arena)
 
-# The camera and what is worked out about a picture before it is drawn: headless.
+# The camera: headless, and it knows neither the rules of play nor a level.
+file(GLOB director_sources CONFIGURE_DEPENDS director/*.cpp)
+add_library(seedAndSprocket_director STATIC ${director_sources})
+add_library(seedAndSprocket::director ALIAS seedAndSprocket_director)
+target_include_directories(seedAndSprocket_director PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_features(seedAndSprocket_director PUBLIC cxx_std_20)
+target_link_libraries(seedAndSprocket_director PUBLIC prkos::geometry prkos::math prkos::sokrat
+    PRIVATE nlohmann_json::nlohmann_json)
+prkos_warnings(seedAndSprocket_director)
+
+# What is worked out about a picture before it is drawn: headless.
 file(GLOB view_sources CONFIGURE_DEPENDS view/*.cpp)
 add_library(seedAndSprocket_view STATIC ${view_sources})
 add_library(seedAndSprocket::view ALIAS seedAndSprocket_view)
@@ -93,7 +104,8 @@ file(GLOB game_sources CONFIGURE_DEPENDS app/*.cpp game/*.cpp)
 add_executable(seed-and-sprocket ${game_sources})
 target_include_directories(seed-and-sprocket PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(seed-and-sprocket PRIVATE prkos::engine seedAndSprocket::play seedAndSprocket::arena
-    seedAndSprocket::enemies seedAndSprocket::practice seedAndSprocket::view seedAndSprocket::stage nlohmann_json::nlohmann_json)
+    seedAndSprocket::enemies seedAndSprocket::practice seedAndSprocket::director
+    seedAndSprocket::view seedAndSprocket::stage nlohmann_json::nlohmann_json)
 add_dependencies(seed-and-sprocket prkos_assets)
 prkos_warnings(seed-and-sprocket)
 prkos_windows_runtime(seed-and-sprocket)

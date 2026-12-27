@@ -363,6 +363,26 @@ std::optional<Launch> Session::launchOf(int index, std::optional<int> aim) const
     return launchNow(things_, batter(index), strikeRules(), aim);
 }
 
+std::optional<LandingAhead> Session::landingAhead(int index, double withinSeconds) const {
+    const Batter& her = batter(index);
+    if (her.body.onGround) {
+        return {};
+    }
+    prkos::platformer::Body ahead = her.body;
+    ahead.jumpBufferSeconds = ahead.aerialBufferSeconds = 0; // (she lands before she jumps again)
+    prkos::platformer::Intent keys = her.intent;
+    keys.jumpPressed = keys.aerialPressed = false;
+    const auto walkCycle = [&her](double mps) { return her.animator().walkCycle(mps); };
+    const int steps = static_cast<int>(withinSeconds / STEP);
+    for (int i = 1; i <= steps; ++i) {
+        prkos::platformer::step(ahead, STEP, keys, level_, tuning_->batter.model, walkCycle);
+        if (ahead.onGround) {
+            return LandingAhead{{ahead.position.x, ahead.position.y + ahead.drawnBelow}, i * STEP};
+        }
+    }
+    return {};
+}
+
 AimPicture Session::aimPictureOf(int index) const {
     return aimPicture(things_, batter(index), strikeRules());
 }

@@ -299,16 +299,18 @@ seedAndSprocket/
                       (headless, not in the game; see puppetMaster/README.md)
   arena/              a level's ground as the arena a session plays in, and where characters start (headless,
                       see arena/README.md)
-  view/               the camera: flown, following, or on its way to another character; the progress of
-                      loading; the marks at an enemy in reach and the one it would run into
+  director/           the camera: framing play, flown by the player, or led by a staged shot (headless, see
+                      director/README.md)
+  view/               the progress of loading; panels over the picture; the marks at an enemy in reach and the one it would run into
                       (headless, see view/README.md)
   stage/              a session shown with the renderer: skins on the GPU, the session as lit model
                       instances (see stage/README.md)
   tests/              game.play.* - the play rules against the prototype's recorded runs and their own rules;
-                      game.camera.* - the camera on its way; game.launch-sketch; game.arena.* - the level's ground as the arena
+                      game.camera.*, game.director.* - the camera; game.launch-sketch; game.arena.* - the level's ground as the arena
 ```
 
-`play/`, `arena/` and `view/` are libraries of their own (`seedAndSprocket::play`, `::arena`, `::view`) so that
+`play/`, `arena/`, `director/` and `view/` are libraries of their own (`seedAndSprocket::play`, `::arena`,
+`::director`, `::view`) so that
 the game, tools and tests can run the same rules; they may use the engine but not SDL or drawing. `stage/` may
 draw and is shared by the game and Puppetworks, so that both show a session the same way. `game/` may use
 all of them (the layering check, `tools/checkLayers.py`, holds them).

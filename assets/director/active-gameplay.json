@@ -1,0 +1,12 @@
+{
+  "speedWidth": {
+    "more": 0.12,
+    "runFrom": 6, "runFull": 9.6,
+    "fallFrom": 24, "fallFull": 44,
+    "seconds": 0.9, "wheelSeconds": 0.3
+  },
+  "ground": { "hold": 0.25, "fallSeconds": 0.6, "fallReach": 0.4, "seconds": 0.25 },
+  "lookAhead": { "share": 0.14, "fullSpeed": 9.6, "seconds": 0.7, "turnSeconds": 1.1, "followSeconds": 0.15 },
+  "raise": { "feet": 0.22 },
+  "keepInView": { "side": 0.15, "above": 0.06, "below": 0.08 }
+}

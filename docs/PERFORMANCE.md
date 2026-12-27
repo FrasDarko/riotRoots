@@ -65,7 +65,7 @@ build/release/bin/seed-and-sprocket --demo --frames 300 --hidden --sync
 ```
 
 `--frames` holds play back until a frame's rock is painted, so it cannot show what a fast view looks like.
-`--route` does: it leads the camera along a fixed way in real time (`seedAndSprocket/game/route.hpp`), waits for
+`--route` does: it leads the camera along a fixed way in real time (`seedAndSprocket/director/route.hpp`), waits for
 nothing and prints how long frames took, how much of the view was a hole or a coarse stand-in and how late
 the tiles were (`--report` writes every frame to a file):
 

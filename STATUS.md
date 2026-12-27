@@ -24,6 +24,10 @@ One page: what works, what is in progress, what is missing. Update it when that 
   room in which none floats any more is clean.
   She gets ready for 100 ms and the bat hits 70 ms after that, in every state; a hit pushes her back a little (15 % of the orb's speed), a swing that hits nothing does not; a press is one strike, however long
   the key is held. The swing leaves a glowing ribbon.
+  The camera is led by `seedAndSprocket/director`: the ground lies low in the picture, the view goes ahead of a run,
+  stays level in a jump, is at a landing before she is, and widens a little at full speed. Its numbers are
+  in `assets/director/active-gameplay.json`, read again while the game runs. Directed scenes have a place in it
+  (`Shot`), but there are none yet.
   `--practice` opens three rooms full of orbs to practise in; its tunings follow Puppetworks while it runs, and sliders along the
   bottom change the strike and a struck orb's speed.
   Game, Puppetworks and Foundry start with the default movement, `assets/movement`, which Puppetworks exports with one

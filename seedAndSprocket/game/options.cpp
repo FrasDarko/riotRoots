@@ -1,6 +1,6 @@
 #include "game/options.hpp"
 
-#include "game/route.hpp"
+#include "director/route.hpp"
 
 #include <algorithm>
 #include <array>
@@ -129,7 +129,7 @@ std::string usage() {
            "  --sync        wait for the GPU every frame, so that --frames times its work too\n"
            "  --route NAME  move the camera from --focus on, at the speed of play and without waiting for\n"
            "                the rock, print what the frames were made of and exit: " +
-           std::string(Route::names) +
+           std::string(director::Route::names) +
            "\n"
            "                (switch plays the demo without --focus and changes characters)\n"
            "  --report F    with --route: write every frame to F\n"
@@ -445,9 +445,9 @@ Options parseOptions(int argc, char** argv) {
             options.synchronize = true;
         } else if (argument == "--route") {
             options.route = textAfter("--route", "a route's name", argc, argv, i);
-            if (!Route::named(options.route, {})) {
-                throw std::invalid_argument("--route knows " + std::string(Route::names) + ", not '" +
-                                            options.route + "'");
+            if (!director::Route::named(options.route, {})) {
+                throw std::invalid_argument("--route knows " + std::string(director::Route::names) +
+                                            ", not '" + options.route + "'");
             }
         } else if (argument == "--report") {
             options.report = textAfter("--report", "a file name", argc, argv, i);
@@ -504,7 +504,7 @@ Options parseOptions(int argc, char** argv) {
         throw std::invalid_argument("--report, --require-cover and --capture-at need --route");
     }
     if (!options.route.empty()) {
-        const bool leads = Route::named(options.route, {})->leads();
+        const bool leads = director::Route::named(options.route, {})->leads();
         if (options.frames > 0 || leads != options.focus.has_value()) {
             throw std::invalid_argument("--route ends by itself, without --frames, and needs --focus, where "
                                         "it starts; switch follows the characters and takes none");

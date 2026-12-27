@@ -179,8 +179,9 @@ seedAndSprocket/
   enemies/    what lives in a level besides the characters, and what a bat does to it  ← head-less, unit-tested
   practice/   what --practice adds to a session: enemies, slow motion, sliders     ← head-less, unit-tested
   arena/      a loaded level as the arena a session plays in                   ← head-less, unit-tested
+  director/   the camera: play in layers, the free flight, staged shots        ← head-less, unit-tested
   stage/      what shows a session: skins, models, the instances of a frame
-  game/       the program: world loading, camera, fixed-step loop, drawing
+  game/       the program: world loading, fixed-step loop, drawing
   tests/      play against recordings of the prototype, rules, the arena
 ```
 

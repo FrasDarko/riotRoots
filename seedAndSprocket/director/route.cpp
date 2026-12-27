@@ -1,11 +1,11 @@
-#include "game/route.hpp"
+#include "director/route.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <numeric>
 
-namespace seedAndSprocket {
-std::optional<Route> Route::named(std::string_view name, const RouteView& start) {
+namespace seedAndSprocket::director {
+std::optional<Route> Route::named(std::string_view name, const Framing& start) {
     Route route;
     route.from = start;
     const double rest = 1;
@@ -40,8 +40,8 @@ std::optional<Route> Route::named(std::string_view name, const RouteView& start)
     return route;
 }
 
-RouteView Route::at(double seconds) const {
-    RouteView view = from;
+Framing Route::at(double seconds) const {
+    Framing view = from;
     for (const Leg& leg : legs) {
         const double share = std::clamp(seconds / leg.seconds, 0., 1.);
         view.centre.x += leg.dx * share;
@@ -61,4 +61,4 @@ double Route::seconds() const {
     return std::accumulate(legs.begin(), legs.end(), 0.,
                            [](double sum, const Leg& leg) { return sum + leg.seconds; });
 }
-} // namespace seedAndSprocket
+} // namespace seedAndSprocket::director

@@ -41,7 +41,7 @@ endforeach()
 
 # game.layered.*: the batter's layered animation in play.
 play_test_program(layered_tests layeredTests.cpp)
-foreach(rule through pops smooth slopes tops alive replay holds contact jump arms turns leaps onto-walls leaps-back ends-turns catches chain steer rolls-out rolls ready reads)
+foreach(rule through pops smooth slopes tops alive replay holds contact jump arms turns leaps onto-walls leaps-back ends-turns catches chain steer rolls-out rolls ready reads lands)
     add_test(NAME game.layered.${rule} COMMAND layered_tests ${rule})
 endforeach()
 add_test(NAME game.layered.course
@@ -81,13 +81,20 @@ endforeach()
 add_test(NAME game.puppet-master.default-movement
          COMMAND puppet_master_tests default-movement "${PROJECT_SOURCE_DIR}/assets")
 
-# game.camera.*: the game's camera on its way to another place.
+# game.camera.travel: the camera on its way to another place; game.director.*: who leads it, how play is framed.
 if(PRKOS_BUILD_GAME)
     add_executable(camera_tests cameraTests.cpp)
-    target_link_libraries(camera_tests PRIVATE seedAndSprocket::view)
+    target_link_libraries(camera_tests PRIVATE seedAndSprocket::director)
     prkos_warnings(camera_tests)
     prkos_windows_runtime(camera_tests)
     add_test(NAME game.camera.travel COMMAND camera_tests)
+    add_executable(director_tests directorTests.cpp)
+    target_link_libraries(director_tests PRIVATE seedAndSprocket::director)
+    prkos_warnings(director_tests)
+    prkos_windows_runtime(director_tests)
+    foreach(rule ground ahead jump lands falls speed smooth flown staged switched file)
+        add_test(NAME game.director.${rule} COMMAND director_tests ${rule} "${PROJECT_SOURCE_DIR}/assets")
+    endforeach()
     add_executable(load_progress_tests loadProgressTests.cpp)
     target_link_libraries(load_progress_tests PRIVATE seedAndSprocket::view)
     prkos_warnings(load_progress_tests)
