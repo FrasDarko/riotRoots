@@ -574,6 +574,15 @@ void LevelEditor::inspectBuildingTunnel(prkos::Camera& camera) {
     traceItem("Terrain masking");
     tip("Cut the terrain where the tunnel lies in it, so that the passage shows. Off: the rock covers it.");
 
+    constexpr int unsaid = -1;
+    int orbs = next.inhabitants.value_or(unsaid);
+    if (toolkit::inputNumber("Orbs per room##tunnel", orbs, std::optional<int>{unsaid})) {
+        next.inhabitants = orbs == unsaid ? std::nullopt : std::optional<int>{orbs};
+    }
+    traceItem("Orbs per room##tunnel");
+    tip("How many pollen orbs live in this tunnel, as in a room: so many when the level starts, and never "
+        "more. They do not leave it. Auto: the level puts none here. Enter applies the value.");
+
     const bool point = tunnelPoint && *tunnelPoint < next.points.size();
     if (point) {
         auto& p = next.points[*tunnelPoint];

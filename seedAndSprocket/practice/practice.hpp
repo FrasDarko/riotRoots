@@ -1,7 +1,7 @@
 /// @file
 /// @brief Practising a move in the running game: as many enemies as one likes, everything back at once, slow
 /// motion, how a swing aims, and the numbers of the strike and of what it sends off, to change.
-/// @details `Practice` is on with `--practice`, which also opens the mechanics room unless a level is given.
+/// @details `Practice` is on with `--practice`, which also opens three rooms unless a level is given.
 /// Its enemies hang anywhere in a room, at any height, and none comes to her. A level whose rooms say how
 /// many live in them (`enemies::Room::most`) has them all full at the start, any other one in the room she
 /// starts in. There can be as many as one likes: more of them join those that hang there, closer together
@@ -113,7 +113,7 @@ private:
     bool full_;      ///< Every room has as many as its number says,
     int count_;      ///< and her own so many more, placed one by one. They multiply by themselves.
     int places_ = 0; ///< Of her room, in use already (`enemies::pollenHomesIn` gives them in an order).
-    bool aim_ = false, sliders_ = true;
+    bool aim_ = false, sliders_ = false;
     std::vector<std::optional<int>> levels_; ///< How many the level says each room holds.
     std::optional<Numbers> before_;          ///< The numbers before the first change here,
     std::optional<Numbers> saved_;           ///< and those last written,

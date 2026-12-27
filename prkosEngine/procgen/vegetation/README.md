@@ -125,7 +125,8 @@ are shared by all cameras. A new recipe, seed, terrain or painted bed requires a
 `prkos::grass::Bed` and a measured final walk. Unlike the local botanical model, these points use
 world metres with positive Y down. At arc length s, depth d runs from the front towards the
 rear. The runtime supplies the half span from `walkFrontM`. Project once at the walk height plus
-`halfSpan * (1 - 2*d/width)`. The terrain conversion remains in the level module.
+`halfSpan * (1 - 2*d/width)`; `Bed::front` moves the front half as much further forward, for grass out to the very
+edge of a plate (the front row's roots stand in the middle of its band, a hand's breadth behind it). The terrain conversion remains in the level module.
 
 `Patch::rebuild` replays chronological 4 by 4 sample masks, calculates chamfer distances across
 8 by 2 metre pages, then builds a clipped base and three indexed strip variants. `append` and

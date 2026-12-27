@@ -9,30 +9,12 @@
       {
         "id": "ground",
         "points": [
-          {
-            "x": -14,
-            "y": 0
-          },
-          {
-            "x": 12,
-            "y": 0
-          },
-          {
-            "x": 32,
-            "y": -1
-          },
-          {
-            "x": 42,
-            "y": -5
-          },
-          {
-            "x": 70,
-            "y": -6
-          },
-          {
-            "x": 104,
-            "y": -5
-          }
+          {"x": -14, "y": 0},
+          {"x": 12, "y": 0},
+          {"x": 32, "y": -1},
+          {"x": 42, "y": -5},
+          {"x": 70, "y": -6},
+          {"x": 104, "y": -5}
         ],
         "parameters": {
           "holes": 0
@@ -58,16 +40,10 @@
         "right": 26.62,
         "top": -8.5,
         "bottom": 0,
-        "inhabitants": 6,
+        "inhabitants": 5,
         "windows": [
-          {
-            "left": 1.5,
-            "right": 24.5,
-            "top": -7,
-            "bottom": -1.2,
-            "kind": "honeycomb",
-            "seed": 4
-          }
+          {"left": 1.5, "right": 24.5, "top": -7, "bottom": -1.2, "kind": "honeycomb", "seed": 4},
+          {"left": 0, "right": 26.62, "top": -8.5, "bottom": -7.5, "kind": "honeycomb", "roof": true, "seed": 4}
         ]
       },
       {
@@ -76,16 +52,10 @@
         "right": 32.8,
         "top": -26,
         "bottom": 0,
-        "inhabitants": 10,
+        "inhabitants": 7,
         "windows": [
-          {
-            "left": 27.8,
-            "right": 31.6,
-            "top": -24.5,
-            "bottom": -1.2,
-            "kind": "honeycomb",
-            "seed": 4
-          }
+          {"left": 27.8, "right": 31.6, "top": -24.5, "bottom": -1.2, "kind": "honeycomb", "seed": 4},
+          {"left": 26.62, "right": 32.8, "top": -26, "bottom": -25, "kind": "honeycomb", "roof": true, "seed": 4}
         ]
       },
       {
@@ -94,16 +64,9 @@
         "right": 85,
         "top": -1.8,
         "bottom": 15.2,
-        "inhabitants": 20,
+        "inhabitants": 13,
         "windows": [
-          {
-            "left": 59.5,
-            "right": 83.5,
-            "top": -0.30000000000000004,
-            "bottom": 14.0,
-            "kind": "honeycomb",
-            "seed": 9
-          }
+          {"left": 59.5, "right": 83.5, "top": -0.30000000000000004, "bottom": 14.0, "kind": "honeycomb", "seed": 9}
         ]
       }
     ],
@@ -111,270 +74,270 @@
       {
         "id": "way-down",
         "points": [
-          {
-            "x": 32.6,
-            "y": 0
-          },
-          {
-            "x": 35,
-            "y": 0
-          },
-          {
-            "x": 55.5,
-            "y": 15.2
-          },
-          {
-            "x": 58.3,
-            "y": 15.2
-          }
+          {"x": 32.6, "y": 0},
+          {"x": 35, "y": 0},
+          {"x": 55.5, "y": 15.2},
+          {"x": 58.3, "y": 15.2}
         ],
-        "clearWidthM": 2.6
+        "clearWidthM": 2.6,
+        "inhabitants": 6
       }
     ],
     "platforms": [
       {
         "id": "low-step",
         "points": [
-          {
-            "x": 64,
-            "y": 12.0
-          },
-          {
-            "x": 67,
-            "y": 12.0
-          }
+          {"x": 64, "y": 12.0},
+          {"x": 67, "y": 12.0}
         ],
         "supports": "indoors"
       },
       {
         "id": "middle",
         "points": [
-          {
-            "x": 72.5,
-            "y": 9.6
-          },
-          {
-            "x": 75,
-            "y": 9.6
-          }
+          {"x": 72.5, "y": 9.6},
+          {"x": 75, "y": 9.6}
         ],
         "supports": "indoors"
       },
       {
         "id": "right-step",
         "points": [
-          {
-            "x": 79.5,
-            "y": 11.4
-          },
-          {
-            "x": 81.5,
-            "y": 11.4
-          }
+          {"x": 79.5, "y": 11.4},
+          {"x": 81.5, "y": 11.4}
         ],
         "supports": "indoors"
       },
       {
         "id": "left-high",
         "points": [
-          {
-            "x": 61.5,
-            "y": 4.1
-          },
-          {
-            "x": 64,
-            "y": 4.1
-          }
+          {"x": 61.5, "y": 4.1},
+          {"x": 64, "y": 4.1}
         ],
         "supports": "indoors"
       },
       {
         "id": "top",
         "points": [
-          {
-            "x": 70,
-            "y": 2.4
-          },
-          {
-            "x": 72.5,
-            "y": 2.4
-          }
+          {"x": 70, "y": 2.4},
+          {"x": 72.5, "y": 2.4}
         ],
         "supports": "indoors"
       },
       {
         "id": "right-high",
         "points": [
-          {
-            "x": 78.7,
-            "y": 3.9
-          },
-          {
-            "x": 81.2,
-            "y": 3.9
-          }
+          {"x": 78.7, "y": 3.9},
+          {"x": 81.2, "y": 3.9}
         ],
         "supports": "indoors"
       }
     ]
   },
+  "vegetationV1": {
+    "inGame": true,
+    "grass": false,
+    "flowers": false,
+    "moss": false,
+    "seed": 7,
+    "density": 1,
+    "wind": 0.32,
+    "library": "meadow.garden.json",
+    "patches": [
+      {
+        "version": 1,
+        "id": "before-the-hall",
+        "walk": "terrain-walk-8",
+        "plane": "ground",
+        "style": "meadow.grass.json",
+        "left": -13.9,
+        "right": -0.3,
+        "depth": 1.5,
+        "front": 0.2,
+        "fine": false,
+        "flowers": false,
+        "widths": [],
+        "gaps": [],
+        "strokes": [
+          {"id": 1, "erase": false, "polygon": false, "brush": [1.555, 1.338, -7.7, 0.259], "lobes": 4, "seed": 12330, "phases": [4.1514, 4.1091, 1.9434], "path": [[1.07, 0.465, 1, 0]]},
+          {"id": 2, "erase": false, "polygon": false, "brush": [2.19, 1.155, 7.6, 0.256], "lobes": 3, "seed": 54118, "phases": [2.0936, 2.8397, 1.0601], "path": [[7.011, 0.608, 1, 0]]},
+          {"id": 3, "erase": false, "polygon": false, "brush": [2.191, 1.928, 0.7, 0.319], "lobes": 4, "seed": 73235, "phases": [5.5907, 2.6195, 3.5139], "path": [[1.693, 0.429, 1, 0]]},
+          {"id": 4, "erase": false, "polygon": false, "brush": [2.092, 1.876, 2.9, 0.267], "lobes": 5, "seed": 12099, "phases": [3.2446, 0.207, 3.8953], "path": [[2.589, 0.463, 1, 0]]},
+          {"id": 5, "erase": false, "polygon": false, "brush": [2.062, 1.76, 12.3, 0.357], "lobes": 4, "seed": 34567, "phases": [4.0442, 3.1347, 1.7954], "path": [[3.41, 0.634, 1, 0]]},
+          {"id": 6, "erase": false, "polygon": false, "brush": [2.164, 1.827, 8.0, 0.356], "lobes": 3, "seed": 18572, "phases": [4.2098, 1.5417, 2.4361], "path": [[4.233, 0.652, 1, 0]]},
+          {"id": 7, "erase": false, "polygon": false, "brush": [2.126, 1.732, -3.0, 0.265], "lobes": 4, "seed": 98807, "phases": [4.3852, 1.8027, 3.7054], "path": [[5.143, 0.491, 1, 0]]},
+          {"id": 8, "erase": false, "polygon": false, "brush": [1.958, 1.907, -11.7, 0.242], "lobes": 3, "seed": 50360, "phases": [2.2815, 4.686, 3.4683], "path": [[6.31, 0.668, 1, 0]]},
+          {"id": 9, "erase": false, "polygon": false, "brush": [0.833, 0.517, -5.5, 0.221], "lobes": 3, "seed": 98823, "phases": [2.1797, 4.0556, 4.5997], "path": [[9.677, 0.1, 1, 0]]},
+          {"id": 10, "erase": false, "polygon": false, "brush": [1.515, 1.127, -4.1, 0.334], "lobes": 3, "seed": 86299, "phases": [4.4533, 0.4618, 5.0264], "path": [[11.298, 0.333, 1, 0]]},
+          {"id": 11, "erase": false, "polygon": false, "brush": [1.756, 1.384, 9.1, 0.333], "lobes": 4, "seed": 57006, "phases": [5.7985, 3.615, 5.453], "path": [[12.722, 0.571, 1, 0]]},
+          {"id": 12, "erase": false, "polygon": false, "brush": [2.238, 1.74, 1.3, 0.299], "lobes": 4, "seed": 29968, "phases": [2.0892, 1.9531, 0.6547], "path": [[11.941, 0.47, 1, 0]]}
+        ]
+      },
+      {
+        "version": 1,
+        "id": "over-the-cavern",
+        "walk": "terrain-walk-8#2",
+        "plane": "ground",
+        "style": "meadow.grass.json",
+        "left": 37.1,
+        "right": 103.8,
+        "depth": 1.5,
+        "front": 0.2,
+        "fine": false,
+        "flowers": false,
+        "widths": [],
+        "gaps": [],
+        "strokes": [
+          {"id": 1, "erase": false, "polygon": false, "brush": [1.986, 1.124, 6.4, 0.265], "lobes": 5, "seed": 22677, "phases": [1.0614, 0.1131, 1.9253], "path": [[1.286, 0.343, 1, 0]]},
+          {"id": 2, "erase": false, "polygon": false, "brush": [1.952, 1.219, 13.9, 0.237], "lobes": 4, "seed": 51767, "phases": [3.667, 2.8821, 5.7277], "path": [[3.791, 0.49, 1, 0]]},
+          {"id": 3, "erase": false, "polygon": false, "brush": [2.482, 1.868, -10.5, 0.234], "lobes": 4, "seed": 30409, "phases": [2.3963, 1.5706, 0.0096], "path": [[1.693, 0.662, 1, 0]]},
+          {"id": 4, "erase": false, "polygon": false, "brush": [2.251, 1.989, -4.8, 0.327], "lobes": 3, "seed": 70603, "phases": [3.9095, 5.0157, 0.307], "path": [[2.537, 0.421, 1, 0]]},
+          {"id": 5, "erase": false, "polygon": false, "brush": [0.697, 0.533, -2.0, 0.236], "lobes": 3, "seed": 23945, "phases": [1.2031, 6.0997, 2.2924], "path": [[6.356, 0.2, 1, 0]]},
+          {"id": 6, "erase": false, "polygon": false, "brush": [1.73, 1.257, 8.4, 0.349], "lobes": 3, "seed": 75820, "phases": [3.737, 4.794, 1.0398], "path": [[8.184, 0.605, 1, 0]]},
+          {"id": 7, "erase": false, "polygon": false, "brush": [2.019, 1.371, -12.7, 0.232], "lobes": 5, "seed": 13762, "phases": [4.6873, 0.0286, 1.0812], "path": [[8.345, 0.749, 1, 0]]},
+          {"id": 8, "erase": false, "polygon": false, "brush": [2.018, 1.221, -13.5, 0.355], "lobes": 5, "seed": 10621, "phases": [1.5117, 5.4024, 0.1742], "path": [[11.31, 0.415, 1, 0]]},
+          {"id": 9, "erase": false, "polygon": false, "brush": [2.141, 1.089, 13.5, 0.319], "lobes": 4, "seed": 29328, "phases": [4.9116, 1.234, 0.3416], "path": [[12.836, 0.653, 1, 0]]},
+          {"id": 10, "erase": false, "polygon": false, "brush": [2.451, 1.812, 2.4, 0.22], "lobes": 3, "seed": 77584, "phases": [3.2995, 5.3402, 2.454], "path": [[11.701, 0.438, 1, 0]]},
+          {"id": 11, "erase": false, "polygon": false, "brush": [2.095, 1.715, -2.6, 0.252], "lobes": 4, "seed": 38047, "phases": [5.1654, 4.5075, 1.5298], "path": [[12.677, 0.531, 1, 0]]},
+          {"id": 12, "erase": false, "polygon": false, "brush": [0.846, 0.524, 4.8, 0.222], "lobes": 3, "seed": 18634, "phases": [5.8467, 4.7227, 1.9925], "path": [[15.577, 0.2, 1, 0]]},
+          {"id": 13, "erase": false, "polygon": false, "brush": [2.265, 1.376, -0.1, 0.275], "lobes": 5, "seed": 40979, "phases": [4.9172, 3.7605, 2.4834], "path": [[17.884, 0.681, 1, 0]]},
+          {"id": 14, "erase": false, "polygon": false, "brush": [1.649, 1.062, 6.1, 0.293], "lobes": 4, "seed": 74211, "phases": [3.4419, 5.0377, 2.8403], "path": [[19.433, 0.394, 1, 0]]},
+          {"id": 15, "erase": false, "polygon": false, "brush": [2.4, 1.635, 8.9, 0.283], "lobes": 3, "seed": 61457, "phases": [3.2831, 5.1974, 3.3097], "path": [[18.151, 0.456, 1, 0]]},
+          {"id": 16, "erase": false, "polygon": false, "brush": [0.709, 0.61, -5.7, 0.231], "lobes": 3, "seed": 91626, "phases": [2.0124, 3.4148, 3.1875], "path": [[21.229, 0.1, 1, 0]]},
+          {"id": 17, "erase": false, "polygon": false, "brush": [2.278, 1.013, 11.9, 0.296], "lobes": 5, "seed": 72832, "phases": [1.4968, 4.8658, 1.7244], "path": [[23.38, 0.673, 1, 0]]},
+          {"id": 18, "erase": false, "polygon": false, "brush": [1.454, 1.284, -4.4, 0.354], "lobes": 5, "seed": 89768, "phases": [4.0895, 5.5803, 6.2374], "path": [[24.663, 0.362, 1, 0]]},
+          {"id": 19, "erase": false, "polygon": false, "brush": [2.414, 1.897, -3.4, 0.237], "lobes": 3, "seed": 42163, "phases": [3.4723, 4.2244, 2.6275], "path": [[23.641, 0.433, 1, 0]]},
+          {"id": 20, "erase": false, "polygon": false, "brush": [1.539, 1.203, 12.4, 0.27], "lobes": 3, "seed": 56818, "phases": [4.0813, 5.6661, 3.949], "path": [[27.291, 0.353, 1, 0]]},
+          {"id": 21, "erase": false, "polygon": false, "brush": [2.103, 1.126, 9.7, 0.338], "lobes": 5, "seed": 66646, "phases": [0.708, 3.6118, 3.6797], "path": [[30.039, 0.463, 1, 0]]},
+          {"id": 22, "erase": false, "polygon": false, "brush": [1.872, 1.01, -11.0, 0.345], "lobes": 4, "seed": 55608, "phases": [3.6061, 0.9862, 2.8179], "path": [[34.73, 0.539, 1, 0]]},
+          {"id": 23, "erase": false, "polygon": false, "brush": [2.143, 1.906, -12.7, 0.24], "lobes": 5, "seed": 14109, "phases": [1.1131, 0.0856, 5.7184], "path": [[30.388, 0.445, 1, 0]]},
+          {"id": 24, "erase": false, "polygon": false, "brush": [2.437, 1.767, 11.3, 0.316], "lobes": 4, "seed": 9548, "phases": [2.9391, 4.2054, 2.1307], "path": [[31.476, 0.464, 1, 0]]},
+          {"id": 25, "erase": false, "polygon": false, "brush": [2.032, 1.914, 10.0, 0.356], "lobes": 5, "seed": 67182, "phases": [0.7684, 4.8246, 0.2496], "path": [[32.496, 0.693, 1, 0]]},
+          {"id": 26, "erase": false, "polygon": false, "brush": [2.187, 1.672, -6.2, 0.331], "lobes": 4, "seed": 34034, "phases": [2.1654, 1.2454, 2.258], "path": [[33.422, 0.487, 1, 0]]},
+          {"id": 27, "erase": false, "polygon": false, "brush": [1.941, 1.678, 7.9, 0.343], "lobes": 4, "seed": 59553, "phases": [4.5269, 1.4036, 0.7733], "path": [[34.335, 0.413, 1, 0]]},
+          {"id": 28, "erase": false, "polygon": false, "brush": [1.845, 1.114, -10.0, 0.318], "lobes": 4, "seed": 67675, "phases": [3.8027, 4.6886, 3.0736], "path": [[37.526, 0.552, 1, 0]]},
+          {"id": 29, "erase": false, "polygon": false, "brush": [1.556, 1.066, -11.3, 0.269], "lobes": 4, "seed": 66213, "phases": [5.2834, 6.0635, 1.2355], "path": [[39.847, 0.75, 1, 0]]},
+          {"id": 30, "erase": false, "polygon": false, "brush": [1.94, 1.278, -2.6, 0.276], "lobes": 4, "seed": 9828, "phases": [5.1496, 4.2367, 5.4255], "path": [[42.851, 0.515, 1, 0]]},
+          {"id": 31, "erase": false, "polygon": false, "brush": [1.843, 1.33, -7.3, 0.243], "lobes": 4, "seed": 71996, "phases": [5.6418, 4.4724, 0.9211], "path": [[46.436, 0.398, 1, 0]]},
+          {"id": 32, "erase": false, "polygon": false, "brush": [1.983, 1.899, -2.6, 0.285], "lobes": 5, "seed": 45589, "phases": [3.4771, 0.0262, 1.072], "path": [[43.281, 0.661, 1, 0]]},
+          {"id": 33, "erase": false, "polygon": false, "brush": [2.291, 1.663, -1.4, 0.348], "lobes": 4, "seed": 324, "phases": [0.9937, 2.8809, 2.5866], "path": [[44.168, 0.539, 1, 0]]},
+          {"id": 34, "erase": false, "polygon": false, "brush": [2.288, 1.784, 13.7, 0.346], "lobes": 5, "seed": 51049, "phases": [2.2466, 1.5255, 5.1102], "path": [[45.277, 0.435, 1, 0]]},
+          {"id": 35, "erase": false, "polygon": false, "brush": [0.674, 0.535, -8.7, 0.34], "lobes": 5, "seed": 80883, "phases": [1.878, 1.3504, 5.6064], "path": [[48.876, 0.1, 1, 0]]},
+          {"id": 36, "erase": false, "polygon": false, "brush": [1.536, 1.129, -9.2, 0.292], "lobes": 4, "seed": 79432, "phases": [2.9133, 1.7559, 2.6265], "path": [[50.474, 0.529, 1, 0]]},
+          {"id": 37, "erase": false, "polygon": false, "brush": [1.859, 1.271, -9.3, 0.308], "lobes": 4, "seed": 48974, "phases": [3.9408, 3.0422, 4.2393], "path": [[52.103, 0.537, 1, 0]]},
+          {"id": 38, "erase": false, "polygon": false, "brush": [2.22, 1.911, -0.3, 0.343], "lobes": 3, "seed": 35935, "phases": [3.5945, 5.0565, 2.0661], "path": [[51.106, 0.623, 1, 0]]},
+          {"id": 39, "erase": false, "polygon": false, "brush": [2.127, 1.129, 1.2, 0.249], "lobes": 5, "seed": 23792, "phases": [2.3209, 5.3898, 0.5425], "path": [[54.719, 0.656, 1, 0]]},
+          {"id": 40, "erase": false, "polygon": false, "brush": [1.859, 1.055, -3.9, 0.29], "lobes": 4, "seed": 26414, "phases": [5.2845, 1.7115, 2.3529], "path": [[57.553, 0.563, 1, 0]]},
+          {"id": 41, "erase": false, "polygon": false, "brush": [2.452, 1.919, 13.5, 0.227], "lobes": 5, "seed": 47916, "phases": [3.8304, 4.6191, 4.2346], "path": [[55.055, 0.697, 1, 0]]},
+          {"id": 42, "erase": false, "polygon": false, "brush": [2.069, 1.732, -7.2, 0.293], "lobes": 5, "seed": 95153, "phases": [0.1292, 2.4858, 5.8068], "path": [[56.237, 0.665, 1, 0]]},
+          {"id": 43, "erase": false, "polygon": false, "brush": [2.167, 1.064, 12.0, 0.296], "lobes": 3, "seed": 78547, "phases": [5.3359, 1.8532, 4.8593], "path": [[60.624, 0.493, 1, 0]]},
+          {"id": 44, "erase": false, "polygon": false, "brush": [1.667, 1.329, 10.2, 0.261], "lobes": 3, "seed": 46305, "phases": [4.6993, 4.9554, 5.8602], "path": [[61.449, 0.676, 1, 0]]},
+          {"id": 45, "erase": false, "polygon": false, "brush": [2.284, 1.836, -9.0, 0.332], "lobes": 5, "seed": 96290, "phases": [2.2937, 3.6447, 3.8465], "path": [[60.94, 0.417, 1, 0]]},
+          {"id": 46, "erase": false, "polygon": false, "brush": [1.894, 1.266, 1.7, 0.344], "lobes": 3, "seed": 91854, "phases": [5.9218, 1.5904, 0.9274], "path": [[64.338, 0.687, 1, 0]]},
+          {"id": 47, "erase": false, "polygon": false, "brush": [1.75, 1.21, -6.2, 0.29], "lobes": 3, "seed": 58658, "phases": [0.5053, 6.087, 1.6613], "path": [[65.132, 0.576, 1, 0]]},
+          {"id": 48, "erase": false, "polygon": false, "brush": [2.092, 1.966, 6.4, 0.24], "lobes": 5, "seed": 45554, "phases": [2.4202, 1.1716, 1.4714], "path": [[64.791, 0.492, 1, 0]]}
+        ]
+      },
+      {
+        "version": 1,
+        "id": "left-ledge",
+        "walk": "terrain-walk-6",
+        "plane": "ground",
+        "style": "meadow.grass.json",
+        "left": -16.5,
+        "right": -14.1,
+        "depth": 1.5,
+        "front": 0.2,
+        "fine": false,
+        "flowers": false,
+        "widths": [],
+        "gaps": [],
+        "strokes": [
+          {"id": 1, "erase": false, "polygon": false, "brush": [1.713, 1.395, -3.8, 0.279], "lobes": 5, "seed": 50298, "phases": [5.9604, 1.8818, 5.9838], "path": [[0.863, 0.583, 1, 0]]},
+          {"id": 2, "erase": false, "polygon": false, "brush": [2.049, 1.028, 2.8, 0.248], "lobes": 4, "seed": 15990, "phases": [1.1952, 6.2233, 4.6108], "path": [[1.375, 0.369, 1, 0]]}
+        ]
+      },
+      {
+        "version": 1,
+        "id": "left-ground",
+        "walk": "terrain-walk-4",
+        "plane": "ground",
+        "style": "meadow.grass.json",
+        "left": -29.8,
+        "right": -16.7,
+        "depth": 1.5,
+        "front": 0.2,
+        "fine": false,
+        "flowers": false,
+        "widths": [],
+        "gaps": [],
+        "strokes": [
+          {"id": 1, "erase": false, "polygon": false, "brush": [1.551, 1.267, -8.7, 0.255], "lobes": 5, "seed": 77253, "phases": [6.1537, 4.5497, 4.5049], "path": [[1.063, 0.377, 1, 0]]},
+          {"id": 2, "erase": false, "polygon": false, "brush": [1.891, 1.352, 13.3, 0.336], "lobes": 3, "seed": 75768, "phases": [5.9692, 0.5402, 1.8503], "path": [[2.627, 0.451, 1, 0]]},
+          {"id": 3, "erase": false, "polygon": false, "brush": [1.948, 1.994, 0.4, 0.295], "lobes": 5, "seed": 96605, "phases": [3.7688, 1.2345, 0.8782], "path": [[1.688, 0.402, 1, 0]]},
+          {"id": 4, "erase": false, "polygon": false, "brush": [0.878, 0.539, -2.5, 0.229], "lobes": 3, "seed": 70498, "phases": [1.7129, 0.0721, 5.6383], "path": [[4.756, 0.9, 1, 0]]},
+          {"id": 5, "erase": false, "polygon": false, "brush": [1.838, 1.114, -1.6, 0.289], "lobes": 3, "seed": 83494, "phases": [4.4532, 5.1389, 0.3468], "path": [[6.646, 0.333, 1, 0]]},
+          {"id": 6, "erase": false, "polygon": false, "brush": [1.791, 1.137, -4.8, 0.357], "lobes": 5, "seed": 19964, "phases": [4.7689, 2.8798, 4.3778], "path": [[9.244, 0.429, 1, 0]]},
+          {"id": 7, "erase": false, "polygon": false, "brush": [0.832, 0.536, -9.4, 0.26], "lobes": 3, "seed": 29275, "phases": [3.9819, 3.396, 2.6589], "path": [[11.404, 0.9, 1, 0]]}
+        ]
+      },
+      {
+        "version": 1,
+        "id": "right-ground",
+        "walk": "terrain-walk-3",
+        "plane": "ground",
+        "style": "meadow.grass.json",
+        "left": 109.8,
+        "right": 129.8,
+        "depth": 1.5,
+        "front": 0.2,
+        "fine": false,
+        "flowers": false,
+        "widths": [],
+        "gaps": [],
+        "strokes": [
+          {"id": 1, "erase": false, "polygon": false, "brush": [2.162, 1.36, -10.8, 0.246], "lobes": 3, "seed": 7562, "phases": [6.2425, 0.0139, 6.258], "path": [[1.157, 0.371, 1, 0]]},
+          {"id": 2, "erase": false, "polygon": false, "brush": [1.649, 1.353, -13.8, 0.277], "lobes": 5, "seed": 82066, "phases": [6.1316, 0.8518, 1.8693], "path": [[3.574, 0.367, 1, 0]]},
+          {"id": 3, "erase": false, "polygon": false, "brush": [1.931, 1.885, -8.2, 0.318], "lobes": 3, "seed": 3151, "phases": [0.8304, 5.2507, 0.1971], "path": [[1.476, 0.594, 1, 0]]},
+          {"id": 4, "erase": false, "polygon": false, "brush": [2.172, 1.745, 6.5, 0.26], "lobes": 4, "seed": 24926, "phases": [2.5923, 3.5873, 3.0683], "path": [[2.343, 0.6, 1, 0]]},
+          {"id": 5, "erase": false, "polygon": false, "brush": [1.956, 1.257, 12.7, 0.331], "lobes": 3, "seed": 10881, "phases": [0.7522, 5.5715, 4.2279], "path": [[6.242, 0.702, 1, 0]]},
+          {"id": 6, "erase": false, "polygon": false, "brush": [1.89, 1.197, -6.5, 0.316], "lobes": 4, "seed": 47034, "phases": [0.4376, 5.9912, 5.1367], "path": [[10.865, 0.706, 1, 0]]},
+          {"id": 7, "erase": false, "polygon": false, "brush": [1.917, 1.906, 11.6, 0.317], "lobes": 4, "seed": 64021, "phases": [5.8901, 1.8013, 1.8935], "path": [[6.663, 0.422, 1, 0]]},
+          {"id": 8, "erase": false, "polygon": false, "brush": [2.488, 1.862, 6.8, 0.232], "lobes": 3, "seed": 38167, "phases": [0.4895, 3.3536, 5.2394], "path": [[7.706, 0.483, 1, 0]]},
+          {"id": 9, "erase": false, "polygon": false, "brush": [2.352, 1.794, 10.1, 0.329], "lobes": 5, "seed": 59805, "phases": [4.4522, 5.1582, 4.0695], "path": [[8.544, 0.652, 1, 0]]},
+          {"id": 10, "erase": false, "polygon": false, "brush": [2.224, 1.793, 5.1, 0.27], "lobes": 3, "seed": 24825, "phases": [3.3866, 2.7885, 3.3934], "path": [[9.528, 0.56, 1, 0]]},
+          {"id": 11, "erase": false, "polygon": false, "brush": [2.145, 1.855, 8.5, 0.261], "lobes": 5, "seed": 41015, "phases": [6.2059, 4.7291, 2.1796], "path": [[10.427, 0.591, 1, 0]]},
+          {"id": 12, "erase": false, "polygon": false, "brush": [0.854, 0.539, 8.8, 0.294], "lobes": 5, "seed": 17116, "phases": [5.0202, 1.5795, 2.1954], "path": [[13.334, 0.2, 1, 0]]},
+          {"id": 13, "erase": false, "polygon": false, "brush": [1.712, 1.186, 7.6, 0.286], "lobes": 5, "seed": 42016, "phases": [3.8779, 2.2533, 1.4644], "path": [[15.277, 0.424, 1, 0]]},
+          {"id": 14, "erase": false, "polygon": false, "brush": [1.521, 1.018, 2.6, 0.227], "lobes": 4, "seed": 47361, "phases": [5.0598, 0.186, 0.1648], "path": [[17.188, 0.541, 1, 0]]},
+          {"id": 15, "erase": false, "polygon": false, "brush": [2.292, 1.952, -8.6, 0.271], "lobes": 3, "seed": 20254, "phases": [5.8314, 4.4697, 1.6103], "path": [[15.821, 0.629, 1, 0]]},
+          {"id": 16, "erase": false, "polygon": false, "brush": [2.078, 1.726, 4.0, 0.353], "lobes": 3, "seed": 57406, "phases": [4.6281, 3.2911, 4.3785], "path": [[16.703, 0.641, 1, 0]]},
+          {"id": 17, "erase": false, "polygon": false, "brush": [1.361, 1.131, -10.5, 0.247], "lobes": 4, "seed": 85706, "phases": [1.7984, 4.2615, 2.9418], "path": [[19.319, 0.441, 1, 0]]}
+        ]
+      }
+    ]
+  },
+  "places": [
+    {"id": "crawler-start", "x": 29.7, "y": -26.5}
+  ],
   "atmosphereV1": {
-    "colour": [
-      0.36,
-      0.45,
-      0.54
-    ],
+    "colour": [0.36, 0.45, 0.54],
     "density": 0,
     "gradient": 0,
     "referenceY": 0,
-    "wind": {
-      "x": 0,
-      "y": 0
-    },
+    "wind": {"x": 0, "y": 0},
     "lamps": [
-      {
-        "id": "lamp-1",
-        "x": 40,
-        "y": 1.4,
-        "colour": [
-          1,
-          0.81,
-          0.56
-        ],
-        "strength": 2.6,
-        "radiusM": 0.13,
-        "reachM": 7
-      },
-      {
-        "id": "lamp-2",
-        "x": 48.5,
-        "y": 7,
-        "colour": [
-          1,
-          0.81,
-          0.56
-        ],
-        "strength": 2.6,
-        "radiusM": 0.13,
-        "reachM": 7
-      },
-      {
-        "id": "lamp-3",
-        "x": 55.5,
-        "y": 12.2,
-        "colour": [
-          1,
-          0.81,
-          0.56
-        ],
-        "strength": 2.6,
-        "radiusM": 0.13,
-        "reachM": 7
-      },
-      {
-        "id": "lamp-4",
-        "x": 60.5,
-        "y": 9,
-        "colour": [
-          1,
-          0.81,
-          0.56
-        ],
-        "strength": 3.2,
-        "radiusM": 0.13,
-        "reachM": 12
-      },
-      {
-        "id": "lamp-5",
-        "x": 70,
-        "y": 6,
-        "colour": [
-          1,
-          0.81,
-          0.56
-        ],
-        "strength": 3.2,
-        "radiusM": 0.13,
-        "reachM": 12
-      },
-      {
-        "id": "lamp-6",
-        "x": 78,
-        "y": 7.5,
-        "colour": [
-          1,
-          0.81,
-          0.56
-        ],
-        "strength": 3.2,
-        "radiusM": 0.13,
-        "reachM": 12
-      },
-      {
-        "id": "lamp-7",
-        "x": 83.3,
-        "y": 5.5,
-        "colour": [
-          1,
-          0.81,
-          0.56
-        ],
-        "strength": 3.2,
-        "radiusM": 0.13,
-        "reachM": 12
-      },
-      {
-        "id": "lamp-8",
-        "x": 67,
-        "y": -0.3,
-        "colour": [
-          1,
-          0.81,
-          0.56
-        ],
-        "strength": 3.2,
-        "radiusM": 0.13,
-        "reachM": 11
-      },
-      {
-        "id": "lamp-9",
-        "x": 76,
-        "y": -0.3,
-        "colour": [
-          1,
-          0.81,
-          0.56
-        ],
-        "strength": 3.2,
-        "radiusM": 0.13,
-        "reachM": 11
-      },
-      {
-        "id": "lamp-10",
-        "x": 70,
-        "y": 13,
-        "colour": [
-          1,
-          0.81,
-          0.56
-        ],
-        "strength": 2.8,
-        "radiusM": 0.13,
-        "reachM": 9
-      },
-      {
-        "id": "lamp-11",
-        "x": 82.5,
-        "y": 13.4,
-        "colour": [
-          1,
-          0.81,
-          0.56
-        ],
-        "strength": 2.8,
-        "radiusM": 0.13,
-        "reachM": 9
-      }
+      {"id": "lamp-1", "x": 40, "y": 1.4, "colour": [1, 0.81, 0.56], "strength": 2.6, "radiusM": 0.13, "reachM": 7},
+      {"id": "lamp-2", "x": 48.5, "y": 7, "colour": [1, 0.81, 0.56], "strength": 2.6, "radiusM": 0.13, "reachM": 7},
+      {"id": "lamp-3", "x": 55.5, "y": 12.2, "colour": [1, 0.81, 0.56], "strength": 2.6, "radiusM": 0.13, "reachM": 7},
+      {"id": "lamp-4", "x": 60.5, "y": 9, "colour": [1, 0.81, 0.56], "strength": 3.2, "radiusM": 0.13, "reachM": 12},
+      {"id": "lamp-5", "x": 70, "y": 6, "colour": [1, 0.81, 0.56], "strength": 3.2, "radiusM": 0.13, "reachM": 12},
+      {"id": "lamp-6", "x": 78, "y": 7.5, "colour": [1, 0.81, 0.56], "strength": 3.2, "radiusM": 0.13, "reachM": 12},
+      {"id": "lamp-7", "x": 83.3, "y": 5.5, "colour": [1, 0.81, 0.56], "strength": 3.2, "radiusM": 0.13, "reachM": 12},
+      {"id": "lamp-8", "x": 67, "y": -0.3, "colour": [1, 0.81, 0.56], "strength": 3.2, "radiusM": 0.13, "reachM": 11},
+      {"id": "lamp-9", "x": 76, "y": -0.3, "colour": [1, 0.81, 0.56], "strength": 3.2, "radiusM": 0.13, "reachM": 11},
+      {"id": "lamp-10", "x": 70, "y": 13, "colour": [1, 0.81, 0.56], "strength": 2.8, "radiusM": 0.13, "reachM": 9},
+      {"id": "lamp-11", "x": 82.5, "y": 13.4, "colour": [1, 0.81, 0.56], "strength": 2.8, "radiusM": 0.13, "reachM": 9}
     ]
   }
 }

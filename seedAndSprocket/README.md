@@ -126,7 +126,7 @@ Glowing pollen orbs 25 cm across float along the floors, up to 160 of them. Thos
 same room come slowly to the character in play. In a swing she gets ready for 100 ms and
 hits the nearest one before her 70 ms after that: straight ahead or, with the up or down key, 60° up or down, and at another orb that stands near that way. A short
 press is a full swing, and one press is one swing, however long the key is held. The orb flies
-straight at 2.2 times her running speed, comes back 15 times from walls, floors and ceilings, and explodes in its
+straight at 2.2 times her running speed, comes back 5 times from walls, floors and ceilings, and explodes in its
 own colour, with shards in the colours of the rainbow, at the next.
 On its way it sends off every orb it runs into; shards in all colours fly from there, but neither explodes by it.
 It leaves a glowing streak on its way, which lights what it passes (`assets/effects/pollen-streak.json`); the
@@ -135,7 +135,7 @@ a ring of shards turns about it. For each of the three aims - ahead, up, down - 
 the way there draws itself in shards and streams on, and a ring turns about that one too. The way of the aim held now
 stands out: more and larger shards, flashes along it. They are the shards of
 `pollen-burst.json`: change them there and the marks and the shards of a collision change too.
-None comes back after its burst: those that float divide, every 20 seconds or so, up to 6 in a room or as many as the
+None comes back after its burst: those that float divide, every 6 seconds or so, up to 6 in a room or as many as the
 level says for it, and the two part to 4 m from each other. None leaves its room: doors are walls to them. When the
 last that floats in a room is sent off, "ROOM CLEAN" stands over the picture for a moment. They do no harm yet.
 `--enemies N` changes their number (0 to 400) and puts
@@ -160,7 +160,9 @@ build/release/bin/seed-and-sprocket --practice
 
 opens three rooms (`demos/three-rooms.json`): a hall, a narrow tower, and through a tunnel a room under the ground
 twice as large as the hall. Three of its platforms are reached by jumps, the three high ones only with the help of a
-wall. The rooms start full of orbs: 6, 10 and 20, at any height. A level's file after it practises there instead:
+wall. The rooms start full of orbs: 5, 7 and 13, and 6 in the
+tunnel, at any height. Grass grows in clumps on the rock, the Crawler starts on top of the tower, and the picture is
+25 m wide at the start, not 8 as elsewhere. A level's file after it practises there instead:
 `assets/levels/demos/mechanics-room.json` has a narrow corridor, a slanted wall, a low ceiling and a ledge higher than
 she can jump.
 
@@ -169,7 +171,7 @@ she can jump.
 | N | one enemy more, held on as many as one likes; the buttons beside it add 10 or 100 at once |
 | T | one enemy, five, or every room full where the level says of how many; each time somewhere else, high or low |
 | H | how a swing aims: the zone it hits in, the three ways with their angles and reach, and by each enemy its angle and distance |
-| P | the sliders along the bottom of the picture, there at the start: the strike's ways, times and zone, how fast a struck enemy flies off and comes back from a wall, and how often they divide |
+| P | the sliders along the bottom of the picture, hidden at the start: the strike's ways, times and zone, how fast a struck enemy flies off and comes back from a wall, and how often they divide |
 | Backspace | everybody back at the start, the enemies whole |
 | G | full speed, a half, a quarter, a tenth: only for looking, the results stay the same |
 | L | the batter drawn by the layered animation, as at the start, or by the earlier one (in every level); she plays the same |
@@ -181,14 +183,14 @@ Puppetworks in the same folder, tick "save every change" under "Settings for the
 sliders of the wall jump, the swing and the flight act in the game at once (`play/tuningFile.hpp`). In the same way
 it follows `play-animation.json`, or the file given with `--animation`, which the page's "Layered animation" writes
 (`prkos/motion/layers/animation.hpp`). F3 shows the keys as buttons to click in the corner of the picture, with
-"as before" and "save" for the sliders; P puts the sliders away.
+"as before" and "save" for the sliders; P shows the sliders.
 
 While the aim is shown (H) a green ring marks the enemy a struck one would be sent at, a yellow one those that lie by a
 way without being the one, and a grey one the others.
 
 The sliders act at once, under the pointer as it drags them. "Orbs per room" is the number of the room she is in: it
 is filled anew with so many, and never has more. In a level that gives its rooms no numbers it is the most any of them
-holds, saved with the rest; the numbers of a level's rooms are saved in Foundry ("Orbs per room" of a chosen room). "Orb speed" is how fast a struck enemy flies off, times
+holds, saved with the rest; the numbers of a level's rooms and tunnels are saved in Foundry ("Orbs per room" of a chosen one). "Orb speed" is how fast a struck enemy flies off, times
 her running speed, "Bounce speed" what it keeps of that at a wall. While she runs, jumps or falls, up and down send it
 upright and it takes her own speed sideways, so that it stays above or below her: "Her speed" is how much of it.
 "Standing aim" is the angle while she stands or walks, "Auto aim" how many degrees beside its way another is gone for,

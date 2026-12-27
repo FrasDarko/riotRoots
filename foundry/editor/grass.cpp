@@ -170,6 +170,15 @@ void LevelEditor::grassWindow() {
         ImGui::TextDisabled("Variable depth   /   %zu keys", bed.widths.size());
     }
     ImGui::SameLine();
+    ImGui::SetNextItemWidth(155);
+    float front = float(bed.front);
+    if (ImGui::SliderFloat("Forward", &front, 0.f, .4f, "%.2f m", ImGuiSliderFlags_AlwaysClamp)) {
+        bed.front = front;
+        changed = true;
+    }
+    ImGui::SetItemTooltip(
+        "How much further forward the front row stands: over the edge of the rock's plate.");
+    ImGui::SameLine();
     ImGui::Checkbox("Page seams", &edit.plan.seams);
     ImGui::SameLine();
     ImGui::Checkbox("Distance", &edit.plan.distance);

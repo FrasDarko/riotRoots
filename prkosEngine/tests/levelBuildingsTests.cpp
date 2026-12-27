@@ -313,6 +313,21 @@ int main() {
            "placed lights and atmosphere survive a save");
     expect(later.serialize().find("atmosphereV1") == std::string::npos,
            "clear levels need no atmosphere block");
+    // Named points, how many live in a tunnel, and how far forward its grass stands.
+    withAir.places.push_back({u"hero-start", {4, -2.5}});
+    withAir.buildingTunnels.push_back(
+        {.id = u"way", .points = {{.at = {1, -1}}, {.at = {9, 3}}}, .inhabitants = 6});
+    auto& verge = withAir.vegetation.patches.emplace_back();
+    verge.id = "verge";
+    verge.walk = "way";
+    verge.right = 4;
+    verge.front = .2;
+    const auto lived = prkos::LevelDocument::parse(withAir.serialize());
+    expect(lived.places == withAir.places && lived.buildingTunnels == withAir.buildingTunnels &&
+               lived.vegetation.patches == withAir.vegetation.patches &&
+               lived.retainedFields() == later.retainedFields(),
+           "places, a tunnel's inhabitants and a bed's front survive a save");
+    expect(later.serialize().find("places") == std::string::npos, "and are left out where there are none");
     withAir.atmosphere.lamps.front().id = u"a";
     bool duplicate = false;
     try {

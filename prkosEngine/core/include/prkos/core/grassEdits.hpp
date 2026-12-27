@@ -44,6 +44,8 @@ struct Gap {
 struct Bed {
     std::string id, walk, style = "meadow.grass.json", plane = "ground";
     double left{}, right{}, depth = 1.5;
+    double front =
+        0; ///< Metres that the front row stands further forward: over the edge of the rock's plate.
     bool fine = false, flowers = false;
     std::vector<std::array<double, 2>> widths;
     std::vector<Gap> gaps;

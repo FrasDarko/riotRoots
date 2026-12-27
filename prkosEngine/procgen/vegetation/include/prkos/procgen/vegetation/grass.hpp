@@ -92,9 +92,15 @@ struct Sample {
 struct Surface {
     std::vector<Knot> line;
     double halfSpan = 1. / 3;
+    double front = 0; ///< `Bed::front`, taken over by `Patch::rasterize`.
     void measure();
     double arcAt(double x) const;
     Sample project(double s, double d, double depth) const;
+    /// @return How far below the walk a root is drawn, metres. @param u Its depth: 0 the front edge, 1 the
+    /// rear.
+    double below(double u) const {
+        return (halfSpan + (u < .5 ? front : 0)) * (1 - 2 * u);
+    }
 };
 /// Logical pages are 8 x 2 m at both resolutions.
 using Key = std::pair<int, int>;

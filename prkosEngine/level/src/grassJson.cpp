@@ -23,7 +23,7 @@ void validateGrass(const std::vector<grass::Bed>& beds) {
         check(bed.style.ends_with(".grass.json") && bed.style.find_first_of("/\\:") == std::string::npos,
               "style");
         check(bed.right > bed.left && std::abs(bed.left) < 1e6 && std::abs(bed.right) < 1e6 &&
-                  bed.depth >= .0625 && bed.depth <= 256,
+                  bed.depth >= .0625 && bed.depth <= 256 && bed.front >= 0 && bed.front <= 1,
               "bounds");
         check(!bed.region || grass::valid(*bed.region), "meadow");
         double last = -1;
@@ -94,6 +94,9 @@ Json grassJson(const std::vector<grass::Bed>& beds) {
                         {"widths", bed.widths},
                         {"gaps", gaps},
                         {"strokes", strokes}});
+        if (bed.front != 0) {
+            list.back()["front"] = bed.front;
+        }
         if (bed.region) {
             list.back()["version"] = 2;
             list.back()["meadow"] = grass::regionRecord<Json>(*bed.region);
@@ -117,6 +120,7 @@ std::vector<grass::Bed> grassBeds(const Json& items) {
         bed.left = j.at("left");
         bed.right = j.at("right");
         bed.depth = j.at("depth");
+        bed.front = j.value("front", 0.);
         bed.fine = j.at("fine");
         bed.flowers = j.value("flowers", false);
         j.at("widths").get_to(bed.widths);

@@ -187,8 +187,8 @@ Sample Surface::project(double s, double d, double width) const {
     auto it = std::clamp(std::ranges::upper_bound(line, s, {}, &Knot::arc), line.begin() + 1, line.end() - 1);
     auto a = it[-1], b = *it;
     double span = b.arc - a.arc, t = std::clamp((s - a.arc) / span, 0., 1.);
-    return {std::lerp(a.x, b.x, t), std::lerp(a.y, b.y, t) + halfSpan * (1 - 2 * d / width),
-            (b.y - a.y) / span, (a.x - b.x) / span,
+    return {std::lerp(a.x, b.x, t), std::lerp(a.y, b.y, t) + below(d / width), (b.y - a.y) / span,
+            (a.x - b.x) / span,
             s >= 0 && s <= line.back().arc && d >= 0 && d <= width &&
                 (b.x - a.x) / span >= .6427876096865394};
 }
@@ -312,6 +312,7 @@ void Patch::rasterize(const Gap* changed) {
     if (region && region->threshold < 0)
         changed = nullptr;
     surface.measure();
+    surface.front = bed.front;
     int r = bed.fine ? 32 : 16;
     if (mask.resolution != r) {
         mask.resolution = r;

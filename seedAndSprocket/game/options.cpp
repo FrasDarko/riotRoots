@@ -88,7 +88,7 @@ std::string usage() {
            "  --focus X Y W start with the free camera on (X, Y) level metres, W metres across\n"
            "  --spawn X Y   the characters start at (X, Y) level metres, dropped onto the ground\n"
            "                (default: the start of the first walkable line)\n"
-           "  --crawler-spawn X Y  the first Crawler starts there instead\n"
+           "  --crawler-spawn X Y  the first Crawler starts there instead (default: where the level says)\n"
            "  --batters N   batters in the session (default 1); the second is driven by the first gamepad\n"
            "  --crawlers N  Crawlers in the session (default 1)\n"
            "  --enemies N   at most N enemies in the level, 0 to 400 (default 160 with --lantern-hall,\n"
@@ -538,9 +538,6 @@ Options parseOptions(int argc, char** argv) {
         }
         if (options.level.empty() && !options.spawn) {
             options.spawn = prkos::WorldPoint{4, 0};
-            if (options.crawlers > 0 && !options.crawlerSpawn) {
-                options.crawlerSpawn = prkos::WorldPoint{1.6, 0}; // out of the way
-            }
         }
         if (!explicitDay) {
             options.dayStart = .2;

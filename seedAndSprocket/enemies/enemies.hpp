@@ -68,13 +68,19 @@ enum class EnemyKind : std::uint8_t {
     PollenOrb, ///< A glowing ball of pollen that floats about its home (pollenOrb.hpp).
 };
 
-/// @brief A room of the level: the rectangle between its walls, floor and ceiling, in the arena's units.
+/// @brief A room of the level: the rectangle between its walls, floor and ceiling, in the arena's units. With
+/// a `way` it is a tunnel: what lies within `reach` of that line, less the rooms it runs into.
 struct Room {
     prkos::math::Vec2 min{}, max{};
     std::optional<int> most{}; ///< So many enemies at most, and at the start; none: the tuning's number.
+    std::vector<prkos::math::Vec2> way{};
+    double reach = 0;
     bool holds(prkos::math::Vec2 p) const {
-        return p.x >= min.x && p.x < max.x && p.y >= min.y && p.y < max.y;
+        return p.x >= min.x && p.x < max.x && p.y >= min.y && p.y < max.y && (way.empty() || byTheWay(p));
     }
+
+private:
+    bool byTheWay(prkos::math::Vec2 p) const;
 };
 
 /// @brief The rooms of a level, quick to ask about a place however many there are: each enemy outside asks
@@ -82,7 +88,8 @@ struct Room {
 class Rooms {
 public:
     explicit Rooms(std::vector<Room> rooms);
-    /// @return The first room that holds the place, by its number; -1 outside them all.
+    /// @return The first room that holds the place, by its number; -1 outside them all. (So the rooms a
+    /// tunnel runs into stand before it.)
     int at(prkos::math::Vec2 place) const {
         const double column = std::floor((place.x - left_) / columnUnits);
         if (column >= 0 && column < double(columns_.size())) {
@@ -190,7 +197,14 @@ public:
     Walls(const play::Arena& arena, const Room* own, const Rooms& rooms)
         : arena_(&arena), own_(own), rooms_(&rooms) {}
     bool operator()(double x, double y) const {
-        return arena_->solid(x, y) || (own_ ? !own_->holds({x, y}) : rooms_->at({x, y}) >= 0);
+        if (arena_->solid(x, y)) {
+            return true;
+        }
+        const int at = own_ && own_->way.empty() ? -1 : rooms_->at({x, y});
+        if (!own_) {
+            return at >= 0;
+        }
+        return !own_->holds({x, y}) || (at >= 0 && rooms_->all()[std::size_t(at)].way.empty()); // (a room's)
     }
 
 private:
@@ -248,6 +262,11 @@ public:
     }
     std::span<const Room> rooms() const {
         return rooms_.all();
+    }
+    /// @return The level as one meets it that is in a room, one of the level's or another place.
+    /// @param room Borrowed.
+    Walls wallsIn(const Room& room) const {
+        return {*arena_, &room, rooms_};
     }
     /// @return The number of the room a place lies in; -1 outside them all.
     int roomAt(prkos::math::Vec2 place) const {

@@ -55,18 +55,19 @@ std::vector<prkos::math::Vec2> pollenHomes(const play::Arena& arena,
                                            const PollenPlacement& placement = {});
 
 /// @brief Homes anywhere in a room, at any height, spread over all of it.
+/// @param solid What none may touch: `Enemies::wallsIn` the room.
 /// @param start None is closer to it than `fromSpawnM`.
 /// @param draw Another number gives other places; the same one the same.
 /// @param placement Its `heightM` says nothing here. In a room too small for `count` they hang closer
 /// together; none in a room without a free place. More of them are the same ones and others.
-std::vector<prkos::math::Vec2> pollenHomesIn(const play::Arena& arena, const Room& room,
+std::vector<prkos::math::Vec2> pollenHomesIn(prkos::collision::SolidQuery solid, const Room& room,
                                              prkos::math::Vec2 start, std::uint32_t draw,
                                              const PollenPlacement& placement);
 
 /// @brief Every room that has a number of its own (`Room::most`) gets as many orbs, by `pollenHomesIn`.
-void fillRooms(Enemies& foes, const play::Arena& arena, prkos::math::Vec2 start, std::uint32_t draw);
+void fillRooms(Enemies& foes, prkos::math::Vec2 start, std::uint32_t draw);
 /// @brief One of them, by its number (`Enemies::roomAt`).
-void fillRoom(Enemies& foes, const play::Arena& arena, int room, prkos::math::Vec2 start, std::uint32_t draw);
+void fillRoom(Enemies& foes, int room, prkos::math::Vec2 start, std::uint32_t draw);
 /// How orbs hang in a room that is filled: one and a half metres apart, and from her, where there is room.
 inline constexpr PollenPlacement inRoom{.spacingM = 1.5, .fromSpawnM = 1.5};
 } // namespace seedAndSprocket::enemies

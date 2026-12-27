@@ -59,7 +59,7 @@ struct FlightTuning {
     bool formerSpeed = false;
     static constexpr double formerMetresPerSecond = 45;
     double keeps = .95;
-    int bounces = 15;
+    int bounces = 5;
     double mostSeconds = 15; ///< Long enough for nearly all of its bounces in a large hall.
     double again = 1.12;     ///< Hit again in flight: x the speed it has.
     double mostSpeed = 3.5;  ///< The fastest that makes it, x her running speed.

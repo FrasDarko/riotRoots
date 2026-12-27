@@ -331,9 +331,9 @@ void EditSession::setBuildingRoomMasking(const prkos::Id& id, bool masking) {
     });
 }
 void EditSession::setBuildingRoomInhabitants(const prkos::Id& id, std::optional<int> inhabitants) {
-    if (inhabitants && (*inhabitants < 0 || *inhabitants > prkos::buildings::Room::mostInhabitants)) {
+    if (inhabitants && (*inhabitants < 0 || *inhabitants > prkos::buildings::mostInhabitants)) {
         throw std::invalid_argument("A room holds from 0 to " +
-                                    std::to_string(prkos::buildings::Room::mostInhabitants) + " orbs.");
+                                    std::to_string(prkos::buildings::mostInhabitants) + " orbs.");
     }
     edit([&](auto& doc) {
         const auto room = std::ranges::find(doc.buildingRooms, id, &prkos::buildings::Room::id);

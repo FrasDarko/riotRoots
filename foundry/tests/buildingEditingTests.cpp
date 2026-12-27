@@ -212,7 +212,7 @@ void sessionCommands() {
     const auto read = prkos::LevelDocument::load(file);
     std::filesystem::remove(file);
     require(read.buildingRooms == session.document().buildingRooms, "a level keeps it");
-    for (const int wrong : {-1, prkos::buildings::Room::mostInhabitants + 1}) {
+    for (const int wrong : {-1, prkos::buildings::mostInhabitants + 1}) {
         refused = false;
         try {
             session.setBuildingRoomInhabitants(upper, wrong);
