@@ -299,10 +299,12 @@ void moveAlong(Body& p, const Frame& f, double boxHeight) {
                     const math::Vec2 there{p.position.x + s, p.position.y - k};
                     if (!detail::hit(f.solid, PL, there.x, there.y, boxHeight)) {
                         // (not up along a steep face, from which she would slide down again, unless it is the
-                        // foot of a slope that is climbed)
+                        // foot of a slope that is climbed and holds her: where `leaveOrKeepGround` would let
+                        // her fall she would go up and down for as long as she runs against it)
                         const int side = s > 0 ? 1 : -1;
                         const bool stays = p.climb || !detail::steepFaceBeside(f.solid, PL, there, side) ||
-                                           detail::climbBeyond(f.solid, PL, there, side);
+                                           (detail::climbBeyond(f.solid, PL, there, side) &&
+                                            detail::steepFaceUnder(f.solid, PL, there, boxHeight) == 0);
                         up = stays ? k : 0;
                         break;
                     }

@@ -575,6 +575,19 @@ void threeRooms(const fs::path& assets) {
     session.moveSpawn({play::CharacterKind::Batter, 0}, level.toUnits({-6, -.2}));
     require(run(5), "she runs in from outside: a lintel is no steep rock, the step under it no obstacle");
     require(run(-6) && run(5), "and out, and in again");
+    // On the ledge of the cliff before the hall: a chipped wall with a slope a metre up is no step.
+    session.moveSpawn({play::CharacterKind::Batter, 0}, level.toUnits({-15.3, 13.9}));
+    asked = {};
+    for (int k = 0; k < 120; ++k) {
+        session.step(1. / 120, {});
+    }
+    require(body.onGround && here().y > 13.8, "she stands on the ledge of the cliff");
+    asked = {.right = true};
+    for (int k = 0; k < 240; ++k) {
+        session.step(1. / 120, {});
+        require(k < 120 || (body.onGround && here().y > 13.8), "she stays on it, run against the wall");
+    }
+    session.moveSpawn({play::CharacterKind::Batter, 0}, level.toUnits({5, -.2}));
     require(run(below.bounds.left + 3) && here().y > below.bounds.bottom - .5, "she runs down the tunnel");
     require(run(tower.bounds.left + 3) && here().y > -.5 && here().y < .1, "and up again");
     require(run(below.bounds.left + 3), "and down");
