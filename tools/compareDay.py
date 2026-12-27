@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that shadows kept from frame to frame stay right through a day and a night.
 
-Runs the game's demo to four moments - the sun low in the morning, low in the evening, the moon with the lamps, and
+Runs the game's demo to four moments - the sun low in the morning, low in the evening, night with the lamps, and
 before the sun rises - while the light turns and the characters move, and compares the picture with one whose
 shadows are cast anew in every frame. A shadow of something that has moved on, or a lamp's shadow left out, is a
 patch of other pixels; a lattice of shadows that begins elsewhere rounds single pixels along their edges another
@@ -11,6 +11,7 @@ nothing. Needs a GPU.
     tools/compareDay.py build/release/bin/seed-and-sprocket assets/levels/examples/set-in-rock-2.json
 """
 import concurrent.futures
+import json
 import pathlib
 import struct
 import subprocess
@@ -79,23 +80,27 @@ def main():
             for how, options in (("kept", KEPT), ("anew", ANEW))}
     runs["night", "no lamps"] = (MOMENTS["night"], [*KEPT, "--no-lamps"])
 
-    # A view above the level isolates the sky from the moving characters.
-    runs["dawn", "early"] = (None, ["--focus", "10", "-99", "14"])
-    runs["dawn", "late"] = (None, ["--focus", "10", "-99", "14"])
+    # A view above the level isolates the sky from the moving characters, a sky without layers from the clouds,
+    # which drift at any hour.
+    for when in ("early", "late"):
+        runs["dawn", when] = (None, ["--focus", "10", "-99", "14", "--backdrop", "sky.json"])
 
     def draw(label, start, options):
         picture = folder / f"{label[0]}-{label[1]}.png"
         cycle = ["--day", DAY, "--day-start", start] if start is not None else []
         frames = 44 if label == ("dawn", "early") else FRAMES
+        options = [folder / part if part == "sky.json" else part for part in options]
         command = [game, level, "--hidden", "--demo", "--size", 640, 360, *cycle,
                    "--frames", frames, "--capture", picture, *options]
         done = subprocess.run([str(part) for part in command], capture_output=True, text=True, timeout=240)
         if done.returncode != 0:
-            raise SystemExit(f"{' '.join(options)}: exit {done.returncode}\n{done.stderr[-2000:]}")
+            raise SystemExit(f"{' '.join(map(str, options))}: exit {done.returncode}\n{done.stderr[-2000:]}")
         return pixels(picture)
 
     with tempfile.TemporaryDirectory() as name, concurrent.futures.ThreadPoolExecutor(3) as pool:
         folder = pathlib.Path(name)
+        sky = json.loads((pathlib.Path(__file__).parents[1] / "assets/backdrops/default.json").read_text())
+        (folder / "sky.json").write_text(json.dumps(sky | {"layers": []}))
         drawn = dict(zip(runs, pool.map(lambda run: draw(run[0], *run[1]), runs.items())))
     failed = drawn["dawn", "early"] != drawn["dawn", "late"]
     if failed:
