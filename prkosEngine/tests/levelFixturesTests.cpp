@@ -73,8 +73,8 @@ void files() {
     lamp["light"] = {{"on", false}};
     const auto usual = LevelDocument::parse(brief.dump()).fixtures.at(0);
     require(usual.metal == lightFixtures::MetalLook{} && usual.glass == lightFixtures::GlassLook{} &&
-                usual.shape == lightFixtures::Shape{} && usual.glassM == .5 && !usual.light.on &&
-                usual.light.power == lightFixtures::LampLight{}.power,
+                usual.shape == lightFixtures::Shape{} && usual.glassM == lightFixtures::Lamp{}.glassM &&
+                !usual.light.on && usual.light.power == lightFixtures::LampLight{}.power,
             "what a record leaves out is as usual");
 
     const std::vector<std::pair<const char*, std::function<void(json&)>>> wrong{
