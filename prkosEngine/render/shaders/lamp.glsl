@@ -5,7 +5,8 @@
 // the frame's metres, its depth in the terrain's units and its reach; its linear colour times its strength,
 // and its shadow weight. `lampCones` has a row for each: where it shines (x right, y down, z towards the
 // viewer) and the cosine of half its opening, -1 for a lamp that shines all round. `lampHalves` has half the
-// length of each that is a strip along x, metres; 0 for a point.
+// length of each that is a strip along x, metres; 0 for a point; below 0 for a round body, how near to it its light
+// stops growing.
 layout(set = 2, binding = LAMP_BINDING, std430) readonly buffer LampTiles {
     vec4 tileData[];
 };
@@ -21,14 +22,16 @@ vec3 compressed(vec3 c) {
 // back is drawn rise x d higher (prkos::Perspective). A strip `halfM` to either side sends the same power from
 // all along it: what its points send, each by the inverse square and from its own direction, adds up to the
 // sum below, whose direction is the mean one. (A surface whose plane parts the strip would take the light of
-// the points in front of it alone; it takes a little less here.)
+// the points in front of it alone; it takes a little less here.) A round body (`halfM` below 0) is a point from
+// afar, but nearer than its size a surface sees no more of it.
 vec3 incidentLight(vec2 delta, float behind, float reach, float halfM, vec3 power, out vec3 towards) {
     vec3 toLamp = vec3(delta + vec2(0., lampFrame.x * behind), -behind);
-    float d = length(toLamp - vec3(clamp(toLamp.x, -halfM, halfM), 0., 0.));
+    float alongM = max(halfM, 0.);
+    float d = length(toLamp - vec3(clamp(toLamp.x, -alongM, alongM), 0., 0.));
     float window = clamp(1. - pow(d / max(reach, 1e-4), 4.), 0., 1.);
     if (halfM <= 0.) {
         towards = toLamp / max(d, 1e-4);
-        return power * window * window / max(d * d, .25);
+        return power * window * window / max(d * d + halfM * halfM, .25);
     }
     vec3 a = toLamp - vec3(halfM, 0., 0.), b = toLamp + vec3(halfM, 0., 0.);
     float toA = max(length(a), 1e-4), toB = max(length(b), 1e-4);
@@ -48,9 +51,13 @@ vec3 lampLight(int i, vec2 positionM, float z, out vec3 towards) {
     return received * inCone(lampCones[i], towards);
 }
 
-// Lights outside the four shadow channels still illuminate every surface in range.
+// Lights outside the four shadow channels still illuminate every surface in range. `wrap` is how far light comes
+// round to what faces away from it, a share of what comes straight (facingLight).
 // Pixel coordinates keep this independent of the model and terrain frame origins.
-vec3 tiledLight(vec3 n, float z, float exponent, out vec3 spec) {
+float facingLight(vec3 n, vec3 towards, float wrap) {
+    return max(dot(n, towards) + wrap, 0.) / (1. + wrap);
+}
+vec3 tiledLight(vec3 n, float z, float exponent, float wrap, out vec3 spec) {
     spec = vec3(0);
     if (lampFrame.w == 0.) return vec3(0);
     ivec2 tile = ivec2(gl_FragCoord.xy) / 128;
@@ -62,7 +69,7 @@ vec3 tiledLight(vec3 n, float z, float exponent, out vec3 spec) {
         vec3 received = incidentLight((at.xy - gl_FragCoord.xy) * header.z, (sent.w - z) * lampFrame.y,
                                       at.w, at.z, sent.rgb, towards);
         received *= inCone(tileData[i+2], towards);
-        diffuse += received * max(dot(n, towards), 0.);
+        diffuse += received * facingLight(n, towards, wrap);
         if (exponent > 0.) {
             vec3 halfway = normalize(towards + vec3(0, 0, 1));
             spec += received * pow(max(dot(n, halfway), 0.), exponent);

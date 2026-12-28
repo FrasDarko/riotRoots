@@ -40,6 +40,10 @@
 /// the eye and ending there in a smooth line (taken on the curve of the surface between its points, not
 /// on the edges of its triangles); in a draft their outline is drawn flat at their middle plane.
 ///
+/// Fittings (Building::fittings) are drawn among the faces of the room they hang in: in front of its rear
+/// wall and of the floors under them, behind the slabs over them and the cross-section. Of one fitting the
+/// glass is drawn first, then what grows out of the wall, then its metal.
+///
 /// Like the rooms and the rock's walkable plates, everything is drawn `walkFrontM` below the gameplay
 /// outline, so characters walk a third of a metre behind the front of a floor. Positions are drawn
 /// metres: apply the camera to them as to any world point.
@@ -78,6 +82,12 @@ enum class Face : std::uint8_t {
     Bevel,   ///< The rounding (profile E) or the bevel along an edge of the cross-section.
     Support, ///< The front face of a support under a platform.
 };
+/// @brief What a triangle is made of.
+enum class Stuff : std::uint8_t {
+    Cast,  ///< The building's material.
+    Metal, ///< Of a fitting (Fitting): whose, MeshVertex::fitting says. Drawn in its place; casts no shadow.
+    Glass, ///< Of a fitting. Drawn in its place too; casts no shadow either.
+};
 /// @brief One corner of a triangle.
 struct MeshVertex {
     float x{}, y{};                ///< Where it is drawn, metres (the camera maps it to pixels).
@@ -96,6 +106,8 @@ struct MeshVertex {
     /// On a roof that has windows: solid only about a quarter of a metre behind this face, while what draws
     /// the shadows takes everything else to be solid all the way back. A triangle has one value.
     bool thin{};
+    Stuff stuff{};           ///< A triangle has one value.
+    std::uint16_t fitting{}; ///< Fitting::number of what is not `Stuff::Cast`.
     bool operator==(const MeshVertex&) const = default;
 };
 /// How deep the groove round a window's frame is, metres: -grooveDepthM sin^2(pi MeshVertex::groove).
@@ -175,7 +187,8 @@ float lightness(const MeshVertex& vertex, const std::array<float, 3>& towardsLig
 /// @return Where a vertex lies before the projection, metres, in the level's frame: x right, y down, z its
 /// depth behind the gameplay plane. The drawn position undone: x, y + rise z less walkFrontM.
 std::array<float, 3> materialPosition(const Mesh& mesh, const MeshVertex& vertex);
-/// @return The colour, 0..1 per channel as displayed, under that light of a plain pale concrete: for drawing
-/// a building without the renderer that knows its material.
+/// @return The colour, 0..1 per channel as displayed, under that light of a plain pale concrete, brown metal
+/// or yellowish glass (MeshVertex::stuff): for drawing a building without the renderer that knows its
+/// material.
 std::array<float, 3> neutralColour(const MeshVertex& vertex, const std::array<float, 3>& towardsLight);
 } // namespace prkos::buildings

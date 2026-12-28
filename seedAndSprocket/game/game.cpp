@@ -382,7 +382,7 @@ void Game::placeCrawler() {
 }
 
 void Game::hangLanterns() {
-    if (auto lamps = levelLamps(); !lamps.empty() || !lightingFile().empty()) {
+    if (auto lamps = levelLamps(); !lamps.empty() || !lightingFile().empty() || world.hasFixtures()) {
         lanterns.emplace(std::move(lamps));
     } else if (!options.lanternHall) {
         lanterns.emplace(levelArena, session.batterCount() > 0
@@ -913,7 +913,9 @@ std::vector<prkos::paint::Lamp> Game::levelLamps() const {
         SDL_Log("%zu lights hung in the buildings by %s", placed.size(), file.string().c_str());
         std::ranges::move(placed, std::back_inserter(lamps));
     }
-    return prkos::paint::levelLamps(lamps, look.perspective);
+    auto made = prkos::paint::levelLamps(lamps, look.perspective);
+    made.insert(made.end(), world.fixtureLamps().begin(), world.fixtureLamps().end());
+    return made;
 }
 
 void Game::rereadLighting() {

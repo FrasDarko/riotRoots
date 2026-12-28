@@ -13,7 +13,7 @@ void main() {
 #else
 layout(location = 0) in vec3 materialAt;
 layout(location = 2) in vec4 facing;
-layout(location = 3) in vec4 settledThere; // z: the clean ceramic of a window, which has no such skin.
+layout(location = 3) in vec4 settledThere; // z: the clean ceramic of a window or a lamp, which have no such skin.
 // Metres. Of the large cells' network and the fine crackle's (ReliefSizes): one over the cells' size, how far
 // their borders are displaced, one over the waves of that, the reach.
 layout(set = 3, binding = 0, std140) uniform Skin {

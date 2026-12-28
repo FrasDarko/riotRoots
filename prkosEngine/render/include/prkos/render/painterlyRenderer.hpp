@@ -72,6 +72,9 @@ struct Lamp {
     /// counts from its nearest point. What it shines on is lit from all along it, and its shadows are softer
     /// across the strip than along it.
     double stripLengthM{};
+    /// A large round body, such as a glass: its light grows no more nearer than about this. 0: a point. Not
+    /// for a strip.
+    double bodyM{};
     /// A lamp that shines one way: full opening angle, radians, with a soft edge; 0: it shines all round.
     float apertureRad = 0;
     std::array<float, 3> direction{1, 0,
@@ -249,13 +252,30 @@ struct BuildingVertex {
     float x{}, y{}; ///< Where it is drawn, level metres (prkos::buildings::MeshVertex).
     float depthM{}; ///< How far behind the buildings' front it lies, metres.
     /// The surface's normal (x right, y down, z towards the viewer) times 127, and how much of the level's
-    /// light gets there (prkos::buildings::openness), 1..127, below zero on what is `thin`.
+    /// light gets there (prkos::buildings::openness), 1..127, below zero on what is `thin`; zero on a
+    /// fitting.
     std::array<std::int8_t, 4> normal{};
     /// The minerals and the sediment on it where it meets the rock (prkos/procgen/terrainContact/shell.hpp),
     /// then the clean ceramic of a window and how far across the groove round it the place lies
-    /// (prkos::buildings::MeshVertex::clean, groove), 0..255 each.
+    /// (prkos::buildings::MeshVertex::clean, groove), 0..255 each. On a fitting, which is a lamp's metal or
+    /// glass: how much of the light gets there, twice the high byte of its number and one more for glass,
+    /// 255, the low byte.
     std::array<std::uint8_t, 4> settled{};
     bool operator==(const BuildingVertex&) const = default;
+};
+/// @brief What a lamp cast into the buildings is made of and how it burns, by its number
+/// (prkos::buildings::Fitting::number). Colours are linear.
+struct FixtureLook {
+    std::array<float, 3> metal{};
+    float metalRoughness = 1;
+    std::array<float, 3> glass{};
+    float glassRoughness = 1;
+    std::array<float, 3> light{}; ///< The colour of the light it gives.
+    float fresnel{};              ///< How bright the edge of its glass is, 0 to 1.
+    float metallic{};
+    float burning{}; ///< 0, off, to 1.
+    std::array<float, 2> unused{};
+    bool operator==(const FixtureLook&) const = default;
 };
 /// Borrowed premultiplied images. The optional cover is sampled in the final viewport pass,
 /// before adding the foreground. An adaptive cover has a page table, a dense one has none.
@@ -297,6 +317,9 @@ struct Backdrop {
     /// The glass of the two (prkos::buildings::Mesh::glass), each blended over its buildings once they are
     /// drawn; it casts no shadow. Null: none.
     std::shared_ptr<const std::vector<BuildingVertex>> glass{}, glassBehind{};
+    /// The looks of the lamps cast into the buildings, by their numbers: at least as many as the triangles
+    /// name. Null: none. Uploaded, without the triangles, when it is another object than the last frame's.
+    std::shared_ptr<const std::vector<FixtureLook>> fixtures{};
     /// What the buildings are cast from, and the colours of what has settled on them
     /// (terrain::paint::ochre::settling()). Read every frame: a change uploads nothing.
     prkos::buildings::Material buildingMaterial{};

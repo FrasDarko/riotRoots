@@ -23,7 +23,7 @@ platform cast in one piece and set into a terrain.
 4. In the inspector's **Terrain** tab, move the sliders: number of arches, hole density, cap thickness
    and so on. **New seed** rolls a different rock for the same lines.
 5. Press **B** and drag a rectangle to draw a room. Rooms that touch are cast as one building, and a
-   building drawn into the rock is set into it. **B** again goes on to openings, tunnels and platforms
+   building drawn into the rock is set into it. **B** again goes on to openings, tunnels, platforms and lamps
    (below).
 6. Press **Ctrl+S** to save. On the first save Foundry asks for a path.
 
@@ -98,7 +98,7 @@ canvas. Foundry stops you there, so the level is never lost.
 | --- | --- | --- |
 | Select | V | click an element to inspect it, drag it to move it. Drag a room edge to resize it; a double click on a tunnel or a platform inserts a point. **Ctrl+click** groups elements. |
 | Terrain | T | draw and shape the rock (below) |
-| Building | B | four modes; **B** again goes on to the next. **Room**: drag a rectangle to draw a room; drag a room to move it, its edges and corners to resize it; double-click a wall, deck or roof to open it. **Opening**: click a wall, deck or roof to open it; before the click, the opening it would add is outlined in green with what it does, and the buildings are shown as it would leave them. Drag across a rear wall to draw a window of the kind chosen on the toolbar (below). **Tunnel**: click the points of a tunnel (below). **Platform**: click the points of a platform's top (below). |
+| Building | B | five modes; **B** again goes on to the next. **Room**: drag a rectangle to draw a room; drag a room to move it, its edges and corners to resize it; double-click a wall, deck or roof to open it. **Opening**: click a wall, deck or roof to open it; before the click, the opening it would add is outlined in green with what it does, and the buildings are shown as it would leave them. Drag across a rear wall to draw a window of the kind chosen on the toolbar (below). **Tunnel**: click the points of a tunnel (below). **Platform**: click the points of a platform's top (below). **Lamp**: hang lamps in the rooms (below). |
 
 ### Buildings
 
@@ -322,6 +322,35 @@ far it blends into what it joins, below and above (**Joint radius**), its suppor
 building settings** off, its own depth and rib width; for the chosen point its position. Every change,
 the supports with it, is one undo step.
 
+#### Lamps
+
+A lamp is blown glass held by branches of metal that grow out of the walls, the ceiling or the floor of a room.
+It hangs behind the characters, who always walk in front of it, and is only for the eye and for its light:
+nobody bumps into it. In the Building tool's **Lamp** mode, click near a wall, the ceiling or the floor of a room
+to hang one there; a green mark shows what the click will do. While a lamp is selected, a click near another side
+of its room adds a **mount** to it, up to four; **Shift** always hangs a new lamp, and a click in the middle of a
+room lets the lamp go.
+
+Drag a mount along the sides of the room, a **contact** (a small circle on the glass) to shape its balloon, or a
+balloon to move it whole. The branches find their way round other balloons, platforms and supports by themselves.
+What cannot be cast is not taken: while you drag, the last possible lamp stays in sight, a red cross shows where
+the trouble is and why, and letting go there leaves the lamp as it was. **Delete** removes the chosen contact,
+balloon or mount, or the whole lamp. A mount goes with a question when you had given it contacts by hand: who
+holds them then.
+
+The inspector lists every mount with its side and place, and every balloon with a button for each contact in the
+colour of the mount that holds it: pale where the mounts take turns, filled where you decided. Press one to give
+the contact to a mount. **Reset places** and **Reset holders** undo your moves and your choices separately.
+**Next** beside the seed looks for the next arrangement that can be cast. **Copy into** hangs the same lamp in
+another room. Below are the light (off, the glass still shows its shape), the colours of the metal and the glass,
+and the shape: size, length, bend, thickness and so on. A lamp moves with its room and is deleted with it.
+
+**Lamp view** shows all lamps finished, as **Only branches**, or in **One grey** lit from the front. **How it was
+made** draws the way of every branch, in red the way it would have gone through glass, what the branches keep
+clear of, and the lamp's depth. **Game distance** shows the lamp as large as the game does.
+
+**File → Examples → Lamps in rooms** shows four lamps in three rooms, one of them off.
+
 ### Terrain
 
 The rock is generated from **lines**. Each line is a level of terrain that the player walks on. A
@@ -513,7 +542,8 @@ farther needs fewer zones at once or a shorter range.
 ## Files
 
 A level is one JSON file (see `prkosEngine/level/README.md`). The `buildingsV1` block holds the rooms,
-openings, tunnels, platforms and how they are cast; the `terrain` block holds the seed, the ground line, the lines and the shape parameters that differ from their defaults. The game
+openings, tunnels, platforms and how they are cast; the `lightFixturesV1` block holds the lamps in the rooms; the
+`terrain` block holds the seed, the ground line, the lines and the shape parameters that differ from their defaults. The game
 opens the same file: `build/release/bin/seed-and-sprocket path/to/level.json`.
 
 What a file holds that this version does not know is neither shown nor changed: Foundry says so when the

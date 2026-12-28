@@ -30,8 +30,8 @@ void LevelEditor::updateContacts() {
         contactRevision.reset();
         return;
     }
-    if (contactRevision != session.currentRevision() || requestedTerrain != terrain.get()) {
-        contactRevision = session.currentRevision();
+    if (contactRevision != session.castRevision() || requestedTerrain != terrain.get()) {
+        contactRevision = session.castRevision();
         requestedTerrain = terrain.get();
         const auto& doc = session.document();
         contacts.request(

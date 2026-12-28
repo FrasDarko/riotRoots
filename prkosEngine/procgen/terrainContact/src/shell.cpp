@@ -115,6 +115,12 @@ public:
                 corners[k] = {v.x, v.y, v.depth, {}};
                 corners[k].weights[k] = 1;
             }
+            if (mesh.vertices[t].stuff != buildings::Stuff::Cast) { // nothing settles on a lamp
+                for (const auto& c : corners) {
+                    out.push_back({c.x, c.y, c.depth, triangle, c.weights, 0, 0});
+                }
+                continue;
+            }
             cut(corners, 0);
         }
         return std::move(out);

@@ -85,7 +85,7 @@ void main() {
         sunLit *= 1. - shadeContact;
     }
     vec3 extraSpec;
-    vec3 extra = tiledLight(n, z, mix(95., 5., rough * rough), extraSpec);
+    vec3 extra = tiledLight(n, z, mix(95., 5., rough * rough), 0., extraSpec);
     if (latticeSize.w > 0. && lattice.w > 0.) {
         // The beam she stands in, as strong on her as on the floor beside her, and its glow round the edges
         // she turns away from the viewer.

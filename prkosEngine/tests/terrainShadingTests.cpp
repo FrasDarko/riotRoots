@@ -13,6 +13,7 @@
 // (prkos/geometry/daylight.hpp) darkens a model where it lets in less light, changes nothing where it lets in
 // all of it, and leaves the lamps' light. The lamp brightens the rock near it and leaves the rest as it was.
 // A light strip lights as so many lamps along it would, near them and among many, and casts their shadows.
+// The metal and the glass of a lamp cast into a building shadow nothing.
 // Prints what the shadows cost in a 1920 x 1080 view, from afar and close up, also with four lamps and with
 // buildings.
 //
@@ -36,6 +37,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <sstream>
 #include <utility>
 
@@ -523,6 +525,41 @@ Buildings cast(std::span<const buildings::Room> rooms) {
     const Perspective view;
     return std::make_shared<const std::vector<BuildingVertex>>(
         buildingVertices(buildings::extrude(buildings::generate(rooms, style), style, view)));
+}
+/// Those buildings with a bar of `stuff` across the middle of a room, between the viewer and the rear wall.
+Buildings barred(std::span<const buildings::Room> rooms, buildings::Stuff stuff) {
+    const buildings::Style style;
+    auto mesh = buildings::extrude(buildings::generate(rooms, style), style, Perspective{});
+    for (const auto& [x, y] :
+         {std::pair{3.5f, 3.9f}, {6.5f, 3.9f}, {6.5f, 4.2f}, {3.5f, 3.9f}, {6.5f, 4.2f}, {3.5f, 4.2f}}) {
+        mesh.vertices.push_back({.x = x, .y = y, .depth = 1, .normal = {0, 0, 1}, .stuff = stuff});
+    }
+    return std::make_shared<const std::vector<BuildingVertex>>(buildingVertices(mesh));
+}
+/// A lamp's metal and glass in a building shadow nothing (`shown` draws the building with a bar of a stuff
+/// in it, or without one, with the shadows or not): beside the bar the picture is the one without it. A bar
+/// of the building's own material does cast a shadow there.
+template <class Shown> void checkFittingShadow(const std::string& light, const Shown& shown) {
+    const auto open = shown({}, false), shadowed = shown({}, true);
+    const auto beside = [&](buildings::Stuff stuff) {
+        const auto bar = shown(stuff, false), cast = shown(stuff, true);
+        int changed = 0;
+        for (size_t i = 0; i < open.size(); i += 4) {
+            changed += std::equal(&open[i], &open[i] + 4, &bar[i]) &&
+                       !std::equal(&shadowed[i], &shadowed[i] + 4, &cast[i]);
+        }
+        return changed;
+    };
+    const int own = beside(buildings::Stuff::Cast), metal = beside(buildings::Stuff::Metal),
+              glass = beside(buildings::Stuff::Glass);
+    std::cout << "a bar in a building, " << light << ": its shadow changes " << own
+              << " pixels, a lamp's metal " << metal << ", its glass " << glass << "\n";
+    if (own < 200) {
+        fail("a bar in a building casts no shadow from " + light);
+    }
+    if (metal != 0 || glass != 0) {
+        fail("a lamp cast into a building shadows it from " + light);
+    }
 }
 /// What those buildings take of the rock.
 std::shared_ptr<const buildings::CutField> takenBy(std::span<const buildings::Room> rooms) {
@@ -1352,6 +1389,17 @@ int main(int argc, char** argv) {
             if (!(inHall > 20)) {
                 fail("a lamp in a building does not light its rear wall");
             }
+            // -- the metal and the glass of a lamp cast into it shadow it neither from that lamp nor from a
+            // sun standing low in front of it
+            const auto withBar = [&](Appearance look) {
+                return [&, look](std::optional<buildings::Stuff> stuff, bool shadows) {
+                    Appearance as = look;
+                    as.shadows = shadows;
+                    return draw(painter, renderer, ahead, as, stuff ? barred(hall, *stuff) : concrete);
+                };
+            };
+            checkFittingShadow("a lamp", withBar(lampInside));
+            checkFittingShadow("the sun", withBar({.sky = SkyLight{.towards = {-.5f, -.1f, .85f}}}));
             const auto litBy = [&](std::vector<Lamp> lamps, bool shadows) {
                 Appearance look = shadows ? Appearance{} : unshadowed;
                 look.lamps = std::move(lamps);

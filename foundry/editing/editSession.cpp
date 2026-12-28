@@ -131,6 +131,7 @@ void EditSession::refreshBuildings() {
         current.buildingPlatforms == castPlatforms && current.buildingStyle == castStyle &&
         current.buildingOpenings == castOpenings && ground == castGround && castWith == castRockRevision &&
         built) {
+        hangLamps();
         return;
     }
     cast = prkos::castBuildings(current, rock, surroundings(false));
@@ -142,6 +143,20 @@ void EditSession::refreshBuildings() {
     castOpenings = current.buildingOpenings;
     castGround = std::move(ground);
     built.emplace(rock ? rock->ground : prkos::GroundSurvey{}, cast);
+    ++casts;
+    hangLamps();
+}
+void EditSession::hangLamps() {
+    const auto start = Clock::now();
+    auto known = std::exchange(tried, {});
+    known.insert(known.end(), hung.begin(), hung.end());
+    auto next = prkos::hangFixtures(current, cast, known);
+    if (!std::ranges::equal(next, hung, {}, &prkos::lightFixtures::CastLamp::surfaces,
+                            &prkos::lightFixtures::CastLamp::surfaces)) {
+        ++casts;
+    }
+    hung = std::move(next);
+    hangingMs = elapsed(start);
 }
 prkos::buildings::Surroundings EditSession::surroundings(bool draft) const {
     auto around = prkos::rockAround(rock);
@@ -150,13 +165,30 @@ prkos::buildings::Surroundings EditSession::surroundings(bool draft) const {
     around.previous = cast;
     return around;
 }
-std::vector<prkos::buildings::Building>
-EditSession::draftBuildings(std::span<const prkos::buildings::Room> rooms,
-                            std::span<const prkos::buildings::Opening> openings,
-                            std::span<const prkos::buildings::Tunnel> tunnels,
-                            std::span<const prkos::buildings::Platform> platforms) const {
-    return prkos::buildings::generate(rooms, current.buildingStyle, openings, castGround, tunnels, platforms,
-                                      surroundings(true));
+EditSession::Draft EditSession::draftBuildings(std::span<const prkos::buildings::Room> rooms,
+                                               std::span<const prkos::buildings::Opening> openings,
+                                               std::span<const prkos::buildings::Tunnel> tunnels,
+                                               std::span<const prkos::buildings::Platform> platforms) const {
+    Draft draft{prkos::buildings::generate(rooms, current.buildingStyle, openings, castGround, tunnels,
+                                           platforms, surroundings(true)),
+                {}};
+    draft.lamps = prkos::hangFixtures(current, draft.buildings, hung);
+    tried = draft.lamps;
+    return draft;
+}
+EditSession::Draft EditSession::draftLamp(const prkos::lightFixtures::Lamp& lamp) const {
+    auto lamps = current.fixtures;
+    const auto it = std::ranges::find(lamps, lamp.id, &prkos::lightFixtures::Lamp::id);
+    if (it == lamps.end()) {
+        lamps.push_back(lamp);
+    } else {
+        *it = lamp;
+    }
+    Draft draft{
+        cast, prkos::lightFixtures::castLamps(lamps, cast, current.buildingStyle, current.perspective, hung)};
+    prkos::lightFixtures::hang(draft.lamps, draft.buildings);
+    tried = draft.lamps;
+    return draft;
 }
 std::shared_ptr<const prkos::LevelTerrain> EditSession::terrainOf(const prkos::LevelDocument& doc) const {
     if (!doc.terrain) {
@@ -253,9 +285,11 @@ void EditSession::erase(const prkos::Id& id) {
             std::erase_if(doc.buildingOpenings, [&](const prkos::buildings::Opening& opening) {
                 return opening.room == id || opening.other == id;
             });
+            std::erase_if(doc.fixtures,
+                          [&](const prkos::lightFixtures::Lamp& lamp) { return lamp.room == id; });
             return;
         }
-        if (std::erase_if(doc.buildingPlatforms, matches)) {
+        if (std::erase_if(doc.buildingPlatforms, matches) || std::erase_if(doc.fixtures, matches)) {
             return;
         }
         if (doc.terrain && std::erase_if(doc.terrain->curves, matches)) {
@@ -396,6 +430,37 @@ void EditSession::setBuildingTunnel(const prkos::buildings::Tunnel& tunnel, bool
             if (moved) {
                 followTunnel(doc, tunnel.id);
             }
+        },
+        {}, amend);
+}
+namespace {
+void requireHanging(const prkos::LevelDocument& doc, const prkos::lightFixtures::Lamp& lamp) {
+    if (!lamp.valid()) {
+        throw std::invalid_argument("A lamp needs a mount, a balloon and its values inside their ranges.");
+    }
+    if (std::ranges::find(doc.buildingRooms, lamp.room, &prkos::buildings::Room::id) ==
+        doc.buildingRooms.end()) {
+        throw std::invalid_argument("A lamp hangs in a room.");
+    }
+}
+} // namespace
+prkos::Id EditSession::addLamp(prkos::lightFixtures::Lamp lamp) {
+    edit([&](auto& doc) {
+        lamp.id = doc.allocateId("lamp");
+        requireHanging(doc, lamp);
+        doc.fixtures.push_back(lamp);
+    });
+    return lamp.id;
+}
+void EditSession::setLamp(const prkos::lightFixtures::Lamp& lamp, bool amend) {
+    requireHanging(current, lamp);
+    edit(
+        [&](auto& doc) {
+            const auto it = std::ranges::find(doc.fixtures, lamp.id, &prkos::lightFixtures::Lamp::id);
+            if (it == doc.fixtures.end()) {
+                throw std::invalid_argument("Select an existing lamp.");
+            }
+            *it = lamp;
         },
         {}, amend);
 }

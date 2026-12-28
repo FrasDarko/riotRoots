@@ -3,6 +3,7 @@
 #include "prkos/procgen/buildings/terrainCut.hpp"
 #include "prkos/procgen/terrainContact/shell.hpp"
 #include "prkos/render/buildingVertices.hpp"
+#include "prkos/runtime/levelLamps.hpp"
 
 #include <chrono>
 #include <exception>
@@ -23,6 +24,7 @@ void BuildingScene::show(Backdrop& backdrop) const {
     backdrop.glass = glass;
     backdrop.glassBehind = glassBehind;
     backdrop.cut = cut;
+    backdrop.fixtures = fixtures;
     backdrop.buildingMaterial = material;
     backdrop.settling = settling;
 }
@@ -38,6 +40,7 @@ BuildingScene prepareBuildingScene(const LevelDocument& document, std::span<cons
     const auto start = std::chrono::steady_clock::now();
     BuildingScene scene;
     scene.material = document.buildingMaterial;
+    scene.fixtures = fixtureLooks(document.fixtures);
     if (built.empty()) {
         return scene;
     }

@@ -246,6 +246,15 @@ a roof would shut its windows. What is on such a roof (`MeshVertex::thin`) is ma
 (`shaders/latticeDepth.glsl`) and stops only light that passes through it or within about a quarter of a metre behind it, less and less
 towards the far end of that, for a sharp end would show the lattice's texels as teeth along the shadow: frames
 and ribs cast shadows, and light that came in through the panes goes on behind them.
+Lamps cast into the buildings (`buildings::Stuff::Metal` and `Glass`) are drawn in the same list and lie in the same
+light. Their vertices have a `normal[3]` of 0 and say in `settled` which lamp they are of; colours, roughness and
+how strongly it burns come from `Backdrop::fixtures`, a small table on the GPU, so that a lamp is dimmed without
+new triangles (`shaders/fixture.glsl`). Their glass is opaque: it hides what is behind it and glows where it burns.
+Neither their metal nor their glass is in the shadow lattice: a lamp shadows nothing around it, from its own light
+or any other, and the light of its room stays even. A `Lamp::bodyM` gives such a light its
+size: near it the light grows no more, where a point's would burn out the branch beside it.
+`showFittings(vertices, FittingView)` turns a mesh into what a tool shows of its lamps: without their glass, or all
+in one stuff.
 A change of the material uploads nothing. In Foundry `--focus x y width --channel albedo` captures the colour
 without light, `uv` slanting bands cut through space, which break where a surface's place does, and `normal`
 the normal the light takes.

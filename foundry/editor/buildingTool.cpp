@@ -76,7 +76,7 @@ bool LevelEditor::buildingGesture() const {
     if (windowGrab) {
         return dragging && (tool == Tool::Building || tool == Tool::Select);
     }
-    if (tunnelGrab || platformGrab) {
+    if (tunnelGrab || platformGrab || lampGrab) {
         return dragging && (tool == Tool::Building || tool == Tool::Select);
     }
     if (chosenOpening) {
@@ -202,7 +202,7 @@ void LevelEditor::previewOpening(WorldPoint point, double tolerance) {
     }
     openingPreview = std::move(next);
     dirtyCanvas = true;
-    draftCast.clear();
+    draftCast = {};
     if (openingPreview && openingPreview->decision) {
         const auto& doc = session.document();
         draftCast = session.draftBuildings(doc.buildingRooms, decidedWith(doc, *openingPreview->decision),
@@ -283,7 +283,7 @@ void LevelEditor::followOpeningGesture(WorldPoint point, bool bypass) {
 void LevelEditor::finishOpeningGesture() {
     auto next = openingDraft;
     openingDraft.reset();
-    draftCast.clear();
+    draftCast = {};
     dirtyCanvas = true;
     const auto* cut = chosenCut();
     if (!next || !cut || (cut->opening.at == next->at && cut->opening.size == next->size)) {
@@ -368,6 +368,10 @@ void LevelEditor::followBuildingGesture(WorldPoint& point, double reach, double 
         followPlatformGesture(point, reach, bypass);
         return;
     }
+    if (lampGrab || (tool == Tool::Building && buildingMode == BuildingMode::Lamp)) {
+        followLampGesture(point);
+        return;
+    }
     if (chosenOpening && dragging) {
         followOpeningGesture(point, bypass);
         return;
@@ -436,13 +440,17 @@ void LevelEditor::finishBuildingGesture(WorldPoint point) {
         finishPlatformGesture();
         return;
     }
+    if (lampGrab) {
+        finishLampGesture();
+        return;
+    }
     if (chosenOpening) {
         finishOpeningGesture();
         return;
     }
     auto next = roomDraft;
     roomDraft.reset();
-    draftCast.clear();
+    draftCast = {};
     dirtyCanvas = true;
     if (kind == Kind::BuildingRoom) {
         const auto& rooms = session.document().buildingRooms;
@@ -476,25 +484,29 @@ void LevelEditor::finishBuildingGesture(WorldPoint point) {
 void LevelEditor::drawBuildings(SDL_Renderer* renderer, const prkos::Camera& camera,
                                 const prkos::Viewport& view, bool behind) {
     const auto& doc = session.document();
-    const MeshKey key{session.currentRevision(),
+    const MeshKey key{session.castRevision(),
                       roomDraft,
                       openingDraft,
                       openingPreview ? openingPreview->decision : std::nullopt,
                       windowDraft,
                       tunnelPreview,
                       platformPreview,
-                      visibleView()};
+                      lampDraft,
+                      visibleView(),
+                      lampView};
     if (meshKey != key) {
-        const auto& shown = castingDraft() ? draftCast : session.buildings();
+        const auto& shown = shownBuildings();
+        const auto verticesIn = [&](const prkos::buildings::Mesh& mesh) {
+            auto vertices = prkos::paint::buildingVertices(mesh);
+            prkos::paint::showFittings(vertices, lampView);
+            return std::make_shared<const std::vector<prkos::paint::BuildingVertex>>(std::move(vertices));
+        };
         auto meshes = extruder.layers(shown, doc.buildingStyle, key.view);
         buildingMesh = std::move(meshes.front);
         hiddenMesh = std::move(meshes.behind);
         meshKey = key;
         buildingVertices = nullptr;
-        hiddenVertices = hiddenMesh.vertices.empty()
-                             ? nullptr
-                             : std::make_shared<const std::vector<prkos::paint::BuildingVertex>>(
-                                   prkos::paint::buildingVertices(hiddenMesh));
+        hiddenVertices = hiddenMesh.vertices.empty() ? nullptr : verticesIn(hiddenMesh);
         buildingGlass = prkos::paint::glassVertices(buildingMesh);
         hiddenGlass = prkos::paint::glassVertices(hiddenMesh);
         auto cut = cutCache.field(shown, doc.buildingStyle);
@@ -505,10 +517,12 @@ void LevelEditor::drawBuildings(SDL_Renderer* renderer, const prkos::Camera& cam
         // For the material renderer: the same triangles, with what settled on them when the last finished
         // traces are those of this mesh.
         verticesOf = traces.get();
-        buildingVertices = std::make_shared<const std::vector<prkos::paint::BuildingVertex>>(
-            traces && traces->contact && traces->mesh == buildingMesh
-                ? prkos::paint::buildingVertices(buildingMesh, traces->shell)
-                : prkos::paint::buildingVertices(buildingMesh));
+        auto vertices = traces && traces->contact && traces->mesh == buildingMesh
+                            ? prkos::paint::buildingVertices(buildingMesh, traces->shell)
+                            : prkos::paint::buildingVertices(buildingMesh);
+        prkos::paint::showFittings(vertices, lampView);
+        buildingVertices =
+            std::make_shared<const std::vector<prkos::paint::BuildingVertex>>(std::move(vertices));
     }
     const auto& mesh = behind ? hiddenMesh : buildingMesh;
     if (mesh.vertices.empty() || (behind ? hiddenPainted : buildingsPainted)) {
@@ -559,7 +573,7 @@ void LevelEditor::drawBuildingGuides(SDL_Renderer* renderer, const prkos::Camera
     }
     // Openings: proposed, decided by the designer, closed; the chosen one with ticks at its ends.
     if (overlays || tool == Tool::Building || chosenOpening) {
-        const auto& shown = castingDraft() ? draftCast : session.buildings();
+        const auto& shown = shownBuildings();
         const double tick = 5 * scale / camera.pixelsPerMeter(view);
         for (const auto& building : shown) {
             for (const auto& cut : building.openings) {
@@ -625,6 +639,7 @@ void LevelEditor::drawBuildingGuides(SDL_Renderer* renderer, const prkos::Camera
     drawWindowGuides(renderer, camera, view, scale);
     drawTunnelGuides(renderer, camera, view, scale);
     drawPlatformGuides(renderer, camera, view, scale);
+    drawLampGuides(renderer, camera, view, scale);
 }
 
 void LevelEditor::inspectBuildingRoom(prkos::Camera& camera) {
@@ -707,7 +722,7 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
         ImGui::TextWrapped(
             "Choose the Building tool (B) and drag a rectangle to draw a room. Rooms that share "
             "part of an edge are cast as one building. Press B again for openings, again for "
-            "tunnels and again for platforms.");
+            "tunnels, again for platforms and again for lamps.");
     } else {
         ImGui::Text("%zu rooms, %zu tunnels and %zu platforms in %zu buildings", doc.buildingRooms.size(),
                     doc.buildingTunnels.size(), doc.buildingPlatforms.size(), cast.size());
@@ -781,6 +796,32 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
     }
     if (kind == Kind::BuildingPlatform) {
         inspectBuildingPlatform(camera);
+    }
+    if (!doc.fixtures.empty() || (tool == Tool::Building && buildingMode == BuildingMode::Lamp)) {
+        section("LAMPS");
+        if (doc.fixtures.empty()) {
+            ImGui::TextWrapped("Click near a wall, the ceiling or the floor of a room to hang a lamp there.");
+        }
+    }
+    for (size_t k = 0; k < doc.fixtures.size(); ++k) {
+        const auto& lamp = doc.fixtures[k];
+        const auto id = prkos::idText(lamp.id);
+        const auto label = id + "   in " + prkos::idText(lamp.room) +
+                           (session.lamps()[k].problems.empty() ? "" : "   needs work") + "###" + id;
+        if (option(label.c_str(), "Select this lamp.", lamp.id == selected)) {
+            cancelGesture();
+            chosenOpening.reset();
+            chosenWindow.reset();
+            selected = lamp.id;
+            kind = Kind::BuildingLamp;
+            lampPart.reset();
+            lampRefusal.reset();
+            group.clear();
+            dirtyCanvas = true;
+        }
+    }
+    if (kind == Kind::BuildingLamp) {
+        inspectLamp(camera);
     }
     if (chosenOpening) {
         inspectBuildingOpening();

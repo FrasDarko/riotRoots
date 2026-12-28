@@ -58,6 +58,17 @@ std::optional<prkos::Bounds> LevelEditor::extent(bool selectedOnly) const {
             }
         }
     }
+    for (const auto& lamp : session.lamps()) {
+        if (selectedOnly && wanted(lamp.id)) { // elsewhere the building it hangs in has room for it
+            const double lift = liftM(lamp.depthM);
+            for (const auto& foot : lamp.feet) {
+                include({foot.at.x, foot.at.y - lift});
+            }
+            for (const auto& glass : lamp.plan.glass) {
+                std::ranges::for_each(glass.rim, [&](WorldPoint p) { include({p.x, p.y - lift}); });
+            }
+        }
+    }
     if (!selectedOnly) {
         // The cast buildings, with their backs drawn higher in the level's view.
         const double rise = doc.perspective.rise * doc.buildingStyle.depthM;

@@ -62,6 +62,8 @@ void LevelEditor::chooseBuildingMode(BuildingMode mode) {
         : mode == BuildingMode::Tunnel
             ? "Click to place the points of a tunnel; double-click or Enter finishes it. A click on a "
               "tunnel starts a branch."
+        : mode == BuildingMode::Lamp
+            ? "Click near a wall, the ceiling or the floor of a room to hang a lamp there."
             : "Click to place the points of a platform's top; double-click or Enter finishes it. Its "
               "supports are placed as it is drawn.";
 }
@@ -75,7 +77,7 @@ void LevelEditor::previewTunnel(std::optional<Tunnel> next) {
     }
     tunnelPreview = std::move(next);
     dirtyCanvas = true;
-    draftCast.clear();
+    draftCast = {};
     if (!tunnelPreview) {
         return;
     }

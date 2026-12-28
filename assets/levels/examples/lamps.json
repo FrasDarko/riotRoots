@@ -1,0 +1,262 @@
+{
+  "version": 3,
+  "units": "m",
+  "nextObjectId": 1,
+  "buildingsV1": {
+    "rooms": [
+      {
+        "id": "porch",
+        "left": 0,
+        "right": 7,
+        "top": -4.8,
+        "bottom": 0
+      },
+      {
+        "id": "hall",
+        "left": 7,
+        "right": 19,
+        "top": -7.5,
+        "bottom": 0
+      },
+      {
+        "id": "gallery",
+        "left": 19,
+        "right": 29,
+        "top": -5.4,
+        "bottom": 0
+      }
+    ],
+    "platforms": [
+      {
+        "id": "bench",
+        "points": [
+          {
+            "x": 7,
+            "y": -2.9
+          },
+          {
+            "x": 9.6,
+            "y": -2.9
+          }
+        ]
+      }
+    ]
+  },
+  "lightFixturesV1": {
+    "lamps": [
+      {
+        "id": "porch-lamp",
+        "room": "porch",
+        "type": "castGlass",
+        "generator": 1,
+        "seed": 8245,
+        "mounts": [
+          {
+            "id": "m1",
+            "side": "left",
+            "at": 0.4
+          },
+          {
+            "id": "m2",
+            "side": "ceiling",
+            "at": 0.6
+          }
+        ],
+        "balloons": [
+          {
+            "id": "b1",
+            "contacts": [
+              {
+                "id": "c1"
+              },
+              {
+                "id": "c2"
+              }
+            ]
+          }
+        ],
+        "supply": "m1"
+      },
+      {
+        "id": "hall-lamp",
+        "room": "hall",
+        "type": "castGlass",
+        "generator": 1,
+        "seed": 11,
+        "mounts": [
+          {
+            "id": "m1",
+            "side": "ceiling",
+            "at": 0.35
+          },
+          {
+            "id": "m2",
+            "side": "ceiling",
+            "at": 0.7
+          },
+          {
+            "id": "m3",
+            "side": "right",
+            "at": 0.35
+          }
+        ],
+        "balloons": [
+          {
+            "id": "b1",
+            "contacts": [
+              {
+                "id": "c1"
+              },
+              {
+                "id": "c2"
+              }
+            ]
+          },
+          {
+            "id": "b2",
+            "contacts": [
+              {
+                "id": "c3"
+              },
+              {
+                "id": "c4"
+              },
+              {
+                "id": "c5"
+              }
+            ]
+          },
+          {
+            "id": "b3",
+            "contacts": [
+              {
+                "id": "c6"
+              },
+              {
+                "id": "c7"
+              }
+            ]
+          },
+          {
+            "id": "b4",
+            "contacts": [
+              {
+                "id": "c8"
+              },
+              {
+                "id": "c9"
+              }
+            ]
+          }
+        ],
+        "supply": "m1"
+      },
+      {
+        "id": "green-lamp",
+        "room": "gallery",
+        "type": "castGlass",
+        "generator": 1,
+        "seed": 5,
+        "mounts": [
+          {
+            "id": "m1",
+            "side": "right",
+            "at": 0.35
+          },
+          {
+            "id": "m2",
+            "side": "ceiling",
+            "at": 0.75
+          }
+        ],
+        "balloons": [
+          {
+            "id": "b1",
+            "contacts": [
+              {
+                "id": "c1"
+              },
+              {
+                "id": "c2"
+              }
+            ]
+          },
+          {
+            "id": "b2",
+            "contacts": [
+              {
+                "id": "c3"
+              },
+              {
+                "id": "c4"
+              }
+            ]
+          }
+        ],
+        "supply": "m1",
+        "metal": {
+          "colour": "#6f7a78",
+          "metallic": 0.6,
+          "roughness": 0.4
+        },
+        "glass": {
+          "colour": "#8fb0a0",
+          "roughness": 0.25,
+          "fresnel": 0.2
+        },
+        "light": {
+          "on": true,
+          "power": 0.6,
+          "colour": "#b8ffd0",
+          "strength": 1
+        }
+      },
+      {
+        "id": "dark-lamp",
+        "room": "gallery",
+        "type": "castGlass",
+        "generator": 1,
+        "seed": 21,
+        "mounts": [
+          {
+            "id": "m1",
+            "side": "ceiling",
+            "at": 0.22
+          },
+          {
+            "id": "m2",
+            "side": "ceiling",
+            "at": 0.42
+          }
+        ],
+        "balloons": [
+          {
+            "id": "b1",
+            "contacts": [
+              {
+                "id": "c1"
+              },
+              {
+                "id": "c2"
+              },
+              {
+                "id": "c3"
+              }
+            ]
+          }
+        ],
+        "supply": "m1",
+        "light": {
+          "on": false,
+          "power": 0.74,
+          "colour": "#ffdb93",
+          "strength": 1
+        },
+        "shape": {
+          "length": 90,
+          "gravity": 90
+        }
+      }
+    ]
+  }
+}

@@ -20,8 +20,10 @@ platforms), `src/tunnels.hpp` (a tunnel's exact space and structure, and their c
 `src/platforms.hpp` (a platform's slab and cast shape, and where its supports go), `src/windows.hpp`
 (casting one window; `src/windowSites.cpp` finds what stands round it, `src/roofWindows.cpp` casts those in
 roofs), `src/windowLayout.hpp` (how a
-window is divided: cells, branches, spans) and `src/planeField.hpp` (distance fields on a grid and the
-outlines at a distance, for supports and windows).
+window is divided: cells, branches, spans).
+
+A building carries what others hang in it, for the eye only (`Building::fittings`: lamps, from
+`prkos/procgen/lightFixtures`): `extrude()` draws it with the building, and nothing else knows it.
 
 Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prkos::buildings`. Metres,
 +X right, +Y down.

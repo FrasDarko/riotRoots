@@ -69,7 +69,8 @@ public:
     std::array<float, 36> block(WorldPoint offset) const;
     /// @return `lampCones`: for each where it shines and the cosine of half its opening, -1 all round.
     std::array<float, 16> cones() const;
-    /// @return `lampHalves`: half the length of each that is a strip, metres.
+    /// @return `lampHalves`: half the length of each that is a strip, metres; of a large round body how near
+    /// to it its light stops growing, below 0.
     Row halves() const;
     /// @return The storage buffer with the lists by tile.
     SDL_GPUBuffer* tiles() const {
@@ -92,6 +93,7 @@ private:
         const Lamp* lamp;
         double weight;
     };
+    static float extent(const Lamp& lamp);
     static Row cone(const Lamp& lamp);
     static bool belongs(const Lamp& lamp, Bodies which);
 

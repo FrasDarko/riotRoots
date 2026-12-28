@@ -10,8 +10,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   tunnels. The light of the night shines through the rear windows on rooms and characters alike, a little of it from
   the front; the rest comes from the batter's eyes and the lights that rules hang in the rooms
   (`prkosEngine/procgen/interiors`, `assets/lighting/default.json`): strips above the ground, dim guides under
-  it, spotlights over the roof windows of greenhouses and in rooms marked as power plants. The lights have no
-  fixtures yet, no states and no editor in Foundry. A ring of the
+  it, spotlights over the roof windows of greenhouses and in rooms marked as power plants. These lights have no
+  fixtures, no states and no editor in Foundry. A ring of the
   explosion's shards marks an orb in reach, and ways of them lead to the orbs it would run into, ringed too: one for
   each aim (ahead, up, down), the one held now standing out.
   Right-click in the hall or scripted demo for plasma. Use `--explode X Y` for repeatable placement. Its
@@ -91,8 +91,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   rock's walkable plates are.
 - Lamps light buildings and the rock and cast their shadows as the sun does (up to four a frame); a
   light strip shines, and casts its shadows, from all along it, and a cone lights what it is turned to.
-  A level's lamps hang at any depth in a room (`prkos/runtime/levelLamps.hpp`); Foundry does not edit
-  them yet. One lamp follows the pointer in Foundry
+  A level's lamps hang at any depth in a room (`prkos/runtime/levelLamps.hpp`). One lamp follows the pointer in Foundry
   (Display tab, K), to see their relief, normal maps and gloss answer to light. One light, the level's
   sun and ambient light, lights it all, each surface answering by its material, and the sun's shadows
   are cast on the GPU and kept while nothing changes: the rock and the buildings set into it shadow each
@@ -127,6 +126,12 @@ One page: what works, what is in progress, what is missing. Update it when that 
   it. Its skin has large shallow cells, cracked along their borders and finely crackled in places, as relief
   the light sees (kept on the GPU as the view moves). The designer sets the palette, the seed, the patch size,
   the cells, the crackle and the strengths in Foundry's Buildings tab.
+- Lamps are cast into rooms with the buildings (`prkosEngine/procgen/lightFixtures`): blown glass, one to ten
+  balloons, held by metal branches that grow out of one to four mounts on the walls, the ceiling and the floor.
+  The designer hangs, drags and tunes them in Foundry's Building tool, mode Lamp; the level keeps the recipe
+  (`lightFixturesV1`). They hang behind the characters, change nothing characters meet, and light the room by
+  their own colour and power. What cannot be built is refused with its reason. There is one kind of lamp; its
+  supply inside the wall and the places for sparks are only data (`sockets.hpp`): no cables, no states.
 - Rear walls of rooms and tunnels have windows (`prkos/procgen/buildings/windows.hpp`): the designer draws a
   rectangle in Opening mode and picks a kind (a mosaic of openings that fit together, three panoramas
   with ribs, a clerestory, vents), and the openings, clean ceramic frames and ribs are cast from it by

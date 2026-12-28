@@ -20,7 +20,8 @@ struct ToolInfo {
 /// The toolbar, in the order a level is usually made: ground first, then buildings.
 constexpr ToolInfo tools[] = {
     {"Select", "V",
-     "Select a room, a tunnel, a platform or an opening. Drag a room to move it, its edges and corners to "
+     "Select a room, a tunnel, a platform, a lamp or an opening. Drag a room to move it, its edges and "
+     "corners to "
      "resize it. Ctrl+click groups elements for a single drag. Drag empty space to pan. V",
      0, SDLK_V},
     {"Terrain", "T",
@@ -83,8 +84,8 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
         return;
     }
     auto point = camera.unproject(cursor, canvasView);
-    if (lampOn && hovered && !(lamp.position == point)) {
-        lamp.position = point;
+    if (lampOn && hovered && !(pointerLamp.position == point)) {
+        pointerLamp.position = point;
         placeLamp();
     }
     if (tool == Tool::Terrain) {
@@ -101,7 +102,10 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
             followBuildingGesture(point, reach, tolerance, io.KeyAlt);
         } else if (openingPreview) {
             openingPreview.reset(); // the pointer left the canvas
-            draftCast.clear();
+            draftCast = {};
+            dirtyCanvas = true;
+        } else if (hangPlace) {
+            hangPlace.reset();
             dirtyCanvas = true;
         }
     } else if (dragging && roomSnap && !io.KeyAlt) {
@@ -121,7 +125,7 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
         case Tool::Select:
             cancelGesture();
             {
-                const auto previous = selected;
+                const auto previous = kind == Kind::BuildingLamp ? prkos::Id{} : selected;
                 selectAt(point, tolerance);
                 if (io.KeyCtrl && !selected.empty()) {
                     if (group.empty() && !previous.empty() && previous != selected) {
@@ -151,6 +155,10 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
             }
             if (buildingMode == BuildingMode::Platform) {
                 pressPlatform(raw, point, tolerance);
+                break;
+            }
+            if (buildingMode == BuildingMode::Lamp) {
+                pressLamp(raw, tolerance);
                 break;
             }
             if (buildingMode == BuildingMode::Opening) {
@@ -340,6 +348,7 @@ void LevelEditor::dialogs(prkos::Camera& camera, Graphics& graphics) {
         ImGui::EndPopup();
     }
     playgroundDialog(camera);
+    lampDialog();
     if (help && !ImGui::IsPopupOpen("Foundry help")) {
         ImGui::OpenPopup("Foundry help");
     }
@@ -548,6 +557,8 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
                   {"greenhouse", "Greenhouses",
                    "Explore glass roofs on rooms of several heights, and one under a hill that stays "
                    "closed."},
+                  {"lamps", "Lamps in rooms",
+                   "Explore glass lamps cast into three rooms, held by walls and ceilings, one of them off."},
                   {"rock-gallery", "Rock gallery",
                    "Shape a generated rock terrain: drag the points of its walk lines (Terrain tool)."}}) {
                 if (option(item.label, item.hint)) {
@@ -680,12 +691,16 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
              "branch. B cycles the modes."},
             {BuildingMode::Platform, "Platform",
              "Draw platforms along their top, one point per click: a bridge, a cantilever or a ramp; the "
-             "supports are placed for them. B cycles the modes."}};
+             "supports are placed for them. B cycles the modes."},
+            {BuildingMode::Lamp, "Lamp",
+             "Hang lamps: click near a wall, the ceiling or the floor of a room; with a lamp selected a "
+             "click "
+             "there adds a mount to it. Drag its mounts, contacts and balloons. B cycles the modes."}};
         for (const auto& [mode, label, hint] : modes) {
             if (toggled(buildingMode == mode, label, hint)) {
                 chooseBuildingMode(mode);
             }
-            ImGui::SameLine(0, mode == BuildingMode::Platform ? -1.f : 2 * u);
+            ImGui::SameLine(0, mode == BuildingMode::Lamp ? -1.f : 2 * u);
         }
         if (buildingMode == BuildingMode::Opening) {
             chooseWindowKind();

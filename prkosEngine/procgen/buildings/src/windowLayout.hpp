@@ -11,7 +11,7 @@
 /// Bézier curves between points on the rim and forks inside it. Every line ends on another or beyond the rim,
 /// inside the frame.
 #pragma once
-#include "planeField.hpp"
+#include "prkos/geometry/planeField.hpp"
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -65,15 +65,19 @@ struct RibLine {
 /// A main rib across an opening with branches off it. `inside`: the signed distance to `rim` on `grid`.
 /// @param leaveOut How many of its branches to leave out.
 /// @return The lines, or none when a fork finds no place.
-std::vector<RibLine> branchLines(const Ring& rim, const PlaneGrid& grid, std::span<const float> inside,
-                                 double organic, int leaveOut, LayoutRandom& random);
+std::vector<RibLine> branchLines(const Ring& rim, const geometry::PlaneGrid& grid,
+                                 std::span<const float> inside, double organic, int leaveOut,
+                                 LayoutRandom& random);
 /// A fork of ribs at either end of an opening, at one end only when it is short.
-std::vector<RibLine> spanLines(const Ring& rim, const PlaneGrid& grid, std::span<const float> inside,
-                               double organic, int leaveOut, LayoutRandom& random);
+std::vector<RibLine> spanLines(const Ring& rim, const geometry::PlaneGrid& grid,
+                               std::span<const float> inside, double organic, int leaveOut,
+                               LayoutRandom& random);
 /// Forks of ribs one after another along a low band, as a roof shows it, each the other way up than the last;
 /// with `endsOnly` one at either end and the middle free. Sizes follow the height of the band.
-std::vector<RibLine> bandLines(const Ring& rim, const PlaneGrid& grid, std::span<const float> inside,
-                               double organic, bool endsOnly, LayoutRandom& random);
+std::vector<RibLine> bandLines(const Ring& rim, const geometry::PlaneGrid& grid,
+                               std::span<const float> inside, double organic, bool endsOnly,
+                               LayoutRandom& random);
 /// @return How far every node lies from a line, exact up to `bandM`.
-std::vector<float> lineDistance(std::span<const WorldPoint> line, const PlaneGrid& grid, double bandM);
+std::vector<float> lineDistance(std::span<const WorldPoint> line, const geometry::PlaneGrid& grid,
+                                double bandM);
 } // namespace prkos::buildings::detail

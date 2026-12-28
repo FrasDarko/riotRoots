@@ -39,8 +39,10 @@ struct BuildingScene {
     /// The glass of their roof windows (Backdrop::glass, Backdrop::glassBehind). Null: none.
     std::shared_ptr<const std::vector<BuildingVertex>> glass, glassBehind;
     std::shared_ptr<const buildings::CutField> cut; ///< What they take of the rock; null: nothing.
-    buildings::Material material;                   ///< What they are cast from.
-    terrain::paint::ochre::Settling settling;       ///< The colours of what has settled on them.
+    /// The looks of the lamps cast into them (Backdrop::fixtures); null: none.
+    std::shared_ptr<const std::vector<FixtureLook>> fixtures;
+    buildings::Material material;             ///< What they are cast from.
+    terrain::paint::ochre::Settling settling; ///< The colours of what has settled on them.
     /// What they leave on the rock, for TerrainLayer::show with the terrain they were prepared for. Null:
     /// nothing.
     std::shared_ptr<const terrain::contact::Layer> contact;
@@ -55,7 +57,8 @@ struct BuildingScene {
 /// @brief Prepare a level's buildings for drawing. Takes some tenths of a second for a level with a terrain,
 /// most of it for what they leave on the rock, on several threads.
 /// @param document Their style, their material and the level's view.
-/// @param built The buildings as cast for this level (prkos::castBuildings).
+/// @param built The buildings as cast for this level (prkos::castBuildings), with its lamps hung in them
+/// (prkos::hangFixtures) if they are to be drawn.
 /// @param terrain The level's generated terrain they were cast in, or null.
 /// @param walks Every line characters walk on (BuiltGround::walks): nothing is left standing on one.
 BuildingScene prepareBuildingScene(const LevelDocument& document, std::span<const buildings::Building> built,

@@ -15,10 +15,11 @@ The results are immutable and take over what an edit did not touch from the ones
 | `prkos/level/builtGround.hpp` | `prkos::BuiltGround`: what characters meet where buildings are set into the rock: the terrain's walk lines and solid less what the buildings take (`Building::cut`), the buildings' own floors, and their mass as it is cast and drawn (`Building::section`) |
 | `prkos/level/levelDaylight.hpp` | `prkos::LevelDaylight`: the daylight of a level (`prkos/geometry/daylight.hpp`): how much of the sky and the sun reaches its dark caves, worked out again only when the terrain changes |
 | `prkos/level/levelInteriors.hpp` | `prkos::surveyInteriors` and `prkos::placedLamps`: the insides of a level's buildings measured, and the lamps its lighting plan hangs in them (`prkos/procgen/interiors`) |
+| `prkos/level/levelFixtures.hpp` | `prkos::hangFixtures` and `prkos::fixtureLights`: the lamps a designer had cast into the rooms (`prkos/procgen/lightFixtures`), hung in the buildings, and the light they give |
 | `prkos/level/playgroundLevel.hpp` | `prkos::playgroundLevel`: a playground (`prkos/procgen/playground`) as an ordinary level, which keeps nothing of the movement profile it was laid out to |
 | `prkos/level/warrenLevel.hpp` | `prkos::warrenLevel`: a warren (`prkos/procgen/warren`) as an ordinary level, with its rock and fog, lit by the default plan |
 
-Depends on: `prkos::buildings`, `prkos::interiors`, `prkos::playground`, `prkos::warren`, `prkos::terrain` (and through them `geometry`, `core`). No SDL. Target: `prkos::level`. All coordinates are metres, +X right, +Y down.
+Depends on: `prkos::buildings`, `prkos::interiors`, `prkos::lightFixtures`, `prkos::playground`, `prkos::warren`, `prkos::terrain` (and through them `geometry`, `core`). No SDL. Target: `prkos::level`. All coordinates are metres, +X right, +Y down.
 
 ## Example
 
@@ -92,6 +93,24 @@ document.save("my-level.json");
 `greenhouse` or `powerPlant`. The lamps the plan hangs are derived and never saved; those of the level's own
 (`atmosphereV1`) shine besides them. Without a plan there are only those. See
 [interiors](../procgen/interiors/README.md).
+
+## Lamps cast into rooms
+
+`LevelDocument::fixtures` (`lightFixturesV1`) holds the recipes of the lamps that hang in the rooms:
+
+```json
+{"lightFixturesV1": {"lamps": [
+  {"id": "lamp-1", "room": "hall", "type": "castGlass", "generator": 1, "seed": 8245, "supply": "m1",
+   "mounts": [{"id": "m1", "side": "left", "at": 0.4}, {"id": "m2", "side": "ceiling", "at": 0.6}],
+   "balloons": [{"id": "b1", "contacts": [{"id": "c1"}, {"id": "c2", "mount": "m2", "moveM": {"x": 0.1, "y": 0}}]}],
+   "metal": {"colour": "#9A805D", "metallic": 0.18, "roughness": 0.62},
+   "glass": {"colour": "#9BAFA6", "roughness": 0.32, "fresnel": 0.13},
+   "light": {"on": true, "power": 0.74, "colour": "#FFDB93", "strength": 1}}]}}
+```
+
+`glassM`, `beforeWallM`, `shape`, `metal`, `glass`, `light` and what is in them may be left out. A contact without a
+`mount` is held by the one whose turn it is. A lamp whose room is gone stays in the file and is not cast. One made by
+a later generator is refused, so that it is not shown as another lamp.
 
 ## Atmosphere
 

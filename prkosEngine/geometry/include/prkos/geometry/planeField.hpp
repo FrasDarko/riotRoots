@@ -1,6 +1,6 @@
 /// @file
-/// @brief Internal to the buildings module: fields sampled on a square grid in the level's plane, for shapes
-/// that are found by distance: the supports' surface (supportSurface.cpp) and the windows (windows.cpp).
+/// @brief Fields sampled on a square grid in the level's plane, for shapes that are found by distance: the
+/// supports and the windows of buildings, the metal of lamps.
 /// @details A distance field is exact where it says so: every node near a ring knows its distance to the
 /// ring's edges themselves, not to other nodes. contoursOf() turns a level of a field back into rings, so
 /// moving an outline inwards or outwards by so many metres is: its field, then the contour at that level.
@@ -17,7 +17,7 @@
 #include <span>
 #include <vector>
 
-namespace prkos::buildings::detail {
+namespace prkos::geometry {
 /// @brief Where the nodes of a field lie.
 struct PlaneGrid {
     double left{}, top{}, cell{};
@@ -65,4 +65,4 @@ Ring evenly(const Ring& ring, double stepM);
 Ring thinned(const Ring& ring, double offM);
 /// @return The area inside a ring, positive when it runs clockwise on screen.
 double ringArea(const Ring& ring);
-} // namespace prkos::buildings::detail
+} // namespace prkos::geometry

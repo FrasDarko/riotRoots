@@ -978,8 +978,7 @@ struct Builder {
         banded.insert(banded.end(), strip.begin(), strip.end());
     }
 
-    // A support's front face: each triangle that faces the eye, by its height; in a draft its outline,
-    // flat at its middle plane.
+    // A support's front face; in a draft its outline, flat at its middle plane.
     void support(const Support& s) {
         if (s.surface.empty()) {
             std::vector<const Ring*> rings;
@@ -997,13 +996,40 @@ struct Builder {
             });
             return;
         }
+        turnedToEye(s.surface, {.face = Face::Support}, 0);
+    }
+
+    // A fitting: its glass, what grows out of the wall, its metal. Two of its parts that lie over each other
+    // in the picture lie at most `rise` times their distance in depth apart in height, some centimetres: a
+    // head start of more draws the nearer one later.
+    void fitting(const Fitting& f) {
+        if (!f.surfaces) {
+            return;
+        }
+        constexpr double wallAhead = .05, metalAhead = .1;
+        MeshVertex like{.face = Face::Support, .hollow = 1, .thin = true, .fitting = f.number};
+        like.stuff = Stuff::Glass;
+        turnedToEye(f.surfaces->glass, like, 0);
+        like.stuff = Stuff::Metal;
+        turnedToEye(f.surfaces->metal, like, metalAhead);
+        turnedToEye(f.surfaces->wall, {.face = Face::Support, .hollow = 1, .thin = true}, wallAhead);
+    }
+
+    // Each triangle of a surface that is turned towards the eye, by its height less `ahead`; the rest of a
+    // vertex as `like`.
+    void turnedToEye(std::span<const SurfaceVertex> surface, const MeshVertex& like, double ahead) {
         const auto vertex = [&](const SurfaceVertex& v) {
-            return at({v.x, v.y}, v.depth, v.normal, Face::Support);
+            MeshVertex drawn = like;
+            drawn.x = v.x;
+            drawn.y = float(v.y - rise * v.depth + walkFrontM);
+            drawn.depth = v.depth;
+            drawn.normal = v.normal;
+            return drawn;
         };
         // Seen from the eye, which looks down by the rise: how far a point of the face is turned towards
-        // it. A face turned away lies behind the support.
+        // it. A face turned away lies behind the surface.
         const auto towards = [&](const SurfaceVertex& v) { return v.normal[2] - float(rise) * v.normal[1]; };
-        // Where the outline of the support, as the eye sees it, crosses the edge from a corner turned
+        // Where the outline of the surface, as the eye sees it, crosses the edge from a corner turned
         // towards the eye (`a`) to one turned away (`b`). Between two corners the face is not flat: over
         // the edge it follows the curve that leaves each corner in that corner's tangent plane, a parabola
         // whose control point is where the two tangents meet. Near the rim, where the face turns steeply,
@@ -1048,19 +1074,19 @@ struct Builder {
             }
             return cut;
         };
-        for (size_t t = 0; t + 2 < s.surface.size(); t += 3) {
-            const SurfaceVertex* corner[3]{&s.surface[t], &s.surface[t + 1], &s.surface[t + 2]};
+        for (size_t t = 0; t + 2 < surface.size(); t += 3) {
+            const SurfaceVertex* corner[3]{&surface[t], &surface[t + 1], &surface[t + 2]};
             const float turned[3]{towards(*corner[0]), towards(*corner[1]), towards(*corner[2])};
             const int seen = (turned[0] > 0) + (turned[1] > 0) + (turned[2] > 0);
             if (seen == 0) {
                 continue;
             }
             if (seen == 3) {
-                band((corner[0]->y + corner[1]->y + corner[2]->y) / 3.,
+                band((corner[0]->y + corner[1]->y + corner[2]->y) / 3. - ahead,
                      {vertex(*corner[0]), vertex(*corner[1]), vertex(*corner[2])});
                 continue;
             }
-            // The outline of the support as the eye sees it runs through this triangle: the part turned
+            // The outline of the surface as the eye sees it runs through this triangle: the part turned
             // towards the eye is drawn, cut where the face turns away, so that the outline is a line and
             // not the edges of whole triangles.
             SurfaceVertex kept[4];
@@ -1078,7 +1104,7 @@ struct Builder {
                 }
             }
             for (size_t k = 1; k + 1 < count; ++k) {
-                band((kept[0].y + kept[k].y + kept[k + 1].y) / 3.,
+                band((kept[0].y + kept[k].y + kept[k + 1].y) / 3. - ahead,
                      {vertex(kept[0]), vertex(kept[k]), vertex(kept[k + 1])});
             }
         }
@@ -1159,6 +1185,9 @@ Extruder::Part partOf(const Building& building, const Style& style, double rise)
     }
     for (const auto& support : building.supports) {
         builder.support(support);
+    }
+    for (const auto& fitting : building.fittings) {
+        builder.fitting(fitting);
     }
     const std::span<const SectionRing> shown = building.section;
     const auto refined = withEndPoints(shown);
@@ -1392,8 +1421,10 @@ std::array<float, 3> materialPosition(const Mesh& mesh, const MeshVertex& vertex
 }
 
 std::array<float, 3> neutralColour(const MeshVertex& vertex, const std::array<float, 3>& towardsLight) {
-    constexpr std::array<float, 3> concrete{.70f, .68f, .64f};
+    constexpr std::array<std::array<float, 3>, 3> own{
+        {{.70f, .68f, .64f}, {.52f, .43f, .32f}, {.93f, .86f, .68f}}}; // concrete, metal, glass
     const float light = lightness(vertex, towardsLight);
-    return {concrete[0] * light, concrete[1] * light, concrete[2] * light};
+    const auto& colour = own[size_t(vertex.stuff)];
+    return {colour[0] * light, colour[1] * light, colour[2] * light};
 }
 } // namespace prkos::buildings

@@ -126,7 +126,7 @@ void main() {
     }
     // The lamps' light, in the units of the shading value: as the sun's, in their shadows.
     vec3 ignored;
-    vec3 lamped = tiledLight(n, z, 0., ignored) * light.y * (.6 + .4 * oc);
+    vec3 lamped = tiledLight(n, z, 0., 0., ignored) * light.y * (.6 + .4 * oc);
     for (int i = 0; i < int(lampFrame.z); i++) {
         vec3 towards;
         vec3 received = lampLight(i, positionM, z, towards);

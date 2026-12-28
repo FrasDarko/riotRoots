@@ -4,6 +4,7 @@
 #include "editing/contactWorker.hpp"
 #include "editing/editSession.hpp"
 #include "editing/gridSettings.hpp"
+#include "editing/lampEditing.hpp"
 #include "editing/loadedProfile.hpp"
 #include "editing/platformEditing.hpp"
 #include "editing/playgroundDraft.hpp"
@@ -13,7 +14,9 @@
 #include "graphics/graphics.hpp"
 #include "prkos/level/levelDaylight.hpp"
 #include "prkos/procgen/buildings/extrusion.hpp"
+#include "prkos/render/buildingVertices.hpp"
 #include "prkos/render/terrainLayer.hpp"
+#include "prkos/runtime/levelLamps.hpp"
 #include "prkos/runtime/vegetationScene.hpp"
 #include "toolkit/fileDialog.hpp"
 #include "toolkit/grassPlan.hpp"
@@ -77,10 +80,10 @@ public:
 
 private:
     enum class Tool { Select, Terrain, Building };
-    enum class Kind { None, BuildingRoom, BuildingTunnel, BuildingPlatform };
-    /// What the Building tool draws: rooms (and their openings, by a double click), openings, tunnels or
-    /// platforms.
-    enum class BuildingMode { Room, Opening, Tunnel, Platform };
+    enum class Kind { None, BuildingRoom, BuildingTunnel, BuildingPlatform, BuildingLamp };
+    /// What the Building tool draws: rooms (and their openings, by a double click), openings, tunnels,
+    /// platforms or lamps.
+    enum class BuildingMode { Room, Opening, Tunnel, Platform, Lamp };
     enum class Prompt { None, Open, Save, Image };
     SDL_Window* osWindow; ///< Borrowed.
     toolkit::UiContext ui;
@@ -139,8 +142,8 @@ private:
     std::string message = "Ready", input, confirmation;
     const char* editName = nullptr;
     Uint64 editStart{};
-    bool lampOn{};                             ///< The lamp follows the pointer over the canvas (K).
-    prkos::paint::Lamp lamp{.strength = 1.5f}; ///< The lamp at the pointer, kept while it is off.
+    bool lampOn{};                                    ///< The lamp follows the pointer over the canvas (K).
+    prkos::paint::Lamp pointerLamp{.strength = 1.5f}; ///< The lamp at the pointer, kept while it is off.
     /// Light the view with the lamp while it is on (Appearance::lamps), and draw the canvas again.
     void placeLamp();
     bool showGrid = true;
@@ -342,8 +345,15 @@ private:
     // ---- buildings (buildingTool.cpp): the rooms of cast buildings (prkos/procgen/buildings)
     /// The room being drawn, moved or resized, where it would go now; none outside such a gesture.
     std::optional<prkos::Bounds> roomDraft;
-    /// The buildings cast with `roomDraft` in place of the room it changes, while there is one.
-    std::vector<prkos::buildings::Building> draftCast;
+    /// The buildings as the gesture in progress would leave them, their lamps in them (castingDraft()).
+    EditSession::Draft draftCast;
+    /// @return The buildings and the lamps the canvas shows: those of the gesture in progress or the level's.
+    const std::vector<prkos::buildings::Building>& shownBuildings() const {
+        return castingDraft() ? draftCast.buildings : session.buildings();
+    }
+    const std::vector<prkos::lightFixtures::CastLamp>& shownLamps() const {
+        return castingDraft() ? draftCast.lamps : session.lamps();
+    }
     /// The shown buildings in depth, kept until they, the level's view or the style change: those drawn
     /// in front of the rock (prkos::buildings::drawnInFront(): they cut the terrain, or stand on one that
     /// does), and the others, behind it.
@@ -351,13 +361,15 @@ private:
     /// Makes them, drawing again only the buildings an edit or a gesture changed.
     prkos::buildings::Extruder extruder;
     struct MeshKey {
-        std::uint64_t revision{};
+        std::uint64_t cast{}; ///< EditSession::castRevision().
         std::optional<prkos::Bounds> draft;
         std::optional<prkos::buildings::Opening> opening, preview;
         std::optional<prkos::buildings::Window> window;
         std::optional<prkos::buildings::Tunnel> tunnel;
         std::optional<prkos::buildings::Platform> platform;
+        std::optional<prkos::lightFixtures::Lamp> lamp;
         prkos::Perspective view;
+        prkos::paint::FittingView fittings{};
         bool operator==(const MeshKey&) const = default;
     };
     std::optional<MeshKey> meshKey;
@@ -372,9 +384,18 @@ private:
         std::shared_ptr<const std::vector<prkos::paint::BuildingVertex>> front, behind;
         prkos::buildings::Material material;
         prkos::terrain::paint::ochre::Settling settling;
+        std::shared_ptr<const std::vector<prkos::paint::FixtureLook>> fixtures;
         bool operator==(const PaintedBuildings&) const = default;
     };
     PaintedBuildings paintedBuildings;
+    /// The lamps cast into the buildings as shown: their light and their looks.
+    struct HungLamps {
+        std::uint64_t revision{};
+        std::optional<MeshKey> mesh; ///< With which they were shown.
+        std::vector<prkos::paint::Lamp> lights;
+        std::shared_ptr<const std::vector<prkos::paint::FixtureLook>> looks;
+    };
+    HungLamps hungLamps;
     const ContactWorker::Done* verticesOf{}; ///< The `traces` buildingVertices were made with.
     std::shared_ptr<const prkos::buildings::CutField> buildingCut;
     prkos::buildings::CutFieldCache cutCache; ///< Samples again only the buildings whose cut changed.
@@ -385,13 +406,13 @@ private:
     BuildingMode buildingMode = BuildingMode::Room;
     /// @brief Switch the Building tool to `mode`, dropping a gesture in progress.
     void chooseBuildingMode(BuildingMode mode);
-    /// @return Whether the pointer drives a building room, opening, tunnel or platform: drawing with the
-    /// Building tool, or moving or resizing the selected room, the chosen opening or a part of the selected
-    /// tunnel or platform.
+    /// @return Whether the pointer drives a building room, opening, tunnel, platform or lamp: drawing with
+    /// the Building tool, or moving or resizing the selected room, the chosen opening or a part of the
+    /// selected tunnel, platform or lamp.
     bool buildingGesture() const;
     /// @return Whether the buildings are shown as a gesture would leave them (draftCast).
     bool castingDraft() const {
-        return roomDraft || openingDraft || windowDraft || tunnelPreview || platformPreview ||
+        return roomDraft || openingDraft || windowDraft || tunnelPreview || platformPreview || lampDraft ||
                (openingPreview && openingPreview->decision);
     }
     /// @brief Select the building opening under `point` (pickBuildingOpening), else the building room,
@@ -608,5 +629,84 @@ private:
                             float scale);
     /// @brief The selected building platform's settings and its chosen point, editable.
     void inspectBuildingPlatform(prkos::Camera& camera);
+
+    // ---- lamps cast into rooms (lampTool.cpp): the Building tool's Lamp mode, and their editing in both
+    // tools. A lamp is drawn where its plane is seen: higher by what the view raises its depth
+    std::optional<LampPart> lampPart; ///< The selected lamp's chosen part: Delete removes it.
+    bool lampGrab{};                  ///< It is being dragged.
+    /// Where the drag in progress asks the lamp to go, and the latest such lamp that can be cast: that one is
+    /// shown (draftCast). They differ while the pointer is where the lamp cannot follow.
+    std::optional<prkos::lightFixtures::Lamp> lampWish, lampDraft;
+    /// Why the latest change of a lamp was not made and where; shown until the next change.
+    struct LampRefusal {
+        prkos::WorldPoint at; ///< In the level's plane.
+        double depthM{};
+        std::string why;
+        bool operator==(const LampRefusal&) const = default;
+    };
+    std::optional<LampRefusal> lampRefusal;
+    /// @brief What a click of the Lamp mode would do: hang a lamp there, or add a mount to the selected one.
+    struct HangPlace {
+        prkos::Id room;
+        prkos::lightFixtures::MountPlace place;
+        prkos::WorldPoint at; ///< In the level's plane.
+        double depthM{};
+        bool mount{};
+    };
+    std::optional<HangPlace> hangPlace;
+    /// A change that would lose what a hand decided: asked about before it is made (lampDialog()).
+    struct LampQuestion {
+        prkos::Id mount;        ///< The mount to go, whose contacts need another; or none and
+        std::size_t balloons{}; ///< how many balloons are to stay.
+    };
+    std::optional<LampQuestion> lampQuestion;
+    prkos::paint::FittingView lampView{}; ///< What of all lamps the canvas shows.
+    bool lampDiagnostics{};               ///< Show how the selected lamp, or without one all, came to be.
+    /// @return The selected lamp, if one is.
+    const prkos::lightFixtures::Lamp* selectedLamp() const;
+    /// @return Its place among the level's lamps. @pre There is one.
+    std::size_t selectedLampIndex() const;
+    /// @return The level's lamps as shown: with the one a gesture changes as it would be.
+    std::vector<prkos::lightFixtures::Lamp> shownFixtures() const;
+    /// @return How much higher than its place in the level something at a depth is drawn.
+    double liftM(double depthM) const {
+        return visibleView().rise * depthM - prkos::walkFrontM;
+    }
+    /// @return The hollow a room is part of, as cast; null for an unknown one.
+    const prkos::buildings::Hollow* hollowOf(const prkos::Id& room) const;
+    /// @brief Select the lamp drawn under `point`: of `previous`, if it is one, the part there, ready to be
+    /// dragged. @return Whether there was one.
+    bool pickLamp(prkos::WorldPoint point, double tolerance, const prkos::Id& previous);
+    /// @return Where a click at `point` would hang a lamp or add a mount to the selected one; none away from
+    /// the sides of the rooms.
+    std::optional<HangPlace> hangAt(prkos::WorldPoint point) const;
+    /// @brief A press of the Lamp mode.
+    void pressLamp(prkos::WorldPoint point, double tolerance);
+    /// @brief Cast the selected lamp as the drag leaves it, or show where a click would hang one.
+    void followLampGesture(prkos::WorldPoint point);
+    void finishLampGesture();
+    /// @brief Hang a lamp, with its own seed or the next with which it can be cast. @return Whether one was.
+    bool hangLamp(prkos::lightFixtures::Lamp lamp, const char* said);
+    /// @brief Hang the selected lamp in another room too. A mount that would stand on an opening there goes
+    /// along its side to where there is wall.
+    void copyLamp(const prkos::Id& room);
+    /// @brief Change the selected lamp, unless it could not be cast any more: then it stays as it is and
+    /// `lampRefusal` says why. @return Whether it was changed.
+    bool changeLamp(const prkos::lightFixtures::Lamp& next, const char* said, bool amend = false);
+    void refuseLamp(const prkos::lightFixtures::LampProblem& why, const prkos::lightFixtures::Lamp& lamp,
+                    const prkos::lightFixtures::CastLamp& tried);
+    /// @brief Remove a mount, asking first who holds what a hand gave it.
+    void leaveMount(const prkos::Id& mount);
+    /// @brief Remove the chosen part of the selected lamp, or the lamp.
+    void deleteLamp();
+    /// @brief Ask lampQuestion, and do what is answered.
+    void lampDialog();
+    void drawLampGuides(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& view,
+                        float scale);
+    /// @brief The selected lamp, editable; how the lamps are shown.
+    void inspectLamp(prkos::Camera& camera);
+    void inspectLampParts(prkos::lightFixtures::Lamp& next);
+    void inspectLampLook(prkos::lightFixtures::Lamp& next);
+    void inspectLampView(prkos::Camera& camera);
 };
 } // namespace foundry

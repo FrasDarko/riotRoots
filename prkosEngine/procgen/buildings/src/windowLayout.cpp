@@ -9,6 +9,7 @@
 
 namespace prkos::buildings::detail {
 namespace {
+using geometry::PlaneGrid;
 /// The size classes: their linear sizes and the share of the cells in the first and the last.
 constexpr double largeShare = .2, smallShare = .35;
 constexpr double middling = .72; ///< The size all cells have without variety.

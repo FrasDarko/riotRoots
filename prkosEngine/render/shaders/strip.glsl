@@ -18,5 +18,6 @@ float stripPoint(vec2 angles, vec3 toLamp, float halfM, float share) {
 }
 // How far its nearest point is.
 float stripDistance(vec3 toLamp, float halfM) {
-    return length(toLamp - vec3(clamp(toLamp.x, -halfM, halfM), 0., 0.));
+    float alongM = max(halfM, 0.); // below 0: a round body (lamp.glsl)
+    return length(toLamp - vec3(clamp(toLamp.x, -alongM, alongM), 0., 0.));
 }
