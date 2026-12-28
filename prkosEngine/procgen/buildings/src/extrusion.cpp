@@ -1,5 +1,6 @@
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include "casting.hpp"
+#include "faces.hpp"
 #include "prkos/geometry/polygonSlabs.hpp"
 #include "windows.hpp"
 #include <algorithm>
@@ -14,29 +15,25 @@ namespace prkos::buildings {
 namespace {
 using Normal = std::array<float, 3>;
 constexpr Normal towardsViewer{0, 0, 1};
+using detail::coveSteps;
+using detail::insideEvenOdd;
+using detail::normalsOf;
 using detail::roundestM;
 using detail::roundLimit;
+using detail::roundPower;
 using detail::roundShare;
-/// The exponent of the rounding's superellipse in depth.
-constexpr double roundPower = 2.8;
+using detail::roundSteps;
+using detail::smoothCorner;
+using detail::Thickness;
+using detail::windowRoundSteps;
+using detail::withEndPoints;
 /// A face running back from a sloping edge is drawn in pieces that each rise no more than this, at most
 /// `mostPieces` of them: each takes its place among the other faces and the supports by its own height.
 constexpr double pieceRiseM = .03;
 constexpr int mostPieces = 4096;
-/// Where a ring turns less than this between two edges (the cosine), the two are one curve drawn in chords
-/// and are shaded as one; a sharper corner is an edge, and each face keeps its own normal up to it.
-constexpr double smoothCorner = .866; // 30 degrees
 /// Inside a hollow a surface as deep as a room's rear wall (defaultDepthM) or deeper gets this much less
 /// light; nearer the front, in proportion.
 constexpr float hollowShade = .38f;
-/// A rounded edge or a cove is drawn in this many steps.
-constexpr int roundSteps = 4, coveSteps = 4, windowRoundSteps = 3;
-/// The structure is probed for its thickness this far in from an edge, at most.
-constexpr double thickestM = 3;
-/// How far along an edge reaches what happens at its end: a thinner rounding, a cove running out.
-constexpr double endReachM = .5;
-/// The points along that reach: more than the two neighbours whose rounding a point's is smoothed with.
-constexpr int endSteps = 4;
 /// A jamb is this many wall thicknesses wide either side of the wall's middle, its front end round by this
 /// share of that, drawn in this many steps across.
 constexpr double jambShare = .53, jambRound = .89;
@@ -68,35 +65,6 @@ Normal normalOf(WorldPoint inPlane, double towards) {
     return length > 0 ? Normal{float(inPlane.x / length), float(inPlane.y / length), float(towards / length)}
                       : towardsViewer;
 }
-// Outward normals of a ring whose solid lies on its right: one per edge, and one per corner between the
-// two edges meeting there, for smooth shading of a curve.
-struct RingNormals {
-    std::vector<WorldPoint> edges, corners;
-};
-RingNormals normalsOf(const Ring& ring) {
-    RingNormals n;
-    const size_t count = ring.size();
-    for (size_t k = 0; k < count; ++k) {
-        const auto a = ring[k], b = ring[(k + 1) % count];
-        n.edges.push_back(unit({b.y - a.y, -(b.x - a.x)}));
-    }
-    for (size_t k = 0; k < count; ++k) {
-        const auto p = n.edges[(k + count - 1) % count], q = n.edges[k];
-        n.corners.push_back(unit({p.x + q.x, p.y + q.y}));
-    }
-    return n;
-}
-// Whether the rings wind round `p` an odd number of times.
-bool insideEvenOdd(std::span<const Ring> rings, WorldPoint p) {
-    bool inside = false;
-    for (const auto& ring : rings) {
-        if (!ring.empty() && insidePolygon(p, ring)) {
-            inside = !inside;
-        }
-    }
-    return inside;
-}
-
 /// The place a share of the way from one corner to another of a triangle, and what holds there.
 MeshVertex between(const MeshVertex& a, const MeshVertex& b, float t) {
     const auto mix = [t](float from, float to) { return from + (to - from) * t; };
@@ -117,112 +85,6 @@ MeshVertex between(const MeshVertex& a, const MeshVertex& b, float t) {
     v.groove = mix(a.groove, b.groove);
     return v;
 }
-
-/// The section with `endSteps` points more along the first and the last `endReachM` of every edge longer than
-/// both together. What is measured at a ring's points runs evenly along its edges: without these, what
-/// happens at the end of a long straight edge would show along all of it.
-std::vector<SectionRing> withEndPoints(std::span<const SectionRing> section) {
-    std::vector<SectionRing> refined;
-    refined.reserve(section.size());
-    for (const auto& part : section) {
-        auto& out = refined.emplace_back();
-        const size_t count = part.ring.size();
-        for (size_t k = 0; k < count; ++k) {
-            const auto a = part.ring[k], b = part.ring[(k + 1) % count];
-            const auto add = [&](WorldPoint p) {
-                out.ring.push_back(p);
-                out.inner.push_back(part.inner[k]);
-                out.depth.push_back(part.depth[k]);
-            };
-            add(a);
-            if (std::hypot(b.x - a.x, b.y - a.y) > 2 * endReachM) {
-                const auto direction = unit({b.x - a.x, b.y - a.y});
-                for (int step = 1; step <= endSteps; ++step) {
-                    add(along(a, direction, endReachM * step / endSteps));
-                }
-                for (int step = endSteps; step >= 1; --step) {
-                    add(along(b, direction, -endReachM * step / endSteps));
-                }
-            }
-        }
-    }
-    return refined;
-}
-
-/// How thick the structure of a section is at each point of its rings.
-class Thickness {
-public:
-    explicit Thickness(std::span<const SectionRing> section) : section_(section) {
-        for (size_t r = 0; r < section.size(); ++r) {
-            const auto& ring = section[r].ring;
-            for (size_t k = 0; k < ring.size(); ++k) {
-                const auto a = ring[k], b = ring[(k + 1) % ring.size()];
-                for (auto x = cellOf(std::min(a.x, b.x)); x <= cellOf(std::max(a.x, b.x)); ++x) {
-                    for (auto y = cellOf(std::min(a.y, b.y)); y <= cellOf(std::max(a.y, b.y)); ++y) {
-                        cells_[key(x, y)].push_back({r, k});
-                    }
-                }
-            }
-        }
-    }
-    /// Twice the radius of the largest disc inside the solid that touches the ring at vertex `k` and lies
-    /// along `inward`: the thickness of the final volume there, not how far a ray runs (which, at the end
-    /// of a slab or in a cove, measures the length of the piece). At most `thickestM`.
-    double at(size_t r, size_t k, WorldPoint inward) const {
-        const auto& ring = section_[r].ring;
-        const auto o = ring[k];
-        const size_t before = (k + ring.size() - 1) % ring.size();
-        // The disc of radius `radius` fits when no other edge comes nearer to its centre than that.
-        const auto fits = [&](double radius) {
-            const auto c = along(o, inward, radius);
-            const double slack = radius - (.02 * radius + 1e-3);
-            for (auto x = cellOf(c.x - radius); x <= cellOf(c.x + radius); ++x) {
-                for (auto y = cellOf(c.y - radius); y <= cellOf(c.y + radius); ++y) {
-                    const auto found = cells_.find(key(x, y));
-                    if (found == cells_.end()) {
-                        continue;
-                    }
-                    for (const auto& [ring2, edge] : found->second) {
-                        if (ring2 == r && (edge == k || edge == before)) {
-                            continue;
-                        }
-                        const auto& other = section_[ring2].ring;
-                        const auto a = other[edge], b = other[(edge + 1) % other.size()];
-                        const WorldPoint e{b.x - a.x, b.y - a.y};
-                        const double len2 = e.x * e.x + e.y * e.y;
-                        const double t =
-                            len2 > 0 ? std::clamp(((c.x - a.x) * e.x + (c.y - a.y) * e.y) / len2, 0., 1.)
-                                     : 0.;
-                        if (std::hypot(c.x - a.x - t * e.x, c.y - a.y - t * e.y) < slack) {
-                            return false;
-                        }
-                    }
-                }
-            }
-            return true;
-        };
-        double low = 0, high = thickestM / 2;
-        if (fits(high)) {
-            return thickestM;
-        }
-        for (int step = 0; step < 12; ++step) {
-            const double middle = (low + high) / 2;
-            (fits(middle) ? low : high) = middle;
-        }
-        return 2 * low;
-    }
-
-private:
-    static constexpr double cellM = .5;
-    static long cellOf(double v) {
-        return long(std::floor(v / cellM));
-    }
-    static std::uint64_t key(long x, long y) {
-        return std::uint64_t(std::uint32_t(x)) << 32 | std::uint32_t(y);
-    }
-    std::span<const SectionRing> section_;
-    std::unordered_map<std::uint64_t, std::vector<std::pair<size_t, size_t>>> cells_;
-};
 
 /// A triangle's corners, and what is left of a mesh.
 using Triangles = std::vector<MeshVertex>;
@@ -502,26 +364,10 @@ struct Builder {
         const auto& part = section[r];
         const auto& ring = part.ring;
         const size_t count = ring.size();
-        const auto n = normalsOf(ring);
-        // How round each point is: by the local thickness, smoothed along the ring.
-        std::vector<double> round(count, 0.), thick(count, thickestM);
-        if (style.rounded) {
-            for (size_t k = 0; k < count; ++k) {
-                thick[k] = thickness.at(r, k, {-n.corners[k].x, -n.corners[k].y});
-                const double depth = std::min(part.depth[k], part.depth[(k + count - 1) % count]);
-                round[k] = std::min({roundShare * thick[k], roundLimit * depth, roundestM});
-            }
-            for (int pass = 0; pass < 2; ++pass) {
-                auto smooth = round;
-                for (size_t k = 0; k < count; ++k) {
-                    smooth[k] = (round[(k + count - 1) % count] + 2 * round[k] + round[(k + 1) % count]) / 4;
-                }
-                round = std::move(smooth);
-            }
-            for (size_t k = 0; k < count; ++k) {
-                round[k] = std::min(round[k], roundLimit * thick[k]);
-            }
-        }
+        const auto shape = detail::facesOf(section, r, thickness, interior, style);
+        const auto& n = shape.normals;
+        const auto &round = shape.roundM, &coveShare = shape.coveShare;
+        const auto& smooth = shape.smooth;
         // The normal in the plane with which the face running back from edge `e` is shaded at its end `v`.
         const auto shade = [&](size_t v, size_t e) {
             const auto before = n.edges[(v + count - 1) % count], after = n.edges[v];
@@ -531,13 +377,11 @@ struct Builder {
         // edges of one smooth curve differ (a fillet where a slab leaves a wall) the change is spread along
         // the curve, so no line shows where the face kind changes.
         std::vector<double> faces(count), vertexShare(count);
-        std::vector<bool> smooth(count);
         for (size_t k = 0; k < count; ++k) {
             faces[k] = part.inner[k] ? 1. : 0.;
         }
         for (size_t v = 0; v < count; ++v) {
             const size_t before = (v + count - 1) % count;
-            smooth[v] = n.edges[before].x * n.edges[v].x + n.edges[before].y * n.edges[v].y >= smoothCorner;
             vertexShare[v] = (faces[before] + faces[v]) / 2;
         }
         for (int pass = 0; pass < 6; ++pass) {
@@ -559,50 +403,12 @@ struct Builder {
             const size_t v = end == 0 ? e : (e + 1) % count;
             return float(smooth[v] ? vertexShare[v] : faces[e]);
         };
-        // The cove into a rear wall fades out towards a place where one smooth curve passes from an inside
-        // edge to an outside one (a fillet where a slab leaves a wall): there the next edge has no cove, and
-        // a cove that stopped short would show as a cut. Per vertex, so that it also fades along an edge.
-        std::vector<double> coveShare(count, 1.);
-        {
-            const auto length = [&](size_t e) {
-                return std::hypot(ring[(e + 1) % count].x - ring[e].x, ring[(e + 1) % count].y - ring[e].y);
-            };
-            for (size_t v = 0; v < count; ++v) {
-                const size_t before = (v + count - 1) % count;
-                if (!smooth[v] || part.inner[before] == part.inner[v]) {
-                    continue;
-                }
-                coveShare[v] = 0;
-                for (const int direction : {1, -1}) {
-                    double walked = 0;
-                    size_t at = v;
-                    for (size_t step = 0; step < count && walked < endReachM; ++step) {
-                        const size_t side = direction > 0 ? at : (at + count - 1) % count;
-                        walked += length(side);
-                        at = direction > 0 ? (at + 1) % count : (at + count - 1) % count;
-                        coveShare[at] = std::min(coveShare[at], std::min(1., walked / endReachM));
-                        if (!smooth[at]) {
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        const double cove = std::max(0., style.rounded ? style.rearCoveM : 0.);
         for (size_t k = 0; k < count; ++k) {
             const size_t j = (k + 1) % count;
             const auto a = ring[k], b = ring[j];
             const auto ma = shade(k, k), mb = shade(j, k);
             const double depth = part.depth[k];
-            // A rear wall behind an inner edge: the face ends in a cove into it.
-            bool rearBehind = false;
-            if (part.inner[k] && cove > 0) {
-                const WorldPoint probe = along({(a.x + b.x) / 2, (a.y + b.y) / 2}, n.edges[k], .05);
-                rearBehind = std::ranges::any_of(interior, [&](const Interior& inside) {
-                    return std::abs(inside.depthM - depth) < 1e-9 && insideEvenOdd(inside.rings, probe);
-                });
-            }
-            const double c = rearBehind ? std::min(cove, .45 * depth) : 0.;
+            const double c = shape.coveM[k];                           // a rear wall behind: a cove into it
             const double ca = c * coveShare[k], cb = c * coveShare[j]; // at the edge's two ends
             const Face face = part.inner[k] ? Face::Inner : Face::Side;
             // The back lies higher on screen: an edge whose outward normal points up shows its face.

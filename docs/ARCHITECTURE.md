@@ -104,6 +104,7 @@ the table below on every test run.
 | interiors | `procgen/interiors/` | what stands inside finished buildings, by rules: so far their lights | core, geometry, buildings | no |
 | lightFixtures | `procgen/lightFixtures/` | lamps cast into rooms: blown glass held by branches that grow out of the walls | core, geometry, buildings | no |
 | playground | `procgen/playground/` | test levels laid out in shares of what a character was measured to do | core, geometry, profile, buildings | no |
+| rhizome | `rhizome/` | surfaces of buildings something can grow over, the ways between them, and a tip or a plant with branches that grows along them | core, math, geometry, buildings | no |
 | warren | `procgen/warren/` | levels of buildings grown room by room, over and under the ground, for one character's jumps | core, geometry, profile, buildings | no |
 | level | `level/` | the level document (load, save, validate) and what is generated from it | core, geometry, terrain, buildings, interiors, lightFixtures, profile, playground, warren | no |
 | sokrat | `sokrat/` | decides what of a large scene is prepared when, and what stands in while it is late | core, geometry | no |
@@ -266,6 +267,7 @@ assets/
   movement/     the default movement: the batter's tuning, animation and measures, as Puppetworks exports them,
                 and the former ones in backups/
   effects/      Aether effects and their pictures
+  rhizome/      behaviours of a growing tip and experiments with it, for ATLAS (prkosEngine/rhizome)
   lighting/     how the insides of buildings are lit, by rules (prkosEngine/procgen/interiors)
   michelsonMorley/  MichelsonMorley's preview scenes, quality profiles and templates
   licenses/     licence texts of bundled third-party material

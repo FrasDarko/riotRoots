@@ -1,5 +1,9 @@
 #include "game/game.hpp"
 
+#ifdef PRKOS_ATLAS
+#include "atlas/rhizome/levelScene.hpp"
+#endif
+
 #include "director/tuningFile.hpp"
 
 #include "enemies/levelRooms.hpp"
@@ -95,6 +99,7 @@ int Game::run(Options launch) {
             prepared = std::move(game.nextWorld);
             launch.level = game.loadingLevel;
             launch.lanternHall = false;
+            launch.rhizome.clear();
             // Lab scripts, spawn points and camera routes refer to the old level.
             launch.grassLab = launch.fullGrass = launch.meadowLab = launch.meadowCross = false;
             launch.sweep = false;
@@ -197,6 +202,15 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
         followBackdrop(); // its pictures are painted alongside, too
     }
 
+#ifdef PRKOS_ATLAS
+    diagnostics.surfaces([this] {
+        return atlas::rhizome::levelScene(world.authored(), world.terrain(),
+                                          levelToLoad(options).generic_string());
+    });
+    if (!options.rhizome.empty()) {
+        diagnostics.follow(options.rhizome, options.rhizomeSeconds, options.rhizomeLook);
+    }
+#endif
     loading.begin(LoadStage::Characters);
     dress();
     bindControls();
@@ -1215,6 +1229,9 @@ bool Game::draw(double alpha) {
     }
     prkos::paint::Backdrop level{.rock = terrainLayer.quads(), .daylight = world.daylight()};
     world.buildings().show(level);
+#ifdef PRKOS_ATLAS
+    level.lines = diagnostics.lines();
+#endif
     auto grassBegin = SDL_GetTicksNS();
     if (options.grassLab) {
         lab.poll();

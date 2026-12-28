@@ -56,6 +56,7 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "procgen/warren": {"core", "geometry", "motion/profile", "procgen/buildings"},
     "procgen/interiors": {"core", "geometry", "procgen/buildings"},
     "procgen/lightFixtures": {"core", "geometry", "procgen/buildings"},
+    "rhizome": {"core", "math", "geometry", "procgen/buildings"},
     "level": {"core", "geometry", "motion/profile", "procgen/terrain", "procgen/buildings",
               "procgen/interiors", "procgen/lightFixtures", "procgen/playground", "procgen/warren"},
     "render": {"procgen/vegetation", "core", "math", "model", "geometry", "sokrat", "aether", "procgen/terrain", "procgen/terrainPaint",

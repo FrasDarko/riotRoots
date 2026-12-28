@@ -8,6 +8,7 @@
 #include "prkos/procgen/terrainPaint/painter.hpp"
 #include "prkos/render/grass.hpp"
 #include "prkos/sokrat/scaleSteps.hpp"
+#include "surfaceLinePass.hpp"
 #include "triangleRuns.hpp"
 #include <algorithm>
 #include <cmath>
@@ -174,21 +175,25 @@ static_assert(sizeof(BuildingVertex) == 20 && offsetof(BuildingVertex, depthM) =
 static_assert(sizeof(FixtureLook) == 64 && offsetof(FixtureLook, metallic) == 48);
 // The buildings set into the rock (building.vert): in their own order, each pixel where it lies in front of
 // the rock's depth, which they leave as it is.
+// With `depthOnly` they leave no colour but the depth of what is seen of them, whatever is nearer: the last
+// one drawn is the one in the picture.
 Pipeline buildingPipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* fragment,
-                          SDL_GPUTextureFormat depth) {
+                          SDL_GPUTextureFormat depth, bool depthOnly = false) {
     SDL_GPUGraphicsPipelineCreateInfo info{};
     info.vertex_input_state = {&buildingBuffer, 1, buildingAttributes.data(),
                                Uint32(buildingAttributes.size())};
     info.vertex_shader = vertex;
     info.fragment_shader = fragment;
     info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-    const auto target = paintTarget(false);
+    const auto target = paintTarget(depthOnly);
     info.target_info.color_target_descriptions = &target;
     info.target_info.num_color_targets = 1;
     info.target_info.has_depth_stencil_target = true;
     info.target_info.depth_stencil_format = depth;
     info.depth_stencil_state.enable_depth_test = true;
-    info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS; // the rock wins a tie
+    info.depth_stencil_state.enable_depth_write = depthOnly;
+    info.depth_stencil_state.compare_op =
+        depthOnly ? SDL_GPU_COMPAREOP_ALWAYS : SDL_GPU_COMPAREOP_LESS; // the rock wins a tie
     Pipeline result{SDL_CreateGPUGraphicsPipeline(device, &info), {device}};
     requireGpu(bool(result), "Create building pipeline");
     return result;
@@ -269,6 +274,8 @@ struct PainterlyRenderer::Impl {
     /// (four floats a texel: the distance to the cut, the depth, the distance to the envelope) and the
     /// object it was uploaded from.
     Pipeline rockCut, buildingPaint, buildingGlass, buildingDepth, buildingSkin, buildingSkinNone;
+    Pipeline buildingOver; ///< The depth of the buildings as seen, for lines on them; made with the first.
+    std::optional<SurfaceLinePass> lines;
     Texture cut;
     std::shared_ptr<const buildings::CutField> cutShown;
     /// Triangles of buildings on the GPU, and the object they were uploaded from: those set into the rock,
@@ -909,6 +916,68 @@ struct PainterlyRenderer::Impl {
         SDL_EndGPURenderPass(pass);
         skin.held = needed;
     }
+    /// The depth of the rock left where buildings are set into it (rockCut.frag), of the tiles in the view,
+    /// into the active pass. @return The draws it took.
+    size_t drawRockCut(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, std::span<const TerrainQuad> tiles,
+                       const std::array<float, 4>& frame, double zLo) {
+        size_t draws = 0;
+        SDL_BindGPUGraphicsPipeline(pass, rockCut.get());
+        const auto cuts = cutBlock();
+        SDL_PushGPUFragmentUniformData(cmd, 1, cuts.data(), sizeof(cuts));
+        for (const auto& tile : tiles) {
+            if (!tile.drawn) {
+                continue;
+            }
+            const auto place = tileBlock(tile, frame);
+            SDL_PushGPUVertexUniformData(cmd, 0, place.data(), sizeof(place));
+            const std::array<float, 4> zero{tile.shading->shadowLimits()[1], float(zLo),
+                                            float(1 / Lattice::span), 0};
+            SDL_PushGPUFragmentUniformData(cmd, 0, zero.data(), sizeof(zero));
+            const SDL_GPUTextureSamplerBinding maps[] = {
+                {tile.geometry, nearestSampler.get()}, {tile.light, nearestSampler.get()}, cutBinding()};
+            SDL_BindGPUFragmentSamplers(pass, 0, maps, 3);
+            SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
+            ++draws;
+        }
+        return draws;
+    }
+    /// The lines on the buildings (Backdrop::lines), in a pass of their own over what is drawn: against the
+    /// depth of the buildings as they are seen, then of the rock in front of them.
+    void drawLines(SDL_GPUCommandBuffer* cmd, bool first, const Backdrop& level, const Camera& camera,
+                   const Viewport& viewport, const Bounds& seen, RenderStats& stats) {
+        if (!buildingOver) {
+            buildingOver = buildingPipeline(
+                device,
+                loadShader(device, assets / "shaders" / "building.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1)
+                    .get(),
+                loadShader(device, assets / "shaders" / "depthOnly.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0,
+                           0)
+                    .get(),
+                depthFormat, true);
+        }
+        const double ppm = camera.pixelsPerMeter(viewport);
+        const double zLo = planeDepth() - Lattice::span / 2;
+        const std::array<float, 4> frame{float(camera.center.x), float(camera.center.y),
+                                         float(2 * ppm / width), float(-2 * ppm / height)};
+        auto* pass = beginPass(cmd, first, true);
+        const auto before = stats.draws;
+        if (findTriangles(buildingsSet, seen)) {
+            SDL_BindGPUGraphicsPipeline(pass, buildingOver.get());
+            drawBuildingTriangles(cmd, pass, buildingsSet, frame, zLo, stats);
+            stats.draws += drawRockCut(cmd, pass, level.rock, frame, zLo);
+        }
+        stats.lines.depthDraws = stats.draws - before;
+        lines->draw(
+            cmd, pass,
+            {frame,
+             {float(lattice.frontZ), float(lattice.unitsPerMetre), float(zLo), float(1 / Lattice::span)},
+             float(rise),
+             float(walkFrontM),
+             float(1 / ppm)},
+            stats.lines);
+        stats.draws += stats.lines.draws;
+        SDL_EndGPURenderPass(pass);
+    }
     /// Draw a set of buildings into the active pass (its depth cleared), lit by the lamps too. Those set into
     /// the rock (buildingsSet): the depth of the rock left in front of them first (rockCut.frag, the contact
     /// in front of their fronts), then their triangles in their own order where they lie in front of it, in
@@ -927,24 +996,7 @@ struct PainterlyRenderer::Impl {
         const double zLo = planeDepth() - Lattice::span / 2;
         const std::array<float, 4> frame{float(camera.center.x), float(camera.center.y),
                                          float(2 * ppm / width), float(-2 * ppm / height)};
-        SDL_BindGPUGraphicsPipeline(pass, rockCut.get());
-        const auto cuts = cutBlock();
-        SDL_PushGPUFragmentUniformData(cmd, 1, cuts.data(), sizeof(cuts));
-        for (const auto& tile : tiles) {
-            if (!tile.drawn) {
-                continue;
-            }
-            const auto place = tileBlock(tile, frame);
-            SDL_PushGPUVertexUniformData(cmd, 0, place.data(), sizeof(place));
-            const std::array<float, 4> zero{tile.shading->shadowLimits()[1], float(zLo),
-                                            float(1 / Lattice::span), 0};
-            SDL_PushGPUFragmentUniformData(cmd, 0, zero.data(), sizeof(zero));
-            const SDL_GPUTextureSamplerBinding maps[] = {
-                {tile.geometry, nearestSampler.get()}, {tile.light, nearestSampler.get()}, cutBinding()};
-            SDL_BindGPUFragmentSamplers(pass, 0, maps, 3);
-            SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
-            ++stats.draws;
-        }
+        stats.draws += drawRockCut(cmd, pass, tiles, frame, zLo);
         SDL_BindGPUGraphicsPipeline(pass, buildingPaint.get());
         const std::array buffers{lamps.tiles(), fixtures.get()};
         SDL_BindGPUFragmentStorageBuffers(pass, 0, buffers.data(), Uint32(buffers.size()));
@@ -2148,7 +2200,7 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
     const auto any = [](const auto& triangles) { return triangles && !triangles->empty(); };
     const bool buildings = any(level.buildings) || any(level.buildingsBehind);
     if (level.rock.empty() && !buildings && !level.behindModels && !level.beforeFrontGrass &&
-        !level.atmosphere && !level.grass && impl->modelsShown.empty() &&
+        !level.atmosphere && !level.grass && level.lines.empty() && impl->modelsShown.empty() &&
         !impl->lamps.any(LampSet::Bodies::Behind) && !impl->lamps.any(LampSet::Bodies::InFront)) {
         stats.targetBytes = impl->targetBytes();
         return stats;
@@ -2192,6 +2244,17 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
     impl->castShadows(cmd, level, camera, viewport, stats);
     stats.shadowDraws = stats.draws - beforeShadows;
     impl->showDaylight(level.daylight, stats);
+    if (!level.lines.empty()) {
+        if (!impl->lines) {
+            impl->lines.emplace(impl->device, impl->assets / "shaders", impl->depthFormat);
+        }
+        impl->lines->choose(level.lines, view, stats.lines);
+        if (impl->lines->any()) {
+            impl->lines->upload(cmd, stats.lines);
+        }
+    } else {
+        impl->lines.reset();
+    }
     bool first = true;
     const auto light = Impl::levelLight(level);
     const double pixel = 1 / camera.pixelsPerMeter(viewport);
@@ -2216,6 +2279,10 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
         first = false;
     }
     drawBuildings(impl->buildingsSet, impl->glassSet);
+    if (impl->lines && impl->lines->any()) {
+        impl->drawLines(cmd, first, level, camera, viewport, seen, stats);
+        first = false;
+    }
     auto overlay = [&](SDL_GPUTexture* image, float brightness, const AtmosphereLayer& air = {}) {
         if (!image) {
             return;

@@ -654,7 +654,7 @@ struct SectionCaster {
                 return outside[e] ? d : -d;
             },
             [&](size_t e) { return steps[e]; }, &edgeOf);
-        SectionRing cast{geometry::smoothRing(controls, chordM, &stretches), {}, {}};
+        SectionRing cast{geometry::smoothRing(controls, chordM, &stretches), {}, {}, {}};
         cast.inner.reserve(stretches.size());
         for (const auto k : stretches) {
             cast.inner.push_back(!outside[edgeOf[k]]);
@@ -1430,12 +1430,17 @@ std::vector<TunnelGroup> spacesOf(const Level& level, const Cluster& cluster,
     return found;
 }
 // `depths`: by the owner of a section label (detail::sectionTunnel()): the rooms', then each tunnel's, then
-// each platform's.
-SectionRing sectionOf(const detail::LabelledRing& r, std::span<const double> depths) {
-    SectionRing part{r.ring, {}, {}};
+// each platform's, of which the building has `platforms`, the first of all at the owner `firstPlatform`.
+SectionRing sectionOf(const detail::LabelledRing& r, std::span<const double> depths, size_t firstPlatform,
+                      std::span<const size_t> platforms) {
+    SectionRing part{r.ring, {}, {}, {}};
     for (const auto label : r.labels) {
+        const auto owner = detail::sectionTunnel(label);
         part.inner.push_back((label & detail::innerBit) != 0);
-        part.depth.push_back(depths[std::min(detail::sectionTunnel(label), depths.size() - 1)]);
+        part.depth.push_back(depths[std::min(owner, depths.size() - 1)]);
+        const auto own =
+            owner < firstPlatform ? platforms.end() : std::ranges::find(platforms, owner - firstPlatform);
+        part.platform.push_back(own == platforms.end() ? -1 : std::int32_t(own - platforms.begin()));
     }
     return part;
 }
@@ -1730,7 +1735,7 @@ void addTunnels(Building& building, Region& base, const Level& level, const Clus
     }
     building.section.clear();
     for (const auto& r : cast) {
-        building.section.push_back(sectionOf(r, depths));
+        building.section.push_back(sectionOf(r, depths, tunnels.size() + 1, cluster.platforms));
     }
     std::ranges::stable_sort(insides, std::greater{}, [](const auto& d) { return d.first; });
     for (const auto& [depth, region] : insides) {
@@ -2046,6 +2051,7 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
             }
             for (auto& part : building.section) {
                 part.depth.assign(part.ring.size(), style.depthM);
+                part.platform.assign(part.ring.size(), -1);
             }
             if (!cast.interior.empty()) {
                 building.interior.push_back({cast.interior, style.depthM});

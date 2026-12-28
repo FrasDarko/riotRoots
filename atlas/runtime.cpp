@@ -80,6 +80,11 @@ void Runtime::State::updateTitle(bool recording) {
 }
 void Runtime::State::open(bool yes) {
     left = right = bottom = yes;
+    if (yes) {
+        garden = garden || std::exchange(gardenKept, false);
+    } else {
+        gardenKept = std::exchange(garden, false);
+    }
     placement = Placement::None;
     hud = false;
     if (yes && !context) {
@@ -110,10 +115,30 @@ void Runtime::wake(std::string_view startup) {
     if (startup == "scenario") {
         state->scenario = true;
     }
+    if (startup == "rhizome") {
+        state->left = state->right = state->bottom = false;
+        state->garden = true;
+    }
     if (startup == "hud") {
         state->open(false);
         state->hud = true;
     }
+}
+RhizomeConsole& Runtime::rhizome() {
+    if (!state->rhizome) {
+        state->rhizome = std::make_unique<RhizomeConsole>(assets, surfaceSource);
+    }
+    return *state->rhizome;
+}
+void Runtime::follow(const std::filesystem::path& recipe, double seconds, std::string_view look) {
+    if (!state) {
+        state = std::make_unique<State>(*this);
+    }
+    rhizome().show(recipe, seconds);
+    rhizome().look(look);
+}
+std::span<const paint::LineSpan> Runtime::lines() const {
+    return state && state->rhizome ? state->rhizome->spans() : std::span<const paint::LineSpan>{};
 }
 bool Runtime::active() const {
     return bool(state);
@@ -166,6 +191,30 @@ bool Runtime::event(const SDL_Event& e) {
         auto& io = ImGui::GetIO();
         keyboard = io.WantCaptureKeyboard || state->level.shown;
         mouse = io.WantCaptureMouse || state->level.shown;
+        if (state->rhizome && state->rhizome->tool != RhizomeConsole::Tool::None &&
+            state->snapshot.viewport.windowWidth > 0) {
+            auto& tip = *state->rhizome;
+            const auto& view = state->snapshot;
+            const auto at = [&](float x, float y) {
+                return view.camera.unproject(view.viewport.toPixels(x, y), view.viewport);
+            };
+            if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) {
+                tip.drop();
+                return true;
+            }
+            if (e.type == SDL_EVENT_MOUSE_MOTION) {
+                state->pointer = at(e.motion.x, e.motion.y); // looked for once a frame, in begin()
+            } else if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.button == SDL_BUTTON_LEFT) {
+                const auto p = at(e.button.x, e.button.y);
+                tip.release({p.x, p.y});
+            } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT &&
+                       panels() && !mouse) {
+                const auto p = at(e.button.x, e.button.y);
+                if (tip.press({p.x, p.y})) {
+                    return input.capture(e, keyboard, true);
+                }
+            }
+        }
         if (panels() && !mouse && e.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
             e.button.button == SDL_BUTTON_LEFT) {
             auto& view = state->snapshot;
@@ -340,12 +389,22 @@ void Runtime::begin(Id n, Id tick, double elapsed) {
         s.placement = State::Placement::None;
         s.worldClick = false;
     }
+    if (s.garden || s.rhizome) {
+        auto& tip = rhizome();
+        if (s.pointer) {
+            tip.hover({s.pointer->x, s.pointer->y});
+            s.pointer.reset();
+        }
+        tip.obey();
+    }
     const auto previousAck = s.controls.responses.count ? s.controls.responses.last().seq : 0;
     s.controls.drain(tick, [&](const Command& cmd) { return s.apply(cmd); });
     if (s.stress.saved) {
         s.advanceStress();
     }
-    if (s.shutdown || (!s.visible() && !s.hud && !s.indicator() && !s.recorder.armed && !s.recorder.busy())) {
+    const bool growing = s.rhizome && s.rhizome->alive();
+    if (s.shutdown ||
+        (!s.visible() && !s.hud && !s.indicator() && !growing && !s.recorder.armed && !s.recorder.busy())) {
         state.reset();
         return;
     }
@@ -395,6 +454,10 @@ paint::ViewInspection* Runtime::inspection() {
 }
 void Runtime::simulationDone() {
     auto& s = *state;
+    if (s.rhizome) {
+        s.rhizome->grow(s.dt);
+        s.rhizome->gather();
+    }
     if (s.gpu && s.gpu->valid && (s.visible() || s.hud)) {
         s.gpu->world = epoch;
         s.gpu->frame = static_cast<long long>(s.frame.key.frame);

@@ -11,6 +11,7 @@ and a camera, and a different game can feed it its own data.
 | `prkos/render/plant.hpp` | `prkos::paint::PlantPreview` draws a static flower mesh into a transparent SDL texture using four animated joints. |
 | `prkos/render/models.hpp` | `prkos::paint::ModelHandle` and `ModelInstance`: any `prkos::model::Model` (a skinned character, a held item, a prop) uploaded once and drawn every frame among the buildings and rock, lit and shadowed as they are (`PainterlyRenderer::uploadModel`, `draw`, `drawModels`) |
 | `prkos/render/buildingVertices.hpp` | `prkos::paint::buildingVertices`: the mesh of the buildings as `Backdrop` takes it, with what has settled on them |
+| `prkos/render/surfaceLines.hpp` | `prkos::paint::LineSpan`: up to 128 points of a line that lies on the buildings, as `Backdrop::lines` takes it; hidden by the buildings as they hide each other |
 | `prkos/render/terrainLayer.hpp` | `prkos::paint::TerrainLayer`: paints a terrain scene (`prkos::terrainPaint`) in tiles on worker threads as its surface, and lists them for `PainterlyRenderer` to light and draw (`Backdrop`) |
 | `prkos/render/aetherGpu.hpp` | `prkos::render::AetherGpu`: Aether's frame on the GPU, the passes of `prkos::aether::planGpu` with the GLSL of `prkosEngine/aether/shaders`, from the inputs the CPU reference takes, read back into its types, each pass timed by its fence; `stepMedium` for one step of the medium (`mediumStep.comp`) from a CPU `Medium`'s state; `createAetherDevice` for a device of its own without a window |
 | `prkos/render/detail.hpp` | `prkos::paint::Detail`: how many pixels terrain tiles and shadows are made with (Full, Half, Quarter), and the resolution of the terrain tiles for a camera |
@@ -288,6 +289,12 @@ metres further back is drawn `rise × d` higher (tan 10°, about 0.18, by defaul
 walkable plates does, so it is drawn that much lower than its gameplay outline and a character stands as deep
 on a floor as on the rock. It stands as deep as those plates (`TerrainPlacement::frontZ`,
 `prkos::LevelTerrain::frontZ`), so that buildings and rock meet in one depth for the sun's shadows.
+
+Lines on the buildings (`Backdrop::lines`, `src/surfaceLinePass.hpp`, `shaders/surfaceLine.vert`) are drawn after
+them in a pass that first lays down the buildings' depth again (`depthOnly.frag`), since they are drawn in the
+painter's order and leave none. A span is uploaded when its `revision` changes, is left out when its box is out of
+view, and is drawn as strips that face the viewer, lifted off the surface by their radius. Without lines the pass,
+its pipelines and its buffers do not exist.
 
 ## Models
 

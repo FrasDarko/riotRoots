@@ -2,6 +2,7 @@
 /// @brief Internal to the buildings module: casting the windows of one rear wall (prkos/procgen/buildings/
 /// windows.hpp says what a window is), once everything else of the building stands.
 #pragma once
+#include "prkos/geometry/planeField.hpp"
 #include "prkos/procgen/buildings/buildings.hpp"
 #include "prkos/procgen/buildings/windows.hpp"
 #include <algorithm>
@@ -38,6 +39,10 @@ struct WindowSite {
 /// @return The window, without frames where none fits.
 CastWindow castWindow(const Window& window, size_t index, const WindowSite& site,
                       std::span<const CastWindow> before, std::span<const CastWindow* const> previous);
+/// @return The opening `round` metres inside the mouth of a frame, point for point.
+WindowPane straightIn(const Ring& mouth, double round);
+/// @return The grid the ribs in a frame are solved on.
+geometry::PlaneGrid ribGrid(const Ring& outer, double cellM);
 /// @brief Cast the roof windows of a room into its finished building (src/roofWindows.cpp).
 /// @param room Which of `rooms`' windows: those with Window::roof. @param hollow The room's exact hollow.
 /// @param built Every building: none may stand on the roof. @param previous As castWindow takes them.
