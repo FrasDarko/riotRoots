@@ -314,6 +314,10 @@ Game::Game(const Options& requested, prkos::platform::Window& display,
     auto plants = preparePlants(requested);
     if (!options.daySeconds || *options.daySeconds > 0) {
         day.emplace(options.daySeconds.value_or(0), options.dayStart, options.lanternHall);
+        const auto windowed = [](const auto& room) { return !room.windows.empty(); };
+        if (std::ranges::any_of(world.rooms(), windowed)) {
+            windowDepthM = float(world.buildingDepthM());
+        }
         followBackdrop(); // its pictures are painted alongside, too
     }
 
@@ -1417,9 +1421,15 @@ void Game::takeLight(const prkos::Camera& view, const prkos::Viewport& viewport)
         return; // the level's own light, which stands still
     }
     look.sky = day->light();
-    look.rearWallM = look.sky->towards[2] < 0 ? float(world.buildingDepthM()) : 0.f;
+    look.rearWallM = look.sky->towards[2] < 0 ? windowDepthM : 0.f;
     look.rearFog = options.aether ? float(fogDensity()) : 0.f;
-    const auto ray = prkos::paint::shadowRay(*look.sky, look.perspective);
+    auto ray = prkos::paint::shadowRay(*look.sky, look.perspective);
+    if (look.rearWallM > 0 && ray.step[2] < 0) {
+        // Keep the off-screen ribs in the shadow lattice even close to the floor. Bound the
+        // extra margin for deep buildings and light almost parallel to the rear wall.
+        const double toWallM = look.rearWallM / -ray.step[2];
+        ray.reach = std::max(ray.reach, prkos::terrainUnitsPerMetre * std::min(toWallM, 20.0));
+    }
     const double pixelsPerUnit = view.pixelsPerMeter(viewport) / prkos::terrainUnitsPerMetre;
     if (shadowSteps.follow({.step = ray.step, .reach = ray.reach}, pixelsPerUnit)) {
         look.shadowRay = ray;

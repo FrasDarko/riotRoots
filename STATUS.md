@@ -211,9 +211,10 @@ One page: what works, what is in progress, what is missing. Update it when that 
   the level: characters walk on their floors, through their openings and tunnels and over their platforms
   (supports let them pass), and they look as in Foundry, set into the rock with their material and the traces
   where they meet it (`prkos/runtime/buildingScene.hpp`), in the day's light and the lamps'. Play starts in fixed
-  summer dawn light. Behind every level stand a sky and four ranges of mountains in
-  parallax, with stars, a nebula, a galaxy and a bright star at night (`assets/backdrops/default.json`). There is
-  no moon; the night sky lights the level. The sun and that light move when `--day S` supplies a positive period. Lanterns hang
+  moonlight from behind the rooms. The rear window and skylight ribs cast shadows on the floor.
+  Behind every level stand a sky and four ranges of mountains in parallax, with stars, a nebula,
+  a galaxy and a full moon at night (`assets/backdrops/default.json`). The sun and moon follow the
+  same path half a day apart when `--day S` supplies a positive period. Lanterns hang
   along the ground and the batter's eyes light the way as her head turns.
 - Puppetworks, the character workbench, with one playback speed for all its pages at the window's foot: a Course page (the course edited with the mouse while
   playing, players and who drives what, panels of every tuning, the reaction test), a Layers page (the layered

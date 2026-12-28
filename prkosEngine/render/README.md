@@ -176,7 +176,10 @@ interior surfaces (`shaders/rearWindows.glsl`), and the characters take the same
 stand in one, dark beside it, and shading what lies behind them. `SkyLight::front` is the share of that
 light which also falls from the front, so that faces turned to the viewer are not black.
 `Appearance::rearFog` controls the light scattered along those rays.
-This screen-space approximation assumes a single rear wall depth for the view.
+This screen-space approximation assumes a single rear wall depth for the view. Include the
+projected distance to that wall in the shadow ray's reach so off-screen ribs still cast shadows.
+The regular shadow pass handles glazed roofs. The rear window pass filters the projected opening
+over each floor pixel and leaves rays crossing those roofs to the regular pass.
 
 The lattice has the screen's resolution, which is another one in every frame while the view zooms, so that all
 of it is cast anew. `Appearance::stepShadowScale` lets it keep one of a ladder meanwhile

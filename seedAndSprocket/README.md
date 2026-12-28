@@ -36,8 +36,9 @@ You play a batter and a Crawler standing on the level's ground. The camera follo
 drives. Characters start at `--spawn`, otherwise at the start of the level's first walkable line; a click in
 the level moves the start of the one you drive (with F and a click you are anywhere in the level at once).
 
-The game holds the light at summer dawn, around 05:30. The low sun on the left lights the horizon
-under a cooler sky. Use `--day-start F` to hold another hour, `--day S` for a moving day lasting S
+The game and `--practice` start in fixed moonlight (`--day-start .56`). The moon shines from behind
+the rooms on the left, casting shadows of the rear window and skylight ribs across the floor.
+Use `--day-start .06` for morning sunlight at the same angle. Use `--day S` for a moving day lasting S
 seconds or `--day 0` for the level's authored light. In a level without lamps six lanterns hang along the
 ground around where play starts. Each eye casts light in the direction the head faces, even during
 wall jumps and turns. Use `--no-lamps` to switch off the eye beams and lanterns. See
@@ -291,7 +292,7 @@ seedAndSprocket/
   app/main.cpp        options, error reporting, exit codes (0 ok, 1 runtime error, 2 wrong usage)
   game/options.*      the command line
   game/world.*        a loaded level: document → terrain → buildings → drawable scene
-  game/dayCycle.*     the day passing: the sun's and the night sky's light, the hour of the backdrop
+  game/dayCycle.*     the day passing: sunlight and moonlight, the hour of the backdrop
   game/lanterns.*     the lamps: lanterns hung along the ground, the batter's eye beams, their glow
   game/batTrail.*     the glowing ribbon a swing leaves in the air, and its light
   game/launchTrail.*  the way a struck enemy has flown, given to its streak effect

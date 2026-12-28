@@ -113,9 +113,9 @@ std::string usage() {
            "  --crawler-skin ID  the Crawlers' skin (default crawler-j)\n"
            "  --film f.json --film-to f.png  play a film (game/film.hpp) and save its pictures as one sheet\n"
            "  --demo        a script plays the keyboard's part (a pitch, a swing, a run, a jump)\n"
-           "  --day S       run a day in S seconds (default fixed summer dawn); 0 uses level light\n"
+           "  --day S       run a day in S seconds (default fixed moonlight); 0 uses level light\n"
            "  --day-start F start at F of the day: 0 sunrise, .25 noon, .5 sunset, .75 midnight (default "
-           ".01)\n"
+           ".56)\n"
            "  --backdrop F  the sky and the layers behind the level from F, read again whenever it changes\n"
            "                (default assets/backdrops/default.json)\n"
            "  --fog D       fog density 0 to 3. Adjust with -/+ or F1/F2 in play. Home resets it.\n"
@@ -546,9 +546,6 @@ Options parseOptions(int argc, char** argv) {
         }
         if (options.level.empty() && !options.spawn) {
             options.spawn = prkos::WorldPoint{4, 0};
-        }
-        if (!explicitDay) {
-            options.dayStart = .2;
         }
     }
     if (options.meadowLab && (options.grassLab || !options.level.empty())) {

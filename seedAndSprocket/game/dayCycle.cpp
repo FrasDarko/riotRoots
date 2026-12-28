@@ -12,7 +12,7 @@ using Colour = std::array<float, 3>;
 constexpr double fadeDeg = 12;
 /// Dawn and dusk: the sky's light grows from the sun this far below the horizon to this far above it.
 constexpr double twilightFromDeg = -10, twilightToDeg = 12;
-/// The light of the night sky, as a share of the sun's. (The ambient light at night is SkyLight::night.)
+/// Moonlight as a share of the level's sunlight. (The ambient light at night is SkyLight::night.)
 constexpr float nightLight = .3f;
 /// The share of it that comes round to the front when it stands behind the level.
 constexpr float nightFront = .5f;
@@ -39,27 +39,30 @@ double elevation(double deg) {
     return 90 - std::abs(deg);
 }
 
-/// Where the sun and the light of the night stand and how much of the day it is.
+/// Where the sun and moon stand and how much of the day it is.
 struct Hour {
     double sunDeg, nightDeg; ///< From the zenith, positive to the left.
-    double sunUp, nightUp;   ///< Above the horizon, degrees.
+    double sunUp;            ///< Sun above the horizon in degrees, opposite the moon.
     double day;              ///< 0 at night, 1 by day.
     double twilight;         ///< 1 at the middle of dawn or dusk, 0 by day and at night.
+
+    double lightDeg() const {
+        return sunUp >= 0 ? sunDeg : nightDeg;
+    }
 };
 Hour hourAt(double phase) {
     Hour h{};
     h.sunDeg = wrapped(90 - 360 * phase); // rises on the left
     h.nightDeg = wrapped(h.sunDeg + 180);
     h.sunUp = elevation(h.sunDeg);
-    h.nightUp = elevation(h.nightDeg);
     h.day = smooth(twilightFromDeg, twilightToDeg, h.sunUp);
     h.twilight = 4 * h.day * (1 - h.day);
     return h;
 }
 } // namespace
 
-DayCycle::DayCycle(double periodSeconds, double startPhase, bool rearNight)
-    : period(periodSeconds), phase_(startPhase - std::floor(startPhase)), nightBehind(rearNight) {}
+DayCycle::DayCycle(double periodSeconds, double startPhase, bool lanternHall)
+    : period(periodSeconds), phase_(startPhase - std::floor(startPhase)), hallLighting(lanternHall) {}
 
 void DayCycle::advance(double seconds) {
     if (period <= 0) {
@@ -72,21 +75,25 @@ void DayCycle::advance(double seconds) {
 prkos::paint::SkyLight DayCycle::light() const {
     const Hour h = hourAt(phase_);
     prkos::paint::SkyLight sky;
-    // the sun by day, the night sky opposite it by night: each lights the level while it stands above the
-    // horizon
-    const bool byDay = h.sunUp >= h.nightUp;
-    sky.towards = prkos::paint::sunlight({.sunDeg = byDay ? h.sunDeg : h.nightDeg});
-    if (byDay) {
-        sky.direct = float(smooth(0, fadeDeg, h.sunUp));
+    // Both paths run behind the rooms. Foreshorten their sideways motion so the low light
+    // reaches the floor through both the rear windows and the roof of a tall hall.
+    sky.towards = prkos::paint::sunlight({.sunDeg = h.lightDeg()});
+    const bool hallMoon = hallLighting && h.sunUp < 0;
+    if (hallMoon) {
+        sky.towards[2] = -1.2f;
+    } else {
+        sky.towards[0] *= .33f;
+        sky.towards[2] = -.13f;
+    }
+    const float strength = float(smooth(0, fadeDeg, std::abs(h.sunUp)));
+    if (h.sunUp >= 0) {
+        sky.front = .34f;
+        sky.direct = .74f * strength;
         sky.directColour = mix(lowSun, highSun, smooth(5, 40, h.sunUp));
     } else {
-        sky.direct = nightLight * float(smooth(0, fadeDeg, h.nightUp));
+        sky.front = nightFront;
+        sky.direct = nightLight * strength * (hallMoon ? 2.4f : 1.f);
         sky.directColour = nightHue;
-        if (nightBehind) {
-            sky.towards[2] = -1.2f;
-            sky.direct *= 2.4f;
-            sky.front = nightFront;
-        }
     }
     sky.ambient = float(sky.night + (1 - sky.night) * h.day);
     sky.ambientColour = mix(mix(sky.nightColour, {1, 1, 1}, h.day), twilightSky, .6 * h.twilight);
@@ -98,15 +105,15 @@ prkos::aether::BackdropView DayCycle::backdrop() const {
     prkos::aether::BackdropView view;
     view.day = h.day;
     view.twilight = h.twilight;
-    // Mountains and clouds are lit from the side the level is lit from; high light falls on both sides.
-    view.lightFrom = -std::sin((h.sunUp >= h.nightUp ? h.sunDeg : h.nightDeg) * std::numbers::pi / 180);
-    // The sun goes round a wide ring about the middle of the view, where its light comes from
-    // (prkos::paint::sunlight: x right, y down).
-    const double a = h.sunDeg * std::numbers::pi / 180;
-    view.sunX = .5 - std::sin(a) * .42;
+    // Use the same angle for the disc, the mountains and the shadows. Let the setting disc
+    // fade before the other one appears on the opposite side.
+    const double a = h.lightDeg() * std::numbers::pi / 180;
+    view.lightFrom = -std::sin(a);
+    view.sunX = .5 + view.lightFrom * .42;
     view.sunY = .62 - std::cos(a) * .52;
-    view.sunShown = smooth(-8, 0, h.sunUp);
-    const Colour c = mix({1, .55f, .25f}, {1, .97f, .85f}, smooth(2, 30, h.sunUp));
+    view.sunShown = smooth(0, 5, std::abs(h.sunUp));
+    view.moon = h.sunUp < 0;
+    const Colour c = view.moon ? nightHue : mix({1, .55f, .25f}, {1, .97f, .85f}, smooth(2, 30, h.sunUp));
     view.sunColour = {c[0], c[1], c[2]};
     return view;
 }

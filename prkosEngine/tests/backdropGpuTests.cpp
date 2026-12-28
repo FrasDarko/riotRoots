@@ -1,5 +1,5 @@
 // A backdrop drawn on the GPU against the same pass on the CPU (prkos::aether::renderBackdrop), at three
-// hours, and a second backdrop taking the place of the first.
+// hours, with and without a moon, and a second backdrop taking the place of the first.
 //
 //     backdrop_gpu_tests <staged assets>          exit code 77 without a GPU device
 #include "prkos/render/backdrop.hpp"
@@ -74,6 +74,11 @@ void run(SDL_GPUDevice* device, const std::filesystem::path& assets) {
             std::cout << "day " << day << ": " << off * 255 << " of 255 apart on average\n";
             require(off * 255 < 1, "the GPU's backdrop is not the CPU's");
         }
+        view.moon = true;
+        view.sunShown = 1;
+        view.sunColour = {.62F, .76F, 1};
+        require(difference(renderer, sky, *file.backdrop, pictures, view) * 255 < 1,
+                "the GPU's moonlit backdrop is not the CPU's");
         // Another file while playing: new colours at once, a new picture once it is painted.
         BackdropDefinition other = *file.backdrop;
         other.layers.front().picture.seed += 1;

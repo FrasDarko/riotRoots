@@ -61,7 +61,7 @@ vec3 displayColor(vec3 linearColor) {
 // light (`shadowed`) takes it: a bridge under the open sky is lit once.
 vec3 throughWindows(vec3 own, vec3 normal, float shadowed) {
     vec2 lit = rearWindowLight(latticeDepth, lattice, latticeSize.xy, positionM, z, materialAt.z, latticeSize.w,
-                               skyTowards.xyz, lampFrame.y, lampFrame.x);
+                               skyTowards.xyz, lampFrame.y, lampFrame.x, skyTowards.w > 0.);
     float shaft = lit.y * (1. - exp(-skyTowards.w * latticeSize.w));
     float direct = lit.x * max(dot(normal, skyTowards.xyz), 0.);
     if (direct > 0. && capsuleFrame.x > 0.) {
@@ -88,7 +88,7 @@ void main() {
     vec3 lit = light.x * mix(nightLight.w * nightLight.rgb, skyLight.w * skyLight.rgb, day) +
                day * direct * sunLight.w * sunLight.rgb;
     vec3 colour = own * facing.w * lit;
-    if (latticeSize.w > 0. && materialAt.z > .02) {
+    if (latticeSize.w > 0.) {
         colour += throughWindows(own, n, sunCast);
     }
     if (lampFrame.z > 0.) {

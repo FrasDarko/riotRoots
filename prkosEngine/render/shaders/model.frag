@@ -91,7 +91,7 @@ void main() {
         // she turns away from the viewer.
         vec2 beam = rearWindowLight(latticeDepth, lattice, latticeSize.xy, positionM, z,
                                     daylightFrame.w + depthMetres, latticeSize.w, normalize(lightMode.xyz),
-                                    lampFrame.y, lampFrame.x);
+                                    lampFrame.y, lampFrame.x, true);
         sunLit = max(sunLit, beam.x * 1.65 / max(light.y, 1e-3));
         float edge = 1. - max(n.z, 0.);
         extra += sunLight.rgb * sunLight.w * max(beam.x, .5 * beam.y) * (.3 + 1.7 * edge * edge);

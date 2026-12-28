@@ -34,6 +34,14 @@ Rgb mix(Rgb a, Rgb b, float t) {
 Rgb rgb(const Four& f) {
     return {f[0], f[1], f[2]};
 }
+// Full moon in disc coordinates. The dark plains stay fixed on the disc as it crosses the sky.
+float moonLight(float x, float y) {
+    const float z = std::sqrt(std::max(0.F, 1 - x * x - y * y));
+    const float relief = std::sin(7 * x + 2 * y) + std::cos(9 * y - 3 * x) +
+                         .45F * std::sin(19 * x + 16 * y) + .25F * std::cos(31 * y - 24 * x);
+    const float plains = smooth(.15F, .85F, relief - .8F * y);
+    return (.57F + .43F * z) * (1 - .24F * plains);
+}
 /// Bilinear; `across`, `down`: goes on at the other edge.
 Four sample(const backdrops::Picture& picture, float u, float v, bool across, bool down) {
     const float x = u * float(picture.width) - .5F, y = v * float(picture.height) - .5F;
@@ -69,7 +77,7 @@ BackdropPass placeBackdrop(const BackdropDefinition& backdrop, const BackdropVie
     const double horizon = backdrop.horizon;
     pass.sky = {with(at(backdrop.zenith, view), 0), with(at(backdrop.middle, view), horizon * .55),
                 with(at(backdrop.low, view), horizon), with(at(backdrop.ground, view), 1)};
-    pass.sunColour = with(view.sunColour, view.sunShown);
+    pass.sunColour = with(view.sunColour, view.moon ? 1 : 0);
     const Rgb air = at(backdrop.air, view);
     for (std::size_t i = 0; i < count; ++i) {
         const BackdropLayer& layer = backdrop.layers[i];
@@ -82,7 +90,7 @@ BackdropPass placeBackdrop(const BackdropDefinition& backdrop, const BackdropVie
         out.air = with(air, layer.mist);
         if (layer.sun) {
             pass.sun = {float((view.sunX - .5) * view.aspect), float(view.sunY), float(layer.height),
-                        float(layer.glow)};
+                        float(layer.glow * (view.moon ? .22 : 1))};
             out.shade[3] *= float(view.sunShown);
             out.rest[0] = 2;
             continue;
@@ -135,7 +143,12 @@ Grid<Rgb> renderBackdrop(const BackdropDefinition& backdrop, const BackdropPass&
                     const float glow = pass.sun[3] * (.55F * std::exp(-far / (radius * 1.6F)) +
                                                       .30F * std::exp(-far / (radius * 7)));
                     const Rgb c = rgb(pass.sunColour);
-                    sum += through * mix(c, {1, 1, 1}, .3F) * (disc * opacity);
+                    Rgb face = mix(c, {1, 1, 1}, .3F);
+                    if (pass.sunColour[3] > 0 && disc > 0) {
+                        face = mix(c, {1, 1, 1}, .55F) *
+                               moonLight((px - pass.sun[0]) / radius, (py - pass.sun[1]) / radius);
+                    }
+                    sum += through * face * (disc * opacity);
                     through = through * (1 - disc * opacity);
                     const auto shine = [&](float value) {
                         return std::clamp(opacity * value * glow, 0.F, 1.F);

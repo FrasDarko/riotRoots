@@ -7,7 +7,7 @@
 /// the gamepad's actions, which run it in fixed steps of its own, and `stage::Cast` turns it into model
 /// instances the renderer lights and shadows with the level. The camera is the director's
 /// (`director::Director`): it follows the character the keyboard drives, or flies free (V); a click puts that
-/// character, and its spawn, where it points. The sun stays low by default. DayCycle can also advance with
+/// character, and its spawn, where it points. The moon stays low by default. DayCycle can also advance with
 /// play. Lanterns hang along the ground and the batter shines light from her eyes (Lanterns).
 ///
 /// @code
@@ -239,6 +239,7 @@ private:
     prkos::input::Controls scripted; ///< The demo's script, as source 0.
     prkos::input::ActionScript demoScript;
     double demoSeconds = 0;
+    float windowDepthM = 0;                   ///< Depth of the rear wall, zero when no room has windows.
     std::optional<DayCycle> day;              ///< Fixed or moving sky, absent for authored level lighting.
     prkos::render::BackdropRenderer backdrop; ///< The sky and the far layers, with `day`.
     prkos::WorldPoint backdropHome{};         ///< Where the camera sees the layers as the file places them.

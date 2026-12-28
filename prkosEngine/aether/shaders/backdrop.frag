@@ -31,7 +31,7 @@ layout(set = 3, binding = 0, std140) uniform Pass {
     vec4 view;   // layers, seconds, aspect, height in pixels
     vec4 sky[4]; // colours from the top down; the height each stands at
     vec4 sun;    // its middle, radius, glow
-    vec4 sunColour;
+    vec4 sunColour; // disc colour, 1 for the moon
     Layer layers[12];
 };
 
@@ -56,12 +56,24 @@ void show(Layer layer, vec4 t, float v) {
         shine(t.rgb * layer.shade.rgb * layer.shade.a * flicker);
     }
 }
+// Disc coordinates, as in backdrop.cpp.
+float moonLight(vec2 q) {
+    float z = sqrt(max(0.0, 1.0 - dot(q, q)));
+    float relief = sin(7.0 * q.x + 2.0 * q.y) + cos(9.0 * q.y - 3.0 * q.x) +
+                   0.45 * sin(19.0 * q.x + 16.0 * q.y) + 0.25 * cos(31.0 * q.y - 24.0 * q.x);
+    float plains = smoothstep(0.15, 0.85, relief - 0.8 * q.y);
+    return (0.57 + 0.43 * z) * (1.0 - 0.24 * plains);
+}
 void showSun(vec2 p, float opacity) {
     const float far = distance(p, sun.xy), radius = sun.z;
     const float disc = 1.0 - smoothstep(radius * 0.96, radius * 1.04, far);
     const float glow = sun.w * (0.55 * exp(-far / (radius * 1.6)) + 0.30 * exp(-far / (radius * 7.0)));
     // The disc hides the sky, or a low red sun would turn as pale as what is behind it.
-    sum += through * mix(sunColour.rgb, vec3(1), 0.3) * disc * opacity;
+    vec3 face = mix(sunColour.rgb, vec3(1), 0.3);
+    if (sunColour.a > 0.0 && disc > 0.0) {
+        face = mix(sunColour.rgb, vec3(1), 0.55) * moonLight((p - sun.xy) / radius);
+    }
+    sum += through * face * disc * opacity;
     through *= 1.0 - disc * opacity;
     shine(opacity * sunColour.rgb * glow);
 }

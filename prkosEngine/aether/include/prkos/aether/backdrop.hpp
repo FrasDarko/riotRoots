@@ -90,9 +90,10 @@ struct BackdropView {
     double day = 1;            ///< 0 at night, 1 by day.
     double twilight = 0;       ///< 1 in the middle of dawn and dusk.
     double lightFrom = -1;     ///< -1: the light comes from the left, 1: from the right.
-    double sunX = 0, sunY = 0; ///< The sun in the view, 0 to 1 from the left and from the top.
+    double sunX = 0, sunY = 0; ///< Sun or moon in the view, 0 to 1 from the left and top.
     double sunShown = 0;       ///< 0 when it is under the horizon.
     Rgb sunColour{1, 1, 1};
+    bool moon = false; ///< Draw the moon in the sun layer, with a fainter halo and lunar markings.
 };
 
 /// @brief The numbers of the pass, as the shader's uniform block (std140) has them.
@@ -108,7 +109,7 @@ struct BackdropPass {
     Four view;               ///< Layers, seconds, aspect, height in pixels.
     std::array<Four, 4> sky; ///< Colours from the top down; the height each stands at.
     Four sun;                ///< Its middle as `map` takes it, radius, glow.
-    Four sunColour;
+    Four sunColour;          ///< Disc colour and a flag for lunar shading.
     std::array<Layer, mostBackdropLayers> layers;
 };
 static_assert(sizeof(BackdropPass) == 16 * (7 + 5 * mostBackdropLayers));
