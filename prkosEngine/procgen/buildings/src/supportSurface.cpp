@@ -1,4 +1,4 @@
-#include "planeField.hpp"
+#include "prkos/geometry/planeField.hpp"
 #include "prkos/procgen/buildings/supports.hpp"
 #include <algorithm>
 #include <cmath>
@@ -7,7 +7,7 @@
 
 namespace prkos::buildings {
 namespace {
-using detail::distanceField;
+using geometry::distanceField;
 /// The most grid nodes one support's surface is solved on; a larger support takes a coarser grid.
 constexpr size_t mostNodes = 4'000'000;
 /// The outline's distance field is kept exact this many cells from the rim; further in only its sign
@@ -71,7 +71,7 @@ std::vector<SurfaceVertex> supportSurface(std::span<const Ring> outline, const S
     if (!(right > left) || !(bottom > top) || !(settings.cellM > 0)) {
         return triangles;
     }
-    detail::PlaneGrid g;
+    geometry::PlaneGrid g;
     g.cell = settings.cellM;
     while ((right - left) / g.cell * ((bottom - top) / g.cell) > double(mostNodes)) {
         g.cell *= 1.25;

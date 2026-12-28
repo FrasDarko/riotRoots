@@ -1,10 +1,10 @@
-#include "planeField.hpp"
+#include "prkos/geometry/planeField.hpp"
 #include <cstdint>
 #include <limits>
 #include <tuple>
 #include <utility>
 
-namespace prkos::buildings::detail {
+namespace prkos::geometry {
 PlaneGrid gridOver(const Bounds& box, double cell, double margin) {
     PlaneGrid grid;
     grid.cell = cell;
@@ -300,4 +300,4 @@ double ringArea(const Ring& ring) {
     }
     return twice / 2;
 }
-} // namespace prkos::buildings::detail
+} // namespace prkos::geometry

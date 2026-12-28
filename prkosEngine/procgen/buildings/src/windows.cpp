@@ -1,7 +1,7 @@
 #include "windows.hpp"
 #include "casting.hpp"
-#include "planeField.hpp"
 #include "prkos/core/localSeed.hpp"
+#include "prkos/geometry/planeField.hpp"
 #include "windowLayout.hpp"
 #include <algorithm>
 #include <array>
@@ -51,6 +51,14 @@ Window windowOf(WindowKind kind, const Bounds& bounds, bool roof) {
 
 namespace prkos::buildings::detail {
 namespace {
+using geometry::contoursOf;
+using geometry::distanceField;
+using geometry::evenly;
+using geometry::Fill;
+using geometry::gridOver;
+using geometry::PlaneGrid;
+using geometry::ringArea;
+using geometry::thinned;
 /// The wall's free part is found on a grid this fine, coarser on a window of more nodes than `mostNodes`;
 /// the rock behind it is asked for this many times as coarsely.
 constexpr double areaCellM = .06, gridMarginM = .2;

@@ -1,13 +1,16 @@
 // Where the windows of finished buildings go: the rear wall of each room and tunnel, what stands before it,
 // in it and behind it.
-#include "planeField.hpp"
 #include "prkos/geometry/perspective.hpp"
+#include "prkos/geometry/planeField.hpp"
 #include "windows.hpp"
 #include <algorithm>
 #include <cmath>
 
 namespace prkos::buildings::detail {
 namespace {
+using geometry::contoursOf;
+using geometry::distanceField;
+using geometry::gridOver;
 /// Behind a window this much space must be free, metres.
 constexpr double freeBehindM = .25;
 /// A window keeps this far from the edge of its wall beyond the cove there, but at least `leastMarginM`.
