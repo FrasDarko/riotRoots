@@ -40,8 +40,8 @@ public:
     void useExample(prkos::LevelDocument sample);
     /// @brief Translate a building room, tunnel or platform by a finite world-metre displacement.
     void translate(const prkos::Id& id, prkos::WorldPoint delta);
-    /// @brief Delete a building room, tunnel or platform, or a terrain line, and its interpreted settings
-    /// (the openings decided for a building room or tunnel too).
+    /// @brief Delete a building room, tunnel or platform, a lamp, or a terrain line, and its interpreted
+    /// settings (the openings decided for a building room or tunnel and the lamps in a room too).
     void erase(const prkos::Id& id);
     /// @brief Draw a room of the level's cast buildings (prkos/procgen/buildings) as one undo step.
     /// @return Its new identifier.
@@ -85,6 +85,15 @@ public:
     /// @param amend As for setBuildingWindows().
     /// @throws std::invalid_argument for an unknown platform, or one outside the ranges Foundry offers.
     void setBuildingPlatform(const prkos::buildings::Platform& platform, bool amend = false);
+    /// @brief Hang a lamp in a room as one undo step. Its identifier is replaced by a new one.
+    /// @return Its new identifier.
+    /// @throws std::invalid_argument for a lamp that is not valid (Lamp::valid) or whose room does not exist.
+    prkos::Id addLamp(prkos::lightFixtures::Lamp lamp);
+    /// @brief Change a lamp (the one with its identifier). Where only its colours or its light change,
+    /// nothing is cast again.
+    /// @param amend As for setBuildingWindows().
+    /// @throws std::invalid_argument for an unknown lamp, one that is not valid or whose room does not exist.
+    void setLamp(const prkos::lightFixtures::Lamp& lamp, bool amend = false);
     /// @brief Change how the level's buildings are cast.
     /// @param amend As for setBuildingWindows().
     /// @throws std::invalid_argument when a value is outside its range (prkos::buildings::Style::valid).
@@ -120,14 +129,30 @@ public:
         static const prkos::BuiltGround none(prkos::GroundSurvey{}, {});
         return built ? *built : none;
     }
+    /// @brief What an editor shows while a gesture lasts.
+    struct Draft {
+        std::vector<prkos::buildings::Building> buildings;
+        std::vector<prkos::lightFixtures::CastLamp> lamps; ///< Hung in them, as lamps() is.
+    };
     /// @return The buildings as they would be cast from these parts with the published style, walking
-    /// lines and rock, quickly: supports in outline (prkos::buildings::Surroundings::draft). What an editor
-    /// shows while a gesture lasts.
-    std::vector<prkos::buildings::Building>
-    draftBuildings(std::span<const prkos::buildings::Room> rooms,
-                   std::span<const prkos::buildings::Opening> openings,
-                   std::span<const prkos::buildings::Tunnel> tunnels,
-                   std::span<const prkos::buildings::Platform> platforms) const;
+    /// lines and rock, quickly: supports in outline (prkos::buildings::Surroundings::draft); the published
+    /// lamps in them.
+    Draft draftBuildings(std::span<const prkos::buildings::Room> rooms,
+                         std::span<const prkos::buildings::Opening> openings,
+                         std::span<const prkos::buildings::Tunnel> tunnels,
+                         std::span<const prkos::buildings::Platform> platforms) const;
+    /// @return The published buildings with a lamp in place of the one with its identifier, or beside the
+    /// others, last, where there is none. Published afterwards, it is not cast again.
+    Draft draftLamp(const prkos::lightFixtures::Lamp& lamp) const;
+    /// @return Milliseconds spent on casting the lamps of the latest transaction.
+    double lampsMs() const {
+        return hangingMs;
+    }
+    /// @return A number that rises whenever buildings() are cast or their lamps hung anew: while it stays,
+    /// what was made of them still holds, whatever else of the level an edit changed.
+    std::uint64_t castRevision() const {
+        return casts;
+    }
     /// @return Where characters walk outside the buildings, as the buildings were cast with: the
     /// terrain's walking lines. Borrowed as buildings() is.
     const std::vector<prkos::Path>& buildingGround() const {
@@ -233,7 +258,13 @@ private:
     std::vector<prkos::buildings::Opening> castOpenings;
     std::vector<prkos::Path> castGround;
     std::optional<prkos::BuiltGround> built; ///< Of `cast` and the rock it was made with.
+    /// @brief Hang the published lamps in `cast`.
+    void hangLamps();
     std::vector<prkos::lightFixtures::CastLamp> hung;
+    mutable std::vector<prkos::lightFixtures::CastLamp>
+        tried; ///< Of the latest draft, to be taken as they are.
+    std::uint64_t casts{};
+    double hangingMs{};
     std::vector<Snapshot> past, future;
     std::uint64_t revision{}, savedRevision{}, sequence{}; ///< The first document has revision 1.
     double modificationMs{};

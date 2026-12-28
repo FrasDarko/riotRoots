@@ -796,6 +796,11 @@ const char* LevelEditor::toolHint() const {
                    "take "
                    "back a point  |  Esc = cancel  |  Shift = 15 deg steps  |  Alt = no snapping  |  drag a "
                    "point = move it, the supports follow";
+        case BuildingMode::Lamp:
+            return "Lamp: click near a wall, ceiling or floor = hang a lamp, with one selected = add a mount "
+                   " |  "
+                   "Shift = always a new lamp  |  drag a mount, a contact or a balloon = move  |  Delete = "
+                   "remove";
         }
         return "";
     }

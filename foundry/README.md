@@ -10,7 +10,8 @@ foundry/
               buildings), terrainCurves (rules of the Terrain tool), terrainLook (the edits of the
               rock's look and what they cost), terrainPreview (background generation), boxEditing
               (rules of every rectangle tool), tunnelEditing and platformEditing (rules of drawing
-              and editing building tunnels and platforms), contactWorker (background traces where
+              and editing building tunnels and platforms), lampEditing (rules of editing the lamps cast
+              into rooms, and why a change is refused), contactWorker (background traces where
               buildings meet the rock), gridSettings (units, rulers and what a drag snaps to),
               loadedProfile (the movement profile in force), playgroundDraft (what the Generate
               Playground dialog has chosen and what would come of it)
@@ -25,6 +26,7 @@ foundry/
                 buildingWindows.cpp  windows: drawing, choosing, resizing and their inspector
                 buildingTunnels.cpp  the Building tool's Tunnel mode and tunnel editing
                 buildingPlatforms.cpp  the Building tool's Platform mode and platform editing
+                lampTool.cpp      the Building tool's Lamp mode, lamp editing, views and inspector
                 levelEditor.cpp   commands (action), selection, canvas drawing
                 inspector.cpp     the inspector's tabs
                 gridPanel.cpp     the Display tab's rulers, grid and movement profile
@@ -57,6 +59,13 @@ An edit of the rock's look that only paints it (palette, colours, the parameters
 piece with the one before (`LevelTerrain::piecesBuilt` is 0), and only its tiles are painted anew.
 `foundry.editing.terrain-look` checks that for every control. A mask view (`rockMask`) is the editor's own
 state and goes to the terrain layers only (`TerrainLayer::setMask`).
+
+### Lamps in rooms
+
+A lamp is tried before it is changed: `EditSession::draftLamp()` casts it beside the published ones, and
+`newProblem()` says whether it became worse than it was. Then the change is not made, and the canvas shows the
+reason where it is. What was tried is hung as it is, without casting it again. An edit that only changes colours
+or light casts nothing: `EditSession::castRevision()` stays, and with it the buildings' meshes.
 
 ### Units, rulers and snapping
 

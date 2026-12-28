@@ -33,7 +33,7 @@ WorldPoint onSide(const Bounds& box, Side side, double at) {
 }
 } // namespace
 
-MountPlace placeNear(const Ring& room, WorldPoint point) {
+MountPlace placeNear(const Ring& room, WorldPoint point, double hiddenM) {
     const Bounds box = boxOf(room);
     const auto share = [](double p, double from, double to) {
         return to > from ? std::clamp((p - from) / (to - from), 0., 1.) : .5;
@@ -43,9 +43,13 @@ MountPlace placeNear(const Ring& room, WorldPoint point) {
     double least = 1e300;
     for (const auto side : {Side::Ceiling, Side::Left, Side::Right, Side::Floor}) {
         const double at = side == Side::Left || side == Side::Right ? y : x;
-        if (const double far = detail::distance(onSide(box, side, at), point); far < least) {
+        double far = detail::distance(onSide(box, side, at), point);
+        if (side == Side::Ceiling && point.y > box.top) {
+            far = std::max(0., far - hiddenM);
+        }
+        if (far < least) {
             least = far;
-            nearest = {side, at};
+            nearest = {side, at, far};
         }
     }
     return nearest;

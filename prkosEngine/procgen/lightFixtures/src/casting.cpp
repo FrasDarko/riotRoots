@@ -87,6 +87,7 @@ void toMetres(LampPlan& plan, const detail::Place& place, double unitM) {
     }
     for (auto& branch : plan.branches) {
         line(branch.points, branch.radii);
+        std::ranges::for_each(branch.straight, move);
     }
     for (auto& seat : plan.seats) {
         line(seat.points, seat.radii);
@@ -215,6 +216,8 @@ std::vector<CastLamp> castLamps(std::span<const Lamp> lamps, std::span<const bui
         made.building = place.building;
         made.depthM = place.depthM;
         made.problems = place.problems;
+        made.blocked = place.blocked;
+        made.clearM = clearWay * lamp.glassM / unitsPerGlass;
         for (const auto& standing : place.standing) {
             made.feet.push_back(standing.foot);
         }

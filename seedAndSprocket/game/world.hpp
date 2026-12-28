@@ -71,6 +71,11 @@ public:
     const std::vector<prkos::paint::Lamp>& fixtureLamps() const {
         return hungLamps;
     }
+    /// @return Whether the designer had lamps cast into the rooms, burning or not: then the level is as dark
+    /// as they leave it.
+    bool hasFixtures() const {
+        return !document.fixtures.empty();
+    }
     /// @return The plan that lights the insides of the buildings (LevelInteriors::lighting); empty: none.
     const std::string& lightingPlan() const {
         return document.interiors.lighting;

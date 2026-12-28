@@ -110,7 +110,7 @@ void light() {
     require(cast.size() == 1 && cast[0].problems.empty() && built[0].fittings.size() == 1,
             "it hangs in its room");
     require(BuiltGround({}, built).walks == before.walks, "and nobody walks on it or into it");
-    const auto lights = fixtureLights(document, cast);
+    const auto lights = fixtureLights(document.fixtures, document.perspective, cast);
     require(!lights.empty(), "it gives light");
     std::set<Id> names;
     for (const auto& light : lights) {
@@ -121,7 +121,7 @@ void light() {
                 "from behind the characters, and not in the fog before them");
         require(names.insert(light.id).second, "each under a name of its own");
     }
-    const auto lamps = paint::fixtureLamps(document, cast);
+    const auto lamps = paint::fixtureLamps(document.fixtures, document.perspective, cast);
     require(lamps.size() == lights.size() && !lamps[0].seen && lamps[0].bodyM > 0,
             "drawn by its glass, and as large as it");
 
@@ -130,7 +130,7 @@ void light() {
         document.fixtures[0].light.power = power;
         document.fixtures[0].light.strength = times;
         document.fixtures[0].light.on = on;
-        const auto made = fixtureLights(document, cast);
+        const auto made = fixtureLights(document.fixtures, document.perspective, cast);
         return made.empty() ? 0. : made[0].strength;
     };
     require(std::abs(strength(1, 1, true) - 2 * strength(.5, 1, true)) < 1e-9, "as strong as its power");

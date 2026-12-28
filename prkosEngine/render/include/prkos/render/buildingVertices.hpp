@@ -26,4 +26,12 @@ std::shared_ptr<const std::vector<BuildingVertex>> glassVertices(const buildings
 /// @param shell prkos::terrainContact::refineShell() of this mesh.
 std::vector<BuildingVertex> buildingVertices(const buildings::Mesh& mesh,
                                              std::span<const terrainContact::ShellVertex> shell);
+/// @brief What of the fittings (prkos::buildings::Fitting) is drawn, for inspecting their shape.
+enum class FittingView {
+    All,
+    WithoutGlass, ///< Only what holds the glass.
+    OneStuff      ///< Glass as if it were metal.
+};
+/// @brief Leave only that of the fittings in the vertices of a mesh.
+void showFittings(std::vector<BuildingVertex>& vertices, FittingView view);
 } // namespace prkos::paint

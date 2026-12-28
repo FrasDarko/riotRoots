@@ -100,7 +100,7 @@ const Window* LevelEditor::selectedWindow() const {
 }
 
 const CastWindow* LevelEditor::castOf(const WindowPlace& place) const {
-    for (const auto& building : castingDraft() ? draftCast : session.buildings()) {
+    for (const auto& building : shownBuildings()) {
         for (const auto& window : building.windows) {
             if (window.owner == place.owner && window.index == place.index) {
                 return &window;
@@ -261,7 +261,7 @@ void LevelEditor::followWindowGesture(WorldPoint point, double reach, bool bypas
     windowDraft = next;
     dirtyCanvas = true;
     if (!next.valid()) {
-        draftCast = session.buildings();
+        draftCast = {session.buildings(), session.lamps()};
         return;
     }
     auto rooms = doc.buildingRooms;
@@ -283,7 +283,7 @@ void LevelEditor::finishWindowGesture() {
     const auto next = windowDraft;
     windowDraft.reset();
     windowGrab = false;
-    draftCast.clear();
+    draftCast = {};
     snapX.reset();
     snapY.reset();
     dirtyCanvas = true;

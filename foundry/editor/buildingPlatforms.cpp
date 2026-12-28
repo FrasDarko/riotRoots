@@ -51,7 +51,7 @@ void LevelEditor::previewPlatform(std::optional<Platform> next) {
     }
     platformPreview = std::move(next);
     dirtyCanvas = true;
-    draftCast.clear();
+    draftCast = {};
     if (!platformPreview) {
         return;
     }
@@ -393,7 +393,7 @@ void LevelEditor::drawPlatformGuides(SDL_Renderer* renderer, const prkos::Camera
     }
     // Where a support found nothing to stand on: the slab stays, marked for the designer.
     if (shown) {
-        const auto& cast = castingDraft() ? draftCast : session.buildings();
+        const auto& cast = shownBuildings();
         color(renderer, unresolvedColour);
         for (const auto& building : cast) {
             for (const auto& missing : building.unsupported) {

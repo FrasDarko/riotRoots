@@ -32,7 +32,7 @@ void LevelEditor::inspect(prkos::Camera& camera) {
         bool selectedTab =
             ImGui::BeginTabItem("Selection", nullptr, focusSelection ? ImGuiTabItemFlags_SetSelected : 0);
         traceItem("Selection");
-        tip("Inspect and edit the selected room, tunnel or platform.");
+        tip("Inspect and edit the selected room, tunnel, platform or lamp.");
         if (selectedTab) {
             focusSelection = false;
             if (ImGui::BeginCombo("Find owner",
@@ -53,6 +53,7 @@ void LevelEditor::inspect(prkos::Camera& camera) {
                 list(doc.buildingTunnels, Kind::BuildingTunnel, "Select this tunnel of the cast buildings.");
                 list(doc.buildingPlatforms, Kind::BuildingPlatform,
                      "Select this platform of the cast buildings.");
+                list(doc.fixtures, Kind::BuildingLamp, "Select this lamp of the cast buildings.");
                 ImGui::EndCombo();
             } else {
                 traceItem("Find owner");
@@ -79,12 +80,16 @@ void LevelEditor::inspect(prkos::Camera& camera) {
                 inspectBuildingTunnel(camera);
             } else if (kind == Kind::BuildingPlatform) {
                 inspectBuildingPlatform(camera);
+            } else if (kind == Kind::BuildingLamp) {
+                inspectLamp(camera);
             } else {
                 section("DOCUMENT");
-                ImGui::Text("Rooms   %zu     Tunnels   %zu     Platforms   %zu", doc.buildingRooms.size(),
-                            doc.buildingTunnels.size(), doc.buildingPlatforms.size());
+                ImGui::Text("Rooms   %zu     Tunnels   %zu", doc.buildingRooms.size(),
+                            doc.buildingTunnels.size());
+                ImGui::Text("Platforms   %zu     Lamps   %zu", doc.buildingPlatforms.size(),
+                            doc.fixtures.size());
                 ImGui::Spacing();
-                ImGui::TextWrapped("Select a room, a tunnel or a platform.");
+                ImGui::TextWrapped("Select a room, a tunnel, a platform or a lamp.");
                 if (!doc.retainedFields().empty()) {
                     bool open = ImGui::CollapsingHeader("Preserved fields");
                     tip("Inspect document fields this version does not know, kept as they are when the level "
@@ -153,11 +158,11 @@ void LevelEditor::inspect(prkos::Camera& camera) {
             tip("A small light that follows the pointer in the plane characters move in, to see how the rock "
                 "and the buildings answer to light. Both cast its shadows. K");
             ImGui::BeginDisabled(!lampOn);
-            if (ImGui::SliderFloat("Lamp reach (m)", &lamp.reachM, .5f, 12.f, "%.1f")) {
+            if (ImGui::SliderFloat("Lamp reach (m)", &pointerLamp.reachM, .5f, 12.f, "%.1f")) {
                 placeLamp();
             }
             tip("The lamp lights nothing further away; its light fades out towards here.");
-            if (ImGui::SliderFloat("Lamp strength", &lamp.strength, .1f, 6.f, "%.1f")) {
+            if (ImGui::SliderFloat("Lamp strength", &pointerLamp.strength, .1f, 6.f, "%.1f")) {
                 placeLamp();
             }
             tip("1 lights a surface facing the lamp from 1 m as brightly as the sun.");

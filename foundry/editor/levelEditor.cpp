@@ -38,7 +38,8 @@ void LevelEditor::cancelGesture() {
     markingClearing = false;
     clearingStart.reset();
     dirtyCanvas |= dragging || curveDrag || trail || terrainDraft || roomDraft || openingDraft ||
-                   windowDraft || tunnelDraft || tunnelPreview || platformDraft || platformPreview;
+                   windowDraft || tunnelDraft || tunnelPreview || platformDraft || platformPreview ||
+                   lampDraft || hangPlace;
     roomDraft.reset();
     openingDraft.reset();
     windowDraft.reset();
@@ -56,7 +57,11 @@ void LevelEditor::cancelGesture() {
     tunnelSnap = {};
     platformGrab.reset();
     platformSnap = {};
-    draftCast.clear();
+    lampGrab = false;
+    lampWish.reset();
+    lampDraft.reset();
+    hangPlace.reset();
+    draftCast = {};
     // A terrain gesture or slider in progress is dropped with its preview; nothing was committed yet.
     curveDrag.reset();
     trail.reset();
@@ -80,12 +85,18 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance) {
     chosenWindow.reset();
     tunnelPoint.reset();
     platformPoint.reset();
+    lampPart.reset();
+    lampRefusal.reset();
     const auto previous = std::move(selected);
     selected.clear();
     resizeEdges = 0;
     kind = Kind::None;
     dirtyCanvas = true;
     origin = point;
+    // A lamp before the room it hangs in; to gather a group its room is meant, with which it moves.
+    if (!ImGui::GetIO().KeyCtrl && pickLamp(point, tolerance, previous)) {
+        return;
+    }
     // A tunnel's line and handles and a platform's top before the rooms and openings they reach; a
     // tunnel's clear space and a platform's slab after them.
     if (!pickBuildingTunnel(point, tolerance, previous, false) &&
@@ -120,7 +131,7 @@ void LevelEditor::accept(prkos::Camera& camera, Graphics& graphics) {
 void LevelEditor::placeLamp() {
     appearance.lamps.clear();
     if (lampOn) {
-        appearance.lamps.push_back(lamp);
+        appearance.lamps.push_back(pointerLamp);
     }
     dirtyCanvas = true;
 }
@@ -131,6 +142,7 @@ void LevelEditor::action(SDL_Keycode key, prkos::Camera& camera, bool saveAs) tr
         return;
     }
     editStart = SDL_GetTicksNS();
+    lampRefusal.reset();
     // Inspection is transient: changing the lamp or a diagnostic during a gesture preserves its draft.
     if (key == SDLK_M) {
         appearance.view =
@@ -210,12 +222,14 @@ void LevelEditor::action(SDL_Keycode key, prkos::Camera& camera, bool saveAs) tr
         message = "Click to select.";
         break;
     case SDLK_B:
-        // Pressed again, the Building tool goes on to its next mode: rooms, openings, tunnels, platforms.
-        chooseBuildingMode(tool != Tool::Building                  ? buildingMode
-                           : buildingMode == BuildingMode::Room    ? BuildingMode::Opening
-                           : buildingMode == BuildingMode::Opening ? BuildingMode::Tunnel
-                           : buildingMode == BuildingMode::Tunnel  ? BuildingMode::Platform
-                                                                   : BuildingMode::Room);
+        // Pressed again, the Building tool goes on to its next mode: rooms, openings, tunnels, platforms,
+        // lamps.
+        chooseBuildingMode(tool != Tool::Building                   ? buildingMode
+                           : buildingMode == BuildingMode::Room     ? BuildingMode::Opening
+                           : buildingMode == BuildingMode::Opening  ? BuildingMode::Tunnel
+                           : buildingMode == BuildingMode::Tunnel   ? BuildingMode::Platform
+                           : buildingMode == BuildingMode::Platform ? BuildingMode::Lamp
+                                                                    : BuildingMode::Room);
         break;
     case SDLK_T:
         tool = Tool::Terrain;
@@ -261,6 +275,10 @@ void LevelEditor::action(SDL_Keycode key, prkos::Camera& camera, bool saveAs) tr
         }
         if (kind == Kind::BuildingPlatform) {
             deleteBuildingPlatform();
+            break;
+        }
+        if (kind == Kind::BuildingLamp) {
+            deleteLamp();
             break;
         }
         if (selected.empty()) {
@@ -435,12 +453,28 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
         // Buildings follow the level's view and are lit by its sun as the rock is.
         appearance.perspective = visibleView();
         light = daylight.update(session.terrain());
-        if (hungLamps.revision != session.currentRevision()) {
-            auto looks = prkos::paint::fixtureLooks(session.document().fixtures);
+        if (hungLamps.revision != session.currentRevision() || hungLamps.mesh != meshKey) {
+            auto lamps = shownFixtures();
+            const bool grey = lampView == prkos::paint::FittingView::OneStuff;
+            if (grey) {
+                for (auto& fixture : lamps) {
+                    fixture.metal = {.colour = {0xb4, 0xb4, 0xb4}, .metallic = 0, .roughness = .8};
+                    fixture.light = {.on = true, .power = 1, .colour = {0xff, 0xff, 0xff}, .strength = 1};
+                }
+            }
+            auto looks = prkos::paint::fixtureLooks(lamps);
             const bool same = looks && hungLamps.looks && *looks == *hungLamps.looks;
-            hungLamps = {session.currentRevision(),
-                         prkos::paint::fixtureLamps(session.document(), session.lamps()),
+            hungLamps = {session.currentRevision(), meshKey,
+                         prkos::paint::fixtureLamps(lamps, visibleView(), shownLamps()),
                          same ? hungLamps.looks : std::move(looks)};
+            if (grey) { // lit from the front, from the upper left, as a model is: its shape is what matters
+                for (auto& each : hungLamps.lights) {
+                    each.position.x -= 1.2;
+                    each.position.y -= .6;
+                    each.depthM = std::max(0., each.depthM - 1.6);
+                    each.bodyM = 0;
+                }
+            }
         }
         auto shownLook = appearance; // with the light of the level's own lamps beside that at the pointer
         shownLook.lamps.insert(shownLook.lamps.end(), hungLamps.lights.begin(), hungLamps.lights.end());
@@ -480,7 +514,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
     drawVegetation(graphics, camera, view);
     if (lampOn) {
         // The lamp: a small star where it hangs.
-        const auto at = camera.project(lamp.position, view);
+        const auto at = camera.project(pointerLamp.position, view);
         color(renderer, {255, 214, 150, 255});
         for (int k = 0; k < 4; ++k) {
             const double a = k * std::numbers::pi / 4, x = 7 * std::cos(a), y = 7 * std::sin(a);

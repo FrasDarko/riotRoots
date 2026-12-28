@@ -27,7 +27,8 @@ World::World(const std::filesystem::path& levelFile, const std::function<void(Lo
     stage(LoadStage::Buildings);
     auto built = prkos::castBuildings(document, generatedTerrain);
     builtGround.emplace(generatedTerrain ? generatedTerrain->ground : prkos::GroundSurvey{}, built);
-    hungLamps = prkos::paint::fixtureLamps(document, prkos::hangFixtures(document, built));
+    hungLamps = prkos::paint::fixtureLamps(document.fixtures, document.perspective,
+                                           prkos::hangFixtures(document, built));
     stage(LoadStage::Meshes);
     buildingScene =
         prkos::paint::prepareBuildingScene(document, built, generatedTerrain.get(), builtGround->walks);

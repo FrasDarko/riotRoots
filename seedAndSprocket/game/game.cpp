@@ -382,7 +382,7 @@ void Game::placeCrawler() {
 }
 
 void Game::hangLanterns() {
-    if (auto lamps = levelLamps(); !lamps.empty() || !lightingFile().empty()) {
+    if (auto lamps = levelLamps(); !lamps.empty() || !lightingFile().empty() || world.hasFixtures()) {
         lanterns.emplace(std::move(lamps));
     } else if (!options.lanternHall) {
         lanterns.emplace(levelArena, session.batterCount() > 0

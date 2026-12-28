@@ -79,4 +79,15 @@ std::vector<BuildingVertex> buildingVertices(const buildings::Mesh& mesh,
     }
     return out;
 }
+
+void showFittings(std::vector<BuildingVertex>& vertices, FittingView view) {
+    const auto ofGlass = [](const BuildingVertex& v) { return v.normal[3] == 0 && (v.settled[1] & 1); };
+    if (view == FittingView::WithoutGlass) {
+        std::erase_if(vertices, ofGlass); // all three corners of a triangle or none
+    } else if (view == FittingView::OneStuff) {
+        for (auto& v : vertices) {
+            v.settled[1] = std::uint8_t(v.settled[1] - ofGlass(v));
+        }
+    }
+}
 } // namespace prkos::paint

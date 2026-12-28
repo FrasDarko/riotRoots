@@ -20,11 +20,11 @@ std::vector<lightFixtures::CastLamp> hangFixtures(const LevelDocument& document,
     return cast;
 }
 
-std::vector<LevelLamp> fixtureLights(const LevelDocument& document,
+std::vector<LevelLamp> fixtureLights(std::span<const lightFixtures::Lamp> lamps, const Perspective& view,
                                      std::span<const lightFixtures::CastLamp> cast) {
     std::vector<LevelLamp> lights;
-    for (std::size_t k = 0; k < cast.size() && k < document.fixtures.size(); ++k) {
-        const auto& lamp = document.fixtures[k];
+    for (std::size_t k = 0; k < cast.size() && k < lamps.size(); ++k) {
+        const auto& lamp = lamps[k];
         const double burning = lamp.light.burning() * lamp.light.strength /
                                std::sqrt(double(std::max<std::size_t>(cast[k].glows.size(), 1)));
         if (!(burning > 0)) {
@@ -39,7 +39,7 @@ std::vector<LevelLamp> fixtureLights(const LevelDocument& document,
             light.strength = std::min(10., usualStrength * burning * std::sqrt(large));
             light.reachM = std::min(20., usualReachM * std::sqrt(large));
             light.radiusM = std::clamp(glow.radiusM, .01, 1.);
-            light.depthM = glow.depthM - document.perspective.gameplayDepthM();
+            light.depthM = glow.depthM - view.gameplayDepthM();
             light.fogShare = 0; // fog is drawn over the characters, who stand in front of the lamp
         }
     }

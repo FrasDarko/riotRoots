@@ -40,6 +40,9 @@ inline constexpr std::size_t rimPoints = 144;
 /// The most mounts, balloons and contacts of one balloon a lamp has.
 inline constexpr std::size_t mostMounts = 4, mostBalloons = 10, mostContacts = 6;
 
+/// The middle line of a branch keeps this far from glass it does not hold and from what is blocked, units.
+inline constexpr double clearWay = 7.6;
+
 /// @brief How a lamp is shaped, each from 0 to 100.
 struct Shape {
     double size = 53; ///< The radius of the glass round its contacts.
@@ -108,6 +111,8 @@ struct Branch {
     bool root{};                    ///< It starts at the mount.
     std::vector<WorldPoint> points; ///< At least two.
     std::vector<double> radii;      ///< Half its width at each point.
+    /// The way it would have gone, of a rerouted one: for diagnosis only.
+    std::vector<WorldPoint> straight{};
 };
 /// @brief The end of a branch spread along the rim of the glass it holds.
 struct Seat {

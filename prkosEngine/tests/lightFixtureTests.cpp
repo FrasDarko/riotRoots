@@ -417,8 +417,9 @@ void rooms() {
     // A tool finds the place it was pointed at.
     const auto& box = built[0].hollows[0].box;
     for (const auto side : {Side::Left, Side::Right, Side::Ceiling, Side::Floor}) {
-        const auto [found, at] = placeNear(box, pointOf(box, side, .4));
-        require(found == side && std::abs(at - .4) < 1e-9, "a place on a side is found again");
+        const auto place = placeNear(box, pointOf(box, side, .4));
+        require(place.side == side && std::abs(place.at - .4) < 1e-9 && place.farM < 1e-9,
+                "a place on a side is found again");
     }
 }
 

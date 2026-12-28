@@ -252,6 +252,8 @@ how strongly it burns come from `Backdrop::fixtures`, a small table on the GPU, 
 new triangles (`shaders/fixture.glsl`). Their glass is opaque: it hides what is behind it and glows where it burns.
 It is left out of the shadow lattice, for the light comes from inside it. A `Lamp::bodyM` gives such a light its
 size: near it the light grows no more, where a point's would burn out the branch beside it.
+`showFittings(vertices, FittingView)` turns a mesh into what a tool shows of its lamps: without their glass, or all
+in one stuff.
 A change of the material uploads nothing. In Foundry `--focus x y width --channel albedo` captures the colour
 without light, `uv` slanting bands cut through space, which break where a surface's place does, and `normal`
 the normal the light takes.

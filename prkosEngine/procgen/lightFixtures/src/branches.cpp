@@ -4,11 +4,11 @@
 #include <algorithm>
 #include <functional>
 #include <queue>
+#include <utility>
 
 namespace prkos::lightFixtures::detail {
 namespace {
 constexpr std::size_t intervals = 32;            // a curve is cut into
-constexpr double clearWay = 7.6;                 // a branch's middle line keeps this far from glass it passes
 constexpr double wayPoints = 9.4;                // corners of the ways round it lie this far out
 constexpr double leastFork = 8.6, forkOut = 8.9; // a fork nearer than the first is moved out to the second
 constexpr double clearCut = 6.45;                // a rounded corner of such a way may come this near
@@ -362,7 +362,7 @@ private:
             for (int pass = 0; pass < 3; ++pass) {
                 path = cutCorners(path, way);
             }
-            branch.points = std::move(path);
+            branch.straight = std::exchange(branch.points, std::move(path));
             branch.rerouted = true;
             setRadii(of);
         }

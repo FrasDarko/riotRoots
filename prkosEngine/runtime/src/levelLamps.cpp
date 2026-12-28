@@ -47,13 +47,14 @@ std::vector<Lamp> levelLamps(std::span<const LevelLamp> lamps, const Perspective
     return made;
 }
 
-std::vector<Lamp> fixtureLamps(const LevelDocument& document, std::span<const lightFixtures::CastLamp> cast) {
-    auto lamps = levelLamps(fixtureLights(document, cast), document.perspective);
-    for (Lamp& lamp : lamps) {
+std::vector<Lamp> fixtureLamps(std::span<const lightFixtures::Lamp> lamps, const Perspective& view,
+                               std::span<const lightFixtures::CastLamp> cast) {
+    auto lights = levelLamps(fixtureLights(lamps, view, cast), view);
+    for (Lamp& lamp : lights) {
         lamp.seen = false;
-        lamp.bodyM = 2.8 * lamp.radiusM;
+        lamp.bodyM = 4.2 * lamp.radiusM;
     }
-    return lamps;
+    return lights;
 }
 
 std::shared_ptr<const std::vector<FixtureLook>> fixtureLooks(std::span<const lightFixtures::Lamp> lamps) {

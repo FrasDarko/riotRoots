@@ -6,8 +6,9 @@
 ///   look.lamps = prkos::paint::levelLamps(document.atmosphere.lamps, document.perspective);
 ///
 ///   const auto cast = prkos::hangFixtures(document, built);
-///   std::ranges::move(prkos::paint::fixtureLamps(document, cast), std::back_inserter(look.lamps));
-///   backdrop.fixtures = prkos::paint::fixtureLooks(document.fixtures);  // made again when a look changes
+///   std::ranges::move(prkos::paint::fixtureLamps(document.fixtures, document.perspective, cast),
+///   std::back_inserter(look.lamps)); backdrop.fixtures = prkos::paint::fixtureLooks(document.fixtures);  //
+///   made again when a look changes
 /// @endcode
 #pragma once
 #include "prkos/geometry/perspective.hpp"
@@ -25,7 +26,8 @@ namespace prkos::paint {
 std::vector<Lamp> levelLamps(std::span<const LevelLamp> lamps, const Perspective& view);
 /// @return The light of the lamps cast into the buildings (fixtureLights()). Their glass is what is seen of
 /// them, drawn with the buildings; the lights themselves are not (Lamp::seen).
-std::vector<Lamp> fixtureLamps(const LevelDocument& document, std::span<const lightFixtures::CastLamp> cast);
+std::vector<Lamp> fixtureLamps(std::span<const lightFixtures::Lamp> lamps, const Perspective& view,
+                               std::span<const lightFixtures::CastLamp> cast);
 /// @return What those lamps are made of and how they burn (Backdrop::fixtures), in the level's order; null:
 /// there are none.
 std::shared_ptr<const std::vector<FixtureLook>> fixtureLooks(std::span<const lightFixtures::Lamp> lamps);

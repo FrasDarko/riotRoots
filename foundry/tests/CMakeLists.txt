@@ -1,9 +1,9 @@
 # Foundry tests.
 #
-# Headless (run by ctest): editing sessions, undo history, building rooms, windows, tunnels and platforms,
+# Headless (run by ctest): editing sessions, undo history, building rooms, windows, tunnels, platforms and lamps,
 # terrain editing, the look of the rock, the grid, a playground, save and reload. Interface (run by ctest, skipped without a
-# desktop): the Terrain tool, the Rock look section and the camera, the Building tool and its Tunnel and
-# Platform modes, the rulers and the grid, the Generate Playground dialog.
+# desktop): the Terrain tool, the Rock look section and the camera, the Building tool and its Tunnel, Platform
+# and Lamp modes, the rulers and the grid, the Generate Playground dialog.
 link_libraries(prkos::testing) # require(): prkosEngine/tests/support
 set(assets "${PRKOS_ASSETS_SOURCE}")
 set(level_fixtures "${PRKOS_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
@@ -35,6 +35,12 @@ target_link_libraries(building_editing_tests PRIVATE foundry_editing)
 prkos_warnings(building_editing_tests)
 prkos_windows_runtime(building_editing_tests)
 add_test(NAME foundry.editing.buildings COMMAND building_editing_tests)
+
+add_executable(lamp_editing_tests lampEditingTests.cpp)
+target_link_libraries(lamp_editing_tests PRIVATE foundry_editing)
+prkos_warnings(lamp_editing_tests)
+prkos_windows_runtime(lamp_editing_tests)
+add_test(NAME foundry.editing.lamps COMMAND lamp_editing_tests)
 
 # The rulers and the grid, in metres and in what a movement profile measured.
 set(sample_profile "${PRKOS_ENGINE_SOURCE_DIR}/tests/fixtures/profile/sample.json")
@@ -123,6 +129,17 @@ prkos_windows_runtime(building_platform_tool_tests)
 add_test(NAME foundry.editor.building-platform COMMAND building_platform_tool_tests
     "${level_fixtures}/empty.json" "${CMAKE_CURRENT_BINARY_DIR}/building-platform-tool")
 set_tests_properties(foundry.editor.building-platform PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
+# The Building tool's Lamp mode: lamps hung, their mounts and contacts dragged, refused, asked about, copied.
+add_executable(building_lamp_tool_tests buildingLampToolTests.cpp)
+target_link_libraries(building_lamp_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
+add_dependencies(building_lamp_tool_tests prkos_assets prkos_toolkit_assets)
+prkos_warnings(building_lamp_tool_tests)
+prkos_windows_runtime(building_lamp_tool_tests)
+add_test(NAME foundry.editor.building-lamp COMMAND building_lamp_tool_tests
+    "${level_fixtures}/empty.json" "${CMAKE_CURRENT_BINARY_DIR}/building-lamp-tool")
+set_tests_properties(foundry.editor.building-lamp PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
 # The Display tab's rulers and grid: a profile loaded, units and presets chosen, a local origin, and what

@@ -4,7 +4,8 @@
 /// @code
 ///   auto built = prkos::castBuildings(document, terrain);
 ///   const auto lamps = prkos::hangFixtures(document, built);       // built is drawn with them from now on
-///   for (const auto& light : prkos::fixtureLights(document, lamps)) { /* light.position, light.depthM */ }
+///   for (const auto& light : prkos::fixtureLights(document.fixtures, document.perspective, lamps)) { /*
+///   light.position, light.depthM */ }
 /// @endcode
 #pragma once
 #include "prkos/level/levelDocument.hpp"
@@ -21,8 +22,9 @@ namespace prkos {
 std::vector<lightFixtures::CastLamp> hangFixtures(const LevelDocument& document,
                                                   std::span<buildings::Building> built,
                                                   std::span<const lightFixtures::CastLamp> previous = {});
+/// @param cast Those lamps as cast, one for each.
 /// @return The lights of the lamps that burn, one for every group of balloons near each other. Their
 /// identifiers stay the same as long as the lamp and the group's first balloon do.
-std::vector<LevelLamp> fixtureLights(const LevelDocument& document,
+std::vector<LevelLamp> fixtureLights(std::span<const lightFixtures::Lamp> lamps, const Perspective& view,
                                      std::span<const lightFixtures::CastLamp> cast);
 } // namespace prkos

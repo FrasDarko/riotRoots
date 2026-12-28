@@ -84,6 +84,9 @@ struct CastLamp {
     std::vector<Foot> feet;              ///< One for every mount.
     /// In the level's plane, metres. Empty when a mount has no wall: then nothing is cast.
     LampPlan plan;
+    std::vector<Ring>
+        blocked;     ///< What stands in its room in its plane, metres: glass and branches go round it.
+    double clearM{}; ///< The middle of a branch keeps this far from it and from other glass.
     std::vector<Glow> glows;
     std::vector<LampProblem> problems; ///< Empty: it is as its designer wants it.
     std::shared_ptr<const buildings::FittingSurfaces> surfaces;
@@ -101,13 +104,17 @@ std::vector<CastLamp> castLamps(std::span<const Lamp> lamps, std::span<const bui
 /// fitting's number is the lamp's place among `lamps`.
 void hang(std::span<const CastLamp> lamps, std::span<buildings::Building> built);
 
-/// @brief The place on a room's sides nearest to a point, for a tool that puts mounts down.
-/// @param room The room's hollow (buildings::Hollow::box).
+/// @brief A place on a room's sides, for a tool that puts mounts down.
 struct MountPlace {
     Side side{};
     double at{};
+    double farM{}; ///< How far from it the point lies it was looked for from.
 };
-MountPlace placeNear(const Ring& room, WorldPoint point);
+/// @return The place on a room's sides nearest to a point in the plane of a lamp.
+/// @param room The room's hollow (buildings::Hollow::box).
+/// @param hiddenM How far below the ceiling its front edge hides that plane (Perspective::rise times the
+/// depth): from anywhere there the ceiling is meant.
+MountPlace placeNear(const Ring& room, WorldPoint point, double hiddenM = 0);
 /// @return The point on the side of a room's hollow a mount means, before the cast wall is looked for.
 WorldPoint pointOf(const Ring& room, Side side, double at);
 } // namespace prkos::lightFixtures

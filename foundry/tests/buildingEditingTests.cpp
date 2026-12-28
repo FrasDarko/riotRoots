@@ -507,8 +507,10 @@ void sessionPlatforms() {
                 session.buildings()[0].supports[0].layout == prkos::buildings::SupportLayout::Cantilever &&
                 !session.buildings()[0].supports[0].surface.empty(),
             "out of a room's wall it is a cantilever, its support in depth");
-    const auto draft = session.draftBuildings(doc.buildingRooms, doc.buildingOpenings, doc.buildingTunnels,
-                                              doc.buildingPlatforms);
+    const auto draft = session
+                           .draftBuildings(doc.buildingRooms, doc.buildingOpenings, doc.buildingTunnels,
+                                           doc.buildingPlatforms)
+                           .buildings;
     require(draft.size() == 1 && draft[0].supports.size() == 1 && draft[0].supports[0].surface.empty() &&
                 draft[0].supports[0].outline == session.buildings()[0].supports[0].outline,
             "a draft has the same supports, in outline");
@@ -594,7 +596,8 @@ void sessionWindows() {
     auto rooms = doc.buildingRooms;
     rooms[0].windows[0].seed = 31;
     const auto draft =
-        session.draftBuildings(rooms, doc.buildingOpenings, doc.buildingTunnels, doc.buildingPlatforms);
+        session.draftBuildings(rooms, doc.buildingOpenings, doc.buildingTunnels, doc.buildingPlatforms)
+            .buildings;
     session.setBuildingWindows(hall, rooms[0].windows);
     require(draft[0].windows == session.buildings()[0].windows, "a draft's windows are the final ones");
 
