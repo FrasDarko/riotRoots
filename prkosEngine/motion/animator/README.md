@@ -36,9 +36,11 @@ draw(frame.pose, frame.yawDeg);             // frame.solved is the pose solved w
 
 A game with N characters makes N animators, N loops and N bodies; nothing is static or global. Without
 the loop (a tool that steps the body itself) fill `StepBlend` (the state before the last step and how far
-the frame is between steps) and call `BipedAnimator::update` directly. `update` clears the physics cues it
-consumes (`Body::aerialStarted`, `Body::leftSlopeAtSpeed`) and hands a gait's phase over to the climb
-(`Body::climbPhase`); `walkCycle(speed)` is the gait the body asks for while climbing
+the frame is between steps) and call `BipedAnimator::update` directly. `update` only
+reads the body. It remembers which cues it has followed (`Body::aerialCount`, `Body::slopeLeaveCount`), so a
+second animator can follow the same body; one made while the body is under way is told what is over
+(`skipCues`). After the update of the animator in charge call `takeClimbPhase`, as the loop does: a climb's
+rhythm goes on from the gait's phase. `walkCycle(speed)` is the gait the body asks for while climbing
 (pass it to `platformer::step`; the loop does). `Frame::support` says which feet stand and which hands hold in the
 pose, for whoever moves the body after it and has to keep them there (`prkos::layers`).
 

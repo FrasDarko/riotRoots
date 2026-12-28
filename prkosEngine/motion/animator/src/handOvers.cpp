@@ -58,19 +58,24 @@ biped::AirStartInput airStartFrom(const Context& c, biped::AirKind kind, double 
     return in;
 }
 
+// An aerial has started that is not followed yet.
+bool aerialCue(const Context& c) {
+    return c.p.aerialStarted && c.p.aerialCount != c.S.seen.aerials;
+}
+
 // The wall: the slide while the physics slides; off it by a wall jump (a take-off), letting go (a fall) or
 // the ground.
 void handOverWall(Context& c) {
     State& S = c.S;
-    platformer::Body& p = c.p;
+    const platformer::Body& p = c.p;
     // ground <-> air: a jump at once, a fall off a ledge after 0.06 s (not every bump in the floor)
     S.offT = p.onGround ? 0 : S.offT + c.dt;
     const bool wallJumped = !S.wallJumps || *S.wallJumps != p.wallJumpCount;
     S.wallJumps = p.wallJumpCount;
     // A wall across too near for the aerial's turn (a chimney): the plain take-off.
-    if (p.aerialStarted && p.aerialStarted->backward && p.aerialStarted->wallSeconds &&
+    if (aerialCue(c) && p.aerialStarted->backward && p.aerialStarted->wallSeconds &&
         *p.aerialStarted->wallSeconds < c.tu().cart.tFlip) {
-        p.aerialStarted.reset();
+        S.seen.aerials = p.aerialCount;
     }
     if (p.wallSliding && !p.onGround && S.mode != Move::Wall) {
         S.ubBlend = upperBlend(S, upperBones, Move::Wall, 0.1);
@@ -84,7 +89,7 @@ void handOverWall(Context& c) {
         }
         biped::wallStart(S.wall, entry);
         S.spinC.reset();
-    } else if (S.mode == Move::Wall && !p.onGround && (wallJumped || !p.wallSliding) && !p.aerialStarted) {
+    } else if (S.mode == Move::Wall && !p.onGround && (wallJumped || !p.wallSliding) && !aerialCue(c)) {
         biped::airStart(c.body, c.tu(), S.air,
                         airStartFrom(c, wallJumped ? biped::AirKind::Wall : biped::AirKind::Fall, 0));
         S.mode = Move::Air;
@@ -102,7 +107,7 @@ void handOverWall(Context& c) {
         S.anchors = tf;
         S.handover = Handover::Yes;
     }
-    if (S.mode == Move::Air && wallJumped && !p.aerialStarted) {
+    if (S.mode == Move::Air && wallJumped && !aerialCue(c)) {
         biped::airStart(c.body, c.tu(), S.air, airStartFrom(c, biped::AirKind::Wall, 0));
     }
 }
@@ -110,10 +115,10 @@ void handOverWall(Context& c) {
 // Off a slope at speed she tucks into a roll at once and rolls on down the slope.
 void handOverSlopeOff(Context& c) {
     State& S = c.S;
-    if (!c.p.leftSlopeAtSpeed) {
+    if (!c.p.leftSlopeAtSpeed || c.p.slopeLeaveCount == S.seen.slopeLeaves) {
         return;
     }
-    c.p.leftSlopeAtSpeed = false;
+    S.seen.slopeLeaves = c.p.slopeLeaveCount;
     if (S.mode == Move::Gait || S.mode == Move::Idle || S.mode == Move::Slide) {
         biped::RollStartInput in;
         in.prevPose = S.lastPose;
@@ -132,8 +137,8 @@ void handOverSlopeOff(Context& c) {
 // The front aerial (the physics' cue): from any generator on the ground or the wall; and its end.
 void handOverCart(Context& c) {
     State& S = c.S;
-    platformer::Body& p = c.p;
-    if (p.aerialStarted) {
+    const platformer::Body& p = c.p;
+    if (aerialCue(c)) {
         biped::CartwheelStartInput in;
         in.prevPose = S.lastPose;
         in.prevX = lastXOf(S);
@@ -143,7 +148,7 @@ void handOverCart(Context& c) {
         in.wallSeconds = p.aerialStarted->wallSeconds;
         in.yawDeg = S.yaw;
         biped::cartStart(c.body, c.tu(), S.cart, in);
-        p.aerialStarted.reset();
+        S.seen.aerials = p.aerialCount;
         S.mode = Move::Cartwheel;
         clearTransients(S);
         clearFeet(S);
@@ -194,7 +199,7 @@ void handOverCart(Context& c) {
 // Ground <-> air: a jump at once, a fall off a ledge after 0.06 s; a landing, its roll; a roll's end.
 void handOverAir(Context& c) {
     State& S = c.S;
-    platformer::Body& p = c.p;
+    const platformer::Body& p = c.p;
     const double dirF = c.dirF;
     const bool slopeRoll = S.mode == Move::Roll && S.rollChain && !S.roll.done;
     if (S.mode != Move::Air && S.mode != Move::Wall && S.mode != Move::Cartwheel && !p.onGround &&
@@ -347,7 +352,7 @@ void handOverAir(Context& c) {
 // its top or pressing down it, into the gait (from the climb's feet) or the idle.
 void handOverClimb(Context& c) {
     State& S = c.S;
-    platformer::Body& p = c.p;
+    const platformer::Body& p = c.p;
     if (c.climbs && p.onGround && S.mode != Move::Climb && S.mode != Move::Roll && S.mode != Move::Air &&
         S.mode != Move::Wall && S.mode != Move::Cartwheel) {
         biped::SlopeStartInput in;
@@ -369,8 +374,8 @@ void handOverClimb(Context& c) {
                                     .frequencyHz
                               : 0;
         const double a = c.in.blend.alpha;
-        c.in.blend.previousClimbPhase = ph - fr * a * platformer::fixedStepSeconds;
-        p.climbPhase = ph + fr * (1 - a) * platformer::fixedStepSeconds;
+        c.out.climbBegins = Frame::ClimbPhase{.now = ph + fr * (1 - a) * platformer::fixedStepSeconds,
+                                              .previous = ph - fr * a * platformer::fixedStepSeconds};
         S.climbPhaseNow = ph;
         S.ubBlend.reset();
         S.mode = Move::Climb;
@@ -459,7 +464,7 @@ void handOverClimb(Context& c) {
 // The slide down steep ground: from the gait or the idle, on her heels; off it where the slope ends.
 void handOverSlide(Context& c) {
     State& S = c.S;
-    platformer::Body& p = c.p;
+    const platformer::Body& p = c.p;
     if (p.slide && p.onGround && (S.mode == Move::Gait || S.mode == Move::Idle)) {
         biped::SlideStartInput in;
         in.prevPose = S.lastPose;
@@ -502,7 +507,7 @@ void handOverSlide(Context& c) {
 // Idle <-> gait (0.6 m/s to start, below 0.3 m/s on the ground to stop); stopping: settling steps.
 void handOverIdleGait(Context& c) {
     State& S = c.S;
-    platformer::Body& p = c.p;
+    const platformer::Body& p = c.p;
     if (S.mode == Move::Idle && p.onGround && c.sp > 15) {
         const Feet feet0 = S.lastFeet ? *S.lastFeet : tplFeet(c);
         std::optional<biped::GaitLanding> land;

@@ -52,7 +52,9 @@ void Batter::place(const Arena& arena, Vec2 at) {
     // hold its direction, without a say in it, down to the ground. She starts anew instead.
     prkos::platformer::Body anew;
     anew.facing = body.facing;
-    anew.wallJumpCount = body.wallJumpCount; // (the animation goes by its changes)
+    anew.wallJumpCount = body.wallJumpCount; // (the animation goes by the counts' changes)
+    anew.aerialCount = body.aerialCount;
+    anew.slopeLeaveCount = body.slopeLeaveCount;
     body = anew;
     prkos::platformer::place(body, tuning_->model.params, levelOf(arena), at);
     drivers_.reset(body);
@@ -112,7 +114,7 @@ void Batter::advanceLayers(const Arena& arena, const prkos::animator::Input& inp
         return;
     }
     if (!base_) {
-        base_ = std::make_unique<BasePose>(*rig_, tuningsOf(*tuning_));
+        base_ = std::make_unique<BasePose>(*rig_, tuningsOf(*tuning_), animator_->seenCues());
         drivers_.reset(body);
     }
     base_->update(input, layered_, tuning_->animation.spin.rollSeconds);

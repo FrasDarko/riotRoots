@@ -137,6 +137,7 @@ void startAerial(Body& p, const Frame& f) {
         p.onGround = false;
         p.aerialDirection = d;
         p.aerialStarted = AerialStart{d, false, std::nullopt};
+        ++p.aerialCount;
     }
     p.aerialBufferSeconds = std::max(0.0, p.aerialBufferSeconds - f.dt);
 }
@@ -203,6 +204,7 @@ void jumpOffWall(Body& p, const Frame& f, int side) {
     // For the animation: an aerial backward, away from the wall, turned to face the way it flies by
     // the time a wall across is reached.
     p.aerialStarted = AerialStart{-side, true, detail::wallAhead(f.solid, PL, p, -side, PL.wallAheadSeconds)};
+    ++p.aerialCount;
     p.jumpsMade = 1;
     p.jumpBufferSeconds = 0;
     p.wallCoyoteSeconds = 0;
@@ -397,6 +399,7 @@ void leaveOrKeepGround(Body& p, const Frame& f, double boxHeight) {
         p.velocity.y = p.groundDescentSpeed;
         p.slopeFlight = true;
         p.leftSlopeAtSpeed = true;
+        ++p.slopeLeaveCount;
         return;
     }
     for (int k = 1; k <= PL.stepUp; ++k) {

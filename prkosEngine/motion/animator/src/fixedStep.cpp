@@ -41,9 +41,11 @@ const Frame& FixedStepLoop::advance(platformer::Body& body, BipedAnimator& anima
         accumulator_ -= step;
     }
     blend_.alpha = accumulator_ / step;
-    Input input{body,    blend_,     model, level.solid, frameSeconds, move, solidCellsPerUnit,
-                overlay, intent.walk};
-    return animator.update(input);
+    const Input input{body,    blend_,     model, level.solid, frameSeconds, move, solidCellsPerUnit,
+                      overlay, intent.walk};
+    const Frame& frame = animator.update(input);
+    takeClimbPhase(frame, body, blend_);
+    return frame;
 }
 
 } // namespace prkos::animator

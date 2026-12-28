@@ -5,8 +5,9 @@
 /// can be stepped ahead to predict where the character will be. Positions are game units (1 unit = 4 cm),
 /// x to the right, y downwards; speeds units/s; times seconds; sides and directions +1 (right) or -1.
 ///
-/// What an animation reads is marked "for the animation"; the one member an animation writes is
-/// `Body::climbPhase` (see step.hpp).
+/// What an animation reads is marked "for the animation". It writes nothing here: a cue is a count that has
+/// changed, so any number of animations can follow one body. Only the caller sets `Body::climbPhase`, when
+/// the animation in charge begins a climb (see step.hpp).
 ///
 /// @code
 ///   prkos::platformer::Body body;
@@ -142,9 +143,10 @@ struct Body {
     double slideEntrySpeed = 0;
     /// In the air after leaving ground that fell away at speed: the horizontal speed is kept.
     bool slopeFlight = false;
-    /// Latched when the body leaves ground that fell away at speed. For the animation (it tucks into a
-    /// roll), which clears it.
+    /// The body has left ground that fell away at speed, for the `slopeLeaveCount`th time: a change of the
+    /// count is the cue for the animation (it tucks into a roll). Catching a ledge takes the cue back.
     bool leftSlopeAtSpeed = false;
+    int slopeLeaveCount = 0; ///< See `leftSlopeAtSpeed`.
     /// The speed the box has been going down with along the ground, smoothed over 0.03 s, units/s.
     double groundDescentSpeed = 0;
 
@@ -160,8 +162,10 @@ struct Body {
     double aerialBufferSeconds = 0;
     /// The direction of the aerial under way (0: none); the speed along is kept until the landing.
     int aerialDirection = 0;
-    /// Latched when an aerial starts (asked for, or by a wall jump). For the animation, which clears it.
+    /// How the last aerial started (asked for, or by a wall jump), the `aerialCount`th: a change of the count
+    /// is the cue for the animation. Catching a ledge takes the cue back.
     std::optional<AerialStart> aerialStarted;
+    int aerialCount = 0; ///< See `aerialStarted`.
 
     // ---- for a tuning tool
     /// Where the last step on level ground left the speed on its curve: the speed editor's live point.

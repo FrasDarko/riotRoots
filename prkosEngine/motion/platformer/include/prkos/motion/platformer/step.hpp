@@ -28,7 +28,7 @@
 ///
 /// WHAT THE BODY NEEDS FROM AN ANIMATION. Two things, both explicit: the gait's cycle at a speed (a
 /// `WalkCycleQuery`, asked while climbing where the ground is nearly level) and the limbs' phase at the
-/// hand-over from a gait to the climb (`Body::climbPhase`, written directly). A character without such an
+/// hand-over from a gait to the climb (`Body::climbPhase`, set by the caller). A character without such an
 /// animation passes a constant cycle. Where the body goes depends on neither the pictures drawn nor their
 /// rate.
 ///
@@ -158,7 +158,7 @@ void push(Body& body, math::Vec2 change);
 /// the bounds, then up in whole units until the standing box is free (or the top is reached).
 /// @details Clears the motion (speed, jump, timers, wall, climb, slide, crouch) and sets `jumpsMade` to
 /// 1. Every other member is kept: `facing` and `wallJumpCount`, and with them the aerial under way, the
-/// latched cues and what the animation reported. So a fresh `Body` is placed clean, and a body moved by
+/// other cues and what the animation reported. So a fresh `Body` is placed clean, and a body moved by
 /// a tool keeps its facing.
 /// @pre The bounds are finite at the top: the search upwards ends there.
 void place(Body& body, const Params& params, const Level& level, math::Vec2 at);

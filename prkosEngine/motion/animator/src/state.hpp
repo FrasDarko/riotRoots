@@ -132,6 +132,7 @@ struct State {
     double lead = 0;
     std::array<double, rig::maxBones> leadAdd{};
     std::optional<SpinCarry> spinC{};
+    SeenCues seen{};                       // the body's cues it has followed
     std::optional<double> climbPhaseNow{}; // `rcphi` set by a climb's start for this frame
     std::optional<math::Vec3> copPrev{};
     double copV = 0;
@@ -156,7 +157,7 @@ struct State {
 
 struct Context {
     const Input& in;
-    platformer::Body& p;
+    const platformer::Body& p;
     const platformer::Params& PL;
     const biped::Body& body;
     const Tunings& tn;

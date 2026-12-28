@@ -80,7 +80,6 @@ struct Player {
         const Body was = body;
         prkos::platformer::step(body, dt, intent, level(), model,
                                 [](double) { return WalkCycle{1, 100, 0.6}; });
-        body.aerialStarted.reset();
         doubles += body.jumpsMade == 2 && was.jumpsMade != 2 ? 1 : 0;
         // (a jump starts and leaves the ground in one step)
         grounds += was.onGround && !body.onGround && body.velocity.y < 0 ? 1 : 0;

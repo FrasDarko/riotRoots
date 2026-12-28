@@ -302,6 +302,7 @@ void Session::animateBatter(int index, double dt, double sampleSeconds, double a
         b.body, b.blend,      T.batter.model, arena_->solid, dt, b.intent.move, arena_->solidCellsPerUnit,
         ov,     b.intent.walk};
     b.frame = &b.animator().update(in);
+    prkos::animator::takeClimbPhase(*b.frame, b.body, b.blend);
     b.poseForPlay({.cheat = ov.cheat});
     b.followAnimator();
     // (a strike's shot level: the meet's as it started, for the seed it met)

@@ -9,9 +9,10 @@
 /// game with N characters makes N of them.
 ///
 /// Per drawn frame the caller steps the body (see `fixedStep.hpp`, which does this), then calls
-/// `update` once with the frame's time. `update` clears the cues it consumes (`Body::aerialStarted`,
-/// `Body::leftSlopeAtSpeed`) and hands a gait's phase over to the climb (`Body::climbPhase`), so the body is
-/// passed non-const.
+/// `update` once with the frame's time. `update` only reads the body: it remembers which of its cues
+/// (`Body::aerialCount`, `Body::slopeLeaveCount`) it has followed. A climb that begins goes on from the
+/// gait's phase; the animator in charge of the body tells its rhythm so (`Frame::climbBegins`,
+/// `takeClimbPhase`).
 ///
 /// What it does NOT know: keys (the swing's aim arrives as an angle), balls (the strike's release delay
 /// and the look target arrive as values), drawing and sound (events are returned, not played).
@@ -67,8 +68,7 @@ struct State;
 enum class Move { Idle, Gait, Air, Wall, Slide, Roll, Cartwheel, Climb };
 
 /// @brief What a fixed-step loop keeps from before its last physics step, so a frame between two steps
-/// is drawn between them (`FixedStepLoop` fills it). The animator also writes `previousClimbPhase`
-/// when a climb takes over a gait's phase.
+/// is drawn between them (`FixedStepLoop` fills it, and `takeClimbPhase` when a climb begins).
 struct StepBlend {
     math::Vec2 previousPosition{}; ///< The body's position before the last step.
     math::Vec2 previousVelocity{}; ///< Its velocity before the last step.
@@ -133,8 +133,8 @@ struct Overlay {
 
 /// @brief Everything one `update` reads.
 struct Input {
-    platformer::Body& body;         ///< The character's body, stepped; cues are cleared, reports written.
-    StepBlend& blend;               ///< The fixed-step loop's memory (see above).
+    const platformer::Body& body;   ///< The character's body, stepped.
+    const StepBlend& blend;         ///< The fixed-step loop's memory (see above).
     const platformer::Model& model; ///< The body's parameters (and the climb's rhythm).
     collision::SolidQuery solid;    ///< The level; the ground and surface probes are built from it.
     double dtSeconds = 0;           ///< Simulated seconds since the last frame (0 holds the filters).
@@ -204,6 +204,12 @@ struct Frame {
         bool rolled = false;
     };
     std::optional<Landed> landed{};
+    /// Set on the frame a climb began: the phase of the limbs the body's rhythm goes on from, as
+    /// `Body::climbPhase` and `StepBlend::previousClimbPhase` have it.
+    struct ClimbPhase {
+        double now = 0, previous = 0;
+    };
+    std::optional<ClimbPhase> climbBegins{};
     bool tookOff = false;     ///< A jump or fall began this frame (the generator is now `Air`).
     bool moveChanged = false; ///< `move` differs from the last frame's.
     /// The generator's pose was further from the box than a body can be (or not a number): the generators
@@ -219,6 +225,16 @@ struct Tunings {
     const biped::LookTuning& look;
 };
 
+/// @brief Let the body's climbing rhythm go on from the pose of the animator in charge of it, after its
+/// `update`. Nothing happens but on a frame a climb began.
+void takeClimbPhase(const Frame& frame, platformer::Body& body, StepBlend& blend);
+
+/// @brief Which cues of a body an animator has followed: their counts.
+struct SeenCues {
+    int aerials = 0;     ///< `Body::aerialCount`.
+    int slopeLeaves = 0; ///< `Body::slopeLeaveCount`.
+};
+
 /// @brief The animation driver of one character. Move-only; the borrowed references must outlive it.
 class BipedAnimator {
 public:
@@ -226,7 +242,7 @@ public:
     BipedAnimator(const biped::Body& body, Tunings tunings);
 
     /// @brief One drawn frame: choose and run the generator, hand over, lay the style, the swing and
-    /// the look on top. Writes back to `input.body` and `input.blend`.
+    /// the look on top.
     const Frame& update(const Input& input);
 
     /// @brief The walk's cycle at a speed along the ground (m/s), as the gait gives it: what
@@ -235,6 +251,11 @@ public:
 
     /// @return The current generator.
     Move move() const;
+
+    /// @return The cues it has followed.
+    SeenCues seenCues() const;
+    /// @brief These are over already: for an animator that comes to a body under way.
+    void skipCues(SeenCues seen);
 
     /// @return The distance-driven foot and its support point for a gait overlay.
     /// Null outside the gait. Borrowed until the next update.
