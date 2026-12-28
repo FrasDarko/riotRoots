@@ -1,4 +1,6 @@
 #include "atlas/rhizome/tests/common.hpp"
+#include "atlas/rhizome/reference.hpp"
+#include "prkos/geometry/polygonBooleans.hpp"
 
 namespace atlas::rhizome {
 void clearOfOpenings(Probe& t, std::span<const Vec3> line, const Reference& cast) {
@@ -17,17 +19,91 @@ void clearOfOpenings(Probe& t, std::span<const Vec3> line, const Reference& cast
     }
     t.atMost("how far it reaches into an opening", worst, tolerance("opening"), "m");
 }
-void clearOfOpenings(Probe& t, const rz::Growth& growth, const Scene& scene, const Reference& cast) {
-    for (const auto& page : growth.trail().pages()) {
+void clearOfOpenings(Probe& t, const rz::Plant::Line& line, const Scene& scene, const Reference& cast) {
+    std::vector<Vec3> points;
+    for (const auto& page : line.pages) {
         if (!scene.surfaces.valid(page.owner)) {
             continue;
         }
-        std::vector<Vec3> line;
-        for (const auto& point : growth.trail().pointsOf(page)) {
-            line.push_back(point.at.wide());
+        points.clear();
+        for (const auto& point : line.points.subspan(page.first, page.count)) {
+            points.push_back(point.at.wide());
         }
-        clearOfOpenings(t, line, cast);
+        clearOfOpenings(t, points, cast);
     }
+}
+void againstCast(Probe& t, std::span<const rz::Plant::Line> lines, const Scene& scene,
+                 std::string_view building, double slackM, double inCorners) {
+    const auto reference = t.library().reference(building);
+    const auto* cast = t.library().cast(building);
+    if (!reference || !cast) {
+        t.unavailable("the cast of this level: only S1 has it");
+        return;
+    }
+    t.onSurface(lines, scene, *reference, [&](Role role) { return offCast(role) + slackM; }, inCorners);
+    std::vector<prkos::geometry::LabelledRing> solid;
+    for (const auto& ring : cast->section) {
+        solid.push_back(prkos::geometry::labelled(ring.ring, 0));
+    }
+    for (const auto& line : lines) {
+        clearOfOpenings(t, line, scene, *reference);
+        for (std::size_t k = 0; k + 1 < line.points.size(); ++k) {
+            // Behind the rounded front edge the solid is what the section covers.
+            const auto &a = line.points[k], &b = line.points[k + 1];
+            const auto at = (a.at.wide() + b.at.wide()) * .5 + a.normal.wide() * .01;
+            if (at.z > .3) {
+                t.look(at);
+                t.is("it never passes through the solid", !prkos::geometry::covers(solid, {at.x, at.y}));
+            }
+        }
+    }
+}
+
+Ledge ledgeOf(const Scene& scene) {
+    std::optional<Ledge> found;
+    for (const auto& thing : scene.things) {
+        const auto& shape = scene.surfaces.shape(thing.instance);
+        const auto on = [&](Vec3 at, Role role, bool ofPlatform) -> std::optional<rz::SurfaceRef> {
+            for (std::uint32_t p = 0; p < shape.patches.size(); ++p) {
+                const auto& patch = shape.patches[p];
+                if (patch.role != role || thing.ofPlatform(shape.regions[patch.region]) != ofPlatform) {
+                    continue;
+                }
+                if (const auto here = project(shape, p, at); here.found && here.distanceM < .02) {
+                    return rz::SurfaceRef{thing.instance, p, here.cursor, here.uv};
+                }
+            }
+            return {};
+        };
+        for (const auto& patch : shape.patches) {
+            if (found || patch.role != Role::Floor || !thing.ofPlatform(shape.regions[patch.region]) ||
+                patch.high.x - patch.low.x < 2 * H) {
+                continue;
+            }
+            const double deep = patch.high.z;
+            const auto p = std::uint32_t(&patch - shape.patches.data());
+            for (double share = .5; !found && share > .1; share -= .05) {
+                for (const double x : {std::lerp(patch.low.x, patch.high.x, share),
+                                       std::lerp(patch.low.x, patch.high.x, 1 - share)}) {
+                    const auto upper = project(shape, p, {x, patch.high.y, deep / 2});
+                    const double top = upper.found ? evaluate(shape, p, upper.cursor, upper.uv).at.y : 0;
+                    for (double thick = .1; upper.found && !found && thick < 1; thick += .01) {
+                        const auto under = on({x, top + thick, deep / 2}, Role::Ceiling, true),
+                                   above = on({x, top - .4 * H, deep}, Role::Rear, false),
+                                   below = on({x, top + thick + .4 * H, deep}, Role::Rear, false);
+                        if (under && above && below) {
+                            found = {&thing, *above, {thing.instance, p, upper.cursor, upper.uv},
+                                     *under, *below, {x, top + thick / 2, deep}};
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (!found) {
+        throw CannotRun("the level has no platform with bare wall over and under it");
+    }
+    return *found;
 }
 
 std::vector<int> parts(const rz::Shape& shape) {

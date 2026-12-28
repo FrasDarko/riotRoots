@@ -1,5 +1,6 @@
 #include "atlas/rhizomeConsole.hpp"
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <stdexcept>
@@ -46,6 +47,7 @@ void RhizomeConsole::ready() {
     try {
         live_ = std::make_unique<Experiment>(loading_.get());
         live_->setRules(rules_);
+        live_->setBranching(branching_);
         message_ = live_->scene().things.empty() ? "This level has no buildings"
                                                  : "Ready: choose Plant and press on a building";
     } catch (const std::exception& e) {
@@ -93,10 +95,10 @@ void RhizomeConsole::obey() {
             e.growth().turn(e.scene().surfaces, order.towards);
             break;
         case Order::Run:
-            e.growth().resume();
+            e.resume();
             break;
         case Order::Pause:
-            e.growth().pause();
+            e.pause();
             break;
         case Order::Step:
             e.step();
@@ -115,6 +117,13 @@ void RhizomeConsole::obey() {
             rules_ = order.rules;
             e.setRules(rules_);
             break;
+        case Order::Branching:
+            branching_ = order.branching;
+            e.setBranching(branching_);
+            break;
+        case Order::Select:
+            e.select(order.branch);
+            break;
         case Order::Speed:
             e.speed = std::clamp(order.value, .01, 1000.);
             break;
@@ -130,6 +139,7 @@ void RhizomeConsole::obey() {
                 const auto* preset = presets_.find(recipe.preset);
                 const auto problem = e.follow(recipe, preset ? preset->rules : rz::GrowthRules{});
                 rules_ = e.growth().rules();
+                branching_ = e.plant().branching();
                 message_ = problem.empty() ? recipe.name : recipe.name + ": " + problem;
             } catch (const std::exception& error) {
                 message_ = error.what();
@@ -154,8 +164,7 @@ void RhizomeConsole::gather() {
         return;
     }
     const auto start = std::chrono::steady_clock::now();
-    lines_.gather(*live_, layers,
-                  live_->growth().state() == rz::GrowthState::Growing ? live_->growth().shareOfTick() : 1);
+    lines_.gather(*live_, layers, live_->plant().growing() > 0 ? live_->plant().shareOfTick() : 1);
     gatherMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 void RhizomeConsole::show(const std::filesystem::path& recipe, double seconds) {
@@ -188,6 +197,10 @@ void RhizomeConsole::look(std::string_view names) {
             layers.*layer->on = true;
         } else if (tab != tabNames.end()) {
             tab_ = int(tab - tabNames.begin());
+        } else if (constexpr std::string_view branch = "branch-"; live_ && name.starts_with(branch)) {
+            rz::BranchId id = rz::mainStem;
+            std::from_chars(name.data() + branch.size(), name.data() + name.size(), id);
+            live_->select(id);
         } else if (name == "ten") {
             runTests(rhizome::mainCases());
         } else if (rhizome::findTest(name.substr(0, name.find('/')))) {
@@ -233,6 +246,15 @@ bool RhizomeConsole::press(prkos::math::Vec2 drawn) {
         const auto& tip = live_->growth().tip();
         if (const auto here = evaluate(live_->scene().surfaces, tip); here.valid) {
             dragged_ = Drag{tip, here.at, here.at};
+        }
+        return true;
+    }
+    if (tool == Tool::Select) {
+        if (const auto branch = live_->branchNear(drawn, .5)) {
+            ask({.what = Order::Select, .branch = *branch});
+            tool = Tool::None;
+        } else {
+            message_ = "No branch is near";
         }
         return true;
     }
@@ -324,7 +346,8 @@ void RhizomeConsole::compare(const rhizome::Line& line) {
                          std::max(page.high.z, point.at.z)};
         }
     }
-    live_->reference = std::move(shown);
+    shown.lengthM = line.points.empty() ? 0 : double(line.points.back().alongM);
+    live_->keep(std::move(shown));
     message_ = "Shown as A: " + line.label;
 }
 } // namespace atlas

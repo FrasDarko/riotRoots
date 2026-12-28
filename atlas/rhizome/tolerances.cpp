@@ -21,6 +21,11 @@ constexpr std::array all{
     Tolerance{
         "shell.joint", .013, "m", 2,
         "Measured: as on ribs, but its own mesh is flat between its corners too; these lie within 2.7 mm."},
+    Tolerance{
+        "shell.corner", .045, "m", 1,
+        "Measured: in six corners of the greenhouse where the coves of a floor or a platform, a wall and the "
+        "rear wall run into each other, over up to a tenth of a metre, the description lies up to 41 mm off "
+        "the cast. Only for lines of so many branches that one gets there, and only for a small share."},
     Tolerance{"outline", .001 * H, "m", 1,
               "The plan: a thousandth of her height, off the edge of an opening."},
     Tolerance{"opening", .001 * H, "m", 1, "The plan: a thousandth of her height, into glass or an opening."},

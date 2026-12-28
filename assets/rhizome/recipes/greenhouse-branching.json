@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "name": "Greenhouse: a plant with side branches, from the parapet below the window",
+  "level": "levels/examples/greenhouse.json",
+  "building": "tall-house",
+  "from": [54.6, -1.2, 3.8],
+  "towards": [1, -0.3, 0],
+  "seed": 37,
+  "preset": "P01",
+  "branching": {
+    "on": true, "spacingH": 0.65, "probability": 0.55, "angleDeg": 42, "lengthH": 2.4, "speed": 0.75,
+    "depth": 2, "mostTips": 12
+  }
+}

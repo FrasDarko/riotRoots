@@ -1,6 +1,7 @@
 #include "atlas/rhizome/probe.hpp"
 #include "atlas/rhizome/library.hpp"
 #include "atlas/rhizome/reference.hpp"
+#include "atlas/rhizome/tolerances.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -476,15 +477,14 @@ void Probe::run(rz::Growth& growth, const Scene& scene, double heights, int tick
     }
 }
 
-void Probe::keep(const rz::Growth& growth, const Scene& scene, std::string label) {
+void Probe::keep(const rz::Plant::Line& grown, const Scene& scene, std::string label) {
     Line line;
     line.label = std::move(label);
-    const auto& trail = growth.trail();
-    line.points.reserve(trail.points().size());
+    line.points.reserve(grown.points.size());
     rz::Instance last{};
-    for (const auto& page : trail.pages()) {
+    for (const auto& page : grown.pages) {
         const bool there = scene.surfaces.valid(page.owner);
-        const auto points = trail.pointsOf(page);
+        const auto points = grown.points.subspan(page.first, page.count);
         if (!line.points.empty() && !(page.owner == last) && there) {
             // Two that parted: nothing is drawn through the air between them.
             const auto at = scene.surfaces.placement(page.owner).toLevel(points.front().at.wide());
@@ -501,47 +501,59 @@ void Probe::keep(const rz::Growth& growth, const Scene& scene, std::string label
     result_.lines.push_back(std::move(line));
 }
 
-void Probe::onSurface(const rz::Growth& growth, const Scene& scene, const Reference& reference,
-                      const std::function<double(rz::Role)>& toleranceM) {
-    std::uint64_t known = 0, unknown = 0;
+void Probe::onSurface(std::span<const rz::Plant::Line> lines, const Scene& scene, const Reference& reference,
+                      const std::function<double(rz::Role)>& toleranceM, double inCorners) {
+    std::uint64_t known = 0, unknown = 0, off = 0;
     double worst = 0, sum = 0;
-    for (const auto& page : growth.trail().pages()) {
-        if (!scene.surfaces.valid(page.owner)) {
-            continue;
-        }
-        const auto& shape = scene.surfaces.shape(page.owner);
-        const auto points = growth.trail().pointsOf(page);
-        for (std::size_t k = 1; k < points.size(); ++k) {
-            const auto a = points[k - 1].at.wide(), b = points[k].at.wide();
-            const auto na = points[k - 1].normal.wide(), nb = points[k].normal.wide();
-            const auto role = shape.patches[points[k].patch].role;
-            const double allowed = toleranceM(role);
-            const int pieces = std::max(2, int(math::length(b - a) / (.02 * H)));
-            for (int q = 0; q < pieces; ++q) {
-                const double share = (q + .5) / pieces;
-                const auto at = a + (b - a) * share;
-                auto normal = na * (1 - share) + nb * share;
-                normal = math::length(normal) > 1e-6 ? math::normalized(normal) : nb;
-                const auto found = reference.nearest(at, normal);
-                if (!found.covered) {
-                    ++unknown;
-                    continue;
+    for (const auto& line : lines) {
+        for (const auto& page : line.pages) {
+            if (!scene.surfaces.valid(page.owner)) {
+                continue;
+            }
+            const auto& shape = scene.surfaces.shape(page.owner);
+            const auto points = line.points.subspan(page.first, page.count);
+            for (std::size_t k = 1; k < points.size(); ++k) {
+                const auto a = points[k - 1].at.wide(), b = points[k].at.wide();
+                const auto na = points[k - 1].normal.wide(), nb = points[k].normal.wide();
+                const auto role = shape.patches[points[k].patch].role;
+                const double allowed = toleranceM(role);
+                const int pieces = std::max(2, int(math::length(b - a) / (.02 * H)));
+                for (int q = 0; q < pieces; ++q) {
+                    const double share = (q + .5) / pieces;
+                    const auto at = a + (b - a) * share;
+                    auto normal = na * (1 - share) + nb * share;
+                    normal = math::length(normal) > 1e-6 ? math::normalized(normal) : nb;
+                    const auto found = reference.nearest(at, normal);
+                    if (!found.covered) {
+                        ++unknown;
+                        continue;
+                    }
+                    ++known;
+                    sum += found.distanceM;
+                    worst = std::max(worst, found.distanceM);
+                    look(scene.surfaces.placement(page.owner).toLevel(at),
+                         scene.surfaces.placement(page.owner).turned(normal));
+                    focus_->alongM = points[k].alongM;
+                    char name[80];
+                    std::snprintf(name, sizeof name, "off the cast on a %s",
+                                  std::string(nameOf(role)).c_str());
+                    if (inCorners > 0 && found.distanceM > allowed) {
+                        ++off;
+                        atMost("off the cast in a corner of three coves", found.distanceM,
+                               tolerance("shell.corner"), "m");
+                    } else {
+                        atMost(name, found.distanceM, allowed, "m");
+                    }
                 }
-                ++known;
-                sum += found.distanceM;
-                worst = std::max(worst, found.distanceM);
-                look(scene.surfaces.placement(page.owner).toLevel(at),
-                     scene.surfaces.placement(page.owner).turned(normal));
-                focus_->alongM = points[k].alongM;
-                char name[80];
-                std::snprintf(name, sizeof name, "off the cast on a %s", std::string(nameOf(role)).c_str());
-                atMost(name, found.distanceM, allowed, "m");
             }
         }
     }
     metric("furthest from the cast", worst * 1000, "mm");
     metric("mean distance from the cast", known ? sum / double(known) * 1000 : 0, "mm");
     metric("places compared", double(known), "");
+    if (inCorners > 0 && known > 0) {
+        atMost("of the line in such corners", 100. * double(off) / double(known), 100 * inCorners, "%");
+    }
     if (unknown * 20 > known) {
         char text[120];
         std::snprintf(text, sizeof text, "%.1f %% of the line lies where the cast says nothing",

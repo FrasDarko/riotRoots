@@ -35,6 +35,21 @@ Recipe loadRecipe(const std::filesystem::path& file) {
     if (document.contains("goal")) {
         out.goal = place("goal");
     }
+    if (const auto found = document.find("branching"); found != document.end()) {
+        if (!found->is_object()) {
+            throw std::runtime_error(file.string() + ": branching is not a list of settings");
+        }
+        auto& b = out.branching;
+        b.on = found->value("on", true);
+        b.spacingH = found->value("spacingH", b.spacingH);
+        b.probability = found->value("probability", b.probability);
+        b.angleDeg = found->value("angleDeg", b.angleDeg);
+        b.lengthH = found->value("lengthH", b.lengthH);
+        b.speed = found->value("speed", b.speed);
+        b.depth = found->value("depth", b.depth);
+        b.mostTips = found->value("mostTips", b.mostTips);
+        b = b.clamped();
+    }
     return out;
 }
 
@@ -52,7 +67,7 @@ TickTimes::Summary TickTimes::summary() const {
 }
 
 Experiment::Experiment(std::shared_ptr<Scene> scene, std::size_t points)
-    : scene_(std::move(scene)), growth_(points) {}
+    : scene_(std::move(scene)), plant_(points) {}
 
 bool Experiment::plant(const rz::SurfaceRef& at, Vec3 towards) {
     origin_ = Anchor{at, towards, {}};
@@ -61,9 +76,9 @@ bool Experiment::plant(const rz::SurfaceRef& at, Vec3 towards) {
 void Experiment::aim(const std::optional<rz::SurfaceRef>& goal) {
     goal_ = goal;
     if (goal_) {
-        growth_.setGoal(scene_->surfaces, *goal_);
+        growth().setGoal(scene_->surfaces, *goal_);
     } else {
-        growth_.clearGoal();
+        growth().clearGoal();
     }
 }
 bool Experiment::reset() {
@@ -72,19 +87,16 @@ bool Experiment::reset() {
     }
     times.clear();
     lateS_ = 0;
-    if (goal_) {
-        growth_.clear();
-        growth_.setGoal(scene_->surfaces, *goal_);
-    } else {
-        growth_.clearGoal();
-    }
-    return growth_.plant(scene_->surfaces, origin_->at, origin_->towards);
+    selected_ = rz::mainStem;
+    plant_.clear();
+    aim(goal_);
+    return plant_.plant(scene_->surfaces, origin_->at, origin_->towards);
 }
 void Experiment::clear() {
     origin_.reset();
     goal_.reset();
-    growth_.clearGoal();
-    growth_.clear();
+    growth().clearGoal();
+    plant_.clear();
     times.clear();
     lateS_ = 0;
 }
@@ -103,32 +115,34 @@ std::string Experiment::follow(const Recipe& recipe, const rz::GrowthRules& rule
     auto seeded = rules;
     seeded.seed = recipe.seed;
     setRules(seeded);
+    setBranching(recipe.branching);
     goal_ = to;
     const auto& where = scene_->surfaces.placement(from->instance);
     return plant(*from, where.unturned(recipe.towards)) ? "" : "its place is not a surface";
 }
 
 template <class Work> void Experiment::timed(Work&& work) {
-    const auto before = growth_.cost().ticks + growth_.cost().moves;
+    const auto moves = [&] { return plant_.cost().moves; };
+    const auto before = moves();
     const auto start = std::chrono::steady_clock::now();
     work();
     const double us =
         std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
-    if (growth_.cost().ticks + growth_.cost().moves != before) {
+    if (moves() != before) {
         times.add(us);
     }
 }
 int Experiment::advance(double seconds) {
-    if (growth_.state() == rz::GrowthState::Empty || growth_.state() == rz::GrowthState::Paused) {
+    if (plant_.size() == 0 || plant_.paused()) {
         return 0;
     }
     lateS_ += seconds * speed;
-    const double tickS = growth_.rules().tickS;
+    const double tickS = plant_.rules().tickS;
     int ticks = 0;
     while (ticks < ticksAtOnce && lateS_ > 0) {
         const double part = std::min(lateS_, tickS);
         lateS_ -= part;
-        timed([&] { ticks += growth_.update(scene_->surfaces, part); });
+        timed([&] { ticks += plant_.update(scene_->surfaces, part); });
     }
     if (lateS_ < 1e-9) {
         lateS_ = 0;
@@ -136,16 +150,49 @@ int Experiment::advance(double seconds) {
     return ticks;
 }
 void Experiment::step() {
-    timed([&] { growth_.step(scene_->surfaces); });
+    timed([&] { plant_.step(scene_->surfaces); });
 }
 void Experiment::toDecision() {
-    timed([&] { growth_.stepToDecision(scene_->surfaces); });
+    timed([&] { plant_.stepToDecision(scene_->surfaces, selected()); });
+}
+std::optional<rz::BranchId> Experiment::branchNear(prkos::math::Vec2 drawn, double reachM) const {
+    std::optional<rz::BranchId> found;
+    double nearest = reachM;
+    for (rz::BranchId id = 0; id < plant_.size(); ++id) {
+        const auto line = plant_.line(id);
+        for (const auto& page : line.pages) {
+            if (!scene_->surfaces.valid(page.owner)) {
+                continue;
+            }
+            const auto& where = scene_->surfaces.placement(page.owner);
+            for (const auto& point : line.points.subspan(page.first, page.count)) {
+                const double off = prkos::math::length(scene_->drawn(where.toLevel(point.at.wide())) - drawn);
+                if (off < nearest) {
+                    nearest = off;
+                    found = id;
+                }
+            }
+        }
+    }
+    return found;
 }
 void Experiment::keepReference(std::string label) {
-    const auto& trail = growth_.trail();
-    reference = Reference{std::move(label),
-                          growth_.rules(),
-                          {trail.points().begin(), trail.points().end()},
-                          {trail.pages().begin(), trail.pages().end()}};
+    Reference kept{.label = std::move(label),
+                   .rules = plant_.rules(),
+                   .branching = plant_.branching(),
+                   .lengthM = growth().lengthM(),
+                   .branches = plant_.size() > 0 ? plant_.size() - 1 : 0,
+                   .points = {},
+                   .pages = {}};
+    for (rz::BranchId id = 0; id < plant_.size(); ++id) {
+        const auto line = plant_.line(id);
+        const auto first = std::uint32_t(kept.points.size());
+        kept.points.insert(kept.points.end(), line.points.begin(), line.points.end());
+        for (auto page : line.pages) {
+            page.first += first;
+            kept.pages.push_back(page);
+        }
+    }
+    keep(std::move(kept));
 }
 } // namespace atlas::rhizome

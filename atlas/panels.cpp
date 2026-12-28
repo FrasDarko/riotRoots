@@ -332,6 +332,7 @@ void Runtime::State::ui(const Scene& scene) {
         const float width = std::min(w - 16, 460.f * context->scale());
         const float x = w - 6 - width - (right && !compact ? side + 6 : 0);
         if (panel("RHIZOME: Surface Navigation", &garden, std::max(6.f, x), top + 24, width, body - 24)) {
+            rhizome->lineWork = scene.draw.lines;
             rhizome->panel();
         }
         ui::End();

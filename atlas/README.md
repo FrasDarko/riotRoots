@@ -77,7 +77,7 @@ the optional Linux timestamp provider. The snapshot bridge needs a separate opt-
 
 ## RHIZOME
 
-**Systems → RHIZOME** grows one tip over the surfaces of the level's buildings
+**Systems → RHIZOME** grows a tip, or a plant with side branches, over the surfaces of the level's buildings
 ([prkos::rhizome](../prkosEngine/rhizome/README.md)). Nothing of the game changes. Until **Enable** is pressed
 nothing is computed; then a worker casts the level's buildings again and describes them as surfaces.
 
@@ -85,7 +85,14 @@ nothing is computed; then a worker casts the level's buildings again and describ
   get to. **Turn** and drag from the tip. **Esc** puts the tool away.
 - **Pause**, **Step** (one tick of its clock) and **To next decision** look at it closely; **clock** lets its
   time pass faster. It stands still while the simulation does and goes on while the window is closed.
-- **Keep as A, grow B** leaves the line in amber and grows the next from the same place.
+- **Keep as A, grow B** leaves the lines in amber and grows the next from the same place. A also keeps how it
+  branched.
+- **Branching** in **Behaviour** lets the stem put out side branches: **Enable Branching** and seven settings, the
+  same whatever the preset. They hold from the next tick on, and nothing branches after the fact; **Reset** grows it
+  again from the start. The main stem is green, its branches turquoise, theirs yellow, then orange and violet, and
+  every tip that grows has a white dot. **Branching demonstration** plants one below the greenhouse's window.
+- **Pick a branch**, or the arrows, in **Inspector** choose which tip it shows and which one **To next decision**
+  follows. Only the main stem has a goal.
 - **Behaviour** starts from a preset (`assets/rhizome/presets.json`). **Inspector** shows where the tip stands
   and every candidate of its last decision: what each pull said, whether it was tried, what it ran into.
   **Cost** shows the time of a tick, the work done and the memory held.
@@ -99,7 +106,7 @@ nothing is computed; then a worker casts the level's buildings again and describ
   With a goal set, **Inspector** names the room the line began in, the one the goal is in and the one the tip is in,
   and says in words why a goal is not got to. **NAV-05** among the tests grows from one room to another.
 - **Tests** runs any test, or a single case of it, beside the game and in scenes of its own: **Run the ten** are
-  the ones that show that growth works. A case shows what was found against what was expected, its line from the
+  the ones that show that growth works. **B01** to **B05** are about side branches. A case shows what was found against what was expected, its line from the
   front and from the side, and with **Show in the level** its line on the greenhouse. **Run with my rules** repeats
   a case with the sliders and the seed as they stand.
 
@@ -112,7 +119,8 @@ build/atlas/bin/rhizome-tests assets --list
 ```
 
 For a picture or a measurement a recipe of `assets/rhizome/recipes` can be followed from the start; tests can be
-named there as well (`--rhizome-look tests,MOVE-09/lower-left` or `tests,ten`):
+named there as well (`--rhizome-look tests,MOVE-09/lower-left` or `tests,ten`), and so can a branch to look at
+(`inspector,branch-7`). `greenhouse-branching.json` is the plant of the demonstration:
 
 ```sh
 build/atlas/bin/seed-and-sprocket assets/levels/examples/greenhouse.json --focus 56 -7.5 22 \

@@ -1,7 +1,7 @@
 /// @file
-/// @brief One tip on a scene, with what it needs to be repeated: where it was planted, its rules, its goal,
-/// and the line it grew before, to be compared with.
-/// @details The same class runs in the game, in a test and without a window. It adds nothing to how the tip
+/// @brief One plant on a scene, with what it needs to be repeated: where it was planted, its rules, how it
+/// branches, its goal, and the lines it grew before, to be compared with.
+/// @details The same class runs in the game, in a test and without a window. It adds nothing to how the plant
 /// grows; it only feeds it time, measures it and remembers.
 ///
 /// @code
@@ -9,12 +9,13 @@
 ///   experiment.setRules(kinds.find("P01")->rules);
 ///   experiment.plant(*scene->near({54.6, -1.2, 3.8}), {1, 0, 0});
 ///   experiment.advance(1. / 60);                    // every frame, simulated seconds
-///   experiment.keepReference("seed 37");            // the line so far, as A
+///   experiment.setBranching({.on = true, .depth = 1});
+///   experiment.keepReference("seed 37");            // the lines so far, as A
 ///   experiment.reset();                             // the same again
 /// @endcode
 #pragma once
 #include "atlas/rhizome/scene.hpp"
-#include "prkos/rhizome/growth.hpp"
+#include "prkos/rhizome/plant.hpp"
 #include <algorithm>
 #include <array>
 #include <filesystem>
@@ -32,6 +33,7 @@ struct Recipe {
     Vec3 from{}, towards{};            ///< Level metres.
     std::optional<Vec3> goal;
     std::uint64_t seed = 1;
+    rz::Branching branching; ///< Off, unless the file says how it branches.
 };
 /// @throws std::runtime_error naming what is missing.
 Recipe loadRecipe(const std::filesystem::path& file);
@@ -68,15 +70,27 @@ public:
     const Scene& scene() const {
         return *scene_;
     }
-    const rz::Growth& growth() const {
-        return growth_;
+    const rz::Plant& plant() const {
+        return plant_;
+    }
+    const rz::Growth& growth() const { ///< The main stem.
+        return plant_.main();
     }
     rz::Growth& growth() {
-        return growth_;
+        return plant_.main();
     }
 
     void setRules(const rz::GrowthRules& rules) {
-        growth_.setRules(rules);
+        plant_.setRules(rules);
+    }
+    void setBranching(const rz::Branching& branching) {
+        plant_.setBranching(branching);
+    }
+    void pause() {
+        plant_.pause();
+    }
+    void resume() {
+        plant_.resume();
     }
     /// @brief Plant, and remember where. The line there was is gone.
     bool plant(const rz::SurfaceRef& at, Vec3 towards);
@@ -93,14 +107,33 @@ public:
     void step();
     void toDecision();
 
-    /// @brief Keep the line so far to compare the next one with. Nothing of it grows.
+    /// @brief The branch that is looked at closely; the main stem until another is chosen.
+    rz::BranchId selected() const {
+        return selected_ < plant_.size() ? selected_ : rz::mainStem;
+    }
+    void select(rz::BranchId id) {
+        selected_ = id;
+    }
+    /// @return The branch whose line is drawn nearest to a place of the picture, within `reachM`.
+    std::optional<rz::BranchId> branchNear(prkos::math::Vec2 drawn, double reachM) const;
+
+    /// @brief Keep the lines so far to compare the next ones with. Nothing of them grows.
     void keepReference(std::string label);
     struct Reference {
         std::string label;
         rz::GrowthRules rules;
-        std::vector<rz::TrailPoint> points;
+        rz::Branching branching;
+        double lengthM{};                   ///< Of the main stem.
+        std::size_t branches{};             ///< Side branches.
+        std::vector<rz::TrailPoint> points; ///< Of all branches, one after the other.
         std::vector<rz::TrailPage> pages;
+        std::uint64_t serial{}; ///< Another number for every one that is kept.
     };
+    /// @brief Any other lines to compare with.
+    void keep(Reference lines) {
+        lines.serial = ++kept_;
+        reference = std::move(lines);
+    }
     std::optional<Reference> reference;
 
     double speed = 1;
@@ -120,7 +153,9 @@ private:
     template <class Work> void timed(Work&& work);
 
     std::shared_ptr<Scene> scene_;
-    rz::Growth growth_;
+    rz::Plant plant_;
+    rz::BranchId selected_ = rz::mainStem;
+    std::uint64_t kept_{};
     std::optional<Anchor> origin_;
     std::optional<rz::SurfaceRef> goal_;
     double lateS_{};

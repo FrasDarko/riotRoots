@@ -3,6 +3,7 @@
 #include "atlas/runtime.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <imgui.h>
 #include <utility>
 
@@ -43,7 +44,7 @@ std::string text(std::string_view s) {
 
 void RhizomeConsole::experimentTab() {
     if (!live_) {
-        ui::TextWrapped("Grows one tip over the surfaces of this level's buildings. Nothing of the game "
+        ui::TextWrapped("Grows a plant over the surfaces of this level's buildings. Nothing of the game "
                         "changes, and nothing is computed until it is enabled.");
         ui::BeginDisabled(loading_.valid());
         if (ui::Button("Enable")) {
@@ -54,11 +55,27 @@ void RhizomeConsole::experimentTab() {
             ask({.what = Order::Enable});
             ask({.what = Order::Follow, .text = "rhizome/recipes/greenhouse-left-arm.json"});
         }
+        if (ui::Button("Branching demonstration")) {
+            ask({.what = Order::Enable});
+            ask({.what = Order::Follow, .text = "rhizome/recipes/greenhouse-branching.json"});
+        }
         ui::EndDisabled();
         return;
     }
     const auto& growth = live_->growth();
+    const auto& plant = live_->plant();
     const auto state = growth.state();
+    const bool sides = plant.branching().on || plant.size() > 1;
+    if (sides) {
+        const auto whole = plant.size() == 0     ? rz::GrowthState::Empty
+                           : plant.paused()      ? rz::GrowthState::Paused
+                           : plant.growing() > 0 ? rz::GrowthState::Growing
+                                                 : state;
+        ui::TextColored(colourOf(whole), "Plant %s", text(nameOf(whole)).c_str());
+        ui::SameLine();
+        ui::Text("  main stem");
+        ui::SameLine();
+    }
     ui::TextColored(colourOf(state), "%s", text(nameOf(state)).c_str());
     if (growth.cause() != rz::Cause::None) {
         ui::SameLine();
@@ -70,7 +87,24 @@ void RhizomeConsole::experimentTab() {
         ask({.what = Order::Disable});
         return;
     }
-    line("Grown", "%.2f m   %.2f H", growth.lengthM(), growth.lengthM() / growth.rules().heightM);
+    if (sides) {
+        const auto& count = plant.count();
+        line("Active tips", "%d of %d", plant.growing(), plant.branching().mostTips);
+        line("Branches", "%zu, %zu points in all lines", plant.size() > 0 ? plant.size() - 1 : 0,
+             plant.points());
+        line("Skipped", "%llu too many tips, %llu no surface", (unsigned long long)count.tooMany,
+             (unsigned long long)count.noWay);
+        ui::SetItemTooltip("Chances to branch that came to nothing:\nfor want of a free tip, or because no "
+                           "surface led on to either side.");
+        if (count.noRoom > 0) {
+            ui::TextColored(amber, "No room for more branches: %llu refused",
+                            (unsigned long long)count.noRoom);
+        }
+        line("Tick", "%.0f us, 95 of 100 within %.0f us", live_->times.summary().median,
+             live_->times.summary().p95);
+    }
+    line(sides ? "Main stem" : "Grown", "%.2f m   %.2f H", growth.lengthM(),
+         growth.lengthM() / growth.rules().heightM);
     if (growth.hasGoal()) {
         if (state == rz::GrowthState::NoRoute) {
             line("Still to go", "%s", "nothing leads there");
@@ -121,24 +155,25 @@ void RhizomeConsole::experimentTab() {
     ui::SetItemTooltip("Drag from the tip the way it should go on");
     ui::EndDisabled();
     section("Run");
-    if (state == rz::GrowthState::Growing) {
+    if (plant.growing() > 0 && !plant.paused()) {
         if (ui::Button("Pause")) {
             ask({.what = Order::Pause});
         }
     } else if (ui::Button("Grow")) {
-        ask({.what = state == rz::GrowthState::Paused ? Order::Run : Order::Reset});
+        ask({.what = plant.paused() ? Order::Run : Order::Reset});
     }
     ui::SameLine();
     if (ui::Button("Step")) {
         ask({.what = Order::Pause});
         ask({.what = Order::Step});
     }
-    ui::SetItemTooltip("One tick of its clock");
+    ui::SetItemTooltip("One tick for the whole plant");
     ui::SameLine();
     if (ui::Button("To next decision")) {
         ask({.what = Order::Pause});
         ask({.what = Order::Decision});
     }
+    ui::SetItemTooltip("Of the branch selected in the Inspector");
     ui::SameLine();
     if (ui::Button("Reset")) {
         ask({.what = Order::Reset});
@@ -168,14 +203,22 @@ void RhizomeConsole::experimentTab() {
         ask({.what = Order::Keep, .text = "seed " + std::to_string(growth.rules().seed)});
         ask({.what = Order::Reset});
     }
-    ui::SetItemTooltip("The line so far stays as an amber one; the next grows from the same place");
+    ui::SetItemTooltip("The lines so far stay as amber ones; the next grow from the same place");
     if (live_->reference) {
         ui::SameLine();
         if (ui::Button("Forget A")) {
             ask({.what = Order::Forget});
         }
-        const auto& a = live_->reference->points;
-        line("A", "%s, %.2f m", live_->reference->label.c_str(), a.empty() ? 0. : double(a.back().alongM));
+        const auto& a = *live_->reference;
+        line("A", "%s, %.2f m", a.label.c_str(), a.lengthM);
+        if (a.branches > 0) {
+            const auto& b = a.branching;
+            line("  branches", "%zu, to depth %d", a.branches, b.depth);
+            ui::SetItemTooltip(
+                "Spacing %.2f H, probability %.0f %%, angle %.0f deg\nlength %.2f H, speed %.0f %%, "
+                "at most %d tips",
+                b.spacingH, 100 * b.probability, b.angleDeg, b.lengthH, 100 * b.speed, b.mostTips);
+        }
     }
     section("Show");
     ui::Checkbox("line and tip", &layers.trail);
@@ -256,6 +299,7 @@ void RhizomeConsole::rulesTab() {
             changed = true;
         }
     };
+    branchingGroup();
     section("Speed");
     slider("rate, H/s", rules_.rateH, .02f, 5, "%.2f", ImGuiSliderFlags_Logarithmic);
     double hertz = 1 / rules_.tickS;
@@ -298,13 +342,142 @@ void RhizomeConsole::rulesTab() {
     }
 }
 
+void RhizomeConsole::branchingGroup() {
+    if (!ui::CollapsingHeader("Branching", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    auto& b = branching_;
+    const auto before = b;
+    ui::Checkbox("Enable Branching", &b.on);
+    ui::SetItemTooltip("Off, side branches stop where they are and go on when it is on again.\n"
+                       "Reset for a plant without any.");
+    const auto slider = [&](const char* label, double& value, float low, float high, const char* format,
+                            double unit, const char* what) {
+        float v = float(value * unit);
+        ui::SetNextItemWidth(-170);
+        if (ui::SliderFloat(label, &v, low, high, format, ImGuiSliderFlags_AlwaysClamp)) {
+            value = v / unit;
+        }
+        ui::SetItemTooltip("%s", what);
+    };
+    const auto whole = [&](const char* label, int& value, int low, int high, const char* what) {
+        ui::SetNextItemWidth(-170);
+        ui::SliderInt(label, &value, low, high, "%d", ImGuiSliderFlags_AlwaysClamp);
+        ui::SetItemTooltip("%s", what);
+    };
+    const auto lengths = [&](double heights) { // both units, as elsewhere
+        char both[48];
+        std::snprintf(both, sizeof both, "%%.2f H  (%.2f m)", heights * rules_.heightM);
+        return std::string(both);
+    };
+    slider(
+        "Branch Spacing", b.spacingH, .1f, 3, lengths(b.spacingH).c_str(), 1,
+        "From one chance to branch to the next, along each branch.\nA change counts from where every tip is "
+        "now.");
+    slider("Branch Probability", b.probability, 0, 100, "%.0f %%", 100, "That a chance is taken");
+    slider("Branch Angle", b.angleDeg, 10, 85, "%.0f deg", 1,
+           "Between a branch and its parent, along the surface");
+    slider("Branch Length", b.lengthH, .25f, 8, lengths(b.lengthH).c_str(), 1,
+           "The most every side branch grows.\nLonger ones end where they are.");
+    slider("Branch Speed", b.speed, 10, 150, "%.0f %%", 100,
+           "Of every side branch, whatever its order, by the speed of the main stem");
+    whole("Branch Depth", b.depth, 0, rz::Branching::deepest,
+          "The highest order. The main stem is of order 0.\nWhat is deeper ends where it is.");
+    whole("Max Active Tips", b.mostTips, 1, rz::Branching::mostActiveTips,
+          "So many grow at once, the main stem included.\nThe main stem goes first, then the older ones; the "
+          "rest wait.");
+    for (int depth = 0; depth <= rz::Branching::deepest; ++depth) {
+        const auto& c = RhizomeLines::colourOf(depth);
+        if (depth > 0) {
+            ui::SameLine();
+        }
+        ui::TextColored({c[0], c[1], c[2], depth <= b.depth ? 1.f : .35f}, "order %d", depth);
+    }
+    if (!(b == before)) {
+        ask({.what = Order::Branching, .branching = b});
+    }
+}
+
+void RhizomeConsole::branchFacts() {
+    const auto& plant = live_->plant();
+    const auto id = live_->selected();
+    const auto branch = plant.branch(id);
+    const auto choose = [&](rz::BranchId other) { ask({.what = Order::Select, .branch = other}); };
+    ui::BeginDisabled(id == 0);
+    if (ui::ArrowButton("before", ImGuiDir_Left)) {
+        choose(id - 1);
+    }
+    ui::EndDisabled();
+    ui::SameLine();
+    ui::BeginDisabled(id + 1 >= plant.size());
+    if (ui::ArrowButton("after", ImGuiDir_Right)) {
+        choose(id + 1);
+    }
+    ui::EndDisabled();
+    ui::SameLine();
+    const auto& c = RhizomeLines::colourOf(branch.depth);
+    ui::TextColored({c[0], c[1], c[2], 1}, id == rz::mainStem ? "Main stem" : "Branch %u", id);
+    ui::SameLine(ui::GetContentRegionMax().x - 190);
+    if (ui::SmallButton("Main stem")) {
+        choose(rz::mainStem);
+    }
+    ui::SameLine();
+    if (ui::SmallButton(tool == Tool::Select ? "Press on one..." : "Pick a branch")) {
+        tool = tool == Tool::Select ? Tool::None : Tool::Select;
+    }
+    line("ID", "%u of %zu", id, plant.size());
+    if (branch.parent == rz::none) {
+        line("Parent", "%s", "none");
+    } else {
+        line("Parent", "%u, at %.2f m of it", branch.parent, branch.onParentM);
+    }
+    const double h = plant.rules().heightM;
+    line("Order", "%d", branch.depth);
+    line("Length", "%.2f m   %.2f H", branch.lengthM, branch.lengthM / h);
+    const double next = plant.untilChanceM(id);
+    if (next >= 0) {
+        line("Next chance", "in %.2f m   %.2f H", next, next / h);
+    } else {
+        line("Next chance", "%s", "none");
+    }
+    const bool stopped = branch.cause != rz::Cause::None;
+    line("State", "%s%s%s",
+         branch.done   ? "done"
+         : branch.held ? "held"
+                       : text(nameOf(branch.state)).c_str(),
+         stopped ? ": " : "", stopped ? text(nameOf(branch.cause)).c_str() : "");
+    if (branch.held) {
+        ui::SetItemTooltip("%s", plant.branching().on ? "Too many tips grow; older ones go first"
+                                                      : "Branching is off");
+    }
+    if (stopped && branch.closed != rz::Closed::Open) {
+        line("Ran into", "%s", text(nameOf(branch.closed)).c_str());
+    }
+    if (id != rz::mainStem) {
+        line("Goal", "%s", "none: free growth");
+    }
+    if (const auto& missed = plant.missed(); missed.why != rz::Refusal::None) {
+        line("Last refused", "%s, on %u at %.2f m", text(nameOf(missed.why)).c_str(), missed.on,
+             missed.alongM);
+        if (missed.closed != rz::Closed::Open) {
+            ui::SetItemTooltip("%s", text(nameOf(missed.closed)).c_str());
+        }
+    }
+    ui::Separator();
+}
+
 void RhizomeConsole::inspectorTab() {
-    if (!live_ || live_->growth().state() == rz::GrowthState::Empty) {
+    if (!live_ || live_->plant().size() == 0) {
         ui::TextDisabled("Nothing is planted.");
         return;
     }
     const auto& scene = live_->scene();
-    const auto& growth = live_->growth();
+    branchFacts();
+    const auto* selected = live_->plant().tip(live_->selected());
+    if (!selected) {
+        return; // its tip went to another branch; nothing chooses here any more
+    }
+    const auto& growth = *selected;
     const auto& tip = growth.tip();
     if (!scene.surfaces.valid(tip.instance)) {
         ui::TextColored(amber, "What it stands on is gone.");
@@ -368,7 +541,8 @@ void RhizomeConsole::inspectorTab() {
             }
         }
     }
-    if (const auto reason = rhizome::whyNot(*live_); !reason.empty()) {
+    if (const auto reason = &growth == &live_->growth() ? rhizome::whyNot(*live_) : std::string();
+        !reason.empty()) {
         ui::PushStyleColor(ImGuiCol_Text, amber);
         ui::TextWrapped("%s", reason.c_str());
         ui::PopStyleColor();
@@ -431,15 +605,16 @@ void RhizomeConsole::costTab() {
         ui::TextDisabled("Off: it costs nothing.");
         return;
     }
-    const auto& cost = live_->growth().cost();
+    const auto cost = live_->plant().cost();
     const auto t = live_->times.summary();
-    section("A tick, of the last few hundred");
+    section("A tick of the whole plant, of the last few hundred");
     line("Median", "%.1f us", t.median);
     line("95 of 100", "%.1f us", t.p95);
     line("99 of 100", "%.1f us", t.p99);
     line("Most", "%.1f us", t.most);
     section("So far");
-    line("Ticks", "%llu", (unsigned long long)cost.ticks);
+    line("Ticks", "%llu, %llu turns of its tips", (unsigned long long)live_->plant().count().ticks,
+         (unsigned long long)cost.ticks);
     line("Moves", "%llu", (unsigned long long)cost.moves);
     line("Decisions", "%llu", (unsigned long long)cost.decisions);
     line("Candidates", "%llu ranked, %llu tried", (unsigned long long)cost.ranked,
@@ -450,9 +625,14 @@ void RhizomeConsole::costTab() {
     section("Memory");
     line("Surfaces", "%.0f KB of %zu buildings", double(live_->scene().bytes()) / 1024,
          live_->scene().things.size());
-    line("Line", "%.0f KB", double(live_->growth().trail().capacity() * sizeof(rz::TrailPoint)) / 1024);
+    line("Lines", "%.0f KB", double(live_->plant().bytes()) / 1024);
     section("Picture");
-    line("Spans", "%zu", lines_.spans().size());
+    line("Spans", "%zu, %zu in view", lines_.spans().size(), lineWork.shown);
+    line("Draw calls", "%zu, and %zu for depth", lineWork.draws, lineWork.depthDraws);
+    ui::SetItemTooltip("A span holds pieces of many branches of one order.\nThe depths of the buildings are "
+                       "drawn once, however many lines there are.");
+    line("Sent", "%.1f KB in the last frame, %.0f KB held", double(lineWork.sentBytes) / 1024,
+         double(lineWork.heldBytes) / 1024);
     line("Gathering", "%.3f ms", gatherMs);
 }
 
@@ -508,10 +688,15 @@ void RhizomeConsole::overlay(const Scene& scene) {
         return;
     }
     const auto mouse = ui::GetMousePos();
-    const char* what = tool == Tool::Goal   ? "Set the goal"
-                       : tool == Tool::Turn ? "Drag from the tip"
-                                            : "Plant: press and drag";
+    const char* what = tool == Tool::Goal     ? "Set the goal"
+                       : tool == Tool::Select ? "Press on a branch"
+                       : tool == Tool::Turn   ? "Drag from the tip"
+                                              : "Plant: press and drag";
     std::string label = what;
+    if (tool == Tool::Select) {
+        list->AddText({mouse.x + 18, mouse.y}, IM_COL32_WHITE, label.c_str());
+        return;
+    }
     if (hovered_.hit) {
         const auto& surfaces = live_->scene().surfaces;
         const auto here = evaluate(surfaces, hovered_.ref);

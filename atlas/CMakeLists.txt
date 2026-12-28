@@ -13,7 +13,8 @@ set(PRKOS_STAGE_STAMPS)
 add_library(atlas_rhizome STATIC
     rhizome/catalog.cpp rhizome/experiment.cpp rhizome/levelScene.cpp rhizome/library.cpp rhizome/plannedWay.cpp rhizome/presets.cpp
     rhizome/probe.cpp rhizome/reference.cpp rhizome/runner.cpp rhizome/scene.cpp rhizome/tolerances.cpp
-    rhizome/tests/common.cpp rhizome/tests/geometry.cpp rhizome/tests/paths.cpp rhizome/tests/stability.cpp)
+    rhizome/tests/branching.cpp rhizome/tests/common.cpp rhizome/tests/geometry.cpp rhizome/tests/paths.cpp
+    rhizome/tests/stability.cpp)
 target_include_directories(atlas_rhizome PUBLIC "${PROJECT_SOURCE_DIR}")
 target_link_libraries(atlas_rhizome PUBLIC prkos::rhizome prkos::level PRIVATE nlohmann_json::nlohmann_json)
 prkos_warnings(atlas_rhizome)
@@ -23,7 +24,7 @@ target_link_libraries(rhizome-tests PRIVATE atlas_rhizome)
 prkos_warnings(rhizome-tests)
 if(BUILD_TESTING)
     # What a tick costs (PERF) is left out: it means nothing beside other tests.
-    add_test(NAME atlas.rhizome.growth COMMAND rhizome-tests "${PROJECT_SOURCE_DIR}/assets" --run MOVE,NAV,STAB)
+    add_test(NAME atlas.rhizome.growth COMMAND rhizome-tests "${PROJECT_SOURCE_DIR}/assets" --run MOVE,NAV,STAB,BRANCH)
     add_test(NAME atlas.rhizome.architecture COMMAND rhizome-tests "${PROJECT_SOURCE_DIR}/assets" --run GEO -j 2)
 endif()
 add_library(atlas_ui STATIC runtime.cpp panels.cpp effects.cpp rhizomeConsole.cpp rhizomeLines.cpp rhizomePanel.cpp

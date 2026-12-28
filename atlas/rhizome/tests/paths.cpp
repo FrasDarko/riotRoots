@@ -1,25 +1,11 @@
 // MOVE: the ways everything else is made of, each along a line that is known beforehand or held against the
 // cast.
 #include "atlas/rhizome/plannedWay.hpp"
-#include "atlas/rhizome/reference.hpp"
 #include "atlas/rhizome/tests/common.hpp"
-#include "prkos/geometry/polygonBooleans.hpp"
-#include <cstdio>
 #include <iterator>
 
 namespace atlas::rhizome {
 namespace {
-/// A tip in the greenhouse, held against its cast and kept out of its window.
-void againstCast(Probe& t, const rz::Growth& growth, const Scene& scene) {
-    const auto cast = t.library().reference(Library::mainRoom);
-    if (!cast) {
-        t.unavailable("the cast of this level: only S1 has it");
-        return;
-    }
-    t.onSurface(growth, scene, *cast, offCast);
-    clearOfOpenings(t, growth, scene, *cast);
-}
-
 void flatWall(Probe& t) {
     rz::Growth growth;
     growth.setRules(t.plain());
@@ -547,58 +533,11 @@ void intoAnotherRoom(Probe& t) {
 /// again: only over what lies bare, and never through the slab.
 void overPlatform(Probe& t) {
     auto& scene = t.scene("S1");
-    struct Places {
-        const Scene::Thing* thing{};
-        rz::SurfaceRef above, top, under, below;
-        Vec3 inside{}; ///< In the middle of the slab's foot.
-    };
-    std::optional<Places> found;
-    for (const auto& thing : scene.things) {
-        const auto& shape = scene.surfaces.shape(thing.instance);
-        const auto on = [&](Vec3 at, Role role, bool ofPlatform) -> std::optional<rz::SurfaceRef> {
-            for (std::uint32_t p = 0; p < shape.patches.size(); ++p) {
-                const auto& patch = shape.patches[p];
-                if (patch.role != role || thing.ofPlatform(shape.regions[patch.region]) != ofPlatform) {
-                    continue;
-                }
-                if (const auto here = project(shape, p, at); here.found && here.distanceM < .02) {
-                    return rz::SurfaceRef{thing.instance, p, here.cursor, here.uv};
-                }
-            }
-            return {};
-        };
-        for (const auto& patch : shape.patches) {
-            if (found || patch.role != Role::Floor || !thing.ofPlatform(shape.regions[patch.region]) ||
-                patch.high.x - patch.low.x < 2 * H) {
-                continue;
-            }
-            const double deep = patch.high.z;
-            const auto p = std::uint32_t(&patch - shape.patches.data());
-            for (double share = .5; !found && share > .1; share -= .05) {
-                for (const double x : {std::lerp(patch.low.x, patch.high.x, share),
-                                       std::lerp(patch.low.x, patch.high.x, 1 - share)}) {
-                    const auto upper = project(shape, p, {x, patch.high.y, deep / 2});
-                    const double top = upper.found ? evaluate(shape, p, upper.cursor, upper.uv).at.y : 0;
-                    for (double thick = .1; upper.found && !found && thick < 1; thick += .01) {
-                        const auto under = on({x, top + thick, deep / 2}, Role::Ceiling, true),
-                                   above = on({x, top - .4 * H, deep}, Role::Rear, false),
-                                   below = on({x, top + thick + .4 * H, deep}, Role::Rear, false);
-                        if (under && above && below) {
-                            found = {&thing, *above, {thing.instance, p, upper.cursor, upper.uv},
-                                     *under, *below, {x, top + thick / 2, deep}};
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if (!found) {
-        throw CannotRun("the level has no platform with bare wall over and under it");
-    }
-    const auto& shape = scene.surfaces.shape(found->thing->instance);
+    const auto found = ledgeOf(scene);
+    const auto& shape = scene.surfaces.shape(found.thing->instance);
     double closed = 0;
     for (const auto& border : shape.borders) {
-        if (found->thing->ofPlatform(shape.regions[shape.patches[border.patch].region])) {
+        if (found.thing->ofPlatform(shape.regions[shape.patches[border.patch].region])) {
             closed += border.twin == none
                           ? math::length(cornerOf(shape, border, true) - cornerOf(shape, border, false))
                           : 0;
@@ -607,7 +546,7 @@ void overPlatform(Probe& t) {
     // Where the cove of a wall begins beside it, a few millimetres of its foot have no partner.
     t.atMost("edges of the platform that lead nowhere", closed, .02, "m");
     for (int k = -4; k <= 4; ++k) { // where the slab stands, the wall behind it is no surface
-        const auto at = found->inside + Vec3{k * .1 * H, 0, 0};
+        const auto at = found.inside + Vec3{k * .1 * H, 0, 0};
         t.look(at);
         t.is("nothing to grow on inside the slab", !rz::projectAny(shape, at, .1).found);
     }
@@ -615,11 +554,11 @@ void overPlatform(Probe& t) {
     rules.goal = 1;
     rz::Growth growth;
     growth.setRules(rules);
-    plant(t, growth, scene, {found->above, {}, {}}, {0, 1, 0});
+    plant(t, growth, scene, {found.above, {}, {}}, {0, 1, 0});
     std::vector<rz::Passage> over;
-    for (const auto& [goal, what] : {std::pair{found->top, "it gets on to the platform"},
-                                     std::pair{found->under, "over its edge to its underside"},
-                                     std::pair{found->below, "and back on to the wall under it"}}) {
+    for (const auto& [goal, what] : {std::pair{found.top, "it gets on to the platform"},
+                                     std::pair{found.under, "over its edge to its underside"},
+                                     std::pair{found.below, "and back on to the wall under it"}}) {
         growth.setGoal(scene.surfaces, goal);
         const double before = growth.lengthM();
         const auto state = t.grow(growth, scene, {.heights = growth.lengthM() / H + 12, .ticks = 2000});
@@ -634,27 +573,9 @@ void overPlatform(Probe& t) {
     const auto passes = [&](std::uint32_t from, std::uint32_t to) {
         return std::ranges::any_of(over, [&](const auto& p) { return p.from == from && p.to == to; });
     };
-    t.is("from the wall it passes straight on to the top", passes(found->above.patch, found->top.patch));
-    t.is("and from the underside straight on to the wall", passes(found->under.patch, found->below.patch));
-    if (const auto* cast = t.library().cast(found->thing->name)) {
-        std::vector<prkos::geometry::LabelledRing> solid;
-        for (const auto& ring : cast->section) {
-            solid.push_back(prkos::geometry::labelled(ring.ring, 0));
-        }
-        const auto points = growth.trail().points();
-        for (std::size_t k = 0; k + 1 < points.size(); ++k) {
-            // Behind the rounded front edge the solid is what the section covers.
-            const auto at =
-                (points[k].at.wide() + points[k + 1].at.wide()) * .5 + points[k].normal.wide() * .01;
-            if (at.z > .3) {
-                t.look(at);
-                t.is("it never passes through the solid", !prkos::geometry::covers(solid, {at.x, at.y}));
-            }
-        }
-    }
-    if (const auto cast = t.library().reference(found->thing->name)) {
-        t.onSurface(growth, scene, *cast, offCast);
-    }
+    t.is("from the wall it passes straight on to the top", passes(found.above.patch, found.top.patch));
+    t.is("and from the underside straight on to the wall", passes(found.under.patch, found.below.patch));
+    againstCast(t, growth, scene, found.thing->name);
 }
 } // namespace
 

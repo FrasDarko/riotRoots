@@ -1,8 +1,10 @@
 /// @file
-/// @brief The line of an experiment, and what is known of its scene, as lines the renderer draws on the
+/// @brief The lines of an experiment, and what is known of its scene, as lines the renderer draws on the
 /// buildings (prkos/render/surfaceLines.hpp).
-/// @details A page of the trail is one span, and is made anew only when the page changed; what the panel
-/// shows besides (borders, portals, candidates, the way planned) is only made while its layer is on.
+/// @details A page of the main stem is one span, and is made anew only when the page changed. Side branches
+/// have none of their own: what is settled of them is packed, a span for many pieces of one colour in one
+/// part of the level, and only ever added to; the ends that still grow are put together once a tick. What the
+/// panel shows besides (borders, portals, candidates, the way planned) is only made while its layer is on.
 /// @code
 ///   RhizomeLines lines;
 ///   lines.gather(experiment, layers, share);        // every frame that draws it
@@ -13,6 +15,7 @@
 #include "prkos/render/surfaceLines.hpp"
 #include <array>
 #include <deque>
+#include <utility>
 #include <vector>
 
 namespace atlas {
@@ -38,6 +41,9 @@ public:
     const Platforms& platforms() const {
         return platforms_;
     }
+    static constexpr std::size_t orders = prkos::rhizome::Branching::deepest + 1;
+    /// The colour of a branch by its order.
+    static const std::array<float, 4>& colourOf(int depth);
 
 private:
     using Points = std::array<prkos::paint::SurfacePoint, prkos::paint::LineSpan::most>;
@@ -60,8 +66,39 @@ private:
     void stroke(const rhizome::Experiment& experiment, prkos::rhizome::Instance owner,
                 std::span<const std::array<prkos::rhizome::Vec3, 2>> points, const Style& style);
     void still(const rhizome::Experiment& experiment, const RhizomeLayers& layers);
+    /// Pieces of many lines in spans of one colour each, by what they lie on and where on it.
+    struct Pack {
+        struct Open {
+            prkos::rhizome::Instance owner{};
+            int depth{}, column{}, row{}; ///< `column` and `row`: a part of its frame.
+            std::size_t span{};
+        };
+        std::uint64_t base{};
+        bool leads{}; ///< A span begins with a point that is always drawn up to: SurfaceLinePass
+                      ///< leaves one out that begins further on than it is drawn.
+        std::deque<Kept> spans{};
+        std::vector<int> depth{}; ///< By span.
+        std::vector<Open> open{};
+        std::size_t used{};
+        void clear() { ///< The memory stays.
+            used = 0;
+            depth.clear();
+            open.clear();
+        }
+    };
+    /// @param shift Added to how far along its line a point lies; `scale` first.
+    void add(Pack& pack, prkos::rhizome::Instance owner, int depth,
+             std::span<const prkos::rhizome::TrailPoint> points, double shift = 0, double scale = 1);
+    void branches(const rhizome::Experiment& experiment, const RhizomeLayers& layers, double share);
+    /// A white dot at every tip that grows, a larger one below that of the selected branch.
+    void tips(const rhizome::Experiment& experiment, const RhizomeLayers& layers, double share);
 
-    std::deque<Kept> trail_, reference_, still_, moving_;
+    std::deque<Kept> trail_, still_, moving_;
+    Pack settled_{.base = 4ull << 40}, ends_{.base = 5ull << 40, .leads = true},
+        reference_{.base = 1ull << 40};
+    std::uint64_t referenceSerial_{}, planting_{}, tick_ = ~0ull;
+    std::vector<std::uint32_t> packed_; ///< By branch: so many of its points are settled.
+    std::vector<std::pair<prkos::rhizome::Instance, Kept*>> dotted_;
     std::size_t used_{};
     std::uint32_t serial_{};
     RhizomeLayers stillFor_{};

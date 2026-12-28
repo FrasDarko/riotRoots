@@ -16,16 +16,55 @@ constexpr std::array<float, 4> green{.36f, 1.f, .42f, 1.f}, white{1, 1, 1, 1}, a
     red{1, .22f, .2f, 1}, blue{.45f, .65f, 1, 1}, grey{.75f, .78f, .8f, .7f}, ice{.7f, .9f, 1, .8f},
     violet{.74f, .5f, 1, .95f}, pink{1, .35f, .75f, 1};
 constexpr float lineM = .012f, thinM = .004f;
+/// Pieces of lines are packed by parts of the level so wide, metres, and once there are so many points.
+constexpr float cellM = 8;
+constexpr std::uint32_t settleAt = 32;
 
 SurfacePoint pointOf(Vec3 at, Vec3 normal, double along, bool gap = false) {
     return {float(at.x),     float(at.y),     float(at.z),     float(along),
             float(normal.x), float(normal.y), float(normal.z), gap ? 1.f : 0.f};
 }
+/// A place on the line of a branch.
+struct Place {
+    rz::Instance owner{};
+    Vec3 at{}, normal{};
+};
+Place placeOn(rz::Plant::Line line, double alongM) {
+    for (const auto& page : line.pages) {
+        const auto points = line.points.subspan(page.first, page.count);
+        if (&page != &line.pages.back() && points.back().alongM < alongM) {
+            continue;
+        }
+        std::size_t k = 1;
+        while (k + 1 < points.size() && points[k].alongM < alongM) {
+            ++k;
+        }
+        if (points.size() < 2) {
+            return {page.owner, points[0].at.wide(), points[0].normal.wide()};
+        }
+        const auto &a = points[k - 1], &b = points[k];
+        const double t =
+            std::clamp((alongM - a.alongM) / std::max(double(b.alongM) - a.alongM, 1e-9), 0., 1.);
+        return {page.owner, math::lerp(a.at.wide(), b.at.wide(), t), b.normal.wide()};
+    }
+    return {};
+}
 } // namespace
+
+const std::array<float, 4>& RhizomeLines::colourOf(int depth) {
+    static constexpr std::array<std::array<float, 4>, orders> colours{
+        {green, {.1f, .85f, .85f, 1}, {1, .9f, .2f, 1}, {1, .5f, .1f, 1}, {.7f, .42f, 1, 1}}};
+    return colours[std::size_t(std::clamp(depth, 0, int(orders) - 1))];
+}
 
 void RhizomeLines::clear() {
     trail_.clear();
     reference_.clear();
+    settled_.clear();
+    ends_.clear();
+    packed_.clear();
+    referenceSerial_ = 0;
+    tick_ = ~0ull;
     still_.clear();
     moving_.clear();
     stillStyles_.clear();
@@ -223,6 +262,171 @@ void RhizomeLines::still(const rhizome::Experiment& experiment, const RhizomeLay
     }
 }
 
+void RhizomeLines::add(Pack& pack, rz::Instance owner, int depth, std::span<const rz::TrailPoint> points,
+                       double shift, double scale) {
+    // A line longer than what is left goes on in another span, from the same point.
+    while (points.size() > 1) {
+        const auto cell = [](float v) { return int(std::floor(v / cellM)); };
+        const int column = cell(points[1].at.x), row = cell(points[1].at.y);
+        auto open = std::ranges::find_if(pack.open, [&](const Pack::Open& o) {
+            return o.owner == owner && o.depth == depth && o.column == column && o.row == row;
+        });
+        if (open == pack.open.end()) {
+            pack.open.push_back({owner, depth, column, row, std::size_t(-1)});
+            open = pack.open.end() - 1;
+        }
+        if (open->span == std::size_t(-1) || pack.spans[open->span].count + 2 > LineSpan::most) {
+            open->span = pack.used++;
+            if (open->span == pack.spans.size()) {
+                pack.spans.emplace_back().id = pack.base + open->span;
+            }
+            auto& fresh = pack.spans[open->span];
+            fresh.owner = owner;
+            fresh.count = 0;
+            fresh.low = {1e30, 1e30, 1e30};
+            fresh.high = {-1e30, -1e30, -1e30};
+            if (pack.leads) {
+                fresh.points[fresh.count++] = pointOf(points[0].at.wide(), {}, -1e9, true);
+            }
+            pack.depth.push_back(depth);
+        }
+        auto& kept = pack.spans[open->span];
+        std::size_t taken = std::min(points.size(), LineSpan::most - kept.count);
+        for (std::size_t k = 2; k < taken; ++k) { // as far as this part of the level goes, and a point more
+            if (cell(points[k].at.x) != column || cell(points[k].at.y) != row) {
+                taken = k + 1;
+            }
+        }
+        for (const auto& p : points.first(taken)) {
+            kept.points[kept.count++] = pointOf(p.at.wide(), p.normal.wide(), p.alongM * scale + shift);
+            kept.low = {std::min<double>(kept.low.x, p.at.x), std::min<double>(kept.low.y, p.at.y),
+                        std::min<double>(kept.low.z, p.at.z)};
+            kept.high = {std::max<double>(kept.high.x, p.at.x), std::max<double>(kept.high.y, p.at.y),
+                         std::max<double>(kept.high.z, p.at.z)};
+        }
+        kept.points[kept.count - 1].gap = 1;
+        kept.revision = ++serial_;
+        points = points.subspan(taken - 1);
+    }
+}
+
+/// Side branches: what of them no longer changes, once; their ends, once a tick.
+void RhizomeLines::branches(const rhizome::Experiment& experiment, const RhizomeLayers& layers,
+                            double share) {
+    const auto& plant = experiment.plant();
+    if (planting_ != plant.planting()) {
+        planting_ = plant.planting();
+        settled_.clear();
+        ends_.clear();
+        packed_.clear();
+        tick_ = ~0ull;
+    }
+    if (tick_ != plant.count().ticks || packed_.size() != plant.size()) {
+        tick_ = plant.count().ticks;
+        ends_.clear();
+        packed_.resize(plant.size());
+        for (rz::BranchId id = 1; id < plant.size(); ++id) {
+            const auto* tip = plant.tip(id);
+            const auto line = plant.line(id);
+            auto& packed = packed_[id];
+            if (!tip && packed == line.points.size()) {
+                continue; // most of them, once they are done
+            }
+            const auto depth = plant.branch(id).depth;
+            auto settled = std::uint32_t(line.points.size());
+            if (tip) { // its last points may still move on, and those of the last tick are not shown at once
+                settled -= std::min(settled, 3u);
+                while (settled > packed && line.points[settled - 1].alongM > float(tip->shownM(0))) {
+                    --settled;
+                }
+                settled = settled > packed + settleAt ? settled : packed;
+            }
+            // In shares of the last tick, so that one length to draw up to does for all tips: -1 was the end
+            // before it, 0 is the end now.
+            const double last = tip ? tip->lengthM() - tip->shownM(0) : 0;
+            for (const auto& page : line.pages) {
+                const auto piece = [&](std::uint32_t from, std::uint32_t to) {
+                    from = std::max(from, page.first);
+                    to = std::min(to, page.first + page.count);
+                    return to > from + 1 ? line.points.subspan(from, to - from)
+                                         : std::span<const rz::TrailPoint>{};
+                };
+                // The point where one piece ends begins the next.
+                const auto done = packed > 0 ? packed - 1 : 0;
+                add(settled_, page.owner, depth, settled > packed ? piece(done, settled) : piece(0, 0));
+                if (tip) {
+                    const double scale = last > 1e-9 ? 1 / last : 1;
+                    add(ends_, page.owner, depth,
+                        piece(settled > 0 ? settled - 1 : 0, page.first + page.count),
+                        last > 1e-9 ? -tip->lengthM() * scale : -tip->lengthM() - 2, scale);
+                }
+            }
+            packed = settled;
+        }
+    }
+    const auto draw = [&](const Pack& pack, float untilM) {
+        for (std::size_t k = 0; k < pack.used; ++k) {
+            show(experiment, pack.spans[k], {colourOf(pack.depth[k]), lineM * .85f, 0, layers.through},
+                 untilM);
+        }
+    };
+    draw(settled_, 1e9f);
+    draw(ends_, float(share - 1));
+}
+
+void RhizomeLines::tips(const rhizome::Experiment& experiment, const RhizomeLayers& layers, double share) {
+    const auto& plant = experiment.plant();
+    if (experiment.selected() != rz::mainStem) {
+        const auto line = plant.line(experiment.selected());
+        const auto place = placeOn(line, plant.shownM(experiment.selected(), share));
+        const std::array<std::array<Vec3, 2>, 2> two{{{place.at, place.normal}, {place.at, place.normal}}};
+        stroke(experiment, place.owner, two, {pink, .045f, 0, layers.through});
+    }
+    dotted_.clear();
+    const auto put = [&](rz::BranchId id) {
+        const auto place = placeOn(plant.line(id), plant.shownM(id, share));
+        auto found = std::ranges::find(dotted_, place.owner, &std::pair<rz::Instance, Kept*>::first);
+        if (found == dotted_.end()) {
+            if (used_ == moving_.size()) {
+                moving_.emplace_back().id = (3ull << 40) + used_;
+            }
+            auto& fresh = moving_[used_++];
+            fresh.owner = place.owner;
+            fresh.count = 0;
+            fresh.revision = ++serial_;
+            fresh.low = fresh.high = place.at;
+            dotted_.push_back({place.owner, &fresh});
+            found = dotted_.end() - 1;
+        }
+        auto& kept = *found->second;
+        if (kept.count + 2 <= kept.points.size()) {
+            kept.points[kept.count++] = pointOf(place.at, place.normal, 0);
+            kept.points[kept.count++] = pointOf(place.at, place.normal, 0, true);
+            kept.low = {std::min(kept.low.x, place.at.x), std::min(kept.low.y, place.at.y),
+                        std::min(kept.low.z, place.at.z)};
+            kept.high = {std::max(kept.high.x, place.at.x), std::max(kept.high.y, place.at.y),
+                         std::max(kept.high.z, place.at.z)};
+        }
+    };
+    for (const auto id : plant.open()) {
+        const auto branch = plant.branch(id);
+        if (!branch.held && branch.state == rz::GrowthState::Growing) {
+            put(id);
+        }
+    }
+    const auto state = plant.main().state();
+    if (state == rz::GrowthState::Growing || state == rz::GrowthState::Paused) {
+        put(rz::mainStem);
+    } else {
+        const auto place = placeOn(plant.line(rz::mainStem), plant.main().lengthM());
+        const std::array<std::array<Vec3, 2>, 2> two{{{place.at, place.normal}, {place.at, place.normal}}};
+        stroke(experiment, place.owner, two, {grey, .024f, 0, layers.through});
+    }
+    for (const auto& [owner, kept] : dotted_) {
+        show(experiment, *kept, {white, .024f, 0, layers.through});
+    }
+}
+
 void RhizomeLines::gather(const rhizome::Experiment& experiment, const RhizomeLayers& layers, double share) {
     spans_.clear();
     used_ = 0;
@@ -266,11 +470,15 @@ void RhizomeLines::gather(const rhizome::Experiment& experiment, const RhizomeLa
     }
     if (layers.reference && experiment.reference) {
         const auto& old = *experiment.reference;
-        for (std::size_t k = 0; k < old.pages.size(); ++k) {
-            const auto& page = old.pages[k];
-            show(experiment,
-                 keep(reference_, k, 1ull << 40, page, std::span(old.points).subspan(page.first, page.count)),
-                 {amber, lineM * .7f, 0, layers.through});
+        if (referenceSerial_ != old.serial) {
+            referenceSerial_ = old.serial;
+            reference_.clear();
+            for (const auto& page : old.pages) {
+                add(reference_, page.owner, 0, std::span(old.points).subspan(page.first, page.count));
+            }
+        }
+        for (std::size_t k = 0; k < reference_.used; ++k) {
+            show(experiment, reference_.spans[k], {amber, lineM * .7f, 0, layers.through});
         }
     }
     if (growth.state() == rz::GrowthState::Empty || trail.points().empty()) {
@@ -283,6 +491,7 @@ void RhizomeLines::gather(const rhizome::Experiment& experiment, const RhizomeLa
             show(experiment, keep(trail_, k, 0, page, trail.pointsOf(page)),
                  {green, lineM, 0, layers.through}, float(shown));
         }
+        branches(experiment, layers, share);
     }
     const auto dot = [&](rz::Instance owner, Vec3 at, Vec3 normal, const std::array<float, 4>& colour,
                          float radius) {
@@ -299,15 +508,20 @@ void RhizomeLines::gather(const rhizome::Experiment& experiment, const RhizomeLa
             dot(experiment.goal()->instance, there.at, there.normal, red, .035f);
         }
     }
-    std::uint32_t page{};
-    const auto tip = trail.at(shown, &page);
-    const auto owner = trail.pages()[page].owner;
-    const auto at = tip.at.wide(), normal = tip.normal.wide();
-    if (layers.normals) {
-        line(owner, at, at + normal * .22, normal, blue, thinM);
-        line(owner, at, at + growth.tangent() * .22, normal, yellow, thinM);
+    if (layers.trail) {
+        tips(experiment, layers, share);
     }
-    const auto& d = growth.decision();
+    // The rest is of the branch that is looked at closely.
+    const auto* tip = experiment.plant().tip(experiment.selected());
+    if (!tip) {
+        return;
+    }
+    if (layers.normals) {
+        const auto place = placeOn(experiment.plant().line(experiment.selected()), tip->shownM(share));
+        line(place.owner, place.at, place.at + place.normal * .22, place.normal, blue, thinM);
+        line(place.owner, place.at, place.at + tip->tangent() * .22, place.normal, yellow, thinM);
+    }
+    const auto& d = tip->decision();
     if (layers.candidates && d.number > 0) {
         const auto left = math::cross(d.normal, d.tangent);
         for (int k = 0; k < d.count; ++k) {
@@ -325,7 +539,7 @@ void RhizomeLines::gather(const rhizome::Experiment& experiment, const RhizomeLa
                  k == d.chosen ? .007f : thinM);
         }
     }
-    if (layers.plan && growth.hasGoal() && scene.surfaces.valid(growth.tip().instance)) {
+    if (layers.plan && tip == &growth && growth.hasGoal() && scene.surfaces.valid(growth.tip().instance)) {
         // All of it, seen through whatever stands before it: a line for every so many stops on one thing.
         const auto way = rhizome::plannedWay(experiment);
         std::vector<std::array<Vec3, 2>> part;
@@ -356,9 +570,6 @@ void RhizomeLines::gather(const rhizome::Experiment& experiment, const RhizomeLa
             }
             mark(next.instance, next.at, yellow, .13f);
         }
-    }
-    if (layers.trail) {
-        dot(owner, at, normal, white, .024f);
     }
 }
 } // namespace atlas

@@ -18,12 +18,13 @@
 #pragma once
 #include "atlas/rhizome/presets.hpp"
 #include "atlas/rhizome/scene.hpp"
-#include "prkos/rhizome/growth.hpp"
+#include "prkos/rhizome/plant.hpp"
 #include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -115,6 +116,10 @@ struct CannotRun : std::runtime_error {
 /// Thrown out of a test whose run is broken off.
 struct BrokenOff {};
 
+inline rz::Plant::Line lineOf(const rz::Growth& growth) {
+    return {growth.trail().pages(), growth.trail().points()};
+}
+
 /// @brief What whoever runs a test may do meanwhile: stop it, or hold it.
 struct Control {
     std::atomic<bool> stop{}, hold{};
@@ -175,11 +180,20 @@ public:
     static void run(rz::Growth& growth, const Scene& scene, double heights, int ticks);
 
     /// @brief Keep a line for the picture and the comparison.
-    void keep(const rz::Growth& growth, const Scene& scene, std::string label);
-    /// @brief Compare a line with a surface that was found another way, between its points as well.
+    void keep(const rz::Plant::Line& line, const Scene& scene, std::string label);
+    void keep(const rz::Growth& growth, const Scene& scene, std::string label) {
+        keep(lineOf(growth), scene, std::move(label));
+    }
+    /// @brief Compare lines with a surface that was found another way, between their points as well.
     /// @param toleranceM By the role of the patch a stretch lies on.
+    /// @param inCorners The share of it that may lie further off than that: tolerance("shell.corner").
+    void onSurface(std::span<const rz::Plant::Line> lines, const Scene& scene, const Reference& reference,
+                   const std::function<double(rz::Role)>& toleranceM, double inCorners = 0);
     void onSurface(const rz::Growth& growth, const Scene& scene, const Reference& reference,
-                   const std::function<double(rz::Role)>& toleranceM);
+                   const std::function<double(rz::Role)>& toleranceM) {
+        const auto line = lineOf(growth);
+        onSurface({&line, 1}, scene, reference, toleranceM);
+    }
     /// @brief Remember where to look if the next check fails.
     void look(const Scene& scene, const rz::SurfaceRef& at);
     void look(Vec3 level, Vec3 normal = {0, 0, -1}) {

@@ -46,8 +46,10 @@ public:
             Reset,
             Clear,
             Rules,
+            Branching,
+            Select, ///< The branch `branch`, to be looked at closely.
             Speed,
-            Keep, ///< The line so far as the reference.
+            Keep, ///< The lines so far as the reference.
             Forget,
             Follow,  ///< The recipe `text`, a file below the assets.
             Compare, ///< `line`, of a test, as the reference.
@@ -55,12 +57,14 @@ public:
         prkos::rhizome::SurfaceRef at{};
         prkos::rhizome::Vec3 towards{};
         prkos::rhizome::GrowthRules rules{};
+        prkos::rhizome::Branching branching{};
+        prkos::rhizome::BranchId branch{};
         double value{};
         std::string text{};
         std::shared_ptr<const rhizome::Line> line{};
     };
     /// What the next press in the scene does.
-    enum class Tool { None, Plant, Goal, Turn };
+    enum class Tool { None, Plant, Goal, Turn, Select };
 
     RhizomeConsole(std::filesystem::path assets, Source source);
     ~RhizomeConsole();
@@ -82,7 +86,7 @@ public:
     /// @brief Wait for the scene, follow a recipe and let `seconds` pass at once: for a picture.
     void show(const std::filesystem::path& recipe, double seconds);
     /// @brief Choose layers and the tab of the panel by name, as "borders,plan,inspector", or run tests:
-    /// "ten", or one by its key as "tests,MOVE-09/lower-left".
+    /// "ten", or one by its key as "tests,MOVE-09/lower-left"; or select a branch, as "inspector,branch-7".
     /// @throws std::invalid_argument for a name that is none of these.
     void look(std::string_view names);
 
@@ -100,13 +104,16 @@ public:
     void overlay(const Scene& scene);
     RhizomeLayers layers;
     double gatherMs{};
+    prkos::paint::LineWork lineWork{}; ///< What its lines cost the renderer lately, for the panel.
 
 private:
     void enable(bool wait);
     void ready();
     void experimentTab();
     void rulesTab();
+    void branchingGroup();
     void inspectorTab();
+    void branchFacts(); ///< Of the branch that is selected, and which that is.
     void costTab();
     void testsTab();
     void testDetails(const rhizome::RunResult& result);
@@ -122,7 +129,8 @@ private:
     std::unique_ptr<rhizome::Experiment> live_;
     std::vector<Order> orders_, doing_;
     RhizomeLines lines_;
-    prkos::rhizome::GrowthRules rules_; ///< As the panel shows them; sent when they change.
+    prkos::rhizome::GrowthRules rules_;   ///< As the panel shows them; sent when they change.
+    prkos::rhizome::Branching branching_; ///< Likewise.
     int preset_ = 0;
     int tab_ = -1; ///< To be opened next; -1: as the user left it.
     struct Drag {
