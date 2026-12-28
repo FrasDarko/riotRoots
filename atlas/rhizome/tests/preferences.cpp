@@ -234,6 +234,25 @@ void lookedAt(Probe& t) {
         t.metric("side branches", double(first.size() - 1), "");
         t.is("the same plant with its cells shown", same(first, runs[1]->plant()));
         t.is("and at another frame rate", same(first, runs[2]->plant()));
+        // A hundred times as fast: what is behind its clock then is work left over and no other way.
+        for (const bool prefers : {false, true}) {
+            auto& run = *runs.emplace_back(std::make_unique<Experiment>(here));
+            run.setRules(rules);
+            run.setBranching({.on = true});
+            run.setPreferences(prefers ? Experiment::usual : Preferences{});
+            run.plant(from.at, from.towards);
+            run.speed = 100;
+            double late = 0;
+            for (int frame = 0; frame < 36; ++frame) {
+                run.advance(1. / 60);
+                late = std::max(late, run.lateS());
+            }
+            t.metric(prefers ? "D at 100x: most behind its clock" : "A at 100x: most behind its clock", late,
+                     "s");
+            t.metric(prefers ? "D: owed by the stem" : "A: owed by the stem", run.growth().owedM(), "m");
+            t.is("a hundred times as fast it keeps up", late == 0);
+        }
+        t.is("and at a hundred times the speed", same(first, runs.back()->plant()));
         const auto passages = [](const Plant& plant) {
             std::vector<std::uint32_t> out;
             for (const auto& passage : plant.main().passages()) {
