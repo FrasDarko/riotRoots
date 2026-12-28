@@ -6,6 +6,7 @@
 #include <numbers>
 #include <numeric>
 #include <unordered_map>
+#include <utility>
 
 namespace prkos::rhizome {
 namespace {
@@ -13,6 +14,8 @@ namespace {
 constexpr double joinedM = 1e-3;
 /// How far inside a patch a gate is aimed for: past the bend of a border between two gates.
 constexpr double insideM = .2;
+/// How much a bend turns from one gate round it to the next: seen from one, the next is not hidden by it.
+constexpr double turnRad = .7;
 /// A gate of a flat patch or a sweep knows the nearest others in so many directions.
 constexpr int sectors = 10;
 
@@ -500,6 +503,7 @@ void ShapeBuilder::findPortals(double gateM) {
             gate.border[0] = run[at];
             gate.border[1] = borders[run[at]].twin;
             gate.share = float(lengths[at] > 0 ? std::clamp((wanted - before) / lengths[at], 0., 1.) : .5);
+            bool open = true;
             for (int side = 0; side < 2; ++side) {
                 std::uint32_t cursor{};
                 Vec2 uv{};
@@ -523,8 +527,15 @@ void ShapeBuilder::findPortals(double gateM) {
                     }
                     uv = uv + in * reach;
                     gate.insideM[side] = float(reach);
+                    open &= contains(shape_, border.patch, uv);
                 }
                 gate.inside[side] = narrow(uv);
+            }
+            if (k == count / 2) {
+                portal.middle = gate.at;
+            }
+            if (!open) {
+                continue; // something that is cut out of the patch covers it there
             }
             const auto g = std::uint32_t(shape_.gates.size());
             shape_.gates.push_back(gate);
@@ -532,16 +543,93 @@ void ShapeBuilder::findPortals(double gateM) {
             if (portal.patch[1] != portal.patch[0]) {
                 gatesOf[portal.patch[1]].push_back(g);
             }
-            if (k == count / 2) {
-                portal.middle = gate.at;
-            }
         }
         shape_.portals.push_back(portal);
     }
+    findTurns(gatesOf);
     for (std::uint32_t p = 0; p < shape_.patches.size(); ++p) {
         shape_.patches[p].gate = std::uint32_t(shape_.patchGates.size());
         shape_.patches[p].gates = std::uint32_t(gatesOf[p].size());
         shape_.patchGates.insert(shape_.patchGates.end(), gatesOf[p].begin(), gatesOf[p].end());
+    }
+}
+
+void ShapeBuilder::findTurns(std::vector<std::vector<std::uint32_t>>& gatesOf) {
+    for (std::uint32_t p = 0; p < shape_.patches.size(); ++p) {
+        const auto& patch = shape_.patches[p];
+        if (patch.kind == PatchKind::Mesh) {
+            continue;
+        }
+        const auto end = patch.border + patch.borders;
+        for (auto first = patch.border; first < end;) {
+            // One ring after the other. Of a sweep only what is cut out of it: its own sides are straight.
+            auto last = first;
+            while (last + 1 < end && shape_.borders[last].b == shape_.borders[last + 1].a &&
+                   shape_.borders[last].b != shape_.borders[first].a) {
+                ++last;
+            }
+            const auto n = last - first + 1;
+            const auto begin = std::exchange(first, last + 1);
+            const bool cut = shape_.borders[begin].cut;
+            if (n < 3 || (patch.kind == PatchKind::Sweep && !cut)) {
+                continue;
+            }
+            // In metres, about: a sweep is taken as flat round every corner.
+            const auto corner = [&](std::uint32_t k) { return wide(shape_.borders[begin + k % n].a); };
+            const auto sizeAt = [&](Vec2 uv) {
+                const auto here = evaluate(shape_, p, 0, uv);
+                return patch.kind == PatchKind::Plane
+                           ? Vec2{1, 1}
+                           : Vec2{math::length(here.du), std::max(math::length(here.dv), 1e-6)};
+            };
+            const auto way = [&](std::uint32_t k) {
+                const auto d = corner(k + 1) - corner(k), size = sizeAt(corner(k));
+                return Vec2{d.x * size.x, d.y * size.y};
+            };
+            double area = 0;
+            for (std::uint32_t k = 0; k < n; ++k) {
+                area += math::cross(corner(k), corner(k + 1));
+            }
+            // Which way a corner turns that one has to go round: the patch lies on the left of its edges, and
+            // outside of what is cut out of it.
+            const double round = cut && area > 0 ? 1 : -1;
+            const auto turnAt = [&](std::uint32_t k) {
+                const auto a = way(k + n - 1), b = way(k);
+                return round * std::atan2(math::cross(a, b), math::dot(a, b));
+            };
+            // A bend of many short edges gets a gate for about every so much it turns, a corner one.
+            double turned = 0;
+            for (std::uint32_t k = 0; k < n; ++k) {
+                const double turn = turnAt(k);
+                turned = std::max(0., turned + turn);
+                if (turned < turnRad || turn <= 0) {
+                    continue;
+                }
+                turned = 0;
+                const auto a = way(k + n - 1), b = way(k);
+                const auto along =
+                    a * (1 / std::max(math::length(a), 1e-9)) + b * (1 / std::max(math::length(b), 1e-9));
+                const double l = std::max(math::length(along), 1e-9);
+                const auto at = corner(k), size = sizeAt(at);
+                const auto out = Vec2{along.y / l, -along.x / l} * round;
+                const Vec2 step{out.x / size.x, out.y / size.y};
+                double reach = insideM;
+                const auto place = [&] { return at + step * reach; };
+                while (reach > .02 && (!contains(shape_, p, place()) ||
+                                       !clearWay(shape_, p, at + step * 1e-3, at + step * (1.5 * reach)))) {
+                    reach *= .6;
+                }
+                if (reach <= .02) {
+                    continue;
+                }
+                Gate gate;
+                gate.border[0] = gate.border[1] = begin + k;
+                gate.at = Point3::of(evaluate(shape_, p, 0, place()).at);
+                gate.inside[0] = gate.inside[1] = narrow(place());
+                gatesOf[p].push_back(std::uint32_t(shape_.gates.size()));
+                shape_.gates.push_back(gate);
+            }
+        }
     }
 }
 
@@ -655,6 +743,9 @@ void ShapeBuilder::findFolds() {
         return here;
     };
     for (const auto& gate : shape_.gates) {
+        if (gate.portal == none) {
+            continue;
+        }
         auto& portal = shape_.portals[gate.portal];
         if (portal.fold != 0) {
             continue;

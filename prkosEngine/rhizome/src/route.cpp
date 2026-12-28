@@ -18,6 +18,8 @@ constexpr double onTheWay = 1.02;
 constexpr double keepM = .05;
 /// This near a border its own direction takes over from that of the point on it, metres.
 constexpr double overM = .1;
+/// So far short of a goal it does not matter what closes the way to it, metres.
+constexpr double edgeM = .01;
 
 Vec2 wide(const std::array<float, 2>& v) {
     return {v[0], v[1]};
@@ -44,10 +46,10 @@ double lengthOn(const Shape& shape, const SurfaceRef& a, const SurfaceRef& b) {
     const double length = lengthBetween(shape, a.patch, a.cursor, a.uv, b.cursor, b.uv);
     return clearWay(shape, a.patch, a.uv, b.uv) ? length : length * hiddenShare;
 }
-/// The direction from a place of a patch to another as `uv` says it, in space.
-Vec3 towards(const Shape& shape, const SurfaceRef& at, const Evaluation& here, Vec2 uv) {
-    auto d = uv - at.uv;
-    const auto& patch = shape.patches[at.patch];
+/// From a place of a patch to another in its `uv`, the shorter way round what closes round itself.
+Vec2 between(const Shape& shape, std::uint32_t patchIndex, Vec2 from, Vec2 to) {
+    auto d = to - from;
+    const auto& patch = shape.patches[patchIndex];
     if (patch.kind == PatchKind::Sweep) {
         const auto& sweep = shape.sweeps[patch.data];
         if (sweep.ring) {
@@ -57,6 +59,17 @@ Vec3 towards(const Shape& shape, const SurfaceRef& at, const Evaluation& here, V
             d.y -= sweep.lanes() * std::round(d.y / sweep.lanes());
         }
     }
+    return d;
+}
+/// Whether nothing lies between a place and the goal, `length` metres apart: the goal itself may lie on an
+/// edge.
+bool sees(const Shape& shape, std::uint32_t patch, Vec2 from, Vec2 goal, double length) {
+    const auto d = between(shape, patch, from, goal);
+    return length <= edgeM || clearWay(shape, patch, from, from + d * (1 - edgeM / length));
+}
+/// The direction from a place of a patch to another as `uv` says it, in space.
+Vec3 towards(const Shape& shape, const SurfaceRef& at, const Evaluation& here, Vec2 uv) {
+    const auto d = between(shape, at.patch, at.uv, uv);
     return here.du * d.x + here.dv * d.y;
 }
 /// The way out over an edge of a patch, at the place `here`.
@@ -160,6 +173,9 @@ void Route::find(const Surfaces& surfaces, const SurfaceRef& goal) {
         }
         wave_->run();
     }
+    // Gates of the goal's patch that something hides from it: a way round it is found from gate to gate. Only
+    // where there is none is it guessed.
+    std::vector<std::pair<Node, double>> hidden;
     // Everything one can come from, on the patch of `at`, to a place that is `distance` from the goal.
     const auto around = [&](const SurfaceRef& at, double distance, Node next) {
         const auto& shape = surfaces.shape(at.instance);
@@ -175,6 +191,12 @@ void Route::find(const Surfaces& surfaces, const SurfaceRef& goal) {
                 const std::array<double, 3> weight{1 - beside.uv.x - beside.uv.y, beside.uv.x, beside.uv.y};
                 for (std::size_t c = 0; c < 3; ++c) {
                     length += weight[c] > 1e-9 ? weight[c] * wave_->value[corner[c] - mesh.vertex] : 0;
+                }
+            } else if (next == toGoal) {
+                length = lengthBetween(shape, at.patch, beside.cursor, beside.uv, at.cursor, at.uv);
+                if (!sees(shape, at.patch, beside.uv, at.uv, length)) {
+                    hidden.emplace_back(nodeOf(at.instance, g, side), length * hiddenShare);
+                    continue;
                 }
             } else {
                 length = lengthOn(shape, beside, at);
@@ -192,7 +214,17 @@ void Route::find(const Surfaces& surfaces, const SurfaceRef& goal) {
         }
     };
     around(goal, 0, toGoal);
-    while (!open.empty()) {
+    for (;;) {
+        if (open.empty()) {
+            for (const auto& [node, length] : std::exchange(hidden, {})) {
+                if (!(distance_[node] < far)) {
+                    reach(node, length, toGoal);
+                }
+            }
+            if (open.empty()) {
+                break;
+            }
+        }
         const auto [distance, node] = open.top();
         open.pop();
         if (distance > distance_[node]) {
@@ -211,7 +243,7 @@ void Route::find(const Surfaces& surfaces, const SurfaceRef& goal) {
         const auto g = (node - base_[index]) / 2;
         const int side = int((node - base_[index]) % 2);
         const auto& gate = shape.gates[g];
-        if (surfaces.isOpen(instance, gate.portal)) {
+        if (gate.portal != none && surfaces.isOpen(instance, gate.portal)) {
             reach(nodeOf(instance, g, 1 - side), distance + crossingM + gate.insideM[0] + gate.insideM[1],
                   node);
         }
@@ -398,36 +430,49 @@ Route::Step Route::from(const Surfaces& surfaces, const SurfaceRef& at, std::uin
     double best = far, kept = far;
     Node chosen = none;
     double aim = 0;
+    // What something hides counts only where nothing can be seen that leads on: how long the way round it is
+    // no one knows.
+    double guess = far, guessAim = 0;
+    Node guessed = none;
     const bool same = goal_.instance == at.instance && goal_.patch == at.patch;
     if (same) {
-        aim = lengthBetween(shape, at.patch, at.cursor, at.uv, goal_.cursor, goal_.uv);
-        best = clearWay(shape, at.patch, at.uv, goal_.uv) ? aim : aim * 2 * hiddenShare;
-        chosen = toGoal;
+        const double length = lengthBetween(shape, at.patch, at.cursor, at.uv, goal_.cursor, goal_.uv);
+        const bool clear = sees(shape, at.patch, at.uv, goal_.uv, length);
+        (clear ? best : guess) = clear ? length : length * 2 * hiddenShare;
+        (clear ? aim : guessAim) = length;
+        (clear ? chosen : guessed) = toGoal;
     }
     double keptAim = 0;
     Node keptNode = none;
-    for (std::uint32_t k = 0; k < patch.gates; ++k) {
-        const auto g = shape.patchGates[patch.gate + k];
-        const int side = sideOf(shape, shape.gates[g], at.patch);
+    const auto look = [&](std::uint32_t g) {
+        const auto& gate = shape.gates[g];
+        const int side = sideOf(shape, gate, at.patch);
         const auto node = nodeOf(at.instance, g, side);
         if (!(distance_[node] < far) || g == avoid) {
-            continue;
+            return;
         }
-        const auto beside = besideGate(shape, at.instance, shape.gates[g], side);
         // A bound first: no way is shorter than straight through space.
-        const auto straight = math::length(shape.gates[g].at.wide() - here.at) - .5;
-        if (g != keep && straight + distance_[node] > best) {
-            continue;
+        if (g != keep && math::length(gate.at.wide() - here.at) - .5 + distance_[node] > best) {
+            return;
         }
+        const auto beside = besideGate(shape, at.instance, gate, side);
         double length = lengthBetween(shape, at.patch, at.cursor, at.uv, beside.cursor, beside.uv);
-        if (const double in = shape.gates[g].insideM[side];
+        if (const double in = gate.insideM[side];
             in > 0 && length < 3 * in && next_[node] == nodeOf(at.instance, g, 1 - side)) {
             // Between that place and the border, or beside it: straight over.
-            length = std::min(length, math::length(shape.gates[g].at.wide() - here.at) - in);
+            length = std::min(length, math::length(gate.at.wide() - here.at) - in);
         }
-        double total = length * onTheWay + distance_[node];
-        if ((total < best || g == keep) && !clearWay(shape, at.patch, at.uv, beside.uv)) {
-            total = length * hiddenShare + distance_[node] + .5;
+        const double total = length * onTheWay + distance_[node];
+        if (total >= best && g != keep) {
+            return;
+        }
+        if (!clearWay(shape, at.patch, at.uv, beside.uv)) {
+            if (const double round = length * hiddenShare + distance_[node] + .5; round < guess) {
+                guess = round;
+                guessed = node;
+                guessAim = length;
+            }
+            return;
         }
         if (g == keep) {
             kept = total;
@@ -438,6 +483,15 @@ Route::Step Route::from(const Surfaces& surfaces, const SurfaceRef& at, std::uin
             best = total;
             chosen = node;
             aim = length;
+        }
+    };
+    if (keep != none && (sideOf(shape, shape.gates[keep], at.patch) == 0 ||
+                         shape.borders[shape.gates[keep].border[1]].patch == at.patch)) {
+        look(keep); // most likely the best: then few others are looked at
+    }
+    for (std::uint32_t k = 0; k < patch.gates; ++k) {
+        if (const auto g = shape.patchGates[patch.gate + k]; g != keep) {
+            look(g);
         }
     }
     for (std::uint32_t c = 0; c < contacts_.size(); ++c) {
@@ -462,7 +516,12 @@ Route::Step Route::from(const Surfaces& surfaces, const SurfaceRef& at, std::uin
         }
     }
     if (chosen == none) {
-        return out;
+        if (guessed == none) {
+            return out;
+        }
+        chosen = guessed;
+        best = guess;
+        aim = guessAim;
     }
     if (keptNode != none && keptAim > overM && kept < best + keepM) {
         best = kept;

@@ -8,6 +8,7 @@
 #include "testing/require.hpp"
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <random>
 #include <set>
 
@@ -428,6 +429,48 @@ void supported(const Shape& shape, const buildings::Building& building) {
     }
     std::printf("%zu supports, %d places under them, ", building.supports.size(), met);
 }
+/// Through an open passage a tip gets from the rear wall of one room to that of the next, round the jamb that
+/// stands at the back of it and by the way it knew beforehand.
+void passages(const std::shared_ptr<const Shape>& shape, const buildings::Building& building) {
+    Surfaces world;
+    const auto instance = world.add(shape);
+    int gone = 0;
+    for (const auto& cut : building.openings) {
+        if (cut.opening.kind != buildings::OpeningKind::Passage || cut.opening.closed) {
+            continue;
+        }
+        const auto wallAt = [&](double x) -> std::optional<SurfaceRef> {
+            for (std::uint32_t p = 0; p < shape->patches.size(); ++p) {
+                const auto& patch = shape->patches[p];
+                if (patch.role == Role::Rear) {
+                    const auto found = project(*shape, p, {x, cut.box.bottom - .6, patch.low.z});
+                    if (found.found && found.distanceM < .02) {
+                        return SurfaceRef{instance, p, found.cursor, found.uv};
+                    }
+                }
+            }
+            return {};
+        };
+        const auto left = wallAt(cut.box.left - .6), right = wallAt(cut.box.right + .6);
+        if (!left || !right) {
+            continue;
+        }
+        for (const auto& [from, to] : {std::pair{*left, *right}, std::pair{*right, *left}}) {
+            GrowthRules rules;
+            rules.seed = 5;
+            Growth growth;
+            growth.setRules(rules);
+            growth.plant(world, from, {from == *left ? 1. : -1., 0, 0});
+            growth.setGoal(world, to);
+            const double way = growth.route().from(world, from).distanceM;
+            run(growth, world, 40);
+            ++gone;
+            require(growth.state() == GrowthState::Reached, "a tip gets through a passage");
+            require(growth.lengthM() < 1.3 * way + .3 && growth.attempts() == 0, "and straight by its way");
+        }
+    }
+    std::printf("%d times through passages, ", gone);
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -468,6 +511,7 @@ int main(int argc, char** argv) {
         forks(shape);
         free(shape);
         supported(*shape, building);
+        passages(shape, building);
         for (const auto& recipe : recipes) {
             if (wanted == recipe.room) {
                 shown(shape, recipe);

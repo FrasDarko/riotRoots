@@ -340,8 +340,12 @@ void RhizomeConsole::inspectorTab() {
     line("Number", "%llu at %.2f m", (unsigned long long)d.number, d.alongM);
     line("Taken", "%s, %.1f deg", text(nameOf(d.choice)).c_str(), d.turnRad * 57.2958);
     if (d.gate != rz::none) {
-        line("Aims at", "gate %u of portal %u", d.gate,
-             shape.gates.size() > d.gate ? shape.gates[d.gate].portal : 0u);
+        const auto portal = shape.gates.size() > d.gate ? shape.gates[d.gate].portal : rz::none;
+        if (portal == rz::none) {
+            line("Aims at", "gate %u, round a corner", d.gate);
+        } else {
+            line("Aims at", "gate %u of portal %u", d.gate, portal);
+        }
     }
     if (ui::BeginTable("candidates", 12,
                        ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |

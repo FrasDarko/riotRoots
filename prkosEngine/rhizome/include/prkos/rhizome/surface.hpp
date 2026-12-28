@@ -184,11 +184,13 @@ struct Portal {
     /// How the surface folds there: 1 where one stands in a corner, -1 on an edge, 0 where it is about flat.
     std::int8_t fold{};
 };
-/// @brief A place on a portal the search for a way goes through; a long portal has several.
+/// @brief A place the search for a way goes through: on a portal, of which a long one has several, or beside
+/// a corner of something that stands in the way on a patch, to go round it.
 struct Gate {
-    std::uint32_t portal{};
-    std::uint32_t border[2]{}; ///< The edge it lies on, seen from either patch (Portal::patch).
-    float share{};             ///< How far along the first of them.
+    std::uint32_t portal = none; ///< None: it leads round a corner and stays on its patch.
+    std::uint32_t
+        border[2]{}; ///< The edge it lies on, seen from either patch (Portal::patch); at a corner twice.
+    float share{};   ///< How far along the first of them.
     Point3 at{};
     /// On either patch, a little inside it: what is aimed for while the way stays on that patch.
     std::array<float, 2> inside[2]{};
@@ -319,6 +321,8 @@ private:
     void problem(std::uint32_t patch, const std::string& what);
     void indexPlanes();
     void findPortals(double gateM);
+    /// The gates round the corners of what lies in the way on a patch, added to those of each.
+    void findTurns(std::vector<std::vector<std::uint32_t>>& gatesOf);
     void findRegions();
     void findFolds();
     void findWays();

@@ -68,8 +68,10 @@ A screw round a rib goes round on purpose. While `wrap` pulls on something close
 turn, and after that a screw is nearer by its pitch. Growing freely, there is nothing to be held to, and nothing of
 this applies.
 
-A flat face with a hole knows its gates and not the way round the hole: to a goal on the far side of a window in the
-same face a tip may end as `Dormant`.
+What stands in the way on a patch (a window, the foot of a jamb, the end of a slab) has gates of its own beside its
+corners: they lead over no portal, only round it (`Gate::portal` is none). So the way through a passage goes round the
+jamb at its back, and one to the far side of a window round the window. How long a way is that nothing visible leads
+to is only guessed where no gate leads there.
 
 When things move, only what touches is looked at again. A line that lies across two things that part stays on
 both, with nothing drawn between them, and its tip waits as `Suspended`. A thing that was built anew takes the
