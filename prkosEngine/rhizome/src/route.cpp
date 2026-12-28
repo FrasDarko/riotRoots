@@ -289,18 +289,22 @@ double Route::beside(const Surfaces& surfaces, const SurfaceRef& at, std::uint32
     return best;
 }
 
-void Route::spread(const Surfaces& surfaces, Instance instance, std::uint32_t patchIndex) const {
+void Route::measure(const Surfaces& surfaces, Instance instance, std::uint32_t patchIndex,
+                    std::size_t corners) const {
     const auto& shape = surfaces.shape(instance);
     const auto& patch = shape.patches[patchIndex];
     const auto& mesh = shape.meshes[patch.data];
-    field_.instance = instance;
-    field_.patch = patchIndex;
     auto& wave = *wave_;
-    wave.begin(shape, mesh);
-    const auto at = [&](std::uint32_t corner) { return shape.vertices[corner].wide(); };
+    if (!(field_.instance == instance) || field_.patch != patchIndex) {
+        field_ = {instance, patchIndex, 0, false};
+        wave.begin(shape, mesh);
+    }
     // It comes in over the borders one may leave by, and from the goal if that is here.
-    for (auto b = patch.border; b < patch.border + patch.borders; ++b) {
+    constexpr std::size_t aBorder = 20;
+    while (field_.borders < patch.borders && corners > 0) {
+        const auto b = patch.border + field_.borders++;
         const auto& border = shape.borders[b];
+        corners -= std::min(corners, aBorder);
         if (border.twin == none || !surfaces.isOpen(instance, border.portal)) {
             continue;
         }
@@ -312,31 +316,48 @@ void Route::spread(const Surfaces& surfaces, Instance instance, std::uint32_t pa
             wave.reach(corner[std::size_t(border.a[1])], distance + crossingM);
         }
     }
-    for (std::uint32_t c = 0; c < contacts_.size(); ++c) {
-        for (int side = 0; side < 2; ++side) {
-            const auto& contact = contacts_[c];
-            const auto owner = side == 0 ? contact.a : contact.b;
-            const auto border = side == 0 ? contact.borderA : contact.borderB;
-            if (owner == instance && shape.borders[border].patch == patchIndex) {
+    if (field_.borders < patch.borders) {
+        return;
+    }
+    if (!field_.begun) {
+        field_.begun = true;
+        for (std::uint32_t c = 0; c < contacts_.size(); ++c) {
+            for (int side = 0; side < 2; ++side) {
+                const auto& contact = contacts_[c];
+                const auto owner = side == 0 ? contact.a : contact.b;
+                const auto border = side == 0 ? contact.borderA : contact.borderB;
                 const auto other = contactBase_ + 2 * c + std::uint32_t(1 - side);
-                const double beyond = distance_[other];
-                if (comesBack(surfaces, other, instance, patchIndex)) {
+                if (!(owner == instance) || shape.borders[border].patch != patchIndex ||
+                    comesBack(surfaces, other, instance, patchIndex)) {
                     continue;
                 }
                 const auto& edge = shape.borders[border];
                 const auto& corner = shape.triangles[mesh.triangle + std::uint32_t(edge.a[0])].corner;
-                wave.reach(corner[std::size_t(edge.a[1])], beyond + crossingM);
-                wave.reach(corner[(std::size_t(edge.a[1]) + 1) % 3], beyond + crossingM);
+                wave.reach(corner[std::size_t(edge.a[1])], distance_[other] + crossingM);
+                wave.reach(corner[(std::size_t(edge.a[1]) + 1) % 3], distance_[other] + crossingM);
+            }
+        }
+        if (goal_.instance == instance && goal_.patch == patchIndex) {
+            const auto here = evaluate(shape, patchIndex, goal_.cursor, goal_.uv);
+            for (const auto c : shape.triangles[mesh.triangle + goal_.cursor].corner) {
+                wave.reach(c, math::length(shape.vertices[c].wide() - here.at));
             }
         }
     }
-    if (goal_.instance == instance && goal_.patch == patchIndex) {
-        const auto here = evaluate(shape, patchIndex, goal_.cursor, goal_.uv);
-        for (const auto c : shape.triangles[mesh.triangle + goal_.cursor].corner) {
-            wave.reach(c, math::length(at(c) - here.at));
-        }
+    wave.run(corners);
+}
+void Route::prepare(const Surfaces& surfaces, const SurfaceRef& at, std::uint32_t gate,
+                    std::size_t corners) const {
+    const auto& shape = surfaces.shape(at.instance);
+    if (empty() || gate >= shape.gates.size() || shape.patches[at.patch].kind == PatchKind::Mesh) {
+        return;
     }
-    wave.run();
+    const auto& ahead = shape.gates[gate];
+    const auto next = shape.borders[ahead.border[1 - sideOf(shape, ahead, at.patch)]].patch;
+    if (shape.patches[next].kind != PatchKind::Mesh) {
+        return;
+    }
+    measure(surfaces, at.instance, next, corners);
 }
 
 bool Route::meshStep(const Surfaces& surfaces, const SurfaceRef& at, Step& out) const {
@@ -459,9 +480,7 @@ Route::Step Route::from(const Surfaces& surfaces, const SurfaceRef& at, std::uin
         out.crosses = chosen != toGoal;
     }
     if (patch.kind == PatchKind::Mesh) {
-        if (!(field_.instance == at.instance) || field_.patch != at.patch) {
-            spread(surfaces, at.instance, at.patch);
-        }
+        measure(surfaces, at.instance, at.patch, std::size_t(-1));
         if (meshStep(surfaces, at, out)) {
             return out;
         }

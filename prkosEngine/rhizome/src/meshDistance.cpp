@@ -60,8 +60,8 @@ void MeshDistance::reach(std::uint32_t corner, double distance) {
         std::ranges::push_heap(open_, std::greater<>{});
     }
 }
-void MeshDistance::run() {
-    while (!open_.empty()) {
+bool MeshDistance::run(std::size_t corners) {
+    for (; !open_.empty() && corners > 0; --corners) {
         std::ranges::pop_heap(open_, std::greater<>{});
         const auto [from, corner] = open_.back();
         open_.pop_back();
@@ -86,5 +86,6 @@ void MeshDistance::run() {
             }
         }
     }
+    return open_.empty();
 }
 } // namespace prkos::rhizome::detail

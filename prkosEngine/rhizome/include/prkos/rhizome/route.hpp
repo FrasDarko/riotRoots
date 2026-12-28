@@ -63,6 +63,11 @@ public:
     Step from(const Surfaces& surfaces, const SurfaceRef& at, std::uint32_t keep = none,
               std::uint32_t avoid = none) const;
 
+    /// @brief Work ahead on the joint behind a gate that is being aimed at, so many of its corners at a time.
+    /// Changes no answer: only when the work is done.
+    void prepare(const Surfaces& surfaces, const SurfaceRef& at, std::uint32_t gate,
+                 std::size_t corners) const;
+
     /// @brief One gate after another from a place to the goal, for a picture of the plan.
     struct Stop {
         Instance instance{};
@@ -84,7 +89,9 @@ private:
     /// How far it still is from a place right over a border from patch `from`, not going back there.
     double beside(const Surfaces& surfaces, const SurfaceRef& at, std::uint32_t from,
                   std::uint32_t portal) const;
-    void spread(const Surfaces& surfaces, Instance instance, std::uint32_t patch) const;
+    /// Go on measuring how far the goal is from everywhere on a joint, or begin with it. `corners` is how
+    /// much to do now: a corner of its mesh is one, a border it can be left by twenty.
+    void measure(const Surfaces& surfaces, Instance instance, std::uint32_t patch, std::size_t corners) const;
     bool meshStep(const Surfaces& surfaces, const SurfaceRef& at, Step& out) const;
 
     SurfaceRef goal_{};
@@ -100,6 +107,8 @@ private:
     struct Field {
         Instance instance{};
         std::uint32_t patch = none;
+        std::uint32_t borders{}; ///< So many of its borders have been looked at.
+        bool begun{};            ///< All of them, and the wave is on its way.
     };
     mutable Field field_; ///< Only saves work: who asks changes no answer.
     std::unique_ptr<detail::MeshDistance> wave_;

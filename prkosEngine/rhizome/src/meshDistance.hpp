@@ -7,7 +7,7 @@
 ///   MeshDistance wave;                       // kept: it allocates only for a larger mesh than any before
 ///   wave.begin(shape, mesh);
 ///   wave.reach(corner, 0);                   // from here; more than one is fine
-///   wave.run();
+///   while (!wave.run(40)) {}                 // forty corners at a time, or run() for all
 ///   wave.value[corner - mesh.vertex];
 /// @endcode
 #pragma once
@@ -23,7 +23,8 @@ public:
     void begin(const Shape& shape, const Mesh& mesh);
     /// @param corner Into Shape::vertices.
     void reach(std::uint32_t corner, double value);
-    void run();
+    /// @param corners After so many it leaves the rest for the next call. @return Whether all are reached.
+    bool run(std::size_t corners = std::size_t(-1));
     std::vector<float> value; ///< By corner, from Mesh::vertex on; infinite where the wave did not come.
 
 private:

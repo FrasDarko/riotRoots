@@ -284,6 +284,9 @@ void Growth::tick(const Surfaces& surfaces) {
     lastM_ = lengthM_;
     owedM_ += rules_.rateH * rules_.heightM * rules_.tickS;
     spend(surfaces, rules_.substeps);
+    if (state_ == GrowthState::Growing && aimed_ && tip_.patch == gatePatch_) {
+        route_.prepare(surfaces, tip_, gate_, 150);
+    }
     if (state_ == GrowthState::Growing && owedM_ > 1e-7) {
         ++cost_.unpaid;
     }
