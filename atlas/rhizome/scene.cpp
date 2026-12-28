@@ -5,8 +5,23 @@
 namespace atlas::rhizome {
 rz::Instance Scene::add(NamedShape shape, const rz::Placement& where) {
     const auto instance = surfaces.add(std::move(shape.shape), where);
-    things.push_back({std::move(shape.name), instance, std::move(shape.platforms)});
+    things.push_back({std::move(shape.name), instance, std::move(shape.platforms), std::move(shape.spaces)});
     return instance;
+}
+bool Space::holds(Vec3 at) const {
+    if (line.empty()) {
+        return at.x >= bounds.left && at.x <= bounds.right && at.y >= bounds.top && at.y <= bounds.bottom;
+    }
+    for (std::size_t k = 0; k + 1 < line.size(); ++k) {
+        const prkos::math::Vec2 a{line[k].x, line[k].y}, way{line[k + 1].x - a.x, line[k + 1].y - a.y},
+            to{at.x - a.x, at.y - a.y};
+        const double share =
+            std::clamp(prkos::math::dot(to, way) / std::max(prkos::math::dot(way, way), 1e-12), 0., 1.);
+        if (prkos::math::length(to - way * share) <= reachM) {
+            return true;
+        }
+    }
+    return false;
 }
 bool Scene::Thing::ofPlatform(const rz::Region& region) const {
     return std::ranges::find(platforms, region.owner) != platforms.end();
@@ -35,6 +50,30 @@ std::string Scene::describe(rz::Instance instance, std::uint32_t patch) const {
         return what + " in " + found->name;
     }
     return what + " of " + found->name;
+}
+std::string Scene::roomAt(rz::Instance instance, Vec3 at) const {
+    const auto thing = std::ranges::find(things, instance, &Thing::instance);
+    if (thing == things.end()) {
+        return "";
+    }
+    const auto space = std::ranges::find_if(thing->spaces, [&](const Space& s) { return s.holds(at); });
+    return space == thing->spaces.end() ? "" : space->id;
+}
+std::string Scene::roomAt(const rz::SurfaceRef& at) const {
+    const auto here = evaluate(surfaces, at);
+    // A little before the surface: a floor lies on the edge of its room.
+    for (const double before : {.1, 0., -.1}) {
+        if (auto room = roomAt(at.instance, here.at + here.normal * before); !room.empty()) {
+            return room;
+        }
+    }
+    const auto& shape = surfaces.shape(at.instance);
+    const auto& owner = shape.regions[shape.patches[at.patch].region].owner;
+    std::string name;
+    for (const auto c : owner) {
+        name += c < 128 ? char(c) : '?';
+    }
+    return name.empty() ? nameOf(at.instance) : name;
 }
 const Anchor* Scene::anchor(std::string_view name) const {
     const auto found = anchors.find(name);

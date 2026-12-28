@@ -350,8 +350,7 @@ std::shared_ptr<Scene> Library::real() const {
     scene->rise = cast.document.perspective.rise;
     for (const auto& building : cast.buildings) {
         if (!building.rooms.empty()) {
-            scene->add({textOf(building.rooms.front()), rz::shapeOf(building, cast.document.buildingStyle),
-                        building.platforms});
+            scene->add(described(building, cast.document));
         }
     }
     findAnchors(*scene, greenhouseRoom);

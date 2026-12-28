@@ -82,7 +82,7 @@ std::string_view nameOf(Cause cause) {
 }
 std::string_view nameOf(Recovery recovery) {
     constexpr std::array<std::string_view, mostAttempts + 1> names{"none", "calmer", "straight for the goal",
-                                                                   "another way out"};
+                                                                   "another way"};
     return names[std::size_t(recovery)];
 }
 std::string_view nameOf(Factor factor) {

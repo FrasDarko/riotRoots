@@ -11,7 +11,7 @@ endif()
 set(PRKOS_STAGE_STAMPS)
 # RHIZOME without a window: scenes, experiments, presets. The panel, the tests and a run without a window share it.
 add_library(atlas_rhizome STATIC
-    rhizome/catalog.cpp rhizome/experiment.cpp rhizome/levelScene.cpp rhizome/library.cpp rhizome/presets.cpp
+    rhizome/catalog.cpp rhizome/experiment.cpp rhizome/levelScene.cpp rhizome/library.cpp rhizome/plannedWay.cpp rhizome/presets.cpp
     rhizome/probe.cpp rhizome/reference.cpp rhizome/runner.cpp rhizome/scene.cpp rhizome/tolerances.cpp
     rhizome/tests/common.cpp rhizome/tests/geometry.cpp rhizome/tests/paths.cpp rhizome/tests/stability.cpp)
 target_include_directories(atlas_rhizome PUBLIC "${PROJECT_SOURCE_DIR}")

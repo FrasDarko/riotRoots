@@ -94,7 +94,10 @@ nothing is computed; then a worker casts the level's buildings again and describ
   **through walls** is for finding what is hidden.
 - **platforms** draws the surfaces of the level's platforms in violet, their joints to walls, floors and the front
   in white and what is closed in red, and counts them. **NAV-04** among the tests grows from a wall over one.
-
+- **planned way** draws the whole way from the tip to its goal, through every room it leads to: turquoise dashes,
+  a pink dot wherever it crosses from one room to the next, and a yellow line and dot at what the tip heads for now.
+  With a goal set, **Inspector** names the room the line began in, the one the goal is in and the one the tip is in,
+  and says in words why a goal is not got to. **NAV-05** among the tests grows from one room to another.
 - **Tests** runs any test, or a single case of it, beside the game and in scenes of its own: **Run the ten** are
   the ones that show that growth works. A case shows what was found against what was expected, its line from the
   front and from the side, and with **Show in the level** its line on the greenhouse. **Run with my rules** repeats
@@ -119,7 +122,8 @@ build/atlas/bin/seed-and-sprocket assets/levels/examples/greenhouse.json --focus
 
 `atlas/rhizome/` holds scenes, experiments, presets and tests without a window: `library` makes the scenes S0 to
 S5 and names their places, `reference` is the cast found without `prkos::rhizome` to hold lines against,
-`tolerances` says how far off is allowed and why, `tests/` are the tests themselves, listed by `catalog`.
+`tolerances` says how far off is allowed and why, `plannedWay` names the rooms a way leads through and why there is
+none, `tests/` are the tests themselves, listed by `catalog`.
 `rhizomeLines` makes what the renderer draws of them (`prkos/render/surfaceLines.hpp`); `rhizomeConsole`,
 `rhizomePanel` and `rhizomeTestsTab` are the tool.
 

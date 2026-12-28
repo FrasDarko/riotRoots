@@ -1,5 +1,6 @@
 // MOVE: the ways everything else is made of, each along a line that is known beforehand or held against the
 // cast.
+#include "atlas/rhizome/plannedWay.hpp"
 #include "atlas/rhizome/reference.hpp"
 #include "atlas/rhizome/tests/common.hpp"
 #include "prkos/geometry/polygonBooleans.hpp"
@@ -459,6 +460,89 @@ void roundInCircles(Probe& t) {
     }
     t.near("grown asleep", growth.lengthM() - length, 0, 1e-9, "m");
 }
+/// To goals in other rooms: by the crossings the building really has, another way where one is shut, and not
+/// a step where nothing leads there.
+void intoAnotherRoom(Probe& t) {
+    const auto kind = t.variant();
+    auto& scene = t.scene("S1");
+    const auto on = [&](Vec3 at) {
+        const auto found = scene.near(at, .1);
+        if (!found) {
+            throw CannotRun("the level has changed: nothing at the place it starts from or wants to get to");
+        }
+        return *found;
+    };
+    const auto from = on({6, -.6, 3.8}); // the first of three rooms in a row, on the rear wall
+    auto goal = on({36, -5.2, 3.8});     // the last of them, a floor higher
+    if (kind == "another building") {
+        goal = on({51, -1.6, 3.8});
+    } else if (kind == "cut off") { // on the strip of the front that a window parts from the rest
+        goal = on({35.37, -8.74, 0});
+    }
+    Experiment experiment(std::shared_ptr<Scene>(&scene, [](Scene*) {}));
+    auto rules = t.plain();
+    rules.goal = 1;
+    experiment.setRules(rules);
+    experiment.aim(goal);
+    experiment.plant(from, {1, 0, 0});
+    auto& growth = experiment.growth();
+    const auto way = plannedWay(experiment);
+    t.event("from " + way.startRoom + " to " + way.goalRoom);
+    if (kind == "another building" || kind == "cut off") {
+        t.is("it says at once that there is no way", growth.state() == GrowthState::NoRoute);
+        t.grow(growth, scene, {.heights = 60, .ticks = 200});
+        t.near("grown for it", growth.lengthM(), 0, 1e-9, "m");
+        t.near("searches", double(growth.cost().searches), 1, 0, "");
+        t.is("and why: " + whyNot(experiment), !whyNot(experiment).empty());
+        return;
+    }
+    t.is("it knows both rooms", way.startRoom == "propagation" && way.goalRoom == "loft");
+    t.is("and the way through the one between them",
+         way.crossings.size() == 2 && way.crossings[0].from == "propagation" &&
+             way.crossings[0].to == "great-house" && way.crossings[1].to == "loft");
+    const double first = std::max(0., growth.route().from(scene.surfaces, from).distanceM);
+    const double straight = math::length(way.stops.back().at - way.stops.front().at);
+    double furthest = 0;
+    std::uint32_t shut = none;
+    const auto state = t.grow(growth, scene, {.heights = 80, .ticks = 4000}, [&](int) {
+        const auto here = evaluate(scene.surfaces, growth.tip()).at;
+        furthest = std::max(furthest, math::length(here - way.stops.back().at) - straight);
+        if (kind == "a crossing is shut" && shut == none && growth.lengthM() > 6 * H) {
+            // The next portal of its way, before it gets there.
+            const auto now = plannedWay(experiment);
+            const auto& shape = scene.surfaces.shape(from.instance);
+            for (std::size_t k = 2; k + 1 < now.stops.size() && shut == none; ++k) {
+                if (now.stops[k].gate != none) {
+                    shut = shape.gates[now.stops[k].gate].portal;
+                }
+            }
+            if (shut != none) {
+                scene.surfaces.setOpen(from.instance, shut, false);
+            }
+        }
+    });
+    if (shut != none) {
+        scene.surfaces.setOpen(from.instance, shut, true);
+    }
+    t.keep(growth, scene, kind);
+    t.metric("the way there", first / H, "H");
+    t.metric("grown", growth.lengthM() / H, "H");
+    t.metric("further from its goal than at first, at most", furthest / H, "H");
+    t.metric("attempts", growth.attempts(), "");
+    t.is("it gets there", state == GrowthState::Reached);
+    if (kind == "a crossing is shut") {
+        t.is("one was shut on its way", shut != none);
+        t.is("and the line does not lead through it",
+             std::ranges::none_of(growth.passages(), [&](const auto& p) {
+                 return p.portal == int(shut) && p.alongM > 6 * H + .1;
+             }));
+        t.near("searches", double(growth.cost().searches), 2, 0, "");
+    } else {
+        t.near("searches", double(growth.cost().searches), 1, 0, "");
+        t.atMost("grown beyond the way it planned", growth.lengthM() - first, .15 * first, "m");
+    }
+}
+
 /// From the rear wall on to a slab that runs back to it, over the slab and from its underside on to the wall
 /// again: only over what lies bare, and never through the slab.
 void overPlatform(Probe& t) {
@@ -652,5 +736,13 @@ void addPaths(std::vector<TestSpec>& all) {
                    .expects = "Wall, top, edge, underside and wall again; nothing inside the slab",
                    .scene = "S1",
                    .run = overPlatform});
+    all.push_back(
+        {.id = "NAV-05",
+         .group = "NAV",
+         .title = "Into another room",
+         .expects = "There by the crossings, by another way when one is shut; no step where none leads",
+         .scene = "S1",
+         .variants = {"two rooms on", "a crossing is shut", "another building", "cut off"},
+         .run = intoAnotherRoom});
 }
 } // namespace atlas::rhizome

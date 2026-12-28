@@ -1,3 +1,4 @@
+#include "atlas/rhizome/plannedWay.hpp"
 #include "atlas/rhizomeConsole.hpp"
 #include "atlas/runtime.hpp"
 #include <algorithm>
@@ -86,9 +87,10 @@ void RhizomeConsole::experimentTab() {
             line("Recovery", "%d of %d, %s", growth.attempts(), rz::mostAttempts,
                  text(nameOf(growth.recovery())).c_str());
         }
-        ui::SetItemTooltip("1  calmer: it wanders no more, and what else pulls it pulls less\n2  straight "
-                           "for the goal: nothing else pulls\n3  another way out: not through the border it "
-                           "aimed at\nThen it is dormant and grows no more.");
+        ui::SetItemTooltip(
+            "1  calmer: it wanders no more, and what else pulls it pulls less\n2  straight "
+            "for the goal: nothing else pulls\n3  another way: one that does without the gate it "
+            "did not get through\nThen it is dormant and grows no more.");
     }
     section("Place");
     const auto choose = [&](const char* label, Tool which) {
@@ -185,7 +187,9 @@ void RhizomeConsole::experimentTab() {
     ui::SetItemTooltip("White: taken.  Green: tried, leads on.  Red: tried, does not.  Grey: not tried.");
     ui::SameLine();
     ui::Checkbox("planned way", &layers.plan);
-    ui::SetItemTooltip("From border to border, straight through the air between them");
+    ui::SetItemTooltip(
+        "Turquoise: the whole way, straight from gate to gate.\nYellow: what it heads for now.\n"
+        "Pink: from one room into the next.");
     ui::SameLine();
     ui::Checkbox("normal", &layers.normals);
     ui::Checkbox("borders", &layers.portals);
@@ -334,6 +338,40 @@ void RhizomeConsole::inspectorTab() {
                               : rz::Role::Panel);
         }
         line("Lately over", "%s", way.c_str());
+    }
+    if (growth.hasGoal()) {
+        const auto way = rhizome::plannedWay(*live_);
+        section("Way to the goal");
+        line("Start room", "%s", way.startRoom.c_str());
+        line("Goal room", "%s", way.goalRoom.c_str());
+        line("Now in", "%s", way.room.c_str());
+        if (way.stops.empty()) {
+            line("Way", "%s", "none");
+        } else {
+            std::string through = way.room;
+            for (const auto& crossing : way.crossings) {
+                through += " > " + crossing.to;
+            }
+            line("Way", "%s", through.c_str());
+            line("Length", "%.2f m over %zu gates", std::max(0., growth.decision().distanceM),
+                 way.stops.size() - 2);
+            const auto& next = way.next();
+            const auto off = scene.roomAt(next.instance, next.at);
+            if (next.gate == rz::none) {
+                line("Heads for", "%s", way.stops.size() == 2 ? "the goal itself" : "where two things touch");
+            } else {
+                const auto& gate = scene.surfaces.shape(next.instance).gates[next.gate];
+                const auto portal = gate.portal == rz::none ? std::string("round a corner")
+                                                            : "portal " + std::to_string(gate.portal);
+                line("Heads for", "gate %u, %s, in %s", next.gate, portal.c_str(),
+                     off.empty() ? "no room" : off.c_str());
+            }
+        }
+    }
+    if (const auto reason = rhizome::whyNot(*live_); !reason.empty()) {
+        ui::PushStyleColor(ImGuiCol_Text, amber);
+        ui::TextWrapped("%s", reason.c_str());
+        ui::PopStyleColor();
     }
     const auto& d = growth.decision();
     section("Last decision");

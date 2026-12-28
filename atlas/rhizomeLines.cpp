@@ -1,4 +1,5 @@
 #include "atlas/rhizomeLines.hpp"
+#include "atlas/rhizome/plannedWay.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -13,7 +14,7 @@ using rz::Vec3;
 constexpr std::array<float, 4> green{.36f, 1.f, .42f, 1.f}, white{1, 1, 1, 1}, amber{1, .7f, .2f, .85f},
     yellow{1, .92f, .3f, .8f}, orange{1, .55f, .15f, .7f}, turquoise{.2f, .95f, .9f, .9f},
     red{1, .22f, .2f, 1}, blue{.45f, .65f, 1, 1}, grey{.75f, .78f, .8f, .7f}, ice{.7f, .9f, 1, .8f},
-    violet{.74f, .5f, 1, .95f};
+    violet{.74f, .5f, 1, .95f}, pink{1, .35f, .75f, 1};
 constexpr float lineM = .012f, thinM = .004f;
 
 SurfacePoint pointOf(Vec3 at, Vec3 normal, double along, bool gap = false) {
@@ -325,20 +326,36 @@ void RhizomeLines::gather(const rhizome::Experiment& experiment, const RhizomeLa
         }
     }
     if (layers.plan && growth.hasGoal() && scene.surfaces.valid(growth.tip().instance)) {
-        std::vector<rz::Route::Stop> stops;
-        growth.route().plan(scene.surfaces, growth.tip(), stops);
-        std::vector<std::array<Vec3, 2>> way{{at, normal}};
-        for (const auto& stop : stops) {
-            if (stop.instance == owner && way.size() + 1 < LineSpan::most) {
-                way.push_back({scene.surfaces.shape(owner).gates[stop.gate].at.wide(), {}});
+        // All of it, seen through whatever stands before it: a line for every so many stops on one thing.
+        const auto way = rhizome::plannedWay(experiment);
+        std::vector<std::array<Vec3, 2>> part;
+        for (std::size_t k = 0; k < way.stops.size(); ++k) {
+            const auto& stop = way.stops[k];
+            part.push_back({stop.at, {}});
+            const bool last = k + 1 == way.stops.size();
+            if (last || part.size() == LineSpan::most || !(way.stops[k + 1].instance == stop.instance)) {
+                stroke(experiment, stop.instance, part, {turquoise, .012f, .09f, true});
+                part.clear();
+                if (!last && way.stops[k + 1].instance == stop.instance) {
+                    part.push_back({stop.at, {}});
+                }
             }
         }
-        if (experiment.goal() && experiment.goal()->instance == owner) {
-            if (const auto there = evaluate(scene.surfaces, *experiment.goal()); there.valid) {
-                way.push_back({there.at, there.normal});
-            }
+        const auto mark = [&](rz::Instance on, Vec3 place, const std::array<float, 4>& colour, float radius) {
+            const std::array<std::array<Vec3, 2>, 2> two{{{place, {}}, {place, {}}}};
+            stroke(experiment, on, two, {colour, radius, 0, true});
+        };
+        for (const auto& crossing : way.crossings) {
+            mark(crossing.instance, crossing.at, pink, .13f);
         }
-        stroke(experiment, owner, way, {turquoise, .006f, .05f, true});
+        if (way.stops.size() > 1) {
+            const auto& next = way.next();
+            if (next.instance == way.stops.front().instance) {
+                const std::array<std::array<Vec3, 2>, 2> now{{{way.stops.front().at, {}}, {next.at, {}}}};
+                stroke(experiment, next.instance, now, {yellow, .014f, 0, true});
+            }
+            mark(next.instance, next.at, yellow, .13f);
+        }
     }
     if (layers.trail) {
         dot(owner, at, normal, white, .024f);
