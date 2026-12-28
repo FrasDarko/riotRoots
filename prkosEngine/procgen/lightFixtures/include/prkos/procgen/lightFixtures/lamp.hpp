@@ -84,7 +84,7 @@ struct Lamp {
     Id room; ///< The room it hangs in; it moves with it.
     std::uint32_t generator = generatorVersion;
     std::uint32_t seed{};
-    double glassM = .5; ///< About how long one balloon is; the whole lamp's measures follow from it.
+    double glassM = .9; ///< About how long one balloon is; the whole lamp's measures follow from it.
     /// How far in front of the rear wall its middle lies. Kept within what lies behind the characters.
     double beforeWallM = 1;
     std::vector<Mount> mounts{};     ///< 1 to mostMounts.
@@ -100,7 +100,7 @@ struct Lamp {
     bool operator==(const Lamp&) const = default;
 };
 /// How large a balloon may be and how far in front of the wall a lamp may hang.
-inline constexpr double leastGlassM = .3, mostGlassM = 1.2, leastBeforeWallM = .3, mostBeforeWallM = 3;
+inline constexpr double leastGlassM = .3, mostGlassM = 1.6, leastBeforeWallM = .3, mostBeforeWallM = 3;
 inline constexpr double mostMoveM = 2; ///< How far a contact may be moved along x and along y.
 
 /// @return Which mount holds a contact: the one it names, else they take turns, a balloon's first contact

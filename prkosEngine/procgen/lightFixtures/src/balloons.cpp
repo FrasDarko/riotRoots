@@ -100,7 +100,7 @@ std::vector<Balloon> blowBalloons(const PlanInput& input) {
     Noise noise(input.seed);
     std::vector<WorldPoint> guides;
     for (const auto& mount : input.mounts) {
-        guides.push_back(mount.foot + mount.inward * (44 + .62 * s.length));
+        guides.push_back(mount.foot + mount.inward * (mount.hidden + 44 + .62 * s.length));
     }
     const WorldPoint core = meanOf(guides) + WorldPoint{0, .12 * s.gravity};
     std::vector<Balloon> balloons(input.balloons.size());

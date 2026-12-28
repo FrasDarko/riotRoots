@@ -10,8 +10,8 @@
 
 namespace prkos::lightFixtures {
 namespace {
-constexpr double unitsPerGlass = 40; // of the plan
-constexpr double leastGlass = 20;    // units: half as long as wanted
+constexpr double unitsPerGlass = 80; // of the plan, where a balloon between two mounts is about as long
+constexpr double leastGlass = 20;    // units: half as wide as one held by a single branch
 constexpr double oneGlowM = 1.4;     // balloons nearer than this to the first of a group glow as one
 
 /// @brief A hash of the numbers something is derived from (FNV-1a over their bytes).
@@ -50,7 +50,8 @@ PlanInput inputOf(const Lamp& lamp, const detail::Place& place, double unitM) {
     input.leastGlass = leastGlass;
     input.flare = 0; // the boss in the wall is the foot
     for (const auto& standing : place.standing) {
-        input.mounts.push_back({(standing.foot.at - origin) * scale, standing.foot.inward});
+        input.mounts.push_back(
+            {(standing.foot.at - origin) * scale, standing.foot.inward, standing.hiddenM * scale});
     }
     for (std::size_t b = 0; b < lamp.balloons.size(); ++b) {
         auto& balloon = input.balloons.emplace_back();

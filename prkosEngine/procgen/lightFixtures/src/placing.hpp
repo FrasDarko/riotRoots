@@ -19,7 +19,8 @@ struct WallLine {
 };
 struct Standing {
     Foot foot;
-    WallLine wall; ///< Empty when it does not stand.
+    WallLine wall;    ///< Empty when it does not stand.
+    double hiddenM{}; ///< How far down from it the ceiling's front edge hides what hangs there.
 };
 /// @brief Everything about a lamp's surroundings that shapes it.
 struct Place {

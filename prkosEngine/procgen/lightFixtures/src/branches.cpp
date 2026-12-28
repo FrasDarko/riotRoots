@@ -77,7 +77,7 @@ public:
                 }
             }
             if (!held.empty()) { // a mount that holds nothing grows nothing
-                const auto& [foot, inward] = input.mounts[mount];
+                const auto& [foot, inward, hidden] = input.mounts[mount];
                 nodes.push_back(foot);
                 grow(mount, nodes.size() - 1, std::atan2(inward.x, inward.y), held, true);
             }
@@ -158,7 +158,9 @@ private:
         for (const auto tip : held) {
             nearest = std::min(nearest, distance(at, tips[tip].at.point));
         }
-        const double far = std::max(9., nearest * (.23 + .0043 * shape.forkAt));
+        // What of the way nobody sees is not the place for a fork.
+        const double hidden = root ? std::min(input.mounts[mount].hidden, .8 * nearest) : 0;
+        const double far = std::max(9., hidden + (nearest - hidden) * (.23 + .0043 * shape.forkAt));
         for (const double off : {0., .45, -.45, .95, -.95}) {
             const WorldPoint fork = along(at, aim + off, far);
             auto points =

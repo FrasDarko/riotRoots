@@ -517,6 +517,7 @@ void sockets() {
     for (std::uint32_t seed = 1; seed <= 12; ++seed) {
         for (Lamp lamp : twoLamps()) {
             lamp.seed = seed;
+            lamp.glassM = mostGlassM; // so large that branches of its mounts come in each other's way
             const CastLamp made = cast(lamp);
             const auto all = named(lamp);
             const auto forks =

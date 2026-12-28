@@ -29,7 +29,9 @@ lamps = castLamps(document.fixtures, built, style, view, lamps);   // and what d
 
 1. `src/placing.cpp` finds the wall behind every mount in the building as it is cast, bowed and rounded, and what
    stands in the room. A lamp hangs in one plane between the characters and the rear wall.
-2. `src/plan.cpp`, `balloons.cpp`, `branches.cpp` plan it in that plane, in units of a fortieth of a balloon.
+2. `src/plan.cpp`, `balloons.cpp`, `branches.cpp` plan it in that plane, in units of an eightieth of a balloon: as thin branches
+   and as much glass as the reference has, so that the lamp stays small. What the front edge of a ceiling hides of
+   the way down does not count as its length.
 3. `src/surfaces.cpp` casts it: branches and seats as one body in the way of a building's supports, lifted over
    the glass where they hold it; every balloon a closed body; a boss of the wall's own material where metal
    comes out of the wall, which ends in the wall without an edge.
@@ -41,8 +43,8 @@ that reference, twelve lamps to a thousandth of a unit (`prkosEngine/tests/fixtu
 the lamps there are the reference's own. The order in which random numbers are drawn is part of it. A change that
 is meant to alter the lamps needs a new number of the generator, so that the lamps of older levels stay.
 
-What the reference does not know are `PlanInput::longestGlass`, `leastGlass`, `flare` and `blocked`; left as they
-are they change nothing.
+What the reference does not know are `PlanInput::longestGlass`, `leastGlass`, `flare` and `blocked` and
+`PlanMount::hidden`; left as they are they change nothing.
 
 ## Rules
 

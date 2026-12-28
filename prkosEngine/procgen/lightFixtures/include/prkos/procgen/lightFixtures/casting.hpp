@@ -10,7 +10,7 @@
 ///    move.
 /// 2. What the glass and the branches go round are the rounded corners of the room, its platforms and the
 ///    supports in it. Glass stays below the ceiling by as much as the ceiling's front edge hides.
-/// 3. planLamp() makes the plan, in units of a fortieth of `Lamp::glassM`.
+/// 3. planLamp() makes the plan, in units of an eightieth of `Lamp::glassM`.
 /// 4. The branches of all mounts and their seats become one outline, cast in depth as a building's supports
 ///    are (buildings::supportSurface()); round the glass its face follows the glass. Every balloon is a
 ///    closed body of its own. Out of the wall grows a boss of the wall's material, tangent to it all round,

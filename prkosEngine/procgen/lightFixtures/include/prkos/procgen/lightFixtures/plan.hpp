@@ -45,15 +45,15 @@ inline constexpr double clearWay = 7.6;
 
 /// @brief How a lamp is shaped, each from 0 to 100.
 struct Shape {
-    double size = 53; ///< The radius of the glass round its contacts.
+    double size = 80; ///< The radius of the glass round its contacts.
     double shape =
         76; ///< How far the contacts reach towards the mounts, and so how long or wide the glass is.
     double variation = 64; ///< How unlike one another balloons and contacts are.
-    double length = 48;    ///< How far from the mounts the lamp hangs.
+    double length = 20;    ///< How far from the mounts the lamp hangs.
     double spread = 62;    ///< How far apart the contacts of one mount lie on a balloon.
     double bend = 55;      ///< How far the branches swing out.
     double forkAt = 43;    ///< How far along to the nearest contact a branch forks.
-    double thick = 48;     ///< How thick the branches are.
+    double thick = 10;     ///< How thick the branches are.
     double wrap = 49;      ///< How far the end of a branch spreads along the glass.
     double gravity = 31;   ///< How much lower than its mounts aim the lamp hangs.
     /// @return Whether every number lies from 0 to 100.
@@ -64,6 +64,7 @@ struct Shape {
 struct PlanMount {
     WorldPoint foot;   ///< On the edge of the frame or inside it.
     WorldPoint inward; ///< The way it grows out: into the free space, unit.
+    double hidden{};   ///< How much of that way nobody sees: the lamp hangs so much further from it.
 };
 /// @brief Where a balloon is held.
 struct PlanContact {

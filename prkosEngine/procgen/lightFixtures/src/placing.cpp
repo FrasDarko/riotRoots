@@ -260,7 +260,7 @@ Place placeOf(const Lamp& lamp, std::span<const buildings::Building> built, cons
 
     // The ceiling's front edge hides what lies up to so far below it.
     const double hidden = view.rise * place.depthM;
-    place.frame = {box.left, box.right, std::min(box.top + .5 * hidden, box.bottom - 2 * lamp.glassM),
+    place.frame = {box.left, box.right, std::min(box.top + .8 * hidden, box.bottom - 2 * lamp.glassM),
                    box.bottom};
 
     for (const auto& mount : lamp.mounts) {
@@ -284,7 +284,9 @@ Place placeOf(const Lamp& lamp, std::span<const buildings::Building> built, cons
             WallLine wall = wallRound(*hit);
             const WorldPoint normal = wall.normals[wall.normals.size() / 2];
             if (dot(normal, inward) >= facesSide) {
-                standing = {{hit->at, normal, true}, std::move(wall)};
+                standing = {{hit->at, normal, true},
+                            std::move(wall),
+                            mount.side == Side::Ceiling ? std::max(0., box.top + hidden - hit->at.y) : 0};
                 break;
             }
             problem = Kind::NoWall;
