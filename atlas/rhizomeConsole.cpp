@@ -10,7 +10,7 @@ namespace rz = prkos::rhizome;
 namespace math = prkos::math;
 using rhizome::Experiment;
 namespace {
-constexpr std::array<std::string_view, 4> tabNames{"experiment", "behaviour", "inspector", "cost"};
+constexpr std::array<std::string_view, 5> tabNames{"experiment", "behaviour", "inspector", "cost", "tests"};
 }
 
 RhizomeConsole::RhizomeConsole(std::filesystem::path assets, Source source)
@@ -135,6 +135,9 @@ void RhizomeConsole::obey() {
                 message_ = error.what();
             }
             break;
+        case Order::Compare:
+            compare(*order.line);
+            break;
         default:
             break;
         }
@@ -185,6 +188,12 @@ void RhizomeConsole::look(std::string_view names) {
             layers.*layer->on = true;
         } else if (tab != tabNames.end()) {
             tab_ = int(tab - tabNames.begin());
+        } else if (name == "ten") {
+            runTests(rhizome::mainCases());
+        } else if (rhizome::findTest(name.substr(0, name.find('/')))) {
+            auto keys = rhizome::filtered(name);
+            selected_ = keys.front();
+            runTests(std::move(keys));
         } else {
             throw std::invalid_argument("RHIZOME shows nothing called " + std::string(name));
         }
@@ -257,5 +266,65 @@ void RhizomeConsole::release(prkos::math::Vec2 drawn) {
     }
     dragged_.reset();
     tool = Tool::None;
+}
+
+void RhizomeConsole::runTests(std::vector<rhizome::CaseKey> keys) {
+    if (keys.empty()) {
+        return;
+    }
+    try {
+        if (!runner_) {
+            library_ = std::make_unique<rhizome::Library>(assets_);
+            runner_ = std::make_unique<rhizome::Runner>(*library_);
+        }
+        if (selected_.test.empty()) {
+            selected_ = keys.front();
+        }
+        runner_->start(std::move(keys));
+    } catch (const std::exception& e) {
+        message_ = e.what();
+    }
+}
+bool RhizomeConsole::comparable(const rhizome::RunResult& result) const {
+    return live_ && result.scene == "S1" && !result.lines.empty() &&
+           live_->scene().level.ends_with("greenhouse.json") &&
+           live_->scene().surfaces.valid(live_->scene().find(rhizome::Library::mainRoom));
+}
+void RhizomeConsole::compare(const rhizome::Line& line) {
+    const auto owner = live_->scene().find(rhizome::Library::mainRoom);
+    if (!live_->scene().surfaces.valid(owner)) {
+        return;
+    }
+    const auto& where = live_->scene().surfaces.placement(owner);
+    Experiment::Reference shown;
+    shown.label = line.label;
+    shown.rules = rules_;
+    for (const auto& point : line.points) {
+        if (shown.pages.empty() || shown.pages.back().count == rz::TrailPage::capacity) {
+            const bool goesOn = !shown.points.empty();
+            const auto last = goesOn ? shown.points.back() : rz::TrailPoint{};
+            auto& page = shown.pages.emplace_back();
+            page.owner = owner;
+            page.first = std::uint32_t(shown.points.size());
+            if (goesOn) { // pages in a row share a point
+                shown.points.push_back(last);
+                page.count = 1;
+            }
+        }
+        shown.points.push_back({rz::Point3::of(where.toLocal(point.at.wide())),
+                                rz::Point3::of(where.unturned(point.normal.wide())), point.alongM, 0});
+        ++shown.pages.back().count;
+    }
+    for (auto& page : shown.pages) {
+        page.low = page.high = shown.points[page.first].at;
+        for (const auto& point : std::span(shown.points).subspan(page.first, page.count)) {
+            page.low = {std::min(page.low.x, point.at.x), std::min(page.low.y, point.at.y),
+                        std::min(page.low.z, point.at.z)};
+            page.high = {std::max(page.high.x, point.at.x), std::max(page.high.y, point.at.y),
+                         std::max(page.high.z, point.at.z)};
+        }
+    }
+    live_->reference = std::move(shown);
+    message_ = "Shown as A: " + line.label;
 }
 } // namespace atlas

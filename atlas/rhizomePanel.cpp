@@ -205,6 +205,18 @@ void RhizomeConsole::rulesTab() {
             }
             ui::EndCombo();
         }
+        ui::BeginDisabled(!live_ || !live_->origin());
+        if (ui::Button("Plant again")) {
+            ask({.what = Order::Reset});
+        }
+        ui::SetItemTooltip(
+            "From the same place with these rules. Without it they hold from where the tip is now.");
+        ui::SameLine();
+        if (ui::Button("Keep as A, plant again")) {
+            ask({.what = Order::Keep, .text = shown.name});
+            ask({.what = Order::Reset});
+        }
+        ui::EndDisabled();
     }
     const auto slider = [&](const char* label, double& value, float low, float high, const char* format,
                             ImGuiSliderFlags flags = 0) {
@@ -387,7 +399,8 @@ void RhizomeConsole::panel() {
         };
         constexpr std::array tabs{
             Tab{"Experiment", &RhizomeConsole::experimentTab}, Tab{"Behaviour", &RhizomeConsole::rulesTab},
-            Tab{"Inspector", &RhizomeConsole::inspectorTab}, Tab{"Cost", &RhizomeConsole::costTab}};
+            Tab{"Inspector", &RhizomeConsole::inspectorTab}, Tab{"Cost", &RhizomeConsole::costTab},
+            Tab{"Tests", &RhizomeConsole::testsTab}};
         const int asked = std::exchange(tab_, -1);
         for (int k = 0; k < int(tabs.size()); ++k) {
             const auto& tab = tabs[std::size_t(k)];

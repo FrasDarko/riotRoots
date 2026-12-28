@@ -73,6 +73,8 @@ the joint, cut from the same surface.
   than two. The picture lets the two pass through each other there, over a few millimetres.
 - The rear wall of a tunnel and that of the room it opens into are not joined beside the doorway: the jamb stands
   there. The way leads over the floor or the ceiling.
+- Behind the upper corners of a doorway, where it meets the rear wall, the cove of the wall folds over itself for
+  some centimetres. The view never shows that corner. `rhizome-tests` (GEO-06) keeps it from growing.
 - `ShapeReport::problems` is empty for every building of the example levels, and `rhizome_building_tests` keeps it
   so: on each, moves from thousands of places, any way, end where they should, and a tip gets through its joints
   from each rib to each other.

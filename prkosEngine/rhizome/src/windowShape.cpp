@@ -69,12 +69,13 @@ std::uint32_t addStrip(ShapeBuilder& builder, const CastWindow& window, std::spa
     if (window.blind || window.glazed) {
         // Straight to the foot of the front's rounding.
         const float back = window.blind ? 1.f : .5f;
-        plan.knots.push_back({{0, 0, 0}, {0, 0, back}, {}, {0, 1, -back}});
+        plan.knots.push_back({{0, 0, 0}, {0, 0, back}, {}, {}, true});
         plan.low = window.blind ? Closed::Unmodelled : Closed::Glass;
     } else {
         for (int row = lanes; row >= 0; --row) {
             quarter(row, true);
         }
+        plan.knots.back().straight = true; // the edge of the opening, between its two roundings
         plan.low = Closed::Unmodelled;
     }
     for (int row = 0; row <= lanes; ++row) {

@@ -121,6 +121,9 @@ struct Knot {
     std::array<float, 3> a{}, b{};
     /// With Sweep::smooth: how `a` and `b` change by one knot, so that the section is a curve through them.
     std::array<float, 3> da{}, db{};
+    /// With Sweep::smooth: from here to the next it runs straight and evenly, whatever `da` and `db` say. For
+    /// a flat stretch much longer than the curved ones beside it, which would be passed unevenly.
+    bool straight{};
 };
 struct Sweep {
     std::uint32_t station{}, stations{}; ///< Into Shape::stations.

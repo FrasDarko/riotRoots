@@ -93,7 +93,21 @@ nothing is computed; then a worker casts the level's buildings again and describ
   are closed (red) or are glass, the triangles of joints, the surfaces of ribs, candidates and the planned way.
   **through walls** is for finding what is hidden.
 
-For a picture or a measurement a recipe of `assets/rhizome/recipes` can be followed from the start:
+- **Tests** runs any test, or a single case of it, beside the game and in scenes of its own: **Run the ten** are
+  the ones that show that growth works. A case shows what was found against what was expected, its line from the
+  front and from the side, and with **Show in the level** its line on the greenhouse. **Run with my rules** repeats
+  a case with the sliders and the seed as they stand.
+
+The same tests run without a window, one case or all, and return an error when one fails:
+
+```sh
+build/atlas/bin/rhizome-tests assets --main -j 4            # the ten
+build/atlas/bin/rhizome-tests assets --run MOVE-09/lower-left -v
+build/atlas/bin/rhizome-tests assets --list
+```
+
+For a picture or a measurement a recipe of `assets/rhizome/recipes` can be followed from the start; tests can be
+named there as well (`--rhizome-look tests,MOVE-09/lower-left` or `tests,ten`):
 
 ```sh
 build/atlas/bin/seed-and-sprocket assets/levels/examples/greenhouse.json --focus 56 -7.5 22 \
@@ -101,8 +115,11 @@ build/atlas/bin/seed-and-sprocket assets/levels/examples/greenhouse.json --focus
     --atlas rhizome --rhizome-look plan,candidates,inspector
 ```
 
-`atlas/rhizome/` holds scenes, experiments and presets without a window; `rhizomeLines` makes what the renderer
-draws of them (`prkos/render/surfaceLines.hpp`), `rhizomeConsole` and `rhizomePanel` are the tool.
+`atlas/rhizome/` holds scenes, experiments, presets and tests without a window: `library` makes the scenes S0 to
+S5 and names their places, `reference` is the cast found without `prkos::rhizome` to hold lines against,
+`tolerances` says how far off is allowed and why, `tests/` are the tests themselves, listed by `catalog`.
+`rhizomeLines` makes what the renderer draws of them (`prkos/render/surfaceLines.hpp`); `rhizomeConsole`,
+`rhizomePanel` and `rhizomeTestsTab` are the tool.
 
 ## Fog and lights
 

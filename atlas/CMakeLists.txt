@@ -10,11 +10,24 @@ if(BUILD_TESTING)
 endif()
 set(PRKOS_STAGE_STAMPS)
 # RHIZOME without a window: scenes, experiments, presets. The panel, the tests and a run without a window share it.
-add_library(atlas_rhizome STATIC rhizome/experiment.cpp rhizome/levelScene.cpp rhizome/presets.cpp rhizome/scene.cpp)
+add_library(atlas_rhizome STATIC
+    rhizome/catalog.cpp rhizome/experiment.cpp rhizome/levelScene.cpp rhizome/library.cpp rhizome/presets.cpp
+    rhizome/probe.cpp rhizome/reference.cpp rhizome/runner.cpp rhizome/scene.cpp rhizome/tolerances.cpp
+    rhizome/tests/common.cpp rhizome/tests/geometry.cpp rhizome/tests/paths.cpp rhizome/tests/stability.cpp)
 target_include_directories(atlas_rhizome PUBLIC "${PROJECT_SOURCE_DIR}")
 target_link_libraries(atlas_rhizome PUBLIC prkos::rhizome prkos::level PRIVATE nlohmann_json::nlohmann_json)
 prkos_warnings(atlas_rhizome)
-add_library(atlas_ui STATIC runtime.cpp panels.cpp effects.cpp rhizomeConsole.cpp rhizomeLines.cpp rhizomePanel.cpp)
+# The tests of RHIZOME from the command line; ATLAS runs the same ones.
+add_executable(rhizome-tests rhizome/tests/main.cpp)
+target_link_libraries(rhizome-tests PRIVATE atlas_rhizome)
+prkos_warnings(rhizome-tests)
+if(BUILD_TESTING)
+    # What a tick costs (PERF) is left out: it means nothing beside other tests.
+    add_test(NAME atlas.rhizome.growth COMMAND rhizome-tests "${PROJECT_SOURCE_DIR}/assets" --run MOVE,STAB)
+    add_test(NAME atlas.rhizome.architecture COMMAND rhizome-tests "${PROJECT_SOURCE_DIR}/assets" --run GEO -j 2)
+endif()
+add_library(atlas_ui STATIC runtime.cpp panels.cpp effects.cpp rhizomeConsole.cpp rhizomeLines.cpp rhizomePanel.cpp
+    rhizomeTestsTab.cpp)
 target_link_libraries(atlas_ui PUBLIC atlas_core atlas_rhizome prkos::render PRIVATE prkos::toolkit)
 target_compile_definitions(atlas_ui PUBLIC PRKOS_ATLAS)
 if(PRKOS_ATLAS_DEEP)

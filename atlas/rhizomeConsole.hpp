@@ -12,6 +12,7 @@
 #pragma once
 #include "atlas/rhizome/experiment.hpp"
 #include "atlas/rhizome/presets.hpp"
+#include "atlas/rhizome/runner.hpp"
 #include "atlas/rhizomeLines.hpp"
 #include "prkos/geometry/camera.hpp"
 #include <array>
@@ -48,13 +49,15 @@ public:
             Speed,
             Keep, ///< The line so far as the reference.
             Forget,
-            Follow, ///< The recipe `text`, a file below the assets.
+            Follow,  ///< The recipe `text`, a file below the assets.
+            Compare, ///< `line`, of a test, as the reference.
         } what{};
         prkos::rhizome::SurfaceRef at{};
         prkos::rhizome::Vec3 towards{};
         prkos::rhizome::GrowthRules rules{};
         double value{};
         std::string text{};
+        std::shared_ptr<const rhizome::Line> line{};
     };
     /// What the next press in the scene does.
     enum class Tool { None, Plant, Goal, Turn };
@@ -78,8 +81,9 @@ public:
     }
     /// @brief Wait for the scene, follow a recipe and let `seconds` pass at once: for a picture.
     void show(const std::filesystem::path& recipe, double seconds);
-    /// @brief Choose layers and the tab of the panel by name, as "borders,plan,inspector".
-    /// @throws std::invalid_argument for a name that is neither.
+    /// @brief Choose layers and the tab of the panel by name, as "borders,plan,inspector", or run tests:
+    /// "ten", or one by its key as "tests,MOVE-09/lower-left".
+    /// @throws std::invalid_argument for a name that is none of these.
     void look(std::string_view names);
 
     /// @brief The pointer over the scene, level metres as drawn: for planting by a press and a drag.
@@ -104,6 +108,11 @@ private:
     void rulesTab();
     void inspectorTab();
     void costTab();
+    void testsTab();
+    void testDetails(const rhizome::RunResult& result);
+    void runTests(std::vector<rhizome::CaseKey> keys);
+    bool comparable(const rhizome::RunResult& result) const; ///< Its line lies on this level's buildings.
+    void compare(const rhizome::Line& line);
     prkos::rhizome::Pick under(prkos::math::Vec2 drawn) const;
 
     std::filesystem::path assets_;
@@ -124,5 +133,9 @@ private:
     prkos::rhizome::Pick hovered_{};
     std::string message_;
     std::array<bool, 16> locked_{};
+    // Made when the first test is run, on scenes of its own; the runner is broken off before the rest goes.
+    std::unique_ptr<rhizome::Library> library_;
+    std::unique_ptr<rhizome::Runner> runner_;
+    rhizome::CaseKey selected_;
 };
 } // namespace atlas

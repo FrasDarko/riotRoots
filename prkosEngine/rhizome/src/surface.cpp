@@ -122,7 +122,7 @@ std::uint32_t ShapeBuilder::sweep(const SweepPlan& plan, const Label& label) {
     sweep.smooth = plan.smooth;
     // Sweeps with one cross-section share its knots: a level has thousands of roundings and few kinds.
     const auto sameKnot = [](const Knot& p, const Knot& q) {
-        return p.a == q.a && p.b == q.b && p.da == q.da && p.db == q.db;
+        return p.a == q.a && p.b == q.b && p.da == q.da && p.db == q.db && p.straight == q.straight;
     };
     const auto known =
         std::search(shape_.knots.begin(), shape_.knots.end(), plan.knots.begin(), plan.knots.end(), sameKnot);

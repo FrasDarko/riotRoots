@@ -59,6 +59,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - The [ATLAS console](atlas/README.md) in the optional `atlas` preset adds SOKRAT inspection,
   level loading, Aether fog, lights, shadow and quality controls, budget and capacity tracing,
   auto-scaling frame history, recording and simultaneous multi-effect stress tests.
+  **Systems → RHIZOME** there is a prototype of a plant's tip ([prkos::rhizome](prkosEngine/rhizome/README.md)):
+  one line that grows over walls, round corners, along and round the ribs of windows and through their joints,
+  freely in five kinds or to a goal. It has no leaves, no branches and no place in play yet.
   The [build monitor](tools/atlas/README.md) is read-only and local by default.
 
 - The workspace builds as six products — Prkos Engine, Foundry, Seed & Sprocket, Puppetworks,

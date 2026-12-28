@@ -28,7 +28,7 @@ struct Cell {
         : s0(&shape.stations[sweep.station + i]),
           s1(&shape.stations[sweep.station + (i + 1 == sweep.stations ? 0 : i + 1)]),
           k0(&shape.knots[sweep.knot + j]), k1(&shape.knots[sweep.knot + (j + 1 == sweep.knots ? 0 : j + 1)]),
-          smooth(sweep.smooth) {}
+          smooth(sweep.smooth && !k0->straight) {}
 
     void section(double g, std::array<double, 3>& a, std::array<double, 3>& b, std::array<double, 3>& da,
                  std::array<double, 3>& db) const {
