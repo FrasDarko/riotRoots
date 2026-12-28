@@ -677,7 +677,7 @@ private:
                         last.push_back(next);
                         u = next;
                     }
-                    for (const auto edge : first) {
+                    for (const auto& edge : first) {
                         joined(edge);
                     }
                     if (!w || w != u) { // what lies between leads nowhere
