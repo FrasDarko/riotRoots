@@ -419,8 +419,23 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
         lastTiming_ = T.timing;
     }
 
-    // The sources' presses, before the frame (the prototype's key handlers): switching, respawning,
-    // throwing; then what each driven character is asked.
+    readSources(sources);
+    const double sampleSeconds = runSteps(dt);
+    simSeconds_ += dt;
+    poseAll(dt, sampleSeconds);
+    strikeAllSeeds(dt);
+    // What a swing now would do.
+    for (int i = 0; i < batterCount(); ++i) {
+        Batter& b = batter(i);
+        b.help.dropGone(seeds_);
+        b.help.predict(meetWorld(b), b.animator().swingState(), b.swingIn, b.meet, b.keyAimDeg,
+                       b.frameSeconds, b.drawnPosition, timeScale, realMs_, i, events_);
+    }
+}
+
+// The sources' presses, before the frame (the prototype's key handlers): switching, respawning, throwing;
+// then what each driven character is asked.
+void Session::readSources(std::span<const prkos::input::ActionFrame> sources) {
     // What a program asked last stays held until it is asked again (a frame may have no step); its edges
     // counted in their step.
     const auto held = [](Program& p) {
@@ -446,77 +461,91 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
     }
     for (std::size_t s = 0; s < sources.size(); ++s) {
         const int source = static_cast<int>(s);
-        const std::optional<CharacterRef> before = controls_.driven(source);
-        if (sources[s].pressed(actions_.switchCharacter)) {
-            controls_.switchNext(source);
-        }
-        const std::optional<CharacterRef> who = controls_.driven(source);
-        if (source == sourceThatWaits_ && who != before) {
-            gate_.close(sources[s]);
-        }
-        // A change of character, by the switch or by a tool between two frames: nothing pressed for the one
-        // or the other before it counts after it, and the player who comes ends a companion's own decisions.
-        if (who != drivenBefore_[s]) {
-            if (who && drivenBefore_[s]) {
-                changePlaces(*drivenBefore_[s], *who);
-            }
-            for (const auto& changed : {drivenBefore_[s], who}) {
-                if (changed && has(*changed) && commandSource(*changed) == CommandSource::Player) {
-                    dropPresses(*changed);
-                }
-            }
-            if (who && has(*who) && commandSource(*who) == CommandSource::PuppetMaster) {
-                commandByPlayer(*who);
-            }
-            drivenBefore_[s] = who;
-        }
+        const std::optional<CharacterRef> who = drivenNow(source, sources[s]);
         const prkos::input::ActionFrame f =
             source == sourceThatWaits_ ? gate_.pass(sources[s], actions_) : sources[s];
         const CharacterButtons k = readers_[s].read(f, actions_, who && who->kind == CharacterKind::Batter);
         if (readers_[s].throwPressed) {
-            for (const CharacterRef& c : controls_.owned(source)) {
-                if (c.kind != CharacterKind::Crawler || c.index >= crawlerCount() || batters_.empty()) {
-                    continue;
-                }
-                // (to the nearest batter)
-                const auto& at = crawler(c.index).pose().position;
-                int target = 0;
-                double nearest = 1e300;
-                for (int i = 0; i < batterCount(); ++i) {
-                    const Vec2 p = batter(i).body.position;
-                    const double d = std::hypot(p.x - at.x, p.y - at.y);
-                    if (d < nearest) {
-                        nearest = d;
-                        target = i;
-                    }
-                }
-                throwSeed(c.index, target);
-            }
+            throwFrom(source);
         }
         if (!who || !has(*who) || commandSource(*who) != CommandSource::Player) {
             continue; // (a program commands it: never both)
         }
+        if (readers_[s].respawnPressed) {
+            toSpawn(*who);
+        }
         if (who->kind == CharacterKind::Batter) {
-            if (readers_[s].respawnPressed) {
-                toSpawn(*who);
-            }
             batter(who->index).buttons = k;
         } else {
-            if (readers_[s].respawnPressed) {
-                toSpawn(*who);
-            }
             steerCrawler(static_cast<std::size_t>(who->index), k);
         }
     }
     for (auto& b : batters_) {
         b->intent = b->intentFor(b->buttons);
     }
+}
 
-    // Each program's command belongs to one fixed step, including on frames with several steps.
-    const auto stepCrawler = [&](std::size_t c, double seconds) {
-        crawlers_[c].fixedStep(seconds, crawlerButtons_[c], *arena_, T.crawler, T.batter.model,
+// Whom a source drives in this frame, once its switch key is read.
+std::optional<CharacterRef> Session::drivenNow(int source, const prkos::input::ActionFrame& keys) {
+    const std::optional<CharacterRef> before = controls_.driven(source);
+    if (keys.pressed(actions_.switchCharacter)) {
+        controls_.switchNext(source);
+    }
+    const std::optional<CharacterRef> who = controls_.driven(source);
+    if (source == sourceThatWaits_ && who != before) {
+        gate_.close(keys);
+    }
+    // A change of character, by the switch or by a tool between two frames: nothing pressed for the one
+    // or the other before it counts after it, and the player who comes ends a companion's own decisions.
+    std::optional<CharacterRef>& last = drivenBefore_[static_cast<std::size_t>(source)];
+    if (who != last) {
+        if (who && last) {
+            changePlaces(*last, *who);
+        }
+        for (const auto& changed : {last, who}) {
+            if (changed && has(*changed) && commandSource(*changed) == CommandSource::Player) {
+                dropPresses(*changed);
+            }
+        }
+        if (who && has(*who) && commandSource(*who) == CommandSource::PuppetMaster) {
+            commandByPlayer(*who);
+        }
+        last = who;
+    }
+    return who;
+}
+
+// Every Crawler of a source throws a seed to the batter nearest it.
+void Session::throwFrom(int source) {
+    for (const CharacterRef& c : controls_.owned(source)) {
+        if (c.kind != CharacterKind::Crawler || c.index >= crawlerCount() || batters_.empty()) {
+            continue;
+        }
+        const auto& at = crawler(c.index).pose().position;
+        int target = 0;
+        double nearest = 1e300;
+        for (int i = 0; i < batterCount(); ++i) {
+            const Vec2 p = batter(i).body.position;
+            const double d = std::hypot(p.x - at.x, p.y - at.y);
+            if (d < nearest) {
+                nearest = d;
+                target = i;
+            }
+        }
+        throwSeed(c.index, target);
+    }
+}
+
+void Session::stepCrawler(std::size_t index, double seconds) {
+    const SessionTuning& T = *tuning_;
+    crawlers_[index].fixedStep(seconds, crawlerButtons_[index], *arena_, T.crawler, T.batter.model,
                                T.batter.projection);
-    };
+}
+
+// The fixed steps that have come due. Each program's command belongs to one of them, including on frames
+// with several.
+double Session::runSteps(double dt) {
+    const SessionTuning& T = *tuning_;
     // A long frame still visits every pose on the way, including a push-off, strike or roll that
     // starts between pictures. Interpolate the fractional tick too, so all samples are equally spaced.
     const double from = accumulator_ / STEP;
@@ -554,11 +583,13 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
         accumulator_ = std::max(0.0, accumulator_ - STEP);
         ++stepCount_;
     }
-    simSeconds_ += dt;
+    return sampleSeconds;
+}
+
+// Everyone between the last two steps, by the same fraction of a step.
+void Session::poseAll(double dt, double sampleSeconds) {
     const double alpha = accumulator_ / STEP;
     seeds_.interpolate(alpha);
-
-    // The same fraction of the last tick for all the actors.
     for (int i = 0; i < batterCount(); ++i) {
         animateBatter(i, dt, sampleSeconds, alpha);
     }
@@ -568,8 +599,11 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
         }
         crawlers_[c].interpolate(alpha);
     }
+}
 
-    // The seeds' hits: the plan's barrel since the last frame against the seeds' ways.
+// The seeds' hits: the plan's barrel since the last frame against the seeds' ways.
+void Session::strikeAllSeeds(double dt) {
+    const SessionTuning& T = *tuning_;
     for (int i = 0; i < batterCount(); ++i) {
         Batter& b = batter(i);
         const SeedStrikeWorld world{
@@ -586,14 +620,6 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
     }
     seeds_.removeGone(events_);
     seeds_.endFrame();
-
-    // What a swing now would do.
-    for (int i = 0; i < batterCount(); ++i) {
-        Batter& b = batter(i);
-        b.help.dropGone(seeds_);
-        b.help.predict(meetWorld(b), b.animator().swingState(), b.swingIn, b.meet, b.keyAimDeg,
-                       b.frameSeconds, b.drawnPosition, timeScale, realMs_, i, events_);
-    }
 }
 
 void replay(Session& session, std::span<const RecordedFrame> frames) {
