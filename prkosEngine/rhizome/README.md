@@ -13,6 +13,7 @@ rib, and never through glass or through the air to what only looks near.
 | `prkos/rhizome/sense.hpp` | `sense`: which way a surface runs at a place, whether it closes round itself, its nearest edge or corner |
 | `prkos/rhizome/trail.hpp` | `Trail`: the line that was grown, in pages of one owner each |
 | `prkos/rhizome/growth.hpp` | `Growth`: one tip with its clock, its states and its choices; `GrowthRules` |
+| `prkos/rhizome/plant.hpp` | `Plant`: a main stem with side branches of up to four orders; `Branching` |
 
 Depends on: `prkos::buildings`, `prkos::math`. No SDL, deterministic. Target: `prkos::rhizome`. Metres in a shape's
 own frame, x right, y down, z away from the viewer; normals point out of the solid.
@@ -81,6 +82,26 @@ both, with nothing drawn between them, and its tip waits as `Suspended`. A thing
 line over (`Growth::rehome`) if the same patches lie in the same places; if not, the tip waits rather than jump.
 
 Memory is taken when a `Growth` is made. Planting, growing and winding allocate nothing; `Route::find` does.
+
+## Branching
+
+A `Plant` is a main stem, which is a `Growth` like any other, and side branches with a `Growth` each. The main stem
+never looks at the others: with branching on, off or full it grows the same line to the bit. It alone has the goal.
+
+- A chance to branch comes at every whole multiple of `Branching::spacingH` along a branch, however long its moves
+  are. Whether it is taken is a number made from the seed, the branch's key and the count of the chance, so that
+  neither the frame rate nor the other branches change it. A chance that is missed does not come back.
+- At a chance that is taken both sides are tried with `trace` at exactly that place; the side whose turn it is has it,
+  unless the other is clearly freer. No side, no branch (`Refusal::NoWay`). The child moves from the next tick on.
+- Side branches grow freely by the rules of the stem, at their own rate. They keep from their own last places and
+  from the tips near them (`GrowthRules::apart`); going round in one place ends them. Lines that are long done are
+  not looked at: they may be crossed.
+- Tips take turns, one move each, within `Plant::sideMoves` for a tick, and the next tick begins where the last one
+  had to stop. Over `Branching::mostTips` the oldest grow and the rest are held; what is held owes nothing.
+- A change of `Branching` counts from now: another spacing from where each tip is, and nothing after the fact.
+
+`setBranching` takes the memory for as many tips as may grow; ticks allocate nothing. The line of a branch that is
+done moves to one store for all of them. When that is full there are no more branches, and nothing old is given up.
 
 ## Buildings
 

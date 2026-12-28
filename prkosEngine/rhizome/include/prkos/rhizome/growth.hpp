@@ -16,6 +16,8 @@
 /// out. When none helps it stops for good (GrowthState::Dormant). Winding round a rib is not mistaken for
 /// going round in circles: it is only judged after a whole turn, and by then a screw has come nearer.
 ///
+/// Several tips of one plant take turns: prkos/rhizome/plant.hpp.
+///
 /// @code
 ///   Growth growth;                                    // takes its memory now, none later
 ///   growth.setRules({.heightM = 1.75, .seed = 37});
@@ -30,6 +32,7 @@
 #include "prkos/rhizome/route.hpp"
 #include "prkos/rhizome/trail.hpp"
 #include <array>
+#include <memory>
 #include <string_view>
 
 namespace prkos::rhizome {
@@ -60,6 +63,7 @@ enum class Cause : std::uint8_t {
     Parted,      ///< Two things its line passes between no longer touch.
     Regenerated, ///< What it stood on was built anew and is no longer the same there.
     Broken,
+    TooDeep, ///< A side branch of an order that is no longer allowed (Branching::depth).
 };
 std::string_view nameOf(GrowthState state);
 std::string_view nameOf(Cause cause);
@@ -112,6 +116,7 @@ struct GrowthRules {
     double edgeReachH = .6;               ///< Edges further away do not pull.
     bool innerOnly{};                     ///< Only corners it stands in pull, not edges it stands on.
     double fewerVisits = 0;               ///< How much a portal it lately went through puts it off, per time.
+    double apart = 0; ///< Growing freely: how much it keeps from where it and its company lately were.
 
     double goalH = .03;     ///< So near over the surface is there.
     double longestH = 0;    ///< It stops at this length; 0: only for want of memory.
@@ -125,7 +130,7 @@ struct Candidate {
     double turnRad{};                        ///< From the way it was going, to the left seen from outside.
     std::array<float, factorCount> factor{}; ///< 0 to 1; what each pull says to it.
     double score{};  ///< Their mean by weight, after what the trial found out, less `again`.
-    float again{};   ///< What it loses because it leads along where the tip lately was.
+    float again{};   ///< What it loses because it leads along where the tip, or its company, lately was.
     bool tried{};    ///< Moved along in full, as a trial. Otherwise only ranked.
     TraceEnd end{};  ///< With `tried`.
     Closed closed{}; ///< With `tried`: what it ran into.
@@ -174,8 +179,14 @@ struct GrowthCost {
 
 class Growth {
 public:
+    struct Workspace;
+    /// Others that grow beside it. It keeps from them as far as GrowthRules::apart says.
+    using Company = std::span<const Growth* const>;
+
     /// @param points The most points its line may have. All memory is taken now.
-    explicit Growth(std::size_t points = 8192);
+    /// @param workspace Room for the moves it tries, shared by tips that take turns; null: its own.
+    explicit Growth(std::size_t points = 8192, std::shared_ptr<Workspace> workspace = {});
+    static std::shared_ptr<Workspace> makeWorkspace();
 
     /// @brief Rules may change while it grows; what has grown stays.
     void setRules(const GrowthRules& rules);
@@ -185,8 +196,10 @@ public:
 
     /// @brief Begin anew at a place. The old line is gone.
     /// @param tangent Which way, in the instance's frame; where it says nothing along the surface, the way
-    /// the surface runs is taken. @return Whether there is a surface.
-    bool plant(const Surfaces& surfaces, const SurfaceRef& at, Vec3 tangent);
+    /// the surface runs is taken.
+    /// @param straightM So far it goes that way before it first chooses.
+    /// @return Whether there is a surface.
+    bool plant(const Surfaces& surfaces, const SurfaceRef& at, Vec3 tangent, double straightM = 0);
     void clear();
     void pause();
     void resume();
@@ -208,6 +221,33 @@ public:
     void stepToDecision(const Surfaces& surfaces);
     /// @brief Moves without new time, as long as something is owed. @return What still is, metres.
     double payOff(const Surfaces& surfaces);
+    /// @brief A move it made: from where, which way, and which part of its line that is.
+    struct Stride {
+        SurfaceRef from{};
+        Vec3 tangent{};
+        double fromM{}, toM{};
+        bool crosses{}; ///< It went over a border.
+    };
+    /// @brief One tick in parts, for whoever lets several tips take turns: begin(), move() until it says no
+    /// or the moves are used up, end(). tick() is these three.
+    /// @return Whether it grows; if so, the length of a tick is owed.
+    bool begin(const Surfaces& surfaces);
+    /// @return Whether it may make another. stride() is the one it made; empty if it made none.
+    bool move(const Surfaces& surfaces, Company company = {});
+    void end(const Surfaces& surfaces);
+    /// @brief A tick passes without it: what is shown of it stands still.
+    void rest() {
+        lastM_ = lengthM_;
+    }
+    const Stride& stride() const {
+        return stride_;
+    }
+    /// @brief How much a move leads along where one of the company lately was: 0 to 1.
+    /// @param origin What lies around it does not count: where both came from.
+    /// @param withinH Further away does not count, in heights.
+    double crowding(Company company, Instance instance, Vec3 to, Vec3 direction, Vec3 normal, Vec3 origin,
+                    double withinH) const;
+
     /// @brief What it stood on was built anew, as another instance: go on there if it is the same where the
     /// line lies, else wait (Cause::Regenerated). @pre Both are in `surfaces`.
     /// @return Whether it went over.
@@ -294,7 +334,7 @@ private:
     void search(const Surfaces& surfaces);
     void afresh(); ///< All chances to get nearer to the goal again, from here.
     void spend(const Surfaces& surfaces, int moves);
-    bool decide(const Surfaces& surfaces);
+    bool decide(const Surfaces& surfaces, Company company);
     bool accept(const Surfaces& surfaces, const Trace& move);
     bool usable(const Trace& move, double askedM) const;
     void take(const Trace& trial, double turnRad, Choice choice);
@@ -304,6 +344,11 @@ private:
     void remember(const Trace& move);
     /// How much a move from here leads along where the tip was not just now, but lately: 0 to 1.
     double again(Vec3 to, Vec3 direction, Vec3 normal, double withinM) const;
+    /// How much a move leads along one of them: 0 to 1. To cross a line is no harm, to go along it is, either
+    /// way.
+    static double along(const Footprint& was, Vec3 to, Vec3 direction, Vec3 normal, double withinM);
+    /// The footprints of the company near a place, into the workspace.
+    void meet(Company company, Vec3 at, double withinM);
     /// Begin the next Recovery. @return Whether there was one left that can do anything.
     bool recover(const Surfaces& surfaces, std::uint32_t gate);
     /// Look for a way that does without a gate. @return Whether there is one.
@@ -334,17 +379,27 @@ private:
     std::array<Footprint, footprintsKept> footprints_{}; ///< A ring.
     std::size_t footprint_{};                            ///< How many were ever set.
     int stale_{}, idle_{};
+    double troddenM_{}; ///< With GrowthRules::apart: how far it lately grew along its own line.
+    Vec3 origin_{};     ///< Where it was planted.
     std::uint64_t seen_{}, seenTopology_{}; ///< Surfaces::revision() and topology() it knows.
     Route route_;
     Trail trail_;
     Decision decision_{};
     GrowthCost cost_{};
-    std::array<Trace, 3> trial_{}; ///< The two that are compared, and any other.
-    int winner_ = -1;              ///< Which of them the next move is, if the world has not changed.
+    Stride stride_{};
+    std::shared_ptr<Workspace> work_; ///< Holds nothing from one call to the next.
+    int winner_ = -1;                 ///< Which of its trials the next move is, if the world has not changed.
     double winnerM_{};
     std::uint64_t winnerSeen_{};
     std::vector<Passage> passages_;
     std::vector<Seam> seams_;
-    std::vector<TrailPoint> buffer_;
+};
+
+/// @brief What a tip needs while it chooses and moves, and not in between.
+struct Growth::Workspace {
+    std::array<Trace, 3> trial{}; ///< The two that are compared, and any other.
+    std::vector<TrailPoint> buffer;
+    std::array<Footprint, 96> near{}; ///< Of the company.
+    std::size_t nears{};
 };
 } // namespace prkos::rhizome

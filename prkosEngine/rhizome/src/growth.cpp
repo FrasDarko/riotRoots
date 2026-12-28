@@ -22,6 +22,11 @@ constexpr double calmerShare = .3;
 /// Where it was is remembered so far apart, counts once it lies so far back, and puts it off within this
 /// reach, all in heights, by up to this much of a score.
 constexpr double footprintH = .08, behindH = .4, footprintReachH = .08, againWeight = .3;
+/// The same for its company; what lies this near its origin does not count: they grew out of one place.
+constexpr double companyReachH = .15, originH = .16;
+/// Growing freely along its own line, this near, it turns away harder, and after so much of it stops, in
+/// heights.
+constexpr double troddenReachH = .05, troddenH = .8;
 /// The course it wanders about follows where it really went over this length, in heights.
 constexpr double courseH = 1.5;
 /// It keeps this far from an edge it follows, in heights, and turns towards it by up to this much.
@@ -35,6 +40,8 @@ constexpr double behindRad = 100 * pi / 180;
 constexpr double homeH = .5;
 /// So near a place beside a corner is at it, metres.
 constexpr double atGateM = .02;
+/// This much short of GrowthRules::longestH is there, metres: too little for a move.
+constexpr double enoughM = 1e-5;
 /// So many tries to hit it with the last move.
 constexpr int homeTries = 4;
 /// The most passages that are remembered, and the last of them that Explorer looks back at.
@@ -75,9 +82,9 @@ std::string_view nameOf(GrowthState state) {
     return names[std::size_t(state)];
 }
 std::string_view nameOf(Cause cause) {
-    constexpr std::array<std::string_view, 10> names{
-        "none",        "no way on",  "no headway", "no route",   "no room left",
-        "long enough", "owner gone", "parted",     "built anew", "broken surface"};
+    constexpr std::array<std::string_view, 11> names{
+        "none",       "no way on", "no headway", "no route",       "no room left",       "long enough",
+        "owner gone", "parted",    "built anew", "broken surface", "deeper than allowed"};
     return names[std::size_t(cause)];
 }
 std::string_view nameOf(Recovery recovery) {
@@ -95,11 +102,16 @@ std::string_view nameOf(Choice choice) {
     return names[std::size_t(choice)];
 }
 
-Growth::Growth(std::size_t points) : trail_(points) {
+Growth::Growth(std::size_t points, std::shared_ptr<Workspace> workspace)
+    : trail_(points), work_(workspace ? std::move(workspace) : makeWorkspace()) {
     passages_.reserve(passagesKept);
     seams_.reserve(64);
-    buffer_.reserve(Trace::capacity);
     setRules({});
+}
+std::shared_ptr<Growth::Workspace> Growth::makeWorkspace() {
+    auto made = std::make_shared<Workspace>();
+    made->buffer.reserve(Trace::capacity);
+    return made;
 }
 
 void Growth::setRules(const GrowthRules& rules) {
@@ -129,7 +141,7 @@ void Growth::go() {
     winner_ = -1;
 }
 
-bool Growth::plant(const Surfaces& surfaces, const SurfaceRef& at, Vec3 tangent) {
+bool Growth::plant(const Surfaces& surfaces, const SurfaceRef& at, Vec3 tangent, double straightM) {
     clear();
     const auto here = evaluate(surfaces, at);
     if (!here.valid) {
@@ -148,7 +160,9 @@ bool Growth::plant(const Surfaces& surfaces, const SurfaceRef& at, Vec3 tangent)
     seenTopology_ = surfaces.topology();
     const TrailPoint first{Point3::of(here.at), Point3::of(here.normal), 0, at.patch};
     trail_.append(at.instance, {&first, 1}, false);
+    origin_ = here.at;
     go();
+    untilM_ = straightM;
     if (aimed_) {
         search(surfaces);
     }
@@ -161,7 +175,8 @@ void Growth::clear() {
     closed_ = Closed::Open;
     tip_ = {};
     tangent_ = {};
-    lengthM_ = lastM_ = untilM_ = bend_ = headwayAtM_ = 0;
+    lengthM_ = lastM_ = untilM_ = bend_ = headwayAtM_ = troddenM_ = 0;
+    stride_ = {};
     gate_ = gatePatch_ = none;
     trouble_ = {};
     recovery_ = Recovery::None;
@@ -190,7 +205,7 @@ void Growth::turn(const Surfaces& surfaces, Vec3 tangent) {
         return;
     }
     tangent_ = math::normalized(tangent);
-    bend_ = 0;
+    bend_ = troddenM_ = 0;
     if (state_ == GrowthState::Blocked || state_ == GrowthState::Dormant) {
         go();
         afresh();
@@ -370,22 +385,28 @@ bool Growth::watch(const Surfaces& surfaces) {
     return state_ == GrowthState::Growing;
 }
 
-void Growth::tick(const Surfaces& surfaces) {
-    if (state_ == GrowthState::Empty || state_ == GrowthState::Paused) {
-        return;
-    }
-    if (!watch(surfaces)) {
-        return;
+bool Growth::begin(const Surfaces& surfaces) {
+    stride_ = {};
+    if (state_ == GrowthState::Empty || state_ == GrowthState::Paused || !watch(surfaces)) {
+        return false;
     }
     ++cost_.ticks;
     lastM_ = lengthM_;
     owedM_ += rules_.rateH * rules_.heightM * rules_.tickS;
-    spend(surfaces, rules_.substeps);
+    return true;
+}
+void Growth::end(const Surfaces& surfaces) {
     if (state_ == GrowthState::Growing && aimed_ && tip_.patch == gatePatch_) {
         route_.prepare(surfaces, tip_, gate_, 150);
     }
     if (state_ == GrowthState::Growing && owedM_ > 1e-7) {
         ++cost_.unpaid;
+    }
+}
+void Growth::tick(const Surfaces& surfaces) {
+    if (begin(surfaces)) {
+        spend(surfaces, rules_.substeps);
+        end(surfaces);
     }
 }
 int Growth::update(const Surfaces& surfaces, double seconds) {
@@ -440,35 +461,44 @@ double Growth::payOff(const Surfaces& surfaces) {
 }
 
 void Growth::spend(const Surfaces& surfaces, int moves) {
-    const auto limits = WalkLimits::forHeight(rules_.heightM);
-    for (int k = 0; k < moves && owedM_ > 1e-7 && state_ == GrowthState::Growing; ++k) {
-        if (untilM_ <= 1e-9 && !decide(surfaces)) {
-            return;
-        }
-        double ds = std::min(owedM_, untilM_);
-        if (rules_.longestH > 0) {
-            ds = std::min(ds, rules_.longestH * rules_.heightM - lengthM_);
-            if (ds <= 1e-9) {
-                halt(GrowthState::CapacityReached, Cause::LongEnough);
-                return;
-            }
-        }
-        // The trial that won is the move itself when all of it is owed and nothing changed since.
-        const Trace* move = nullptr;
-        if (winner_ >= 0 && winnerSeen_ == surfaces.revision() && ds >= winnerM_ - 1e-9) {
-            move = &trial_[std::size_t(winner_)];
-        } else {
-            auto& own = trial_[2];
-            trace(surfaces, tip_, tangent_, ds, limits, own);
-            cost_.pieces += own.count;
-            move = &own;
-        }
-        winner_ = -1;
-        ++cost_.moves;
-        if (!accept(surfaces, *move)) {
-            return;
-        }
+    for (int k = 0; k < moves && move(surfaces); ++k) {
     }
+}
+bool Growth::move(const Surfaces& surfaces, Company company) {
+    stride_ = {tip_, tangent_, lengthM_, lengthM_, false};
+    if (!(owedM_ > 1e-7) || state_ != GrowthState::Growing) {
+        return false;
+    }
+    const double leftM = rules_.longestH > 0 ? rules_.longestH * rules_.heightM - lengthM_ : 1e30;
+    if (leftM <= enoughM) {
+        halt(GrowthState::CapacityReached, Cause::LongEnough);
+        return false;
+    }
+    if (untilM_ <= 1e-9 && !decide(surfaces, company)) {
+        return false;
+    }
+    const double ds = std::min({owedM_, untilM_, leftM});
+    // The trial that won is the move itself when all of it is owed and nothing changed since.
+    const Trace* way = nullptr;
+    if (winner_ >= 0 && winnerSeen_ == surfaces.revision() && ds >= winnerM_ - 1e-9) {
+        way = &work_->trial[std::size_t(winner_)];
+    } else {
+        auto& own = work_->trial[2];
+        trace(surfaces, tip_, tangent_, ds, WalkLimits::forHeight(rules_.heightM), own);
+        cost_.pieces += own.count;
+        way = &own;
+    }
+    winner_ = -1;
+    ++cost_.moves;
+    stride_.tangent = tangent_;
+    stride_.crosses = way->crossings > 0;
+    const bool goesOn = accept(surfaces, *way);
+    stride_.toM = lengthM_;
+    if (goesOn && lengthM_ - stride_.fromM >= leftM - enoughM) {
+        halt(GrowthState::CapacityReached, Cause::LongEnough);
+        return false;
+    }
+    return goesOn && owedM_ > 1e-7;
 }
 
 bool Growth::accept(const Surfaces& surfaces, const Trace& move) {
@@ -482,17 +512,18 @@ bool Growth::accept(const Surfaces& surfaces, const Trace& move) {
         return false;
     }
     // The line, owner by owner.
+    auto& buffer = work_->buffer;
     const auto line = move.line();
     for (std::size_t first = 0; first < line.size();) {
         auto end = first;
-        buffer_.clear();
+        buffer.clear();
         while (end < line.size() && line[end].instance == line[first].instance) {
             const auto& p = line[end++];
-            buffer_.push_back({Point3::of(p.at), Point3::of(p.normal), float(lengthM_ + p.lengthM), p.patch});
+            buffer.push_back({Point3::of(p.at), Point3::of(p.normal), float(lengthM_ + p.lengthM), p.patch});
         }
         const bool flat =
             surfaces.shape(line[first].instance).patches[line[first].patch].kind == PatchKind::Plane;
-        trail_.append(line[first].instance, buffer_, flat && line.size() == 2);
+        trail_.append(line[first].instance, buffer, flat && line.size() == 2);
         first = end;
     }
     // What it went over.
@@ -582,6 +613,13 @@ void Growth::remember(const Trace& move) {
     footprints_[footprint_++ % n] = {tip_.instance, Point3::of(last.at), Point3::of(last.normal),
                                      Point3::of(tangent_), float(lengthM_)};
 }
+double Growth::along(const Footprint& was, Vec3 to, Vec3 direction, Vec3 normal, double withinM) {
+    const auto apart = was.at.wide() - to;
+    const double off = math::dot(apart, apart);
+    return off < withinM * withinM && math::dot(was.normal.wide(), normal) > .3
+               ? (1 - std::sqrt(off) / withinM) * std::abs(math::dot(was.tangent.wide(), direction))
+               : 0;
+}
 double Growth::again(Vec3 to, Vec3 direction, Vec3 normal, double withinM) const {
     const auto n = footprints_.size();
     const double before = lengthM_ - behindH * rules_.heightM;
@@ -591,15 +629,54 @@ double Growth::again(Vec3 to, Vec3 direction, Vec3 normal, double withinM) const
         if (was.alongM > before) {
             break;
         }
-        if (!(was.instance == tip_.instance)) {
+        if (was.instance == tip_.instance) {
+            most = std::max(most, along(was, to, direction, normal, withinM));
+        }
+    }
+    return most;
+}
+void Growth::meet(Company company, Vec3 at, double withinM) {
+    auto& near = work_->near;
+    auto& count = work_->nears;
+    count = 0;
+    const double around = trail_.pages().front().owner == tip_.instance ? originH * rules_.heightM : 0;
+    for (const auto* other : company) {
+        if (other == this) {
             continue;
         }
-        const auto apart = was.at.wide() - to;
-        const double off = math::dot(apart, apart);
-        if (off < withinM * withinM && math::dot(was.normal.wide(), normal) > .3) {
-            // To cross its line is no harm, to go along it is, either way.
-            most = std::max(most, (1 - std::sqrt(off) / withinM) *
-                                      std::abs(math::dot(was.tangent.wide(), direction)));
+        const auto n = other->footprints_.size();
+        // All of them lie within their length from where the other is now.
+        if (other->tip_.instance == tip_.instance && other->trail_.pages().size() == 1) {
+            const double reach =
+                withinM + std::min(other->lengthM_, double(n) * 2 * footprintH * rules_.heightM);
+            const auto far = other->trail_.points().back().at.wide() - at;
+            if (math::dot(far, far) > reach * reach) {
+                continue;
+            }
+        }
+        for (std::size_t k = other->footprint_ > n ? other->footprint_ - n : 0;
+             k < other->footprint_ && count < near.size(); ++k) {
+            const auto& was = other->footprints_[k % n];
+            const auto apart = was.at.wide() - at, home = was.at.wide() - origin_;
+            if (was.instance == tip_.instance && math::dot(apart, apart) < withinM * withinM &&
+                math::dot(home, home) > around * around) {
+                near[count++] = was;
+            }
+        }
+    }
+}
+double Growth::crowding(Company company, Instance instance, Vec3 to, Vec3 direction, Vec3 normal, Vec3 origin,
+                        double withinH) const {
+    const double within = withinH * rules_.heightM, around = originH * rules_.heightM;
+    double most = 0;
+    for (const auto* other : company) {
+        const auto n = other->footprints_.size();
+        for (std::size_t k = other->footprint_ > n ? other->footprint_ - n : 0; k < other->footprint_; ++k) {
+            const auto& was = other->footprints_[k % n];
+            const auto home = was.at.wide() - origin;
+            if (was.instance == instance && math::dot(home, home) > around * around) {
+                most = std::max(most, along(was, to, direction, normal, within));
+            }
         }
     }
     return most;
@@ -611,13 +688,13 @@ void Growth::take(const Trace& trial, double turnRad, Choice choice) {
     decision_.choice = choice;
     decision_.turnRad = turnRad;
     bend_ += turnRad;
-    winner_ = int(&trial - trial_.data());
+    winner_ = int(&trial - work_->trial.data());
     winnerM_ = trial.lengthM;
     // A trial that stopped short for want of work goes on with the next move.
     untilM_ = trial.lengthM;
 }
 
-bool Growth::decide(const Surfaces& surfaces) {
+bool Growth::decide(const Surfaces& surfaces, Company company) {
     const double h = rules_.heightM;
     const auto limits = WalkLimits::forHeight(h);
     const auto here = sense(surfaces, tip_, rules_.edgeReachH * h, rules_.innerOnly);
@@ -695,7 +772,7 @@ bool Growth::decide(const Surfaces& surfaces) {
             const double near = home ? .5 * std::max(rules_.goalH * h, .5 * way.aimM) : atGateM;
             double turn = aim, length = way.aimM;
             for (int k = 0; k < homeTries && length > 1e-6; ++k) {
-                auto& trial = trial_[0];
+                auto& trial = work_->trial[0];
                 trace(surfaces, tip_, turned(ahead, left, turn), length, limits, trial);
                 cost_.pieces += trial.count;
                 ++cost_.tried;
@@ -719,6 +796,11 @@ bool Growth::decide(const Surfaces& surfaces) {
         if (way.distanceM < homeH * h || stale_ >= calmAfter || recovery_ != Recovery::None) {
             most = std::max(most, std::min(60 * pi / 180, std::abs(aim)));
         }
+    }
+
+    const bool apart = !aimed_ && rules_.apart > 0;
+    if (apart && troddenM_ > 0) {
+        most = std::max(most, 60 * pi / 180);
     }
 
     // What pulls, and where to.
@@ -791,6 +873,19 @@ bool Growth::decide(const Surfaces& surfaces) {
     // The turns of a screw lie beside each other: what is near there is no sooner than half way to the next.
     const double reach =
         std::min(footprintReachH, here.closed && rules_.wrap > 0 ? .4 * rules_.spiralH : 1) * h;
+    const double asideM =
+        std::min(companyReachH, here.closed && rules_.wrap > 0 ? .4 * rules_.spiralH : 1) * h;
+    const double puts = aimed_ ? againWeight : rules_.apart * (troddenM_ > 0 ? 2 : 1);
+    if (apart) {
+        meet(company, here.at, asideM + step);
+    }
+    const auto beside = [&](Vec3 to, Vec3 direction) { // as again(), of the company
+        double much = 0;
+        for (const auto& was : std::span(work_->near).first(work_->nears)) {
+            much = std::max(much, along(was, to, direction, here.normal, asideM));
+        }
+        return much;
+    };
     for (int k = 0; k < d.count; ++k) {
         auto& c = d.candidates[std::size_t(k)];
         c = {};
@@ -803,9 +898,14 @@ bool Growth::decide(const Surfaces& surfaces) {
             const double into = math::dot(turned(ahead, left, c.turnRad), here.edgeToward);
             c.score -= .15 * std::max(0., into) * (1 - here.edgeM / (2 * step));
         }
-        if (aimed_) {
+        if (aimed_ || apart) {
             const auto direction = turned(ahead, left, c.turnRad);
-            c.again = float(againWeight * again(here.at + direction * step, direction, here.normal, reach));
+            const auto to = here.at + direction * step;
+            double much = again(to, direction, here.normal, reach);
+            if (apart) {
+                much = std::max(much, beside(to, direction));
+            }
+            c.again = float(puts * much);
             c.score -= c.again;
         }
         order[std::size_t(k)] = k;
@@ -834,7 +934,7 @@ bool Growth::decide(const Surfaces& surfaces) {
     for (int k = 0; k < d.count && (k < 2 || best < 0); ++k) {
         auto& c = d.candidates[std::size_t(order[std::size_t(k)])];
         const int in = best >= 0 && bestTrial == 0 ? 1 : 0;
-        auto& trial = trial_[std::size_t(in)];
+        auto& trial = work_->trial[std::size_t(in)];
         const bool passes = attempt(trial, c.turnRad);
         c.tried = true;
         c.end = trial.end;
@@ -869,7 +969,15 @@ bool Growth::decide(const Surfaces& surfaces) {
         d.chosen = best;
         const double turn = d.candidates[std::size_t(best)].turnRad;
         tangent_ = turned(ahead, left, turn);
-        take(trial_[std::size_t(bestTrial)], turn, Choice::Fan);
+        if (apart) { // along its own line again, or away from it
+            const double much = again(here.at + tangent_ * step, tangent_, here.normal, troddenReachH * h);
+            troddenM_ = much > .3 ? troddenM_ + step : std::max(0., troddenM_ - step);
+            if (troddenM_ > troddenH * h) {
+                halt(GrowthState::Dormant, Cause::NoHeadway);
+                return false;
+            }
+        }
+        take(work_->trial[std::size_t(bestTrial)], turn, Choice::Fan);
         return true;
     }
     closed_ = why;
@@ -895,9 +1003,9 @@ bool Growth::decide(const Surfaces& surfaces) {
                                                   math::dot(turned(ahead, left, along), in)
                                               ? 1
                                               : -1);
-                if (std::abs(along) < 100 * pi / 180 && attempt(trial_[0], along + off)) {
+                if (std::abs(along) < 100 * pi / 180 && attempt(work_->trial[0], along + off)) {
                     tangent_ = turned(ahead, left, along + off);
-                    take(trial_[0], along + off, Choice::Slide);
+                    take(work_->trial[0], along + off, Choice::Slide);
                     return true;
                 }
             }
@@ -907,9 +1015,9 @@ bool Growth::decide(const Surfaces& surfaces) {
         const double turn = most + k * tightStep;
         const double first = wish(turn) >= wish(-turn) ? turn : -turn;
         for (const double t : {first, -first}) {
-            if (attempt(trial_[0], t)) {
+            if (attempt(work_->trial[0], t)) {
                 tangent_ = turned(ahead, left, t);
-                take(trial_[0], t, Choice::Tight);
+                take(work_->trial[0], t, Choice::Tight);
                 return true;
             }
         }

@@ -49,7 +49,7 @@ public:
     void find(const Surfaces& surfaces, const SurfaceRef& goal, std::span<const Stop> without = {});
     void clear();
     bool empty() const {
-        return distance_.empty();
+        return owners_.empty();
     }
     const SurfaceRef& goal() const {
         return goal_;
