@@ -40,6 +40,21 @@ ImVec4 colourOf(rz::GrowthState state) {
 std::string text(std::string_view s) {
     return std::string(s);
 }
+/// The colours of a layer from 0 to 1.
+void ramp(const char* what, std::size_t steps, const std::array<float, 4>& (*colourOf)(double)) {
+    ui::TextDisabled("%s  0", what);
+    const float side = ui::GetTextLineHeight();
+    for (std::size_t k = 0; k < steps; ++k) {
+        ui::SameLine(0, k == 0 ? 6.f : 0.f);
+        const auto at = ui::GetCursorScreenPos();
+        const auto& c = colourOf((double(k) + .5) / double(steps));
+        ui::GetWindowDrawList()->AddRectFilled(at, {at.x + 1.5f * side, at.y + side},
+                                               ui::ColorConvertFloat4ToU32({c[0], c[1], c[2], 1}));
+        ui::Dummy({1.5f * side, side});
+    }
+    ui::SameLine(0, 6);
+    ui::TextDisabled("1");
+}
 } // namespace
 
 void RhizomeConsole::experimentTab() {
@@ -59,6 +74,12 @@ void RhizomeConsole::experimentTab() {
             ask({.what = Order::Enable});
             ask({.what = Order::Follow, .text = "rhizome/recipes/greenhouse-branching.json"});
         }
+        ui::SameLine();
+        if (ui::Button("The same with preferences")) {
+            ask({.what = Order::Enable});
+            ask({.what = Order::Follow, .text = "rhizome/recipes/greenhouse-visible-walls.json"});
+        }
+        ui::SetItemTooltip("Wall affinity 80 %%, saturation 60 %%");
         ui::EndDisabled();
         return;
     }
@@ -219,6 +240,7 @@ void RhizomeConsole::experimentTab() {
                 "at most %d tips",
                 b.spacingH, 100 * b.probability, b.angleDeg, b.lengthH, 100 * b.speed, b.mostTips);
         }
+        comparison();
     }
     section("Show");
     ui::Checkbox("line and tip", &layers.trail);
@@ -245,6 +267,21 @@ void RhizomeConsole::experimentTab() {
     ui::Checkbox("platforms", &layers.platforms);
     ui::SetItemTooltip("Violet: their surfaces.  White: their joints to walls, floors and the front.  "
                        "Red: closed.");
+    ui::Checkbox("Wall affinity", &layers.affinity);
+    ui::SetItemTooltip(
+        "Every surface by how well it shows, as the plant counts it.\nGrey: out of its reach.  Red: "
+        "a border that leads nowhere.");
+    ui::SameLine();
+    ui::Checkbox("Saturation", &layers.saturation);
+    ui::SetItemTooltip("The lines by how full the cells are that they lie in; with Wall affinity as dots, "
+                       "where they are\nmore than nearly empty. "
+                       "0: once across at most.  1: four times or more.");
+    if (layers.affinity) {
+        ramp("affinity", RhizomeLines::worths, RhizomeLines::colourOfWorth);
+    }
+    if (layers.saturation) {
+        ramp("saturation", RhizomeLines::fills, RhizomeLines::colourOfFullness);
+    }
     ui::Checkbox("through walls", &layers.through);
     if (layers.platforms) {
         const auto& all = lines_.platforms();
@@ -299,6 +336,7 @@ void RhizomeConsole::rulesTab() {
             changed = true;
         }
     };
+    preferencesGroup();
     branchingGroup();
     section("Speed");
     slider("rate, H/s", rules_.rateH, .02f, 5, "%.2f", ImGuiSliderFlags_Logarithmic);
@@ -340,6 +378,108 @@ void RhizomeConsole::rulesTab() {
     if (changed) {
         ask({.what = Order::Rules, .rules = rules_});
     }
+}
+
+void RhizomeConsole::preferencesGroup() {
+    if (!ui::CollapsingHeader("Surface preferences", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    const auto before = preferences_;
+    const auto slider = [&](const char* label, double& value, const char* what) {
+        float v = float(value * 100);
+        ui::SetNextItemWidth(-170);
+        if (ui::SliderFloat(label, &v, 0, 100, "%.0f %%", ImGuiSliderFlags_AlwaysClamp)) {
+            value = v / 100;
+        }
+        ui::SetItemTooltip("%s", what);
+    };
+    slider(
+        "Visible Wall Affinity", preferences_.wallAffinity,
+        "How much it prefers what one sees: rear walls and parapets, then frames, ribs and the coves beside "
+        "them.\nIt closes nothing: with a goal behind a roof it goes over the roof.");
+    slider(
+        "Surface Saturation", preferences_.saturation,
+        "How much it avoids where the plant already lies, in cells of .2 H.\nOnce across a cell is no crowd; "
+        "neither is winding round a rib.");
+    if (!(preferences_ == before)) {
+        ask({.what = Order::Preferences, .preferences = preferences_});
+    }
+    ui::TextDisabled("For all tips, from their next choices on. Presets leave them.");
+    if (live_ && live_->plant().size() > 0 && live_->plant().growing() == 0) {
+        const auto& stem = live_->growth();
+        ui::PushStyleColor(ImGuiCol_Text, amber);
+        ui::TextWrapped("Nothing grows any more: %s%s%s.%s", text(nameOf(stem.state())).c_str(),
+                        stem.cause() != rz::Cause::None ? ", " : "",
+                        stem.cause() != rz::Cause::None ? text(nameOf(stem.cause())).c_str() : "",
+                        stem.state() == rz::GrowthState::CapacityReached
+                            ? " All room for its lines is used up, so a change shows only in a new plant."
+                            : " A change shows once it grows again.");
+        ui::PopStyleColor();
+        if (ui::Button("Reset to compare")) {
+            ask({.what = Order::Keep, .text = "before"});
+            ask({.what = Order::Reset});
+        }
+        ui::SetItemTooltip(
+            "What has grown stays as A; the next grows from the same place with these settings and "
+            "pauses at its length");
+    }
+}
+
+void RhizomeConsole::comparison() {
+    const auto& a = live_->reference->cover;
+    if (a.lengthM <= 0) {
+        return; // a line of a test
+    }
+    const auto& plant = live_->plant();
+    const double nowM = rhizome::lengthOf(plant);
+    // Reads every point: again only once it has grown by a twentieth, or stands.
+    if (measured_.planting != plant.planting() || nowM > measured_.untilM * 1.05 + .5 ||
+        (nowM != measured_.untilM && (plant.growing() == 0 || plant.paused()))) {
+        measured_ = {rhizome::coverOf(plant, live_->scene().surfaces), plant.planting(), nowM};
+    }
+    const auto& b = measured_.cover;
+    if (bool on = match_; ui::Checkbox("B pauses at the length of A", &on)) {
+        ask({.what = Order::Match, .value = on ? 1. : 0.});
+    }
+    ui::SetItemTooltip("Plants are to be compared at one length: a longer one always covers itself more");
+    if (plant.paused() && nowM >= a.lengthM) {
+        ui::TextColored(mint, "B is as long as A. Grow lets it go on.");
+    }
+    if (!ui::BeginTable("compared", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+        return;
+    }
+    ui::TableSetupColumn("");
+    ui::TableSetupColumn("A");
+    ui::TableSetupColumn("B, now");
+    ui::TableHeadersRow();
+    const auto row = [](const char* what, const char* format, double x, double y) {
+        ui::TableNextRow();
+        ui::TableNextColumn();
+        ui::TextDisabled("%s", what);
+        for (const double v : {x, y}) {
+            ui::TableNextColumn();
+            ui::Text(format, v);
+        }
+    };
+    const auto& was = live_->reference->preferences;
+    const auto& is = plant.preferences();
+    const double h = plant.rules().heightM;
+    row("wall affinity", "%.0f %%", 100 * was.wallAffinity, 100 * is.wallAffinity);
+    row("saturation", "%.0f %%", 100 * was.saturation, 100 * is.saturation);
+    row("all branches", "%.1f H", a.lengthM / h, b.lengthM / h);
+    row("on rear walls", "%.0f %%", 100 * a.share(rz::Exposure::RearWall),
+        100 * b.share(rz::Exposure::RearWall));
+    row("on frames", "%.0f %%", 100 * a.share(rz::Exposure::Frame), 100 * b.share(rz::Exposure::Frame));
+    row("on ribs", "%.0f %%", 100 * a.share(rz::Exposure::Rib), 100 * b.share(rz::Exposure::Rib));
+    row("in the coves beside", "%.0f %%", 100 * a.share(rz::Exposure::Cove),
+        100 * b.share(rz::Exposure::Cove));
+    const auto rest = [](const rhizome::Cover& of) {
+        return 100 * (1 - of.share(rz::Exposure::RearWall) - of.share(rz::Exposure::Frame) -
+                      of.share(rz::Exposure::Rib) - of.share(rz::Exposure::Cove));
+    };
+    row("elsewhere", "%.0f %%", rest(a), rest(b));
+    row("over itself", "%.0f %%", 100 * a.again(), 100 * b.again());
+    ui::EndTable();
 }
 
 void RhizomeConsole::branchingGroup() {
@@ -547,6 +687,7 @@ void RhizomeConsole::inspectorTab() {
         ui::TextWrapped("%s", reason.c_str());
         ui::PopStyleColor();
     }
+    preferenceFacts(growth);
     const auto& d = growth.decision();
     section("Last decision");
     line("Number", "%llu at %.2f m", (unsigned long long)d.number, d.alongM);
@@ -559,12 +700,20 @@ void RhizomeConsole::inspectorTab() {
             line("Aims at", "gate %u of portal %u", d.gate, portal);
         }
     }
-    if (ui::BeginTable("candidates", 12,
+    const bool prefers = growth.preferences().any();
+    if (ui::BeginTable("candidates", prefers ? 17 : 12,
                        ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
                            ImGuiTableFlags_BordersInnerV,
                        {0, ui::GetTextLineHeightWithSpacing() * float(d.count + 3)})) {
-        for (const char* title : {"deg", "score", "ahead", "axis", "edge", "climb", "wrap", "goal", "wander",
-                                  "again", "trial", "length"}) {
+        ui::TableSetupColumn("deg");
+        ui::TableSetupColumn("score");
+        if (prefers) { // what the score is made of: the rest, how well it shows there, how full it is there
+            for (const char* title : {"base", "shows", "by wall", "full", "by room"}) {
+                ui::TableSetupColumn(title);
+            }
+        }
+        for (const char* title :
+             {"ahead", "axis", "edge", "climb", "wrap", "goal", "wander", "again", "trial", "length"}) {
             ui::TableSetupColumn(title);
         }
         ui::TableHeadersRow();
@@ -574,7 +723,9 @@ void RhizomeConsole::inspectorTab() {
         };
         ui::TableNextRow();
         cell("%s", "weight");
-        cell("%s", "");
+        for (int k = 0; k < (prefers ? 6 : 1); ++k) {
+            cell("%s", "");
+        }
         for (const float w : d.weight) {
             cell("%.2f", double(w));
         }
@@ -586,6 +737,13 @@ void RhizomeConsole::inspectorTab() {
             }
             cell("%.1f", c.turnRad * 57.2958);
             cell("%.3f", c.score);
+            if (prefers) {
+                cell("%.3f", c.base());
+                cell("%.2f", double(c.worth));
+                cell("%+.3f", c.byWorth);
+                cell("%.2f", double(c.full));
+                cell("%+.3f", c.byRoom);
+            }
             for (const float f : c.factor) {
                 cell("%.2f", double(f));
             }
@@ -597,6 +755,53 @@ void RhizomeConsole::inspectorTab() {
             cell("%.3f", double(c.lengthM));
         }
         ui::EndTable();
+    }
+}
+
+void RhizomeConsole::preferenceFacts(const rz::Growth& tip) {
+    const auto& surfaces = live_->scene().surfaces;
+    const auto& plant = live_->plant();
+    const auto& at = tip.tip();
+    const auto here = evaluate(surfaces, at);
+    const auto shows = plant.habitat().appeal.at(surfaces, at, here);
+    const auto& d = tip.decision();
+    const auto& set = tip.preferences();
+    section("Preferences");
+    line("Surface", "%s, shows %.2f", text(nameOf(shows.what)).c_str(), shows.worth);
+    ui::SetItemTooltip("1: a rear wall behind the heroine.  At most .2: what can not be seen.");
+    if (plant.counting()) {
+        const auto region = surfaces.shape(at.instance).patches[at.patch].region;
+        const auto& cells = plant.habitat().cells;
+        const double lengthM = cells.lengthAt(at.instance, region, here.at, here.normal);
+        line("Its cell", "%.2f full, %.2f m of line in it", cells.fullnessOf(lengthM), lengthM);
+    } else {
+        line("Its cell", "%s", "not counted: saturation is 0");
+    }
+    if (!set.any()) {
+        line("They count", "%s", "both are 0");
+        return;
+    }
+    line("They count", "wall %.0f %%, room %.0f %%", 100 * d.affinity, 100 * d.room);
+    ui::SetItemTooltip("Of 100 %%. Less than was set close to a goal, and while it seeks a way out.");
+    if (d.number == 0 || d.count == 0) {
+        return;
+    }
+    if (d.exit != rz::none) {
+        line("Drawn to", "gate %u: what shows better lies there", d.exit);
+    }
+    // How far apart its ways are, by either.
+    double low = 1e30, high = -1e30, least = 1e30, most = -1e30;
+    for (const auto& c : std::span(d.candidates).first(std::size_t(d.count))) {
+        const double by = c.byWorth + c.byRoom;
+        low = std::min(low, by), high = std::max(high, by);
+        least = std::min(least, c.base()), most = std::max(most, c.base());
+    }
+    line("Ways differ by", "%.3f for them, %.3f for all else", high - low, most - least);
+    if (high - low < .005) {
+        ui::PushStyleColor(ImGuiCol_Text, amber);
+        ui::TextWrapped(
+            "All ways lead over what shows as well and is as full: the preferences changed nothing here.");
+        ui::PopStyleColor();
     }
 }
 
@@ -626,6 +831,20 @@ void RhizomeConsole::costTab() {
     line("Surfaces", "%.0f KB of %zu buildings", double(live_->scene().bytes()) / 1024,
          live_->scene().things.size());
     line("Lines", "%.0f KB", double(live_->plant().bytes()) / 1024);
+    const auto& habitat = live_->plant().habitat();
+    line("What shows", "%.1f KB beside the gates", double(habitat.appeal.bytes()) / 1024);
+    if (const auto& cells = habitat.cells; live_->plant().counting()) {
+        line("Cells", "%zu of %zu in use, %.0f KB in all", cells.used(), rz::Occupancy::most,
+             double(cells.bytes()) / 1024);
+        ui::SetItemTooltip("The table with its keys and its empty places. It never grows.");
+        if (cells.overflowed()) {
+            ui::TextColored(amber, "The table of cells is full: new places count as empty");
+        } else {
+            line("Overflow", "%s", "none");
+        }
+    } else {
+        line("Cells", "not counted: saturation is 0%s", cells.reserved() ? ", the table is kept" : "");
+    }
     section("Picture");
     line("Spans", "%zu, %zu in view", lines_.spans().size(), lineWork.shown);
     line("Draw calls", "%zu, and %zu for depth", lineWork.draws, lineWork.depthDraws);

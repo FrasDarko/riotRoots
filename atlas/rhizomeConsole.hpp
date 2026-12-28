@@ -47,9 +47,11 @@ public:
             Clear,
             Rules,
             Branching,
+            Preferences,
             Select, ///< The branch `branch`, to be looked at closely.
             Speed,
-            Keep, ///< The lines so far as the reference.
+            Keep,  ///< The lines so far as the reference.
+            Match, ///< Whether what grows pauses once it is as long as the reference: `value`.
             Forget,
             Follow,  ///< The recipe `text`, a file below the assets.
             Compare, ///< `line`, of a test, as the reference.
@@ -58,6 +60,7 @@ public:
         prkos::rhizome::Vec3 towards{};
         prkos::rhizome::GrowthRules rules{};
         prkos::rhizome::Branching branching{};
+        prkos::rhizome::Preferences preferences{};
         prkos::rhizome::BranchId branch{};
         double value{};
         std::string text{};
@@ -86,7 +89,9 @@ public:
     /// @brief Wait for the scene, follow a recipe and let `seconds` pass at once: for a picture.
     void show(const std::filesystem::path& recipe, double seconds);
     /// @brief Choose layers and the tab of the panel by name, as "borders,plan,inspector", or run tests:
-    /// "ten", or one by its key as "tests,MOVE-09/lower-left"; or select a branch, as "inspector,branch-7".
+    /// "ten", or one by its key as "tests,MOVE-09/lower-left"; or select a branch, as "inspector,branch-7";
+    /// or "compare": what has grown becomes A, and the same grows again to its length with the usual
+    /// preferences.
     /// @throws std::invalid_argument for a name that is none of these.
     void look(std::string_view names);
 
@@ -109,10 +114,14 @@ public:
 private:
     void enable(bool wait);
     void ready();
+    void match(); ///< Let what was just planted pause at the length of the reference, if that is wanted.
     void experimentTab();
     void rulesTab();
+    void preferencesGroup();
     void branchingGroup();
+    void comparison(); ///< The reference beside what grows now.
     void inspectorTab();
+    void preferenceFacts(const prkos::rhizome::Growth& tip); ///< What it stands on, for what it prefers.
     void branchFacts(); ///< Of the branch that is selected, and which that is.
     void costTab();
     void testsTab();
@@ -131,6 +140,7 @@ private:
     RhizomeLines lines_;
     prkos::rhizome::GrowthRules rules_;   ///< As the panel shows them; sent when they change.
     prkos::rhizome::Branching branching_; ///< Likewise.
+    prkos::rhizome::Preferences preferences_ = rhizome::Experiment::usual;
     int preset_ = 0;
     int tab_ = -1; ///< To be opened next; -1: as the user left it.
     struct Drag {
@@ -138,6 +148,14 @@ private:
         prkos::rhizome::Vec3 from, to; ///< In the instance's frame.
     };
     std::optional<Drag> dragged_;
+    /// What grows now, measured again once it is so much longer or stands.
+    struct Measured {
+        rhizome::Cover cover;
+        std::uint64_t planting{};
+        double untilM{};
+    } measured_;
+    int shownTest_{};   ///< Which line of a test is to be shown in the level.
+    bool match_ = true; ///< What is grown to compare pauses at the length of the reference.
     prkos::rhizome::Pick hovered_{};
     std::string message_;
     std::array<bool, 16> locked_{};

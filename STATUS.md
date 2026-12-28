@@ -61,7 +61,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   auto-scaling frame history, recording and simultaneous multi-effect stress tests.
   **Systems → RHIZOME** there is a prototype of a plant's tip ([prkos::rhizome](prkosEngine/rhizome/README.md)):
   one line that grows over walls, round corners, along and round the ribs of windows and through their joints,
-  freely in five kinds or to a goal, and puts out side branches of up to four orders. It has no leaves and no place
+  freely in five kinds or to a goal, and puts out side branches of up to four orders. It can prefer
+  walls one sees and places it has not grown over yet. It has no leaves and no place
   in play yet.
   The [build monitor](tools/atlas/README.md) is read-only and local by default.
 

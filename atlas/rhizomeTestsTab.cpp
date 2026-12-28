@@ -315,13 +315,30 @@ void RhizomeConsole::testsTab() {
         const bool can = found != results.end() && comparable(*found->second);
         ui::BeginDisabled(!can);
         if (ui::Button("Show in the level")) {
-            shown = std::make_shared<rhizome::Line>(found->second->lines.front());
+            const auto& lines = found->second->lines;
+            shown =
+                std::make_shared<rhizome::Line>(lines[std::min(lines.size() - 1, std::size_t(shownTest_))]);
         }
         ui::EndDisabled();
         if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
             ui::SetTooltip(
                 "Its line on the building, in amber. For tests in the greenhouse, while that level is "
                 "open and RHIZOME is on.");
+        }
+        if (can && found->second->lines.size() > 1) {
+            const auto& lines = found->second->lines;
+            shownTest_ = std::min(shownTest_, int(lines.size()) - 1);
+            ui::SameLine();
+            ui::SetNextItemWidth(-1);
+            if (ui::BeginCombo("##line", lines[std::size_t(shownTest_)].label.c_str())) {
+                for (int k = 0; k < int(lines.size()); ++k) {
+                    if (ui::Selectable((lines[std::size_t(k)].label + "##" + std::to_string(k)).c_str(),
+                                       k == shownTest_)) {
+                        shownTest_ = k;
+                    }
+                }
+                ui::EndCombo();
+            }
         }
         if (ui::BeginChild("details", {0, 0})) {
             if (found != results.end()) {

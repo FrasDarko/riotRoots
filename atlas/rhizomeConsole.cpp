@@ -48,11 +48,16 @@ void RhizomeConsole::ready() {
         live_ = std::make_unique<Experiment>(loading_.get());
         live_->setRules(rules_);
         live_->setBranching(branching_);
+        live_->setPreferences(preferences_);
         message_ = live_->scene().things.empty() ? "This level has no buildings"
                                                  : "Ready: choose Plant and press on a building";
     } catch (const std::exception& e) {
         message_ = e.what();
     }
+}
+
+void RhizomeConsole::match() {
+    live_->pauseAtM = match_ && live_->reference ? live_->reference->cover.lengthM : 0;
 }
 
 void RhizomeConsole::obey() {
@@ -82,6 +87,7 @@ void RhizomeConsole::obey() {
         switch (order.what) {
         case Order::Plant:
             message_ = e.plant(order.at, order.towards) ? "Planted" : "There is no surface";
+            match();
             break;
         case Order::Goal:
             e.aim(order.at);
@@ -108,6 +114,7 @@ void RhizomeConsole::obey() {
             break;
         case Order::Reset:
             message_ = e.reset() ? "Planted again" : "Nothing was planted yet";
+            match();
             break;
         case Order::Clear:
             e.clear();
@@ -121,6 +128,10 @@ void RhizomeConsole::obey() {
             branching_ = order.branching;
             e.setBranching(branching_);
             break;
+        case Order::Preferences:
+            preferences_ = order.preferences;
+            e.setPreferences(preferences_);
+            break;
         case Order::Select:
             e.select(order.branch);
             break;
@@ -130,7 +141,12 @@ void RhizomeConsole::obey() {
         case Order::Keep:
             e.keepReference(order.text);
             break;
+        case Order::Match:
+            match_ = order.value > 0;
+            match();
+            break;
         case Order::Forget:
+            e.pauseAtM = 0;
             e.reference.reset();
             break;
         case Order::Follow:
@@ -140,6 +156,8 @@ void RhizomeConsole::obey() {
                 const auto problem = e.follow(recipe, preset ? preset->rules : rz::GrowthRules{});
                 rules_ = e.growth().rules();
                 branching_ = e.plant().branching();
+                preferences_ = e.plant().preferences();
+                match();
                 message_ = problem.empty() ? recipe.name : recipe.name + ": " + problem;
             } catch (const std::exception& error) {
                 message_ = error.what();
@@ -155,8 +173,11 @@ void RhizomeConsole::obey() {
     doing_.clear();
 }
 void RhizomeConsole::grow(double seconds) {
-    if (live_ && seconds > 0) {
-        live_->advance(seconds);
+    if (live_) {
+        live_->showCells(layers.saturation);
+        if (seconds > 0) {
+            live_->advance(seconds);
+        }
     }
 }
 void RhizomeConsole::gather() {
@@ -187,7 +208,8 @@ void RhizomeConsole::look(std::string_view names) {
         Layer{"borders", &RhizomeLayers::portals},       Layer{"joints", &RhizomeLayers::joints},
         Layer{"surfaces", &RhizomeLayers::surfaces},     Layer{"normal", &RhizomeLayers::normals},
         Layer{"candidates", &RhizomeLayers::candidates}, Layer{"plan", &RhizomeLayers::plan},
-        Layer{"platforms", &RhizomeLayers::platforms},   Layer{"through", &RhizomeLayers::through}};
+        Layer{"platforms", &RhizomeLayers::platforms},   Layer{"through", &RhizomeLayers::through},
+        Layer{"affinity", &RhizomeLayers::affinity},     Layer{"saturation", &RhizomeLayers::saturation}};
     while (!names.empty()) {
         const auto name = names.substr(0, names.find(','));
         names.remove_prefix(std::min(names.size(), name.size() + 1));
@@ -201,6 +223,14 @@ void RhizomeConsole::look(std::string_view names) {
             rz::BranchId id = rz::mainStem;
             std::from_chars(name.data() + branch.size(), name.data() + name.size(), id);
             live_->select(id);
+        } else if (name == "compare" && live_) {
+            ask({.what = Order::Keep, .text = "before"});
+            ask({.what = Order::Preferences, .preferences = Experiment::usual});
+            ask({.what = Order::Reset});
+            obey();
+            const auto most = std::exchange(live_->ticksAtOnce, 1 << 30);
+            live_->advance(3600);
+            live_->ticksAtOnce = most;
         } else if (name == "ten") {
             runTests(rhizome::mainCases());
         } else if (rhizome::findTest(name.substr(0, name.find('/')))) {
@@ -321,9 +351,10 @@ void RhizomeConsole::compare(const rhizome::Line& line) {
     Experiment::Reference shown;
     shown.label = line.label;
     shown.rules = rules_;
+    bool gap = true;
     for (const auto& point : line.points) {
-        if (shown.pages.empty() || shown.pages.back().count == rz::TrailPage::capacity) {
-            const bool goesOn = !shown.points.empty();
+        if (gap || shown.pages.back().count == rz::TrailPage::capacity) {
+            const bool goesOn = !gap;
             const auto last = goesOn ? shown.points.back() : rz::TrailPoint{};
             auto& page = shown.pages.emplace_back();
             page.owner = owner;
@@ -336,6 +367,7 @@ void RhizomeConsole::compare(const rhizome::Line& line) {
         shown.points.push_back({rz::Point3::of(where.toLocal(point.at.wide())),
                                 rz::Point3::of(where.unturned(point.normal.wide())), point.alongM, 0});
         ++shown.pages.back().count;
+        gap = point.gap;
     }
     for (auto& page : shown.pages) {
         page.low = page.high = shown.points[page.first].at;

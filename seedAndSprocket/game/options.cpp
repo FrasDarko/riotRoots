@@ -69,7 +69,8 @@ std::string usage() {
            "  --rhizome RECIPE  grow a tip over the buildings, such as "
            "rhizome/recipes/greenhouse-left-arm.json\n"
            "  --rhizome-seconds S  how long it has grown when the level appears\n"
-           "  --rhizome-look borders,joints,surfaces,plan,candidates,normal,through,inspector,cost\n"
+           "  --rhizome-look borders,joints,surfaces,affinity,saturation,plan,candidates,normal,through,\n"
+           "                inspector,cost,compare\n"
 #endif
            "  --frames N    stop after N frames and print frame timings (no frame limit; play is held\n"
            "                to 120 frames a second)\n"

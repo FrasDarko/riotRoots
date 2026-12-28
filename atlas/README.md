@@ -86,7 +86,13 @@ nothing is computed; then a worker casts the level's buildings again and describ
 - **Pause**, **Step** (one tick of its clock) and **To next decision** look at it closely; **clock** lets its
   time pass faster. It stands still while the simulation does and goes on while the window is closed.
 - **Keep as A, grow B** leaves the lines in amber and grows the next from the same place. A also keeps how it
-  branched.
+  branched and what it preferred. B pauses once all its branches together are as long as those of A, and a table says
+  of both how much lies on rear walls, frames, ribs and elsewhere, and how much over itself.
+- **Surface preferences** in **Behaviour**: **Visible Wall Affinity** draws growth to rear walls, parapets, frames
+  and ribs, **Surface Saturation** away from where the plant already lies. Neither closes a surface, and no preset
+  changes them. A new experiment has 80 % and 60 %; a recipe that says nothing of them has 0 % and grows as it always
+  did. When the plant has stopped the group says why, and **Reset to compare** grows it again beside the old lines.
+  **The same with preferences** is the plant of the branching demonstration with both.
 - **Branching** in **Behaviour** lets the stem put out side branches: **Enable Branching** and seven settings, the
   same whatever the preset. They hold from the next tick on, and nothing branches after the fact; **Reset** grows it
   again from the start. The main stem is green, its branches turquoise, theirs yellow, then orange and violet, and
@@ -99,6 +105,10 @@ nothing is computed; then a worker casts the level's buildings again and describ
 - **Show** draws, on the buildings and hidden by them: the line and its tip, borders that lead on (turquoise),
   are closed (red) or are glass, the triangles of joints, the surfaces of ribs, candidates and the planned way.
   **through walls** is for finding what is hidden.
+- **Wall affinity** draws every surface from blue to orange by how well it shows, grey where the plant can not get to
+  and red where a border is closed. **Saturation** draws the lines from white to magenta by how full their cells are,
+  with **Wall affinity** as dots on them. **Inspector** shows both numbers for the tip and what they did to every
+  candidate's score, **Cost** the cells in use.
 - **platforms** draws the surfaces of the level's platforms in violet, their joints to walls, floors and the front
   in white and what is closed in red, and counts them. **NAV-04** among the tests grows from a wall over one.
 - **planned way** draws the whole way from the tip to its goal, through every room it leads to: turquoise dashes,
@@ -106,7 +116,8 @@ nothing is computed; then a worker casts the level's buildings again and describ
   With a goal set, **Inspector** names the room the line began in, the one the goal is in and the one the tip is in,
   and says in words why a goal is not got to. **NAV-05** among the tests grows from one room to another.
 - **Tests** runs any test, or a single case of it, beside the game and in scenes of its own: **Run the ten** are
-  the ones that show that growth works. **B01** to **B05** are about side branches. A case shows what was found against what was expected, its line from the
+  the ones that show that growth works. **B01** to **B05** are about side branches, **V1** to **V3**
+  about preferences: V1 grows four plants of one length, each of which can be shown in the level. A case shows what was found against what was expected, its line from the
   front and from the side, and with **Show in the level** its line on the greenhouse. **Run with my rules** repeats
   a case with the sliders and the seed as they stand.
 
@@ -120,7 +131,8 @@ build/atlas/bin/rhizome-tests assets --list
 
 For a picture or a measurement a recipe of `assets/rhizome/recipes` can be followed from the start; tests can be
 named there as well (`--rhizome-look tests,MOVE-09/lower-left` or `tests,ten`), and so can a branch to look at
-(`inspector,branch-7`). `greenhouse-branching.json` is the plant of the demonstration:
+(`inspector,branch-7`). `compare` keeps what has grown as A and grows the same again with 80 % and 60 %, to its
+length. `greenhouse-branching.json` is the plant of the demonstration:
 
 ```sh
 build/atlas/bin/seed-and-sprocket assets/levels/examples/greenhouse.json --focus 56 -7.5 22 \
@@ -130,7 +142,7 @@ build/atlas/bin/seed-and-sprocket assets/levels/examples/greenhouse.json --focus
 
 `atlas/rhizome/` holds scenes, experiments, presets and tests without a window: `library` makes the scenes S0 to
 S5 and names their places, `reference` is the cast found without `prkos::rhizome` to hold lines against,
-`tolerances` says how far off is allowed and why, `plannedWay` names the rooms a way leads through and why there is
+`tolerances` says how far off is allowed and why, `cover` measures what the lines of a plant lie on, `plannedWay` names the rooms a way leads through and why there is
 none, `tests/` are the tests themselves, listed by `catalog`.
 `rhizomeLines` makes what the renderer draws of them (`prkos/render/surfaceLines.hpp`); `rhizomeConsole`,
 `rhizomePanel` and `rhizomeTestsTab` are the tool.

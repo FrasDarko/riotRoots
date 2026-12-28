@@ -24,6 +24,9 @@ SurfacePoint pointOf(Vec3 at, Vec3 normal, double along, bool gap = false) {
     return {float(at.x),     float(at.y),     float(at.z),     float(along),
             float(normal.x), float(normal.y), float(normal.z), gap ? 1.f : 0.f};
 }
+std::size_t bucketOf(double share, std::size_t buckets) {
+    return std::min(buckets - 1, std::size_t(std::clamp(share, 0., 1.) * double(buckets)));
+}
 /// A place on the line of a branch.
 struct Place {
     rz::Instance owner{};
@@ -57,11 +60,34 @@ const std::array<float, 4>& RhizomeLines::colourOf(int depth) {
     return colours[std::size_t(std::clamp(depth, 0, int(orders) - 1))];
 }
 
+const std::array<float, 4>& RhizomeLines::colourOfWorth(double worth) {
+    static constexpr std::array<std::array<float, 4>, worths> colours{{{.2f, .3f, .95f, 1},
+                                                                       {.15f, .5f, 1, 1},
+                                                                       {.12f, .72f, .95f, 1},
+                                                                       {.2f, .85f, .7f, 1},
+                                                                       {.55f, .9f, .4f, 1},
+                                                                       {.9f, .9f, .25f, 1},
+                                                                       {1, .75f, .15f, 1},
+                                                                       {1, .5f, .08f, 1}}};
+    return colours[bucketOf(worth, worths)];
+}
+const std::array<float, 4>& RhizomeLines::colourOfFullness(double fullness) {
+    static constexpr std::array<std::array<float, 4>, fills> colours{{{.88f, .93f, 1, 1},
+                                                                      {1, .84f, .88f, 1},
+                                                                      {1, .66f, .8f, 1},
+                                                                      {1, .46f, .7f, 1},
+                                                                      {1, .26f, .58f, 1},
+                                                                      {.95f, .05f, .45f, 1}}};
+    return colours[bucketOf(fullness, fills)];
+}
+
 void RhizomeLines::clear() {
     trail_.clear();
     reference_.clear();
     settled_.clear();
     ends_.clear();
+    filled_.clear();
+    filledFor_ = {};
     packed_.clear();
     referenceSerial_ = 0;
     tick_ = ~0ull;
@@ -129,15 +155,89 @@ void RhizomeLines::stroke(const rhizome::Experiment& experiment, rz::Instance ow
     show(experiment, kept, style);
 }
 
-/// What only changes with the scene: borders by kind, the triangles of joints, and platforms.
+namespace {
+/// Every patch of a thing as lines over it, by how well it shows there: `line(bucket, from, to, normal)`, of
+/// RhizomeLines::worths what can not be got to.
+template <class Line>
+void showing(const rhizome::Experiment& experiment, rz::Instance instance, const std::vector<bool>& reach,
+             Line&& line) {
+    constexpr double apartM = .3, pieceM = .1;
+    const auto& surfaces = experiment.scene().surfaces;
+    const auto& shape = surfaces.shape(instance);
+    const auto& appeal = experiment.plant().habitat().appeal;
+    const auto& where = surfaces.placement(instance);
+    for (std::uint32_t p = 0; p < shape.patches.size(); ++p) {
+        const auto& patch = shape.patches[p];
+        const auto bucketAt = [&](Vec3 at, Vec3 normal) {
+            return reach[p] ? bucketOf(appeal.at(patch.role, where.toLevel(at), where.turned(normal)).worth,
+                                       RhizomeLines::worths)
+                            : RhizomeLines::worths;
+        };
+        if (patch.kind == rz::PatchKind::Plane) {
+            const auto& plane = shape.planes[patch.data];
+            double left = 1e30, right = -1e30, low = 1e30, high = -1e30;
+            for (auto b = patch.border; b < patch.border + patch.borders; ++b) {
+                const auto away = cornerOf(shape, shape.borders[b], false) - plane.origin;
+                const double u = math::dot(away, plane.u), v = math::dot(away, plane.v);
+                left = std::min(left, u), right = std::max(right, u);
+                low = std::min(low, v), high = std::max(high, v);
+            }
+            const auto normal = math::cross(plane.u, plane.v);
+            for (double v = low + apartM / 2; v < high; v += apartM) {
+                const auto at = [&](double u) { return plane.origin + plane.u * u + plane.v * v; };
+                double from = left;
+                std::size_t last = RhizomeLines::worths + 1; // nothing there
+                for (double u = left; u < right + pieceM; u += pieceM) {
+                    const double middle = u + pieceM / 2;
+                    const auto now = middle < right && contains(shape, p, {middle, v})
+                                         ? bucketAt(at(middle), normal)
+                                         : RhizomeLines::worths + 1;
+                    if (now != last) {
+                        if (last <= RhizomeLines::worths) {
+                            line(last, at(from), at(u), normal);
+                        }
+                        from = u;
+                        last = now;
+                    }
+                }
+            }
+        } else if (patch.kind == rz::PatchKind::Sweep) {
+            const auto& sweep = shape.sweeps[patch.data];
+            const std::uint32_t every = std::max(1u, sweep.lanes() / 8);
+            for (std::uint32_t j = 0; j <= sweep.lanes(); j += every) {
+                for (std::uint32_t i = 0; i < sweep.steps(); ++i) {
+                    const prkos::math::Vec2 from{double(i), double(j)}, to{i + 1., double(j)};
+                    if (contains(shape, p, (from + to) * .5)) {
+                        const auto a = evaluate(shape, p, 0, from), e = evaluate(shape, p, 0, to);
+                        line(bucketAt((a.at + e.at) * .5, a.normal), a.at, e.at, a.normal);
+                    }
+                }
+            }
+        } else {
+            const auto& mesh = shape.meshes[patch.data];
+            for (std::uint32_t t = 0; t < mesh.triangles; ++t) {
+                const auto& c = shape.triangles[mesh.triangle + t].corner;
+                const auto q = shape.vertices[c[0]].wide(), r = shape.vertices[c[1]].wide(),
+                           s = shape.vertices[c[2]].wide();
+                const auto normal = math::normalized(math::cross(r - q, s - q));
+                line(bucketAt((q + r + s) * (1. / 3), normal), q, r, normal);
+            }
+        }
+    }
+}
+} // namespace
+/// What only changes with the scene: borders by kind, the triangles of joints, platforms, and how surfaces
+/// show.
 void RhizomeLines::still(const rhizome::Experiment& experiment, const RhizomeLayers& layers) {
     const auto& surfaces = experiment.scene().surfaces;
     const bool same = layers.portals == stillFor_.portals && layers.joints == stillFor_.joints &&
                       layers.surfaces == stillFor_.surfaces && layers.platforms == stillFor_.platforms &&
-                      layers.through == stillFor_.through;
-    if (same && stillTopology_ == surfaces.topology()) {
+                      layers.affinity == stillFor_.affinity && layers.through == stillFor_.through;
+    const auto origin = experiment.origin() ? experiment.origin()->at : rz::SurfaceRef{};
+    if (same && stillTopology_ == surfaces.topology() && (!layers.affinity || stillFrom_ == origin)) {
         return;
     }
+    stillFrom_ = origin;
     stillFor_ = layers;
     stillTopology_ = surfaces.topology();
     still_.clear();
@@ -147,15 +247,22 @@ void RhizomeLines::still(const rhizome::Experiment& experiment, const RhizomeLay
         Style style;
         Kept* open{};
     };
-    std::array<Kind, 9> kinds{{{{turquoise, thinM, 0, layers.through}},
-                               {{red, thinM, .02f, layers.through}},
-                               {{ice, thinM, 0, layers.through}},
-                               {{orange, .002f, 0, layers.through}},
-                               {{yellow, .0025f, 0, layers.through}},
-                               {{red, .008f, .04f, layers.through}},
-                               {{violet, thinM, 0, layers.through}},
-                               {{white, .011f, 0, layers.through}},
-                               {{red, .011f, .03f, layers.through}}}};
+    constexpr std::size_t outOfReach = 9, shows = 10; // from there on by colourOfWorth()
+    std::array<Kind, shows + worths> kinds{{{{turquoise, thinM, 0, layers.through}},
+                                            {{red, thinM, .02f, layers.through}},
+                                            {{ice, thinM, 0, layers.through}},
+                                            {{orange, .002f, 0, layers.through}},
+                                            {{yellow, .0025f, 0, layers.through}},
+                                            {{red, .008f, .04f, layers.through}},
+                                            {{violet, thinM, 0, layers.through}},
+                                            {{white, .011f, 0, layers.through}},
+                                            {{red, .011f, .03f, layers.through}},
+                                            {{{.45f, .47f, .5f, .8f}, .006f, 0, layers.through}}}};
+    for (std::size_t k = 0; k < worths; ++k) {
+        kinds[shows + k].style = {colourOfWorth((double(k) + .5) / double(worths)), .008f, 0, layers.through};
+    }
+    const auto reach =
+        layers.affinity ? rhizome::reachable(surfaces, origin) : std::vector<std::vector<bool>>{};
     const auto add = [&](std::size_t which, rz::Instance owner, Vec3 a, Vec3 b, Vec3 normal) {
         auto& kind = kinds[which];
         const auto joins = [&] {
@@ -199,14 +306,17 @@ void RhizomeLines::still(const rhizome::Experiment& experiment, const RhizomeLay
         for (const auto& portal : shape.portals) {
             platforms_.joints += ofPlatform[portal.patch[0]] != ofPlatform[portal.patch[1]];
         }
-        for (std::uint32_t b = 0; (layers.portals || layers.platforms) && b < shape.borders.size(); ++b) {
+        for (std::uint32_t b = 0;
+             (layers.portals || layers.platforms || layers.affinity) && b < shape.borders.size(); ++b) {
             const auto& border = shape.borders[b];
             if (border.twin != rz::none && border.twin < b) {
                 continue; // drawn with the other side
             }
             const bool one = ofPlatform[border.patch],
                        other = border.twin != rz::none && ofPlatform[shape.borders[border.twin].patch];
-            if (!layers.portals && !one && !other) {
+            const bool shut = layers.affinity &&
+                              (border.twin == rz::none || !surfaces.isOpen(thing.instance, border.portal));
+            if (!layers.portals && !one && !other && !shut) {
                 continue;
             }
             const auto from = cornerOf(shape, border, false), to = cornerOf(shape, border, true);
@@ -225,6 +335,12 @@ void RhizomeLines::still(const rhizome::Experiment& experiment, const RhizomeLay
                                      : surfaces.isOpen(thing.instance, border.portal) ? 0
                                                                                       : 5;
             add(kind, thing.instance, from, to, normal);
+        }
+        if (layers.affinity) {
+            showing(experiment, thing.instance, reach[thing.instance.index],
+                    [&](std::size_t bucket, Vec3 a, Vec3 b, Vec3 normal) {
+                        add(bucket == worths ? outOfReach : shows + bucket, thing.instance, a, b, normal);
+                    });
         }
         for (const auto& patch : shape.patches) {
             if (patch.kind == rz::PatchKind::Mesh && layers.joints) {
@@ -307,6 +423,60 @@ void RhizomeLines::add(Pack& pack, rz::Instance owner, int depth, std::span<cons
         kept.points[kept.count - 1].gap = 1;
         kept.revision = ++serial_;
         points = points.subspan(taken - 1);
+    }
+}
+
+void RhizomeLines::filling(const rhizome::Experiment& experiment, const RhizomeLayers& layers) {
+    const auto& plant = experiment.plant();
+    const auto& surfaces = experiment.scene().surfaces;
+    const Filled now{plant.planting(), plant.count().ticks, layers.affinity};
+    const bool other = now.planting != filledFor_.planting || now.dots != filledFor_.dots;
+    const auto time = std::chrono::steady_clock::now();
+    if (plant.counting() && !(now == filledFor_) &&
+        (other || time - filledAt_ > std::chrono::milliseconds(400))) {
+        filledFor_ = now;
+        filledAt_ = time;
+        filled_.clear();
+        const auto& cells = plant.habitat().cells;
+        const double apartM = cells.cellM() / 2;
+        for (rz::BranchId id = 0; id < plant.size(); ++id) {
+            const auto line = plant.line(id);
+            double dottedM = -apartM;
+            for (const auto& page : line.pages) {
+                if (!surfaces.valid(page.owner)) {
+                    continue;
+                }
+                const auto& patches = surfaces.shape(page.owner).patches;
+                const auto points = line.points.subspan(page.first, page.count);
+                const auto fullness = [&](std::size_t k) { // of the piece that ends there
+                    const auto &a = points[k - 1], &b = points[k];
+                    return cells.fullness(page.owner, patches[a.patch].region,
+                                          (a.at.wide() + b.at.wide()) * .5,
+                                          a.normal.wide() + b.normal.wide());
+                };
+                for (std::size_t k = 1; k < points.size() && now.dots; ++k) {
+                    // White ones on everything would only be in the way.
+                    if (const double full = fullness(k);
+                        bucketOf(full, fills) > 0 && points[k].alongM - dottedM > apartM) {
+                        dottedM = points[k].alongM;
+                        const std::array dot{points[k], points[k]};
+                        add(filled_, page.owner, int(bucketOf(full, fills)), dot);
+                    }
+                }
+                for (std::size_t from = 0, k = 1; k < points.size() && !now.dots; ++k) {
+                    const auto bucket = bucketOf(fullness(k), fills);
+                    if (k + 1 == points.size() || bucketOf(fullness(k + 1), fills) != bucket) {
+                        add(filled_, page.owner, int(bucket), points.subspan(from, k + 1 - from));
+                        from = k;
+                    }
+                }
+            }
+        }
+    }
+    for (std::size_t k = 0; k < filled_.used; ++k) {
+        show(experiment, filled_.spans[k],
+             {colourOfFullness((filled_.depth[k] + .5) / double(fills)), now.dots ? .03f : lineM * 1.1f, 0,
+              layers.through});
     }
 }
 
@@ -458,7 +628,7 @@ void RhizomeLines::gather(const rhizome::Experiment& experiment, const RhizomeLa
         }
         return kept;
     };
-    if (layers.portals || layers.joints || layers.surfaces || layers.platforms) {
+    if (layers.portals || layers.joints || layers.surfaces || layers.platforms || layers.affinity) {
         still(experiment, layers);
         for (const auto& [kept, style] : stillStyles_) {
             show(experiment, *kept, style);
@@ -485,7 +655,13 @@ void RhizomeLines::gather(const rhizome::Experiment& experiment, const RhizomeLa
         return;
     }
     const double shown = growth.shownM(share);
-    if (layers.trail) {
+    if (layers.saturation) {
+        filling(experiment, layers);
+    } else if (filled_.used > 0) {
+        filled_.clear();
+        filledFor_ = {};
+    }
+    if (layers.trail && (!layers.saturation || layers.affinity)) {
         for (std::size_t k = 0; k < trail.pages().size(); ++k) {
             const auto& page = trail.pages()[k];
             show(experiment, keep(trail_, k, 0, page, trail.pointsOf(page)),
