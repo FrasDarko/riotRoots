@@ -19,16 +19,17 @@ inline std::size_t allocations() {
 }
 } // namespace prkos::testing
 
-void* operator new(std::size_t size) {
+// Not inlined: a compiler that sees only one half of a pair opened up takes free() for the wrong end of new.
+[[gnu::noinline]] void* operator new(std::size_t size) {
     prkos::testing::allocated.fetch_add(1, std::memory_order_relaxed);
     if (void* p = std::malloc(size)) {
         return p;
     }
     throw std::bad_alloc();
 }
-void operator delete(void* p) noexcept {
+[[gnu::noinline]] void operator delete(void* p) noexcept {
     std::free(p);
 }
-void operator delete(void* p, std::size_t) noexcept {
+[[gnu::noinline]] void operator delete(void* p, std::size_t) noexcept {
     std::free(p);
 }
