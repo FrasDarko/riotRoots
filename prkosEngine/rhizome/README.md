@@ -52,17 +52,20 @@ does not lead on is out whatever it scores. When all are, it follows the border 
 than its rules allow, then says `Blocked` and at what.
 
 With a goal, `Route` searches once, from the goal outwards over the gates on the portals, and again only when the
-ways change. Growing then costs a look at the gates of one patch. In a joint, whose triangles no straight line
-crosses, the distance is spread over them corner by corner when the tip arrives there. Distances are those over
-the surface: what is near through a plate is far.
+ways change. Growing then costs a look at the gates of one patch: the tip heads for the next gate of the way, over as
+many rooms as lie between, and how far it still is counts from the tip to that gate and on along the way. It may
+lead away from the goal for as long as it likes. In a joint, whose triangles no straight line crosses, the distance is
+spread over them corner by corner when the tip arrives there. Distances are those over the surface: what is near
+through a plate is far.
 
 It has to come nearer to the goal over the surface, or it stops. The nearest it ever was is never forgotten, so
 that going round is not taken for getting on. Its last 64 places, `footprintH` apart, lie in a ring: a direction
 that leads along one of them loses score. When it has grown `patienceH` without headway it tries, once each and in
-this order (`Recovery`): to listen less to its own nature, to nothing but the goal, and to another gate than the one
-it did not get through. After the third it is `Dormant` and grows nothing until it gets another goal, a turn, or a
-change that makes its way another one. No step of this searches again or takes memory: another way out is one that
-the distances of the first search already know. `NoRoute` is for what the graph says can not be reached.
+this order (`Recovery`): to listen less to its own nature, to nothing but the goal, and to another way, which does
+without the gate it did not get through (`Growth::trouble`). After the third it is `Dormant` and grows nothing until it
+gets another goal, a turn, or a change that makes its way another one. Only the other way costs a search, one for a
+goal, and one more when that did not lead there either; no step does. `NoRoute` is for what the graph says can not be
+reached, and comes at once, with nothing grown for it.
 
 A screw round a rib goes round on purpose. While `wrap` pulls on something closed, patience lasts for more than a whole
 turn, and after that a screw is nearer by its pitch. Growing freely, there is nothing to be held to, and nothing of
@@ -70,8 +73,8 @@ this applies.
 
 What stands in the way on a patch (a window, the foot of a jamb, the end of a slab) has gates of its own beside its
 corners: they lead over no portal, only round it (`Gate::portal` is none). So the way through a passage goes round the
-jamb at its back, and one to the far side of a window round the window. How long a way is that nothing visible leads
-to is only guessed where no gate leads there.
+jamb at its back, and one to the far side of a window round the window. What sees gates and is led nowhere by them is
+cut off. Only a place from which no gate can be seen at all has to guess how far the next one is.
 
 When things move, only what touches is looked at again. A line that lies across two things that part stays on
 both, with nothing drawn between them, and its tip waits as `Suspended`. A thing that was built anew takes the
@@ -95,8 +98,12 @@ the joint, cut from the same surface.
 - The backs of slabs that stand free outside are not described: their rear edges are closed.
 - A rounding is drawn in where it would run into another one: in a corner tighter than itself, on a wall thinner
   than two. The picture lets the two pass through each other there, over a few millimetres.
-- The rear wall of a tunnel and that of the room it opens into are not joined beside the doorway: the jamb stands
-  there. The way leads over the floor or the ceiling.
+- Rooms and tunnels as deep as each other share one rear wall. Where it ends while the section runs straight on, at
+  a way out or at the open end of a tunnel, the section gets a point there, so that floor and ceiling are joined to
+  it up to that place. A tunnel of another depth has a wall of its own, joined to its neighbours over the floor and
+  the ceiling.
+- What stands in a doorway may part a surface in two. The jamb at its back leaves a strip of the lintel behind it to
+  which nothing leads: a goal there is `NoRoute`, not a way round.
 - Behind the upper corners of a doorway, where it meets the rear wall, the cove of the wall folds over itself for
   some centimetres. The view never shows that corner. `rhizome-tests` (GEO-06) keeps it from growing.
 - `ShapeReport::problems` is empty for every building of the example levels, and `rhizome_building_tests` keeps it

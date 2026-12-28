@@ -33,6 +33,8 @@ constexpr int tightSteps = 7;
 constexpr double behindRad = 100 * pi / 180;
 /// This near the goal it may turn as sharply as it has to, in heights.
 constexpr double homeH = .5;
+/// So near a place beside a corner is at it, metres.
+constexpr double atGateM = .02;
 /// So many tries to hit it with the last move.
 constexpr int homeTries = 4;
 /// The most passages that are remembered, and the last of them that Explorer looks back at.
@@ -160,7 +162,8 @@ void Growth::clear() {
     tip_ = {};
     tangent_ = {};
     lengthM_ = lastM_ = untilM_ = bend_ = headwayAtM_ = 0;
-    gate_ = gatePatch_ = avoid_ = none;
+    gate_ = gatePatch_ = none;
+    trouble_ = {};
     recovery_ = Recovery::None;
     footprint_ = 0;
     trail_.clear();
@@ -225,7 +228,7 @@ void Growth::clearGoal() {
 }
 
 void Growth::afresh() {
-    avoid_ = none;
+    trouble_ = {};
     recovery_ = Recovery::None;
     bestM_ = awayM_;
     headwayAtM_ = lengthM_;
@@ -247,21 +250,36 @@ void Growth::search(const Surfaces& surfaces) {
     }
 }
 
-bool Growth::recover(const Surfaces& surfaces, const Route::Step& way) {
+bool Growth::recover(const Surfaces& surfaces, std::uint32_t gate) {
     if (recovery_ == Recovery::Elsewhere) {
         return false;
     }
     recovery_ = Recovery(int(recovery_) + 1);
     stale_ = 0;
     headwayAtM_ = lengthM_;
-    if (recovery_ == Recovery::Elsewhere) {
-        avoid_ = way.gate;
-        avoidOn_ = tip_.instance;
-        const auto other = route_.from(surfaces, tip_, none, avoid_);
-        bestM_ = other.distanceM; // that way is longer: what counts now is getting on along it
-        return avoid_ != none && other.reachable;
+    return recovery_ != Recovery::Elsewhere || findOther(surfaces, gate);
+}
+bool Growth::findOther(const Surfaces& surfaces, std::uint32_t gate) {
+    recovery_ = Recovery::Elsewhere;
+    if (gate == none) { // nothing lies between it and the goal: there is no other way
+        return false;
     }
-    return true;
+    trouble_ = {tip_.instance, gate, surfaces.shape(tip_.instance).gates[gate].at.wide()};
+    ++cost_.searches;
+    route_.find(surfaces, goal_, {&trouble_, 1});
+    gate_ = none;
+    const auto other = route_.from(surfaces, tip_);
+    bestM_ = other.distanceM; // that way is longer: what counts now is getting on along it
+    return other.reachable;
+}
+void Growth::giveUp(const Surfaces& surfaces, GrowthState state, Cause cause) {
+    if (trouble_.gate != none) { // the way it had: watch() asks whether that has become another
+        ++cost_.searches;
+        route_.find(surfaces, goal_);
+        gate_ = none;
+    }
+    awayM_ = route_.from(surfaces, tip_).distanceM;
+    halt(state, cause);
 }
 
 /// @return How far it is from one place to another over the edge from `a` to `b`, straight on either side.
@@ -633,14 +651,7 @@ bool Growth::decide(const Surfaces& surfaces) {
             halt(GrowthState::Reached, Cause::None);
             return false;
         }
-        const auto look = [&](std::uint32_t keep) {
-            way = route_.from(surfaces, tip_, keep, avoided(tip_.instance));
-            if (!way.reachable && avoid_ != none) { // only the one it keeps away from leads on
-                avoid_ = none;
-                way = route_.from(surfaces, tip_);
-            }
-        };
-        look(tip_.patch == gatePatch_ ? gate_ : none);
+        way = route_.from(surfaces, tip_, tip_.patch == gatePatch_ ? gate_ : none);
         if (!way.reachable) {
             halt(GrowthState::NoRoute, Cause::NoRoute);
             return false;
@@ -659,12 +670,12 @@ bool Growth::decide(const Surfaces& surfaces) {
             headwayAtM_ = lengthM_;
             stale_ = 0;
         } else if (++stale_ >= standsAfter || withoutHeadwayM() >= patienceM_) {
-            if (!recover(surfaces, way)) {
-                d.distanceM = awayM_ = route_.from(surfaces, tip_).distanceM;
-                halt(GrowthState::Dormant, Cause::NoHeadway);
+            if (!recover(surfaces, way.gate)) {
+                giveUp(surfaces, GrowthState::Dormant, Cause::NoHeadway);
+                d.distanceM = awayM_;
                 return false;
             }
-            look(none);
+            way = route_.from(surfaces, tip_);
         }
         awayM_ = way.distanceM;
         gate_ = way.gate;
@@ -673,9 +684,15 @@ bool Growth::decide(const Surfaces& surfaces) {
         d.gate = way.gate;
         aim = angleOf(way.direction, ahead, left);
         calm = stale_ >= calmAfter || recovery_ != Recovery::None ? 0 : std::min(1., way.distanceM / h);
-        if (way.gate == none && !way.crosses && way.aimM <= step * 1.5) {
+        const auto& gates = surfaces.shape(tip_.instance).gates;
+        const bool home = way.gate == none && !way.crosses,
+                   corner = calm == 0 && way.gate != none && gates[way.gate].portal == none;
+        if ((home || corner) && way.aimM <= step * 1.5) {
             // One move away. Where the surface bends on the way the first may miss it: corrected by how much.
-            const auto goal = evaluate(surfaces, goal_).at, wish = goal - here.at;
+            // A place beside a corner it only has to hit once it went past it without seeing on from there.
+            const auto goal = home ? evaluate(surfaces, goal_).at : gates[way.gate].at.wide(),
+                       wish = goal - here.at;
+            const double near = home ? .5 * std::max(rules_.goalH * h, .5 * way.aimM) : atGateM;
             double turn = aim, length = way.aimM;
             for (int k = 0; k < homeTries && length > 1e-6; ++k) {
                 auto& trial = trial_[0];
@@ -686,7 +703,7 @@ bool Growth::decide(const Surfaces& surfaces) {
                     break;
                 }
                 const auto end = trial.points[trial.count - 1].at;
-                if (math::length(end - goal) <= .5 * std::max(rules_.goalH * h, .5 * way.aimM)) {
+                if (math::length(end - goal) <= near) {
                     tangent_ = turned(ahead, left, turn);
                     d.count = 0;
                     take(trial, turn, Choice::Home);
@@ -832,7 +849,7 @@ bool Growth::decide(const Surfaces& surfaces) {
             continue;
         }
         if (aimed_) { // what it really gains
-            const auto after = route_.from(surfaces, trial.at, none, avoided(trial.at.instance));
+            const auto after = route_.from(surfaces, trial.at);
             const double gain =
                 after.reachable ? (way.distanceM - after.distanceM) / std::max(trial.lengthM, 1e-6) : -1;
             const auto f = slot(Factor::Goal);

@@ -6,6 +6,7 @@
 /// is spread over the joint's own triangles, once, when it is first asked for there.
 ///
 /// A route holds for the way things stood when it was found (topology()). When that changes, find it again.
+/// Where a gate of it can not be got through after all, find another that does without that gate.
 ///
 /// @code
 ///   Route route;
@@ -18,6 +19,7 @@
 #pragma once
 #include "prkos/rhizome/walk.hpp"
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace prkos::rhizome {
@@ -35,8 +37,16 @@ public:
     /// fewer borders.
     static constexpr double crossingM = .01;
 
+    /// @brief A place a way leads through: a gate, or where two things touch.
+    struct Stop {
+        Instance instance{};
+        std::uint32_t gate = none; ///< Of the instance's shape; none: a contact.
+        Vec3 at{};                 ///< In the instance's frame. Filled in by plan().
+    };
+
     /// @brief Find how far every gate is from a goal. Costs up to some milliseconds and allocates.
-    void find(const Surfaces& surfaces, const SurfaceRef& goal);
+    /// @param without Gates that no way is to lead through.
+    void find(const Surfaces& surfaces, const SurfaceRef& goal, std::span<const Stop> without = {});
     void clear();
     bool empty() const {
         return distance_.empty();
@@ -59,21 +69,20 @@ public:
         bool crosses{};            ///< It leads out of the patch there.
     };
     /// @param keep A gate that was aimed at before: stays so unless another is clearly better.
-    /// @param avoid A gate not to aim at.
-    Step from(const Surfaces& surfaces, const SurfaceRef& at, std::uint32_t keep = none,
-              std::uint32_t avoid = none) const;
+    Step from(const Surfaces& surfaces, const SurfaceRef& at, std::uint32_t keep = none) const {
+        Node first{};
+        return from(surfaces, at, keep, first);
+    }
 
     /// @brief Work ahead on the joint behind a gate that is being aimed at, so many of its corners at a time.
     /// Changes no answer: only when the work is done.
     void prepare(const Surfaces& surfaces, const SurfaceRef& at, std::uint32_t gate,
                  std::size_t corners) const;
 
-    /// @brief One gate after another from a place to the goal, for a picture of the plan.
-    struct Stop {
-        Instance instance{};
-        std::uint32_t gate = none;
-    };
-    void plan(const Surfaces& surfaces, const SurfaceRef& at, std::vector<Stop>& out) const;
+    /// @brief One stop after another from a place to the goal, for a picture of the plan. The first is what
+    /// is aimed at from there; empty: the goal itself is, or nothing leads there.
+    void plan(const Surfaces& surfaces, const SurfaceRef& at, std::vector<Stop>& out,
+              std::uint32_t keep = none) const;
     /// @return Whether the plan from a place leads through a portal.
     bool leadsThrough(const Surfaces& surfaces, const SurfaceRef& at, Instance instance,
                       std::uint32_t portal) const;
@@ -82,6 +91,7 @@ private:
     /// A side of a gate, or of a contact between two instances.
     using Node = std::uint32_t;
     static constexpr Node toGoal = none - 1;
+    Step from(const Surfaces& surfaces, const SurfaceRef& at, std::uint32_t keep, Node& first) const;
     std::uint32_t slotOf(Node node) const; ///< Which instance a gate's node belongs to, by index.
     Node nodeOf(Instance instance, std::uint32_t gate, int side) const;
     /// Whether the way from a node to the goal leads over a patch.

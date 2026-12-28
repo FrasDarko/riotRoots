@@ -70,7 +70,7 @@ enum class Recovery : std::uint8_t {
     None,
     Calmer,    ///< It wanders no more, and what else pulls it pulls less.
     Straight,  ///< Only the goal pulls.
-    Elsewhere, ///< As before, but not through the gate it did not get through.
+    Elsewhere, ///< As before, by another way that does without the gate it did not get through.
 };
 inline constexpr int mostAttempts = 3;
 std::string_view nameOf(Recovery recovery);
@@ -263,6 +263,10 @@ public:
     int attempts() const { ///< 0 to mostAttempts.
         return int(recovery_);
     }
+    /// @return The gate it did not get through; its `gate` is none while it had no such trouble.
+    const Route::Stop& trouble() const {
+        return trouble_;
+    }
     /// @return How much it has grown since it was last nearer to its goal than ever before. 0 without a goal.
     double withoutHeadwayM() const {
         return aimed_ ? lengthM_ - headwayAtM_ : 0;
@@ -300,12 +304,12 @@ private:
     void remember(const Trace& move);
     /// How much a move from here leads along where the tip was not just now, but lately: 0 to 1.
     double again(Vec3 to, Vec3 direction, Vec3 normal, double withinM) const;
-    /// The gate not to aim at from there.
-    std::uint32_t avoided(Instance there) const {
-        return there == avoidOn_ ? avoid_ : none;
-    }
     /// Begin the next Recovery. @return Whether there was one left that can do anything.
-    bool recover(const Surfaces& surfaces, const Route::Step& way);
+    bool recover(const Surfaces& surfaces, std::uint32_t gate);
+    /// Look for a way that does without a gate. @return Whether there is one.
+    bool findOther(const Surfaces& surfaces, std::uint32_t gate);
+    /// Every attempt was made.
+    void giveUp(const Surfaces& surfaces, GrowthState state, Cause cause);
     void halt(GrowthState state, Cause cause);
     void go();
 
@@ -320,8 +324,8 @@ private:
     double bend_{}; ///< How far it has turned from the course it wanders about.
     bool aimed_{};
     SurfaceRef goal_{};
-    std::uint32_t gate_ = none, gatePatch_ = none, avoid_ = none;
-    Instance avoidOn_{};
+    std::uint32_t gate_ = none, gatePatch_ = none;
+    Route::Stop trouble_{};        ///< With Elsewhere: the gate its way does without.
     double bestM_{};               ///< The nearest it came to its goal; with Elsewhere, since that began.
     double headwayAtM_{};          ///< Its length then.
     double patienceM_{}, awayM_{}; ///< `awayM_`: how far the goal was when it was last looked at.

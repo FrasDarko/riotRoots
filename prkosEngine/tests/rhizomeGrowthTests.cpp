@@ -399,6 +399,25 @@ void detours(Count& require) {
     run(growth, surfaces, 20);
     require(growth.state() == GrowthState::Reached && over(growth) == std::vector<std::uint32_t>{1, 3},
             "over the nearer bridge");
+    // A way that does without the gate on the nearer one.
+    Route route;
+    route.find(surfaces, to);
+    std::vector<Route::Stop> stops;
+    route.plan(surfaces, from, stops);
+    const double nearer = route.from(surfaces, from).distanceM;
+    require(stops.size() >= 2 && shape->gates[stops.front().gate].portal == portalOf(0, 1) &&
+                near(stops.front().at, shape->gates[stops.front().gate].at.wide(), 1e-6),
+            "the plan names one gate after another");
+    route.find(surfaces, to, {stops.data(), 1});
+    require(route.from(surfaces, from).distanceM > nearer + 1 &&
+                route.leadsThrough(surfaces, from, it, portalOf(0, 2)) &&
+                !route.leadsThrough(surfaces, from, it, portalOf(0, 1)),
+            "without that gate the plan leads over the other bridge");
+    std::vector<Route::Stop> both{stops.front()};
+    route.plan(surfaces, from, stops);
+    both.push_back(stops.front());
+    route.find(surfaces, to, both);
+    require(!route.from(surfaces, from).reachable, "and without either there is none");
     // Shut on the way: it finds the other.
     growth.plant(surfaces, from, {0, 0, 1});
     run(growth, surfaces, .2);
@@ -414,6 +433,31 @@ void detours(Count& require) {
     surfaces.setOpen(it, portalOf(0, 1), true);
     run(growth, surfaces, 20);
     require(growth.state() == GrowthState::Reached, "and one opened again, it goes by itself");
+}
+
+/// What lies right across a surface parts it, though it stays one patch.
+void parted(Count& require) {
+    ShapeBuilder b;
+    const auto floor = b.plane({{0, 0, 0}, {1, 0, 0}, {0, 0, 1}}, {{{0, 0}, {6, 0}, {6, 2}, {0, 2}}},
+                               {Role::Floor, u"field"});
+    b.cut(floor, {{2, -.5}, {2.5, -.5}, {2.5, 1.5}, {2, 1.5}}, Closed::Unmodelled);
+    b.cut(floor, {{4, -.5}, {4.5, -.5}, {4.5, 2.5}, {4, 2.5}}, Closed::Unmodelled);
+    // Something to see on either side of the second.
+    b.plane({{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}, {{{0, 0}, {6, 0}, {6, -2}, {0, -2}}}, {Role::Wall, u"field"},
+            Closed::Unmodelled);
+    const auto shape = b.finish();
+    Surfaces surfaces;
+    const auto it = surfaces.add(shape);
+    const SurfaceRef from{it, floor, 0, {1, .5}};
+    Growth growth;
+    growth.setRules({.rateH = 1, .seed = 4});
+    growth.setGoal(surfaces, {it, floor, 0, {3, .5}});
+    growth.plant(surfaces, from, {1, 0, 0});
+    run(growth, surfaces, 20);
+    require(growth.state() == GrowthState::Reached && growth.attempts() == 0,
+            "round the end of what does not reach right across");
+    growth.setGoal(surfaces, {it, floor, 0, {5.5, .5}});
+    require(growth.state() == GrowthState::NoRoute, "nothing leads past what does");
 }
 
 /// A goal it can not get to, though there is a way: three tries, and it stays where it is.
@@ -642,6 +686,7 @@ int main() {
     winding(require);
     goals(require);
     detours(require);
+    parted(require);
     noHeadway(require);
     moving(require);
     repeated(require);
