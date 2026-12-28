@@ -407,7 +407,7 @@ private:
                         const double s = cross(between, v) / d, t = cross(between, u) / d;
                         if (s >= 0 && s <= 1 && t >= 0 && t <= 1) {
                             const WorldPoint at = p.points[i - 1] + u * s;
-                            plan.crossings.push_back(at);
+                            plan.crossings.push_back({at, a, b, WorldPoint{-u.y, u.x} * (1 / length(u))});
                             cuts[a].push_back({i, s, at});
                             cuts[b].push_back({j, t, at});
                         }
@@ -415,7 +415,7 @@ private:
                 }
             }
         }
-        std::ranges::sort(plan.crossings, {}, [](WorldPoint p) { return std::pair(p.x, p.y); });
+        std::ranges::sort(plan.crossings, {}, [](const Crossing& c) { return std::pair(c.at.x, c.at.y); });
         for (std::size_t a = 0; a < growing.size(); ++a) {
             Branch& branch = growing[a].branch;
             const auto at = shares(branch.points);

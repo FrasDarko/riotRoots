@@ -8,6 +8,7 @@
 //     not light_fixture_tests surfaces                            what is cast, and that nothing else changes
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include "prkos/procgen/lightFixtures/casting.hpp"
+#include "prkos/procgen/lightFixtures/sockets.hpp"
 #include "testing/require.hpp"
 
 #include <nlohmann/json.hpp>
@@ -138,7 +139,7 @@ void reference(const std::string& file) {
         }
         require(plan.crossings.size() == wanted.at("intersections").size(), name + ": crossings");
         for (std::size_t k = 0; k < plan.crossings.size(); ++k) {
-            same(plan.crossings[k], wanted["intersections"][k], name + ", a crossing");
+            same(plan.crossings[k].at, wanted["intersections"][k], name + ", a crossing");
         }
     }
     require(cases.size() == 12 && contacts == 69, "all of the reference is there");
@@ -496,6 +497,113 @@ void surfaces() {
             "taken down they leave nothing behind");
 }
 
+void sockets() {
+    const auto rooms = twoRooms();
+    const auto built = buildings::generate(rooms, style);
+    const auto cast = [&](const Lamp& lamp) { return castLamps({&lamp, 1}, built, style, view).front(); };
+    const auto named = [&](const Lamp& lamp) {
+        std::map<std::string, Socket> all;
+        for (const auto& socket : socketsOf(lamp, cast(lamp))) {
+            require(std::abs(std::hypot(socket.normal.x, socket.normal.y) - 1) < 1e-6 &&
+                        std::abs(socket.normal.x * socket.tangent.x + socket.normal.y * socket.tangent.y) <
+                            1e-6,
+                    socket.key + ": its directions");
+            require(all.emplace(socket.key, socket).second, socket.key + ": a name for one place only");
+        }
+        return all;
+    };
+    // Every mount, contact and fork of a lamp, and where branches of two mounts meet.
+    std::size_t meetings = 0;
+    for (std::uint32_t seed = 1; seed <= 12; ++seed) {
+        for (Lamp lamp : twoLamps()) {
+            lamp.seed = seed;
+            const CastLamp made = cast(lamp);
+            const auto all = named(lamp);
+            const auto forks =
+                std::ranges::count_if(made.plan.branches, [](const auto& b) { return !b.tip; });
+            std::size_t contacts = 0;
+            for (const auto& balloon : lamp.balloons) {
+                contacts += balloon.contacts.size();
+            }
+            require(all.size() ==
+                        lamp.mounts.size() + contacts + std::size_t(forks) + made.plan.crossings.size(),
+                    "every place has a socket");
+            meetings += made.plan.crossings.size();
+            for (const auto& [key, socket] : all) {
+                require(!key.ends_with('>') && key.find(">&") == std::string::npos,
+                        key + ": a branch is named by what it holds");
+                require(socket.depthM == made.depthM, key + ": in the lamp's plane, behind the characters");
+            }
+        }
+    }
+    require(meetings > 0, "branches of two mounts met somewhere");
+
+    // The order of the mounts means nothing to a name, nor does a balloon that was added.
+    Lamp lamp = twoLamps()[1];
+    for (std::size_t b = 0; b < lamp.balloons.size();
+         ++b) { // held by hand, so that the order changes nothing
+        for (std::size_t c = 0; c < lamp.balloons[b].contacts.size(); ++c) {
+            lamp.balloons[b].contacts[c].mount = lamp.mounts[mountOf(lamp, b, c)].id;
+        }
+    }
+    const auto before = named(lamp);
+    Lamp turned = lamp;
+    std::swap(turned.mounts[0], turned.mounts[1]);
+    const auto after = named(turned);
+    for (const char* key : {"mount/m1", "mount/m2"}) {
+        require(before.contains(key) && after.contains(key) && before.at(key).at == after.at(key).at,
+                std::string(key) + ": the same place in another order");
+    }
+    for (const auto& balloon : lamp.balloons) {
+        for (const auto& contact : balloon.contacts) {
+            require(after.contains("contact/" + prkos::idText(contact.id)), "every contact keeps its name");
+        }
+    }
+    lamp.room = u"gone";
+    require(named(lamp).empty(), "a lamp that is not cast has no places");
+
+    // The supply: in the wall behind its mount, wherever that is.
+    for (const auto side : {Side::Left, Side::Ceiling, Side::Floor, Side::Right}) {
+        const Lamp held = heldBy(side, .4);
+        const CastLamp made = cast(held);
+        const auto port = powerPortOf(held, made, built, rooms[0]);
+        require(port && port->resolved && port->id == "lamp/power_input" && port->host == u"hall" &&
+                    port->mount == u"m1" && port->surface == side,
+                "a lamp takes its power in behind its mount");
+        const WorldPoint at{rooms[0].bounds.left + port->hostLocalM.x,
+                            rooms[0].bounds.top + port->hostLocalM.y};
+        require(offWall(built[0], at) > .05 && port->wallM > .1, "well inside the wall");
+        const auto foot = made.feet[0];
+        require(port->intoSolid.x * foot.inward.x + port->intoSolid.y * foot.inward.y < -.999,
+                "away from the room");
+        // Solid there: on the left of an even number of edges it would be air.
+        bool solid = false;
+        for (const auto& part : built[0].section) {
+            solid ^= prkos::insidePolygon(at, part.ring);
+        }
+        require(solid, "where the wall is solid");
+        // It moves with its room.
+        auto moved = rooms;
+        for (auto& room : moved) {
+            room.bounds = {room.bounds.left + 40, room.bounds.right + 40, room.bounds.top,
+                           room.bounds.bottom};
+        }
+        const auto there = buildings::generate(moved, style);
+        const auto same =
+            powerPortOf(held, castLamps({&held, 1}, there, style, view).front(), there, moved[0]);
+        require(same && std::abs(same->hostLocalM.x - port->hostLocalM.x) < 1e-6 &&
+                    std::abs(same->hostLocalM.y - port->hostLocalM.y) < 1e-6,
+                "it stays where it is in its room");
+    }
+    Lamp two = twoLamps()[0];
+    two.supply = u"m2";
+    std::swap(two.mounts[0], two.mounts[1]);
+    require(powerPortOf(two, cast(two), built, rooms[0])->mount == u"m2",
+            "the supply stays with its mount in another order");
+    const Lamp onDoor = heldBy(Side::Right, .9);
+    require(!powerPortOf(onDoor, cast(onDoor), built, rooms[0]), "no wall, no supply");
+}
+
 void recipes() {
     Lamp lamp = twoLamps()[1];
     require(lamp.valid(), "a lamp of three balloons");
@@ -531,11 +639,13 @@ int main(int argc, char** argv) {
         {"obstacles", obstacles},
         {"recipes", recipes},
         {"rooms", rooms},
-        {"surfaces", surfaces}};
+        {"surfaces", surfaces},
+        {"sockets", sockets}};
     const auto part = parts.find(argc > 1 ? argv[1] : "");
     if (part == parts.end()) {
-        std::fputs("Usage: light_fixture_tests reference <file>|ranges|obstacles|recipes|rooms|surfaces\n",
-                   stderr);
+        std::fputs(
+            "Usage: light_fixture_tests reference <file>|ranges|obstacles|recipes|rooms|surfaces|sockets\n",
+            stderr);
         return 2;
     }
     try {

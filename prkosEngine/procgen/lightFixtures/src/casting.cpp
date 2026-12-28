@@ -92,7 +92,9 @@ void toMetres(LampPlan& plan, const detail::Place& place, double unitM) {
     for (auto& seat : plan.seats) {
         line(seat.points, seat.radii);
     }
-    std::ranges::for_each(plan.crossings, move);
+    for (auto& crossing : plan.crossings) {
+        move(crossing.at);
+    }
 }
 
 LampProblem problemOf(const PlanProblem& found, const Lamp& lamp) {

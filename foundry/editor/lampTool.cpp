@@ -4,6 +4,7 @@
 /// section, and the views that show how a lamp came to be. The rules are those of editing/lampEditing.hpp:
 /// what cannot be cast is not taken, and the canvas says why where it is.
 #include "editor/levelEditor.hpp"
+#include "prkos/procgen/lightFixtures/sockets.hpp"
 #include "toolkit/numericInput.hpp"
 #include "ui/workspaceControls.hpp"
 #include <algorithm>
@@ -580,8 +581,8 @@ void LevelEditor::drawLampGuides(SDL_Renderer* renderer, const prkos::Camera& ca
                 }
             }
             color(renderer, crossingColour);
-            for (const auto at : plan.crossings) {
-                circle(at, 5 * px);
+            for (const auto& crossing : plan.crossings) {
+                circle(crossing.at, 5 * px);
             }
             for (const auto& glass : plan.glass) {
                 for (const auto& contact : glass.contacts) {
@@ -1071,6 +1072,15 @@ void LevelEditor::inspectLampView(prkos::Camera& camera) {
                     std::ranges::count(branches, true, &Branch::rerouted), cast.plan.crossings.size());
         ImGui::Text("%.2f m behind the front, walkers to %.2f m", cast.depthM,
                     visibleView().gameplayDepthM() + charactersReachM);
+        const auto* lamp = selectedLamp();
+        const auto& rooms = session.document().buildingRooms;
+        const auto room = std::ranges::find(rooms, lamp->room, &prkos::buildings::Room::id);
+        if (const auto port =
+                room == rooms.end() ? std::nullopt : powerPortOf(*lamp, cast, session.buildings(), *room)) {
+            ImGui::Text(port->resolved ? "Supply behind %s, in %.2f m of wall"
+                                       : "No place for a cable behind %s: %.2f m of wall",
+                        nameOf(port->mount).c_str(), port->wallM);
+        }
         ImGui::Text("Latest edit: %.1f ms for the lamps", session.lampsMs());
     }
 }

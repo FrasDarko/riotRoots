@@ -99,7 +99,7 @@ add_test(NAME engine.warren.rules COMMAND warren_tests rules "${fixtures}/profil
 foreach(part survey lights plan)
     add_test(NAME engine.interiors.${part} COMMAND interiors_tests ${part} "${assets}/lighting/default.json")
 endforeach()
-foreach(part reference ranges obstacles recipes rooms surfaces)
+foreach(part reference ranges obstacles recipes rooms surfaces sockets)
     add_test(NAME engine.lightFixtures.${part}
              COMMAND light_fixture_tests ${part} "${fixtures}/lightFixtures/reference-plans.json")
 endforeach()

@@ -134,11 +134,17 @@ struct PlanProblem {
     std::optional<std::size_t> glass{}; ///< Which balloon it is about.
     bool operator==(const PlanProblem&) const = default;
 };
+/// @brief Where branches of two mounts meet; they have a point there in common.
+struct Crossing {
+    WorldPoint at;
+    std::size_t a{}, b{}; ///< The branches.
+    WorldPoint across;    ///< Unit, across `a`.
+};
 struct LampPlan {
     std::vector<Glass> glass;
     std::vector<Branch> branches;      ///< Tree by tree, each from its mount outwards.
     std::vector<Seat> seats;           ///< Two for every contact, one along either way of the rim.
-    std::vector<WorldPoint> crossings; ///< Where branches of different mounts meet.
+    std::vector<Crossing> crossings;   ///< Where branches of different mounts meet, from left to right.
     std::vector<PlanProblem> problems; ///< Empty: it can be built.
 };
 /// @return The plan of a lamp. Pure; takes a few milliseconds, some tens for ten balloons in a tight place.

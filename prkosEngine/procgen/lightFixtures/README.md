@@ -9,6 +9,7 @@ its balloons, who holds which, a seed and a shape. Everything else is derived.
 | `prkos/procgen/lightFixtures/lamp.hpp` | `Lamp`: the recipe, with its ranges (`valid()`), its colours and its light; `mountOf()`: who holds a balloon where no hand decided it |
 | `prkos/procgen/lightFixtures/casting.hpp` | `castLamps()` → `CastLamp`: the lamps in their real rooms: where the mounts stand, surfaces of wall, metal and glass, where they give light, and what is wrong; `hang()` puts them into `buildings::Building::fittings` |
 | `prkos/procgen/lightFixtures/plan.hpp` | `planLamp(PlanInput)` → `LampPlan`: outlines of the glass, branches with their widths, seats, crossings, and what is wrong |
+| `prkos/procgen/lightFixtures/sockets.hpp` | `socketsOf()`: named places of a cast lamp (mounts, forks, meetings, contacts) for effects to come; `powerPortOf()`: where its supply lies inside the wall |
 
 Depends on: `prkos::buildings`, `prkos::geometry`, `prkos::core`. No SDL, deterministic. Target:
 `prkos::lightFixtures`.
