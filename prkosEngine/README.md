@@ -20,6 +20,7 @@ Lowest first. A layer may include only layers above it in this list (the exact t
 | `prkos::buildInfo` | [buildInfo/](buildInfo/) | the engine's version and the number of every component, from git |
 | `prkos::core` | [core/](core/) | identifiers, deterministic seeds |
 | `prkos::math` | [math/](math/) | vectors, quaternions, easing, springs, two-bone reach, unit curves |
+| `prkos::settings` | [settings/](settings/) | files of numbers and switches a designer sets |
 | `prkos::collision` | [collision/](collision/) | where the world is solid: queries, surface probes, the occupancy map |
 | `prkos::rig` | [motion/rig/](motion/rig/) | skeletons, joint limits, forward and inverse kinematics |
 | `prkos::biped` | [motion/biped/](motion/biped/) | a two-legged body and its motion generators |

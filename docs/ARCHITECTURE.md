@@ -77,13 +77,14 @@ the table below on every test run.
 | buildInfo | `buildInfo/` | the engine's version and the number of every component, from git; linked by programs only | — | no |
 | core | `core/` | identifiers, deterministic seeds | — | no |
 | math | `math/` | vectors, quaternions, easing, springs, two-bone reach, unit curves, the oblique projection | — | no |
+| settings | `settings/` | files of numbers and switches a designer sets: read by their names, checked, written back | — | no |
 | collision | `collision/` | where the world is solid: solid queries, surface probes, the occupancy map | math | no |
 | rig | `motion/rig/` | skeletons: bones, joint limits, forward kinematics, inverse kinematics | math | no |
 | biped | `motion/biped/` | a two-legged body and its motion generators: idle, gait, flight, landing, wall, slide, roll, climb, swing, look, style | math, collision, rig | no |
 | crawler | `motion/crawler/` | a four-legged walking machine that clings to surfaces | math, collision | no |
 | platformer | `motion/platformer/` | a character's body physics from editable curves: running, jumping, walls, slopes | math, collision | no |
 | animator | `motion/animator/` | picks and joins a biped's generators from its platformer body, in fixed steps | math, collision, rig, biped, platformer | no |
-| layers | `motion/layers/` | a biped's pose put together from layers, each with a driver of its own, and the file a designer sets them in | math, collision, rig, biped, platformer, animator | no |
+| layers | `motion/layers/` | a biped's pose put together from layers, each with a driver of its own, and the file a designer sets them in | math, settings, collision, rig, biped, platformer, animator | no |
 | profile | `motion/profile/` | what a character can do, measured, as a file from the workbench to the level editor | nothing | no |
 | ballistics | `motion/ballistics/` | thrown and struck things: flight, bounces, rolling, predicted paths | math, collision, schrodinger | no |
 | schrodinger | `schrodinger/` | physics: round bodies in steps, contacts with the level and one another, the laws of impact | math, collision | no |

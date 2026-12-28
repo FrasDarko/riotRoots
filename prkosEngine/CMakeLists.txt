@@ -61,6 +61,7 @@ include(PrkosEngineDependencies)
 add_subdirectory(buildInfo) # first: the other modules register with it
 add_subdirectory(core)
 add_subdirectory(math)
+add_subdirectory(settings)
 add_subdirectory(collision)
 add_subdirectory(motion/rig)
 add_subdirectory(motion/biped)
@@ -98,7 +99,7 @@ add_subdirectory(platform)
 # One name for games that want the whole engine.
 add_library(prkos_engine INTERFACE)
 target_link_libraries(prkos_engine INTERFACE
-    prkos::buildInfo prkos::core prkos::math prkos::collision prkos::rig prkos::biped prkos::crawler prkos::platformer prkos::animator prkos::layers prkos::ballistics prkos::schrodinger prkos::profile prkos::strike
+    prkos::buildInfo prkos::core prkos::math prkos::settings prkos::collision prkos::rig prkos::biped prkos::crawler prkos::platformer prkos::animator prkos::layers prkos::ballistics prkos::schrodinger prkos::profile prkos::strike
     prkos::input prkos::model prkos::construction prkos::vegetation prkos::figures prkos::bipedShell prkos::character prkos::geometry prkos::sokrat prkos::backdrops prkos::terrain prkos::terrainPaint
     prkos::buildings prkos::interiors prkos::terrainContact prkos::level prkos::render prkos::runtime prkos::platform prkos::aether)
 add_library(prkos::engine ALIAS prkos_engine)
