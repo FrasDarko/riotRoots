@@ -24,6 +24,9 @@ constexpr double leastM = 4e-3;
 constexpr double mostOfBall = .85;
 /// A part of a rear wall smaller than this is left out, square metres.
 constexpr double leastWallM2 = .02;
+/// A corner of a rear wall and a point of the section this near are one: the wall's corners are sharp where
+/// the section's are a little rounded.
+constexpr double nearM = 6e-3;
 /// The jamb at the back of a doorway takes so many thicknesses of its wall either side of the middle, as it
 /// is drawn (extrusion.cpp).
 constexpr double jambShare = .53;
@@ -132,7 +135,8 @@ class Caster {
 public:
     Caster(const Building& building, const Style& style, const BuildingShapeOptions& options)
         : building_(building), style_(style), options_(options),
-          rings_(buildings::shellRings(building, style)) {
+          rings_(buildings::shellRings(building, style)), insides_(insidesOf(building)) {
+        meetWalls();
         const Outlines outlines(rings_);
         for (std::uint32_t r = 0; r < rings_.size(); ++r) {
             unfold(r, outlines);
@@ -176,6 +180,73 @@ private:
         std::vector<double> splits; ///< Where between rounding and cove a neighbour's section ends.
         const Class* what{};
     };
+    /// The insides of the building by how deep they are. Rooms and tunnels as deep as each other have one
+    /// wall behind them: where a tunnel opens into a room it goes straight on.
+    static std::vector<buildings::Interior> insidesOf(const Building& building) {
+        std::vector<buildings::Interior> all;
+        for (const auto& inside : building.interior) {
+            const auto same = std::ranges::find_if(all, [&](const buildings::Interior& other) {
+                return std::abs(other.depthM - inside.depthM) < 1e-9;
+            });
+            if (same == all.end()) {
+                all.push_back(inside);
+                continue;
+            }
+            std::vector<geometry::LabelledRing> a, b;
+            for (const auto& ring : same->rings) {
+                a.push_back(geometry::labelled(ring, 0));
+            }
+            for (const auto& ring : inside.rings) {
+                b.push_back(geometry::labelled(ring, 0));
+            }
+            same->rings.clear();
+            for (auto& ring : geometry::combine(a, b, geometry::BooleanOp::Union)) {
+                same->rings.push_back(std::move(ring.ring));
+            }
+        }
+        return all;
+    }
+    /// A rear wall may end where the section runs straight on, as at the way out of a room: there the section
+    /// gets a point of its own, up to which the two are joined.
+    void meetWalls() {
+        for (const auto& inside : insides_) {
+            for (const auto& outline : inside.rings) {
+                for (const auto corner : outline) {
+                    meet(corner);
+                }
+            }
+        }
+    }
+    void meet(WorldPoint corner) {
+        const auto at = flat(corner);
+        for (auto& ring : rings_) {
+            const auto n = ring.ring.size();
+            for (std::size_t k = 0; k < n; ++k) {
+                const auto next = (k + 1) % n;
+                const auto a = flat(ring.ring[k]), way = flat(ring.ring[next]) - a;
+                const double whole = math::length(way), s = math::dot(at - a, way) / std::max(whole, 1e-12);
+                if (s < nearM || s > whole - nearM || std::abs(math::cross(at - a, way)) > nearM * whole) {
+                    continue;
+                }
+                const double t = s / whole;
+                const auto put = [&](auto& values, auto value) {
+                    values.insert(values.begin() + std::ptrdiff_t(k + 1), value);
+                };
+                const auto turned = flat(ring.out[k]) * (1 - t) + flat(ring.out[next]) * t;
+                const auto out = turned * (1 / std::max(math::length(turned), 1e-12));
+                put(ring.roundM, std::lerp(ring.roundM[k], ring.roundM[next], t));
+                put(ring.coveM, std::lerp(ring.coveM[k], ring.coveM[next], t));
+                put(ring.out, WorldPoint{out.x, out.y});
+                put(ring.ring, along(ring.ring[k], {way.x, way.y}, t));
+                put(ring.inner, bool(ring.inner[k]));
+                put(ring.rear, bool(ring.rear[k]));
+                put(ring.depthM, double(ring.depthM[k]));
+                put(ring.platform, std::int32_t(ring.platform[k]));
+                return;
+            }
+        }
+    }
+
     const ShellRing& ring(std::uint32_t r) const {
         return rings_[r];
     }
@@ -599,9 +670,7 @@ private:
     }
 
     void rears() {
-        // The section's points by place. A rear wall's corners are sharp where the section's are a little
-        // rounded: its point is then the nearest one.
-        constexpr double nearM = 6e-3;
+        // The section's points by place.
         using At = std::pair<std::uint32_t, std::uint32_t>; // ring and point
         std::map<std::pair<int, int>, std::vector<At>> cells;
         const auto cellOf = [](Vec2 p) {
@@ -629,7 +698,7 @@ private:
         }
         std::set<At> taken; // where a tunnel meets a room, both of their walls reach the same faces
         std::uint32_t part = 0;
-        for (const auto& inside : building_.interior) {
+        for (const auto& inside : insides_) {
             const auto rings = bare(inside);
             const auto reaches = [&](At edge) { // a face of the building runs back to this wall there
                 const auto& [r, v] = edge;
@@ -655,6 +724,33 @@ private:
                     }
                 }
                 return best;
+            };
+            // The outline with every point of the section it runs over: between two of them its edges lead
+            // nowhere or run along the section.
+            const auto withPoints = [&](const Ring& outline) {
+                Ring full;
+                for (std::size_t k = 0; k < outline.size(); ++k) {
+                    full.push_back(outline[k]);
+                    const auto a = flat(outline[k]), way = flat(outline[(k + 1) % outline.size()]) - a;
+                    const double whole = math::length(way);
+                    std::vector<std::pair<double, WorldPoint>> between;
+                    for (std::uint32_t r = 0; r < rings_.size(); ++r) {
+                        for (std::uint32_t v = 0; v < ring(r).ring.size(); ++v) {
+                            const auto to = placeOf({r, v}) - a;
+                            const double s = math::dot(to, way) / std::max(whole, 1e-12);
+                            if (s > nearM && s < whole - nearM &&
+                                std::abs(math::cross(to, way)) < nearM * whole &&
+                                (reaches({r, v}) || reaches(beside({r, v}, -1)))) {
+                                between.emplace_back(s, ring(r).ring[v]);
+                            }
+                        }
+                    }
+                    std::ranges::sort(between, {}, &std::pair<double, WorldPoint>::first);
+                    for (const auto& [s, point] : between) {
+                        full.push_back(point);
+                    }
+                }
+                return full;
             };
             std::vector<std::vector<Vec2>> outlines;
             struct Behind {
@@ -682,6 +778,7 @@ private:
                 if (largest > 0) { // a tunnel's runs the other way round than a room's
                     std::ranges::reverse(ring);
                 }
+                ring = withPoints(ring);
                 kept.push_back(ring);
                 auto& outline = outlines.emplace_back();
                 const auto n = ring.size();
@@ -708,44 +805,22 @@ private:
                          {stripAt[r][v].first, stripAt[r][v].second});
                 };
                 for (std::size_t k = 0; k < n; ++k) {
-                    // Along the section from one of its points to the next, over those put in between, from
-                    // both ends as far as the two run together.
-                    const auto from = flat(ring[k]), to = flat(ring[(k + 1) % n]), way = to - from;
-                    const double whole = std::max(math::dot(way, way), 1e-12);
-                    const auto a = pointAt(from), b = pointAt(to);
-                    const auto shareOf = [&](At v) { return math::dot(placeOf(v) - from, way) / whole; };
-                    const auto runsWith = [&](At v) {
-                        return std::abs(math::cross(placeOf(v) - from, way)) < nearM * std::sqrt(whole);
-                    };
-                    std::vector<At> first, last;
-                    auto w = a;
-                    while (w && w != b && stands(*w)) {
-                        const auto next = beside(*w, 1);
-                        if (next != b &&
-                            (!runsWith(next) || shareOf(next) <= shareOf(*w) || shareOf(next) >= 1)) {
-                            break;
+                    const auto a = pointAt(flat(ring[k])), b = pointAt(flat(ring[(k + 1) % n]));
+                    if (a && a == b) {
+                        continue; // the two outlines bend a little otherwise there
+                    }
+                    std::vector<At> run; // more than one where points of the section lie close together
+                    for (auto w = a; w && b && w != b && run.size() < 4 && stands(*w); w = beside(*w, 1)) {
+                        run.push_back(*w);
+                    }
+                    if (!run.empty() && beside(run.back(), 1) == b) {
+                        for (const auto& edge : run) {
+                            joined(edge);
                         }
-                        first.push_back(*w);
-                        w = next;
-                    }
-                    auto u = b;
-                    while (u && u != w && stands(beside(*u, -1))) {
-                        const auto next = beside(*u, -1);
-                        if (!runsWith(next) || shareOf(next) >= shareOf(*u) || shareOf(next) <= 0) {
-                            break;
-                        }
-                        last.push_back(next);
-                        u = next;
-                    }
-                    for (const auto& edge : first) {
-                        joined(edge);
-                    }
-                    if (!w || w != u) { // what lies between leads nowhere
+                    } else { // it leads nowhere
                         const auto coved = [&](At v) { return bool(rings_[v.first].rear[v.second]); };
-                        step(w ? foot(*w, coved(*w) || coved(beside(*w, -1))) : onPlate(from), {}, {});
-                    }
-                    for (std::size_t i = last.size(); i-- > 0;) {
-                        joined(last[i]);
+                        step(a ? foot(*a, coved(*a) || coved(beside(*a, -1))) : onPlate(flat(ring[k])), {},
+                             {});
                     }
                 }
                 if (ends && math::length(*ends - *begins) > 1e-6) {
@@ -846,14 +921,14 @@ private:
     template <class LineAt>
     std::vector<std::vector<Vec2>> seats(const buildings::Support& support, double depthM,
                                          const LineAt& lineAt) const {
-        constexpr double nearM = .06, rimM = .1, gapM = .25, stepM = .1; // nearM: the grid it was cast on
+        constexpr double castM = .06, rimM = .1, gapM = .25, stepM = .1; // castM: the grid it was cast on
         std::vector<Vec2> close;                                         // x and depth
         double rim = 0;
         for (const auto& v : support.surface) {
             const std::optional<double> line = lineAt(v.x);
             if (const double off = line ? std::abs(v.y - *line) : 1e30; off < rimM) {
                 rim = std::max(rim, double(v.depth));
-                if (off < nearM) {
+                if (off < castM) {
                     close.push_back({v.x, v.depth});
                 }
             }
@@ -880,7 +955,7 @@ private:
             for (std::size_t i = 0; i < steps; ++i) {
                 ring.push_back({left + (right - left) * double(i) / double(steps - 1), face[i]});
             }
-            const double back = std::min(2 * rim - std::ranges::min(face), depthM - nearM);
+            const double back = std::min(2 * rim - std::ranges::min(face), depthM - castM);
             ring.push_back({right, std::max(back, rim + .01)});
             ring.push_back({left, std::max(back, rim + .01)});
         }
@@ -1006,6 +1081,7 @@ private:
     const Style& style_;
     const BuildingShapeOptions& options_;
     std::vector<ShellRing> rings_;
+    std::vector<buildings::Interior> insides_; ///< By insidesOf().
     std::vector<std::vector<Class>> classes_;
     std::vector<Strip> strips_;
     std::map<std::tuple<Id, Role, std::uint32_t>, std::uint32_t> numbers_;

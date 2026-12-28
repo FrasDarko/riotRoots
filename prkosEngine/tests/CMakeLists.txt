@@ -129,7 +129,8 @@ add_test(NAME engine.buildings.windows COMMAND window_tests)
 add_test(NAME engine.rhizome.surfaces COMMAND rhizome_surface_tests)
 add_test(NAME engine.rhizome.growth COMMAND rhizome_growth_tests)
 foreach(room examples/greenhouse:tall-house examples/greenhouse:propagation examples/windows:long-hall
-             examples/windows:tower examples/windows:half-buried demos/three-rooms:hall)
+             examples/windows:tower examples/windows:half-buried demos/three-rooms:hall
+             examples/set-in-rock-2:tunnel-8)
     string(REPLACE ":" ";" room "${room}")
     list(GET room 0 level)
     list(GET room 1 room)

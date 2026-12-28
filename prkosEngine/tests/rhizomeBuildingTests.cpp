@@ -1,5 +1,6 @@
 // Real buildings as surfaces: whole, as cast, and walkable everywhere without falling off or through.
 //   rhizome_building_tests <level.json> <room>
+#include "prkos/geometry/polygonBooleans.hpp"
 #include "prkos/level/levelBuildings.hpp"
 #include "prkos/level/levelDocument.hpp"
 #include "prkos/procgen/buildings/shell.hpp"
@@ -471,11 +472,81 @@ void passages(const std::shared_ptr<const Shape>& shape, const buildings::Buildi
     }
     std::printf("%d times through passages, ", gone);
 }
+/// Where a floor, a wall or a ceiling runs back to a rear wall the two are joined: beside a tunnel's mouth
+/// and at the way out of a room too, where the wall ends and the section runs straight on.
+void backed(const Shape& shape, const buildings::Building& building) {
+    double joined = 0, open = 0;
+    for (const auto& patch : shape.patches) {
+        if (patch.role != Role::Floor && patch.role != Role::Wall && patch.role != Role::Ceiling) {
+            continue;
+        }
+        for (auto k = patch.border; k < patch.border + patch.borders; ++k) {
+            const auto a = cornerOf(shape, shape.borders[k], false),
+                       b = cornerOf(shape, shape.borders[k], true);
+            const auto middle = (a + b) * .5;
+            const bool wall = std::ranges::any_of(building.interior, [&](const buildings::Interior& inside) {
+                std::vector<geometry::LabelledRing> rings;
+                for (const auto& ring : inside.rings) {
+                    rings.push_back(geometry::labelled(ring, 0));
+                }
+                return std::abs(a.z - inside.depthM) < 1e-6 && std::abs(b.z - inside.depthM) < 1e-6 &&
+                       geometry::covers(rings, {middle.x, middle.y});
+            });
+            // In the corners of a doorway the cove folds over itself.
+            const bool doorway = std::ranges::any_of(building.openings, [&](const buildings::Cut& cut) {
+                return middle.x > cut.box.left - .7 && middle.x < cut.box.right + .7 &&
+                       middle.y > cut.box.top - .7 && middle.y < cut.box.bottom + .7;
+            });
+            if (wall && !doorway) {
+                (shape.borders[k].twin == none ? open : joined) += math::length(b - a);
+            }
+        }
+    }
+    require(joined > 1 && open < .02 * joined, "what runs back to a rear wall is joined to it");
+    std::printf("%.1f m of rear walls joined, %.2f m not, ", joined, open);
+}
+/// From the floor of every room to that of every other of the same building, whatever lies between them.
+void rooms(const std::shared_ptr<const Shape>& shape, const buildings::Building& building) {
+    Surfaces world;
+    const auto instance = world.add(shape);
+    std::vector<SurfaceRef> floors;
+    for (const auto& id : building.rooms) {
+        const auto floor = std::ranges::find(building.floors, id, &Path::id);
+        if (floor == building.floors.end()) {
+            continue;
+        }
+        const auto a = floor->points.front(), b = floor->points.back();
+        const auto found = projectAny(*shape, {(a.x + b.x) / 2, (a.y + b.y) / 2, 1.5}, .1);
+        if (found.found) {
+            floors.push_back({instance, found.patch, found.cursor, found.uv});
+        }
+    }
+    int gone = 0;
+    for (const auto& from : floors) {
+        for (const auto& to : floors) {
+            if (from == to) {
+                continue;
+            }
+            GrowthRules rules;
+            rules.seed = 11;
+            Growth growth;
+            growth.setRules(rules);
+            growth.plant(world, from, {1, 0, 0});
+            growth.setGoal(world, to);
+            const double way = growth.route().from(world, from).distanceM;
+            run(growth, world, 3 * way + 10);
+            ++gone;
+            require(growth.state() == GrowthState::Reached && growth.lengthM() < 1.5 * way + 1,
+                    "a tip gets from any room to any other of its building");
+        }
+    }
+    std::printf("%d times from room to room, ", gone);
+}
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::fprintf(stderr, "rhizome_building_tests <level.json> <room>\n");
+        std::fprintf(stderr, "rhizome_building_tests <level.json> <room or tunnel>\n");
         return 2;
     }
     const auto document = LevelDocument::load(argv[1]);
@@ -488,9 +559,8 @@ int main(int argc, char** argv) {
     const std::string wanted = argv[2];
     bool found = false;
     for (const auto& building : built) {
-        if (std::ranges::none_of(building.rooms, [&](const auto& id) {
-                return std::string(id.begin(), id.end()) == wanted;
-            })) {
+        const auto called = [&](const auto& id) { return std::string(id.begin(), id.end()) == wanted; };
+        if (std::ranges::none_of(building.rooms, called) && std::ranges::none_of(building.tunnels, called)) {
             continue;
         }
         found = true;
@@ -512,6 +582,8 @@ int main(int argc, char** argv) {
         free(shape);
         supported(*shape, building);
         passages(shape, building);
+        backed(*shape, building);
+        rooms(shape, building);
         for (const auto& recipe : recipes) {
             if (wanted == recipe.room) {
                 shown(shape, recipe);
@@ -519,7 +591,7 @@ int main(int argc, char** argv) {
         }
         std::printf("%s: %zu patches, %zu KB, ", argv[2], shape->patches.size(), shape->report.bytes / 1024);
     }
-    require(found, "the level has the room");
+    require(found, "the level has the room or the tunnel");
     std::printf("%d checks, %d failed\n", require.checks, require.failed);
     return require.failed ? 1 : 0;
 }
