@@ -1,4 +1,5 @@
 #include "prkos/rhizome/route.hpp"
+#include "gate.hpp"
 #include "meshDistance.hpp"
 #include <algorithm>
 #include <array>
@@ -8,6 +9,8 @@
 #include <queue>
 
 namespace prkos::rhizome {
+using detail::besideGate;
+using detail::sideOf;
 namespace {
 constexpr double far = std::numeric_limits<double>::infinity();
 /// What can not be seen from a place is reached round something: so much longer than straight.
@@ -30,18 +33,6 @@ Vec3 within(Vec3 d, Vec3 normal) {
     d = d - normal * math::dot(d, normal);
     const double l = math::length(d);
     return l > 1e-9 ? d * (1 / l) : Vec3{};
-}
-int sideOf(const Shape& shape, const Gate& gate, std::uint32_t patch) {
-    return shape.borders[gate.border[0]].patch == patch ? 0 : 1;
-}
-/// The place of a gate on one of its two patches: a little inside, where a way along the patch passes it.
-SurfaceRef besideGate(const Shape& shape, Instance instance, const Gate& gate, int side) {
-    SurfaceRef at{instance, shape.borders[gate.border[side]].patch, 0, {}};
-    placeOn(shape, gate.border[side], side == 0 ? gate.share : 1 - gate.share, at.cursor, at.uv);
-    if (shape.patches[at.patch].kind != PatchKind::Mesh) {
-        at.uv = wide(gate.inside[side]);
-    }
-    return at;
 }
 /// The middle of where two things touch, on one of them.
 SurfaceRef placeOf(const Surfaces& surfaces, const Contact& contact, int side) {
@@ -111,19 +102,41 @@ std::uint32_t Route::slotOf(Node node) const {
     return index;
 }
 
+double Route::tollAt(const Surfaces& surfaces, Instance instance, std::uint32_t gate, int side) const {
+    if (!appeal_) {
+        return 1;
+    }
+    const auto& shape = surfaces.shape(instance);
+    const auto patch = shape.borders[shape.gates[gate].border[side]].patch;
+    return shape.patches[patch].kind == PatchKind::Mesh
+               ? 1
+               : 1 + mostToll * affinity_ * (1 - appeal_->beside(instance, gate, side));
+}
+double Route::tollAt(const Surfaces& surfaces, const SurfaceRef& at, const Evaluation& here) const {
+    return !appeal_ || surfaces.shape(at.instance).patches[at.patch].kind == PatchKind::Mesh
+               ? 1
+               : 1 + mostToll * affinity_ * (1 - appeal_->at(surfaces, at, here).worth);
+}
+
 void Route::clear() {
     goal_ = {};
+    appeal_ = nullptr;
+    affinity_ = 0;
     base_.clear();
     owners_.clear();
     contacts_.clear();
     distance_.clear();
+    length_.clear();
     next_.clear();
     field_.patch = none;
 }
 
-void Route::find(const Surfaces& surfaces, const SurfaceRef& goal, std::span<const Stop> without) {
+void Route::find(const Surfaces& surfaces, const SurfaceRef& goal, std::span<const Stop> without,
+                 const Appeal* appeal, double affinity) {
     clear();
     goal_ = goal;
+    appeal_ = affinity > 0 ? appeal : nullptr;
+    affinity_ = affinity;
     topology_ = surfaces.topology();
     if (!surfaces.valid(goal.instance) || goal.patch >= surfaces.shape(goal.instance).patches.size()) {
         return;
@@ -152,6 +165,7 @@ void Route::find(const Surfaces& surfaces, const SurfaceRef& goal, std::span<con
         }
     }
     distance_.assign(nodes, far);
+    length_.assign(appeal_ ? nodes : 0, far);
     next_.assign(nodes, none);
     // Room for the largest joint now, so that nothing is allocated on the way.
     wave_->reserve(corners, triangles);
@@ -163,10 +177,14 @@ void Route::find(const Surfaces& surfaces, const SurfaceRef& goal, std::span<con
             return surfaces.valid(stop.instance) && node - nodeOf(stop.instance, stop.gate, 0) < 2;
         });
     };
-    const auto reach = [&](Node node, double distance, Node next) {
+    // `length` is of the way from here to `next`, which costs `distance` in all.
+    const auto reach = [&](Node node, double distance, Node next, double length) {
         if (distance < distance_[node] && !barred(node)) {
             distance_[node] = distance;
             next_[node] = next;
+            if (appeal_) {
+                length_[node] = length + (next == toGoal ? 0 : length_[next]);
+            }
             open.emplace(distance, node);
         }
     };
@@ -186,6 +204,7 @@ void Route::find(const Surfaces& surfaces, const SurfaceRef& goal, std::span<con
     const auto around = [&](const SurfaceRef& at, double distance, Node next) {
         const auto& shape = surfaces.shape(at.instance);
         const auto& patch = shape.patches[at.patch];
+        const double here = toll(surfaces, at);
         for (std::uint32_t k = 0; k < patch.gates; ++k) {
             const auto g = shape.patchGates[patch.gate + k];
             const int side = sideOf(shape, shape.gates[g], at.patch);
@@ -206,14 +225,16 @@ void Route::find(const Surfaces& surfaces, const SurfaceRef& goal, std::span<con
             } else {
                 length = lengthOn(shape, beside, at);
             }
-            reach(nodeOf(at.instance, g, side), distance + length, next);
+            reach(nodeOf(at.instance, g, side),
+                  distance + length * ((here + tollAt(surfaces, at.instance, g, side)) / 2), next, length);
         }
         for (std::uint32_t c = 0; c < contacts_.size(); ++c) {
             for (int side = 0; side < 2; ++side) {
                 const auto place = placeOf(surfaces, contacts_[c], side);
                 if (place.instance == at.instance && place.patch == at.patch && !(place == at)) {
-                    reach(contactBase_ + 2 * c + std::uint32_t(side), distance + lengthOn(shape, place, at),
-                          next);
+                    const double length = lengthOn(shape, place, at);
+                    reach(contactBase_ + 2 * c + std::uint32_t(side),
+                          distance + length * ((here + toll(surfaces, place)) / 2), next, length);
                 }
             }
         }
@@ -228,7 +249,7 @@ void Route::find(const Surfaces& surfaces, const SurfaceRef& goal, std::span<con
         if (node >= contactBase_) {
             const auto c = (node - contactBase_) / 2;
             const int side = int((node - contactBase_) % 2);
-            reach(contactBase_ + 2 * c + std::uint32_t(1 - side), distance + crossingM, node);
+            reach(contactBase_ + 2 * c + std::uint32_t(1 - side), distance + crossingM, node, crossingM);
             around(placeOf(surfaces, contacts_[c], side), distance, node);
             continue;
         }
@@ -239,23 +260,29 @@ void Route::find(const Surfaces& surfaces, const SurfaceRef& goal, std::span<con
         const int side = int((node - base_[index]) % 2);
         const auto& gate = shape.gates[g];
         if (gate.portal != none && surfaces.isOpen(instance, gate.portal)) {
-            reach(nodeOf(instance, g, 1 - side), distance + crossingM + gate.insideM[0] + gate.insideM[1],
-                  node);
+            reach(nodeOf(instance, g, 1 - side),
+                  distance + crossingM + gate.insideM[0] * tollAt(surfaces, instance, g, 0) +
+                      gate.insideM[1] * tollAt(surfaces, instance, g, 1),
+                  node, crossingM + gate.insideM[0] + gate.insideM[1]);
         }
         const auto patch = shape.borders[gate.border[side]].patch;
+        const double near = tollAt(surfaces, instance, g, side);
         for (auto w = shape.firstWay[g]; w < shape.firstWay[g + 1]; ++w) {
             const auto& way = shape.ways[w];
             if (way.patch == patch) {
-                const auto& other = shape.gates[way.to];
-                reach(nodeOf(instance, way.to, sideOf(shape, other, patch)), distance + way.lengthM, node);
+                const int there = sideOf(shape, shape.gates[way.to], patch);
+                reach(nodeOf(instance, way.to, there),
+                      distance + way.lengthM * ((near + tollAt(surfaces, instance, way.to, there)) / 2), node,
+                      way.lengthM);
             }
         }
         for (std::uint32_t c = 0; c < contacts_.size(); ++c) {
             for (int s = 0; s < 2; ++s) {
                 const auto place = placeOf(surfaces, contacts_[c], s);
                 if (place.instance == instance && place.patch == patch) {
+                    const double length = lengthOn(shape, place, besideGate(shape, instance, gate, side));
                     reach(contactBase_ + 2 * c + std::uint32_t(s),
-                          distance + lengthOn(shape, place, besideGate(shape, instance, gate, side)), node);
+                          distance + length * ((near + toll(surfaces, place)) / 2), node, length);
                 }
             }
         }
@@ -290,7 +317,8 @@ double Route::beside(const Surfaces& surfaces, const SurfaceRef& at, std::uint32
     const auto here = evaluate(shape, at.patch, at.cursor, at.uv).at;
     double best = far;
     if (goal_.instance == at.instance && goal_.patch == at.patch) {
-        const double length = lengthBetween(shape, at.patch, at.cursor, at.uv, goal_.cursor, goal_.uv);
+        const double length =
+            lengthBetween(shape, at.patch, at.cursor, at.uv, goal_.cursor, goal_.uv) * toll(surfaces, goal_);
         best = clearWay(shape, at.patch, at.uv, goal_.uv) ? length : length * 2 * hiddenShare;
     }
     for (std::uint32_t k = 0; k < patch.gates; ++k) {
@@ -307,7 +335,8 @@ double Route::beside(const Surfaces& surfaces, const SurfaceRef& at, std::uint32
         }
         const auto place = besideGate(shape, at.instance, gate, side);
         const double total =
-            distance_[node] + lengthBetween(shape, at.patch, at.cursor, at.uv, place.cursor, place.uv);
+            distance_[node] + lengthBetween(shape, at.patch, at.cursor, at.uv, place.cursor, place.uv) *
+                                  tollAt(surfaces, at.instance, g, side);
         // Not where the way from there leads back.
         if (total < best && !comesBack(surfaces, node, at.instance, from)) {
             best = total;
@@ -402,7 +431,11 @@ bool Route::meshStep(const Surfaces& surfaces, const SurfaceRef& at, Step& out) 
     const double u = value[1] - value[0], v = value[2] - value[0];
     const double uu = math::dot(here.du, here.du), uv = math::dot(here.du, here.dv),
                  vv = math::dot(here.dv, here.dv), det = std::max(uu * vv - uv * uv, 1e-18);
-    out.distanceM = value[0] + u * at.uv.x + v * at.uv.y;
+    // The wave counts what lies behind the joint as it costs; its length has the same share of that as
+    // before.
+    const double share = out.costM > 0 ? out.distanceM / out.costM : 1;
+    out.costM = value[0] + u * at.uv.x + v * at.uv.y;
+    out.distanceM = appeal_ ? out.costM * share : out.costM;
     out.direction =
         within(here.du * -((u * vv - v * uv) / det) + here.dv * -((v * uu - u * uv) / det), here.normal);
     return math::dot(out.direction, out.direction) > .5;
@@ -422,6 +455,7 @@ Route::Step Route::from(const Surfaces& surfaces, const SurfaceRef& at, std::uin
     if (!here.valid) {
         return out;
     }
+    const double near = tollAt(surfaces, at, here);
     // The goal itself, a gate, or a contact: the least of the way there and on from there.
     double best = far, kept = far;
     Node chosen = none;
@@ -434,7 +468,8 @@ Route::Step Route::from(const Surfaces& surfaces, const SurfaceRef& at, std::uin
     if (same) {
         const double length = lengthBetween(shape, at.patch, at.cursor, at.uv, goal_.cursor, goal_.uv);
         const bool clear = sees(shape, at.patch, at.uv, goal_.uv, length);
-        (clear ? best : guess) = clear ? length : length * 2 * hiddenShare;
+        const double cost = appeal_ ? length * ((near + toll(surfaces, goal_)) / 2) : length;
+        (clear ? best : guess) = clear ? cost : cost * 2 * hiddenShare;
         (clear ? aim : guessAim) = length;
         (clear ? chosen : guessed) = toGoal;
     }
@@ -458,12 +493,13 @@ Route::Step Route::from(const Surfaces& surfaces, const SurfaceRef& at, std::uin
             // Between that place and the border, or beside it: straight over.
             length = std::min(length, math::length(gate.at.wide() - here.at) - in);
         }
-        const double total = length * onTheWay + distance_[node];
+        const double cost = length * ((near + tollAt(surfaces, at.instance, g, side)) / 2);
+        const double total = cost * onTheWay + distance_[node];
         if (total >= best && g != keep) {
             return;
         }
         if (!clearWay(shape, at.patch, at.uv, beside.uv)) {
-            if (const double round = length * hiddenShare + distance_[node] + .5; round < guess) {
+            if (const double round = cost * hiddenShare + distance_[node] + .5; round < guess) {
                 guess = round;
                 guessed = node;
                 guessAim = length;
@@ -504,8 +540,9 @@ Route::Step Route::from(const Surfaces& surfaces, const SurfaceRef& at, std::uin
                     beside.cursor, beside.uv);
             const auto node = contactBase_ + 2 * c + std::uint32_t(side);
             const double length = lengthOn(shape, at, beside);
-            if (length + distance_[node] < best) {
-                best = length + distance_[node];
+            const double cost = appeal_ ? length * ((near + toll(surfaces, beside)) / 2) : length;
+            if (cost + distance_[node] < best) {
+                best = cost + distance_[node];
                 chosen = node;
                 aim = length;
             }
@@ -531,6 +568,8 @@ Route::Step Route::from(const Surfaces& surfaces, const SurfaceRef& at, std::uin
         aim = keptAim;
     }
     first = chosen;
+    out.costM = best;
+    out.distanceM = appeal_ ? aim + (chosen == toGoal ? 0 : length_[chosen]) : best;
     if (chosen < contactBase_ && aim < atCornerM &&
         shape.gates[(chosen - base_[at.instance.index]) / 2].portal == none) {
         chosen = next_[chosen];
@@ -541,7 +580,6 @@ Route::Step Route::from(const Surfaces& surfaces, const SurfaceRef& at, std::uin
         aim = lengthBetween(shape, at.patch, at.cursor, at.uv, on.cursor, on.uv);
     }
     out.reachable = true;
-    out.distanceM = best;
     out.aimM = aim;
     if (chosen != toGoal && chosen < contactBase_) {
         out.gate = (chosen - base_[at.instance.index]) / 2;

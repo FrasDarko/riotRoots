@@ -21,6 +21,7 @@ struct Sense {
     bool edge{};        ///< One lies within reach.
     double edgeM{};     ///< How far.
     Vec3 edgeAlong{}, edgeToward{}; ///< Along it, and towards it, along the surface.
+    std::uint32_t border = none; ///< Which one that is, into Shape::borders; none: a corner of its section.
     int fold{}; ///< 1: a corner one stands in, -1: an edge one stands on, 0: the surface only ends there.
 };
 /// @param reachM Edges further away are not looked for.

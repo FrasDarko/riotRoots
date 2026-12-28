@@ -12,10 +12,12 @@ rib, and never through glass or through the air to what only looks near.
 | `prkos/rhizome/route.hpp` | `Route`: how far it is over the surface from anywhere to one goal, and which way next |
 | `prkos/rhizome/sense.hpp` | `sense`: which way a surface runs at a place, whether it closes round itself, its nearest edge or corner |
 | `prkos/rhizome/trail.hpp` | `Trail`: the line that was grown, in pages of one owner each |
-| `prkos/rhizome/growth.hpp` | `Growth`: one tip with its clock, its states and its choices; `GrowthRules` |
+| `prkos/rhizome/appeal.hpp` | `Appeal`: how well a surface shows to who looks at the level, 0 to 1 |
+| `prkos/rhizome/occupancy.hpp` | `Occupancy`: how much of a plant lies in every small cell of its surfaces |
+| `prkos/rhizome/growth.hpp` | `Growth`: one tip with its clock, its states and its choices; `GrowthRules`, `Preferences` |
 | `prkos/rhizome/plant.hpp` | `Plant`: a main stem with side branches of up to four orders; `Branching` |
 
-Depends on: `prkos::buildings`, `prkos::math`. No SDL, deterministic. Target: `prkos::rhizome`. Metres in a shape's
+Depends on: `prkos::buildings`, `prkos::geometry`, `prkos::math`. No SDL, deterministic. Target: `prkos::rhizome`. Metres in a shape's
 own frame, x right, y down, z away from the viewer; normals point out of the solid.
 
 ## Three kinds of patch
@@ -102,6 +104,24 @@ never looks at the others: with branching on, off or full it grows the same line
 
 `setBranching` takes the memory for as many tips as may grow; ticks allocate nothing. The line of a branch that is
 done moves to one store for all of them. When that is full there are no more branches, and nothing old is given up.
+
+## Preferences
+
+`Preferences` shift which of the ways that lead on a plant takes; all its tips have the same. They close nothing: a goal
+behind a roof is reached over the roof. With both at 0 nothing is looked at and the line is the same to the bit.
+
+- **Wall affinity** goes by `Appeal`: what a surface is (rear walls, frames and ribs before slabs, slabs before roofs
+  and sides, backs last), how far it faces the viewer, and whether it lies behind the characters. It belongs to the
+  level and follows no camera. Freely a tip judges what lies ahead along the bend it would begin, not only the next
+  move; it is warned of an edge with something worse behind it before it is too late to turn, and drawn a little to an
+  exit near by that leads to something better, also when that is one surface further on. With a goal, a way costs up
+  to `Route::mostToll` more than it is long where it shows badly. Headway is measured by that cost.
+- **Saturation** goes by `Occupancy`, the length in cells of a fifth of her height: once across a cell is no crowd, four
+  times is a full one. Winding round a rib is no crowd either, going round in one place is. Nothing is counted while
+  nobody asks; when somebody does the whole plant is counted once, and after that each move as it is made.
+- A tip that gets no nearer to its goal listens less to both, as to all else. The recovery is the same as without.
+
+What takes memory happens between ticks: the table of cells once, what lies beside the gates once for an instance.
 
 ## Buildings
 

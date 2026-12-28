@@ -16,6 +16,11 @@
 /// out. When none helps it stops for good (GrowthState::Dormant). Winding round a rib is not mistaken for
 /// going round in circles: it is only judged after a whole turn, and by then a screw has come nearer.
 ///
+/// It may have preferences: for surfaces that show (prkos/rhizome/appeal.hpp) and for places where little has
+/// grown yet (prkos/rhizome/occupancy.hpp). They only shift which of the ways that lead on it takes. No
+/// surface is closed by them, a goal is reached over whatever lies between, and with both at 0 nothing is
+/// looked at and the line is the same to the bit.
+///
 /// Several tips of one plant take turns: prkos/rhizome/plant.hpp.
 ///
 /// @code
@@ -29,8 +34,11 @@
 ///   growth.decision();                                // the last choice, with all it was made of
 /// @endcode
 #pragma once
+#include "prkos/rhizome/appeal.hpp"
+#include "prkos/rhizome/occupancy.hpp"
 #include "prkos/rhizome/route.hpp"
 #include "prkos/rhizome/trail.hpp"
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <string_view>
@@ -125,6 +133,26 @@ struct GrowthRules {
 };
 inline constexpr int mostCandidates = 15;
 
+/// @brief What it prefers among surfaces that all lead on, 0 to 1 each. Apart from GrowthRules: no kind of
+/// growth has preferences of its own.
+struct Preferences {
+    double wallAffinity{}; ///< For what shows: rear walls, parapets, frames, ribs.
+    double saturation{};   ///< For what is not grown over yet.
+    bool any() const {
+        return wallAffinity > 0 || saturation > 0;
+    }
+    Preferences clamped() const {
+        return {std::clamp(wallAffinity, 0., 1.), std::clamp(saturation, 0., 1.)};
+    }
+    bool operator==(const Preferences&) const = default;
+};
+/// @brief What Preferences are judged by, for all tips of a plant.
+struct Habitat {
+    Appeal appeal;
+    Occupancy cells;
+    bool counting{}; ///< What grows is added to `cells`.
+};
+
 /// @brief A direction that was considered.
 struct Candidate {
     double turnRad{};                        ///< From the way it was going, to the left seen from outside.
@@ -136,6 +164,12 @@ struct Candidate {
     Closed closed{}; ///< With `tried`: what it ran into.
     float lengthM{};
     Vec3 to{}; ///< Where the trial ended, in the frame of its instance.
+    // With Preferences; both shares are part of `score`.
+    float worth{}, full{};      ///< How well it shows where this leads, and how full it is there: 0 to 1.
+    double byWorth{}, byRoom{}; ///< What that adds to the score, and what it takes off.
+    double base() const {
+        return score - byWorth - byRoom;
+    }
 };
 /// @brief How a direction was chosen.
 enum class Choice : std::uint8_t {
@@ -160,6 +194,11 @@ struct Decision {
         weight{};              ///< What counted here: 0 where a pull has nothing to pull towards.
     double distanceM = -1;     ///< To the goal; negative: there is none.
     std::uint32_t gate = none; ///< Aimed at.
+    // With Preferences.
+    Appeal::Of appeal{};       ///< What it stood on, and how well that shows.
+    float full{};              ///< How full it is right there.
+    double affinity{}, room{}; ///< How much either counted here; less while it seeks its way (Recovery).
+    std::uint32_t exit = none; ///< Growing freely: a gate near by to something that shows better.
 };
 /// @brief A border it went over.
 struct Passage {
@@ -192,6 +231,13 @@ public:
     void setRules(const GrowthRules& rules);
     const GrowthRules& rules() const {
         return rules_;
+    }
+
+    /// @brief What it prefers, and what that is judged by; without a habitat it prefers nothing. Counts from
+    /// its next choice on; with a goal it then looks for its way anew.
+    void setPreferences(const Preferences& preferences, std::shared_ptr<Habitat> habitat);
+    const Preferences& preferences() const {
+        return taste_;
     }
 
     /// @brief Begin anew at a place. The old line is gone.
@@ -247,6 +293,11 @@ public:
     /// @param withinH Further away does not count, in heights.
     double crowding(Company company, Instance instance, Vec3 to, Vec3 direction, Vec3 normal, Vec3 origin,
                     double withinH) const;
+
+    /// @brief What its preferences say to a move from one place to another, as part of a score. Of that place
+    /// what lies a cell or two ahead of it counts: what is close by both came from is the same for either
+    /// side.
+    double liking(const Surfaces& surfaces, const SurfaceRef& from, const SurfaceRef& to, Vec3 tangent) const;
 
     /// @brief What it stood on was built anew, as another instance: go on there if it is the same where the
     /// line lies, else wait (Cause::Regenerated). @pre Both are in `surfaces`.
@@ -319,6 +370,12 @@ private:
     struct Pull {
         double weight{}, angle{};
     };
+    /// An exit near by to something that shows better.
+    struct Exit {
+        std::uint32_t gate = none;
+        Vec3 way{};    ///< Towards it, along the surface, of length 1.
+        double much{}; ///< How much better it shows there, less the further it is.
+    };
     /// Where the tip was, in the frame of what it stood on.
     struct Footprint {
         Instance instance{};
@@ -332,6 +389,21 @@ private:
     };
     bool watch(const Surfaces& surfaces);
     void search(const Surfaces& surfaces);
+    void findRoute(const Surfaces& surfaces, std::span<const Route::Stop> without = {});
+    Exit exitNear(const Surfaces& surfaces, const Evaluation& here, double worth) const;
+    /// The nearest edge, one that leads on.
+    struct Across {
+        Vec3 toward{}; ///< Of length 1, along the surface.
+        double awayM{};
+        double worth{}; ///< How well it shows what lies over it.
+    };
+    /// What it is like ahead of a place, half way to `reachM` and there on the whole.
+    struct Prospect {
+        double worth{}, full{}; ///< 0 where that is not asked for by a preference.
+    };
+    /// @param edge Null: it looks no further than the same patch goes.
+    Prospect prospect(const Surfaces& surfaces, const SurfaceRef& from, const Evaluation& here, Vec3 way,
+                      double reachM, const Across* edge) const;
     void afresh(); ///< All chances to get nearer to the goal again, from here.
     void spend(const Surfaces& surfaces, int moves);
     bool decide(const Surfaces& surfaces, Company company);
@@ -359,6 +431,9 @@ private:
     void go();
 
     GrowthRules rules_{};
+    Preferences taste_{};
+    std::shared_ptr<Habitat> habitat_; ///< Null: it prefers nothing.
+    bool reroute_{};                   ///< Its way was found by other preferences.
     std::array<double, mostCandidates> fan_{};
     GrowthState state_ = GrowthState::Empty, before_ = GrowthState::Growing;
     Cause cause_ = Cause::None;
@@ -370,8 +445,9 @@ private:
     bool aimed_{};
     SurfaceRef goal_{};
     std::uint32_t gate_ = none, gatePatch_ = none;
-    Route::Stop trouble_{};        ///< With Elsewhere: the gate its way does without.
-    double bestM_{};               ///< The nearest it came to its goal; with Elsewhere, since that began.
+    Route::Stop trouble_{}; ///< With Elsewhere: the gate its way does without.
+    double bestM_{}; ///< The nearest it came to its goal, by Route::Step::costM; with Elsewhere, since that
+                     ///< began.
     double headwayAtM_{};          ///< Its length then.
     double patienceM_{}, awayM_{}; ///< `awayM_`: how far the goal was when it was last looked at.
     Recovery recovery_ = Recovery::None;

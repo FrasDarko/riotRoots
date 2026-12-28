@@ -1,4 +1,5 @@
 #include "prkos/rhizome/growth.hpp"
+#include "gate.hpp"
 #include "prkos/rhizome/sense.hpp"
 #include <algorithm>
 #include <cmath>
@@ -44,6 +45,14 @@ constexpr double atGateM = .02;
 constexpr double enoughM = 1e-5;
 /// So many tries to hit it with the last move.
 constexpr int homeTries = 4;
+/// What Preferences add to a score: by how much better it shows where a way leads, by how full it is there,
+/// and for heading towards an exit that leads to something better. That lies within this reach, in heights: a
+/// little more than a room is deep, so that the wall behind is near by from its front edge. Over the last
+/// quarter of it the pull fades.
+constexpr double worthWeight = .25, fullWeight = .30, exitWeight = .10, exitReachH = 2.5, exitFades = .25;
+/// What it is like ahead is looked up so many cells on, and where the turn a candidate begins would lead if
+/// it went on, up to so much: one move alone hardly leaves the cell all of them set out from.
+constexpr double cellsAhead = 2, mostBentRad = 70 * pi / 180;
 /// The most passages that are remembered, and the last of them that Explorer looks back at.
 constexpr std::size_t passagesKept = 64, visitsKept = 8;
 
@@ -72,6 +81,36 @@ double noise(std::uint64_t seed, double x) {
 bool runsBetween(const Contact& c, Instance a, std::uint32_t borderA, Instance b, std::uint32_t borderB) {
     return (c.a == a && c.b == b && c.borderA == borderA && c.borderB == borderB) ||
            (c.a == b && c.b == a && c.borderA == borderB && c.borderB == borderA);
+}
+/// A place of the same patch some way ahead.
+struct Ahead {
+    Evaluation here{};
+    bool found{}; ///< Off: the patch does not go that far that way, or has no straight way there.
+};
+Ahead aheadOf(const Shape& shape, const SurfaceRef& from, const Evaluation& here, Vec3 way, double lengthM) {
+    const auto& patch = shape.patches[from.patch];
+    if (patch.kind == PatchKind::Mesh) {
+        return {};
+    }
+    const double uu = math::dot(here.du, here.du), uv = math::dot(here.du, here.dv),
+                 vv = math::dot(here.dv, here.dv), det = uu * vv - uv * uv;
+    if (!(det > 1e-18)) {
+        return {};
+    }
+    const double u = math::dot(way, here.du) * lengthM, v = math::dot(way, here.dv) * lengthM;
+    const Vec2 to = from.uv + Vec2{(u * vv - v * uv) / det, (v * uu - u * uv) / det};
+    if (patch.kind == PatchKind::Sweep) {
+        const auto& sweep = shape.sweeps[patch.data];
+        if ((!sweep.ring && (to.x < 0 || to.x > sweep.steps())) ||
+            (!sweep.tube && (to.y < 0 || to.y > sweep.lanes()))) {
+            return {};
+        }
+    }
+    if (!clearWay(shape, from.patch, from.uv, to)) {
+        return {};
+    }
+    const auto there = evaluate(shape, from.patch, 0, to);
+    return {there, there.valid};
 }
 } // namespace
 
@@ -121,6 +160,14 @@ void Growth::setRules(const GrowthRules& rules) {
     for (int k = 0; k < rules_.candidates; ++k) {
         fan_[std::size_t(k)] = most * (2. * k / (rules_.candidates - 1) - 1);
     }
+    winner_ = -1;
+}
+
+void Growth::setPreferences(const Preferences& preferences, std::shared_ptr<Habitat> habitat) {
+    const double before = habitat_ ? taste_.wallAffinity : 0;
+    habitat_ = std::move(habitat);
+    taste_ = habitat_ ? preferences.clamped() : Preferences{};
+    reroute_ |= aimed_ && taste_.wallAffinity != before;
     winner_ = -1;
 }
 
@@ -251,14 +298,24 @@ void Growth::afresh() {
     stale_ = 0;
     footprint_ = 0; // back along its line is a way like any other now
 }
-void Growth::search(const Surfaces& surfaces) {
+void Growth::findRoute(const Surfaces& surfaces, std::span<const Route::Stop> without) {
     ++cost_.searches;
-    route_.find(surfaces, goal_);
+    const auto* appeal = habitat_ && taste_.wallAffinity > 0 ? &habitat_->appeal : nullptr;
+    if (appeal) {
+        for (const auto instance : surfaces.instances()) {
+            habitat_->appeal.ready(surfaces, instance);
+        }
+    }
+    route_.find(surfaces, goal_, without, appeal, taste_.wallAffinity);
     gate_ = none;
+    reroute_ = false;
+}
+void Growth::search(const Surfaces& surfaces) {
+    findRoute(surfaces);
     untilM_ = 0;
     winner_ = -1;
     const auto step = route_.from(surfaces, tip_);
-    awayM_ = step.distanceM;
+    awayM_ = step.costM;
     afresh();
     if (!step.reachable) {
         halt(GrowthState::NoRoute, Cause::NoRoute);
@@ -280,20 +337,18 @@ bool Growth::findOther(const Surfaces& surfaces, std::uint32_t gate) {
         return false;
     }
     trouble_ = {tip_.instance, gate, surfaces.shape(tip_.instance).gates[gate].at.wide()};
-    ++cost_.searches;
-    route_.find(surfaces, goal_, {&trouble_, 1});
-    gate_ = none;
+    findRoute(surfaces, {&trouble_, 1});
     const auto other = route_.from(surfaces, tip_);
-    bestM_ = other.distanceM; // that way is longer: what counts now is getting on along it
+    bestM_ = other.costM; // that way is longer: what counts now is getting on along it
     return other.reachable;
 }
 void Growth::giveUp(const Surfaces& surfaces, GrowthState state, Cause cause) {
     if (trouble_.gate != none) { // the way it had: watch() asks whether that has become another
-        ++cost_.searches;
-        route_.find(surfaces, goal_);
-        gate_ = none;
+        findRoute(surfaces);
     }
-    awayM_ = route_.from(surfaces, tip_).distanceM;
+    const auto step = route_.from(surfaces, tip_);
+    awayM_ = step.costM;
+    decision_.distanceM = step.distanceM;
     halt(state, cause);
 }
 
@@ -526,6 +581,15 @@ bool Growth::accept(const Surfaces& surfaces, const Trace& move) {
         trail_.append(line[first].instance, buffer, flat && line.size() == 2);
         first = end;
     }
+    if (habitat_ && habitat_->counting) {
+        for (std::size_t k = 1; k < line.size(); ++k) { // a piece lies on the patch its first point is on
+            const auto &a = line[k - 1], &b = line[k];
+            if (a.instance == b.instance) {
+                habitat_->cells.add(a.instance, surfaces.shape(a.instance).patches[a.patch].region, a.at,
+                                    b.at, a.normal + b.normal, b.lengthM - a.lengthM);
+            }
+        }
+    }
     // What it went over.
     auto from = tip_.instance;
     for (int k = 0; k < std::min(move.crossings, Trace::crossingsKept); ++k) {
@@ -681,6 +745,86 @@ double Growth::crowding(Company company, Instance instance, Vec3 to, Vec3 direct
     }
     return most;
 }
+Growth::Exit Growth::exitNear(const Surfaces& surfaces, const Evaluation& here, double worth) const {
+    const auto& appeal = habitat_->appeal;
+    const auto& shape = surfaces.shape(tip_.instance);
+    const auto& patch = shape.patches[tip_.patch];
+    Exit best;
+    const bool slender = patch.role == Role::Frame || patch.role == Role::Rib || patch.role == Role::Joint;
+    if (slender || appeal.bestAround(tip_.instance, tip_.patch) <= worth + 1. / 255) {
+        return best; // most of the time, once it is where it wants to be
+    }
+    const double reach = exitReachH * rules_.heightM;
+    // Not back through where it came in.
+    const auto last =
+        passages_.empty() || !(passages_.back().instance == tip_.instance) || passages_.back().portal < 0
+            ? none
+            : std::uint32_t(passages_.back().portal);
+    for (std::uint32_t k = 0; k < patch.gates; ++k) {
+        const auto g = shape.patchGates[patch.gate + k];
+        const auto& gate = shape.gates[g];
+        if (gate.portal == none || gate.portal == last) {
+            continue;
+        }
+        const auto way = gate.at.wide() - here.at;
+        const double off = math::dot(way, way);
+        if (off >= reach * reach) {
+            continue;
+        }
+        const int side = detail::sideOf(shape, gate, tip_.patch);
+        const double much = (appeal.leadsTo(tip_.instance, g, 1 - side) - worth) *
+                            std::min(1., (1 - std::sqrt(off) / reach) / exitFades);
+        if (much <= best.much || !surfaces.isOpen(tip_.instance, gate.portal) ||
+            !clearWay(shape, tip_.patch, tip_.uv, {gate.inside[side][0], gate.inside[side][1]})) {
+            continue;
+        }
+        const auto along = way - here.normal * math::dot(way, here.normal);
+        if (math::length(along) > 1e-6) {
+            best = {g, math::normalized(along), much};
+        }
+    }
+    return best;
+}
+Growth::Prospect Growth::prospect(const Surfaces& surfaces, const SurfaceRef& from, const Evaluation& here,
+                                  Vec3 way, double reachM, const Across* edge) const {
+    const auto& shape = surfaces.shape(from.instance);
+    const auto region = shape.patches[from.patch].region;
+    Prospect sum;
+    auto last = here;
+    for (const double share : {.5, 1.}) {
+        // Where the patch ends sooner the last place known says it for both.
+        if (const auto there = aheadOf(shape, from, here, way, reachM * share); there.found) {
+            last = there.here;
+        }
+        if (taste_.wallAffinity > 0) {
+            const bool over = edge && math::dot(way, edge->toward) * reachM * share > edge->awayM;
+            sum.worth += (over ? edge->worth : habitat_->appeal.at(surfaces, from, last).worth) / 2;
+        }
+        if (taste_.saturation > 0) {
+            sum.full += habitat_->cells.fullness(from.instance, region, last.at, last.normal) / 2;
+        }
+    }
+    return sum;
+}
+double Growth::liking(const Surfaces& surfaces, const SurfaceRef& from, const SurfaceRef& to,
+                      Vec3 tangent) const {
+    if (!habitat_ || !taste_.any()) {
+        return 0;
+    }
+    const auto there = evaluate(surfaces, to);
+    double sum = 0;
+    if (taste_.wallAffinity > 0) {
+        const auto& appeal = habitat_->appeal;
+        sum += worthWeight * taste_.wallAffinity *
+               (appeal.at(surfaces, to, there).worth -
+                appeal.at(surfaces, from, evaluate(surfaces, from)).worth);
+    }
+    if (taste_.saturation > 0) {
+        sum -= fullWeight * taste_.saturation *
+               prospect(surfaces, to, there, tangent, cellsAhead * habitat_->cells.cellM(), nullptr).full;
+    }
+    return sum;
+}
 bool Growth::usable(const Trace& move, double askedM) const {
     return move.end == TraceEnd::Success || (move.end == TraceEnd::Deferred && move.lengthM > askedM / 4);
 }
@@ -718,6 +862,10 @@ bool Growth::decide(const Surfaces& surfaces, Company company) {
     d.distanceM = -1;
     d.gate = none;
     d.count = rules_.candidates;
+    d.appeal = {};
+    d.full = 0;
+    d.affinity = d.room = 0;
+    d.exit = none;
 
     // Where to.
     double step = rules_.decideH * h, most = rules_.turnDegPerH * rules_.decideH * pi / 180, calm = 1;
@@ -728,7 +876,15 @@ bool Growth::decide(const Surfaces& surfaces, Company company) {
             halt(GrowthState::Reached, Cause::None);
             return false;
         }
+        const bool anew = reroute_;
+        if (anew) {
+            findRoute(surfaces, {&trouble_, recovery_ == Recovery::Elsewhere ? 1u : 0u});
+        }
         way = route_.from(surfaces, tip_, tip_.patch == gatePatch_ ? gate_ : none);
+        if (anew) { // it is counted otherwise now
+            bestM_ = way.costM;
+            headwayAtM_ = lengthM_;
+        }
         if (!way.reachable) {
             halt(GrowthState::NoRoute, Cause::NoRoute);
             return false;
@@ -742,19 +898,18 @@ bool Growth::decide(const Surfaces& surfaces, Company company) {
         if (winds) { // a turn of the screw leads round first, and only then on
             patienceM_ = std::max(patienceM_, patienceTurns * std::hypot(here.girthM, rules_.spiralH * h));
         }
-        if (way.distanceM < bestM_ - headwayH * h) {
-            bestM_ = way.distanceM;
+        if (way.costM < bestM_ - headwayH * h) {
+            bestM_ = way.costM;
             headwayAtM_ = lengthM_;
             stale_ = 0;
         } else if (++stale_ >= standsAfter || withoutHeadwayM() >= patienceM_) {
             if (!recover(surfaces, way.gate)) {
                 giveUp(surfaces, GrowthState::Dormant, Cause::NoHeadway);
-                d.distanceM = awayM_;
                 return false;
             }
             way = route_.from(surfaces, tip_);
         }
-        awayM_ = way.distanceM;
+        awayM_ = way.costM;
         gate_ = way.gate;
         gatePatch_ = tip_.patch;
         d.distanceM = way.distanceM;
@@ -867,6 +1022,58 @@ bool Growth::decide(const Surfaces& surfaces, Company company) {
         d.weight[f] = float(sum > 0 ? pull[f].weight / sum : f == slot(Factor::Ahead) ? 1 : 0);
     }
 
+    // What it prefers counts less, like all else, once it has trouble getting on.
+    const double eager = !habitat_                       ? 0
+                         : aimed_ && stale_ >= calmAfter ? std::min(others, calmerShare)
+                                                         : others;
+    const double affinity = eager * taste_.wallAffinity, room = eager * taste_.saturation;
+    Evaluation place;
+    Exit exit;
+    d.affinity = affinity;
+    d.room = room;
+    const auto& shapeHere = surfaces.shape(tip_.instance);
+    const auto region = shapeHere.patches[tip_.patch].region;
+    // Winding round a rib it comes to its back in every turn, and that is no reason to stop.
+    const double onBar = here.closed ? 1 - std::clamp(rules_.wrap, 0., 1.) : 1;
+    if (affinity > 0 || room > 0) {
+        place = evaluate(surfaces, tip_);
+        habitat_->appeal.ready(surfaces, tip_.instance);
+        d.appeal = habitat_->appeal.at(surfaces, tip_, place);
+        d.full = float(habitat_->cells.fullness(tip_.instance, region, place.at, place.normal));
+        if (affinity > 0 && !aimed_) {
+            exit = exitNear(surfaces, place, d.appeal.worth);
+            d.exit = exit.gate;
+        }
+    }
+    const double aheadM = cellsAhead * (habitat_ ? habitat_->cells.cellM() : 0);
+    // What lies over the nearest edge.
+    const Border* joined = here.border != none ? &shapeHere.borders[here.border] : nullptr;
+    if (joined &&
+        (affinity <= 0 || joined->twin == none || !surfaces.isOpen(tip_.instance, joined->portal))) {
+        joined = nullptr;
+    }
+    const Across beyond{
+        here.edgeToward, here.edgeM,
+        joined ? habitat_->appeal.over(tip_.instance, joined->portal,
+                                       shapeHere.portals[joined->portal].patch[0] == tip_.patch ? 1 : 0)
+               : 0};
+    // Something worse is to be seen before it is too late to turn. Something better is not: from a side wall
+    // that would draw it to the front edge, and along that.
+    const auto* warned = joined && beyond.worth < d.appeal.worth ? &beyond : nullptr;
+    const auto bending = [&](double turnRad) {
+        const double bent = std::clamp(turnRad * aheadM / (2 * step), -mostBentRad, mostBentRad);
+        return prospect(surfaces, tip_, place, turned(ahead, left, bent), aheadM, warned);
+    };
+    const auto prefer = [&](Candidate& c, double worth, double full, Vec3 direction, double share) {
+        const double head = exit.gate != none ? std::max(0., math::dot(direction, exit.way)) : 0;
+        c.worth = float(worth);
+        c.full = float(full);
+        c.score -= c.byWorth + c.byRoom;
+        c.byWorth =
+            affinity * (worthWeight * share * (worth - d.appeal.worth) + exitWeight * exit.much * head);
+        c.byRoom = -fullWeight * room * full;
+        c.score += c.byWorth + c.byRoom;
+    };
     // Rank them all: cheap, and before anything is tried.
     std::array<int, mostCandidates> order{};
     const double wider = most / std::max(fan_[std::size_t(d.count - 1)], 1e-9);
@@ -907,6 +1114,15 @@ bool Growth::decide(const Surfaces& surfaces, Company company) {
             }
             c.again = float(puts * much);
             c.score -= c.again;
+        }
+        if (affinity > 0 || room > 0) {
+            const auto direction = turned(ahead, left, c.turnRad);
+            if (joined && math::dot(direction, beyond.toward) * step > beyond.awayM) {
+                prefer(c, beyond.worth, 0, direction, 1); // how full it is there shows once it is tried
+            } else {
+                const auto there = bending(c.turnRad);
+                prefer(c, affinity > 0 ? there.worth : 0, there.full, direction, onBar);
+            }
         }
         order[std::size_t(k)] = k;
     }
@@ -950,12 +1166,33 @@ bool Growth::decide(const Surfaces& surfaces, Company company) {
         }
         if (aimed_) { // what it really gains
             const auto after = route_.from(surfaces, trial.at);
+            // By what a length costs here: straight on along the way gains all of it on any surface.
+            const double toll = (route_.toll(surfaces, tip_) + route_.toll(surfaces, trial.at)) / 2;
             const double gain =
-                after.reachable ? (way.distanceM - after.distanceM) / std::max(trial.lengthM, 1e-6) : -1;
+                after.reachable ? (way.costM - after.costM) / std::max(trial.lengthM, 1e-6) / toll : -1;
             const auto f = slot(Factor::Goal);
             const float measured = float(.5 + .5 * std::clamp(gain, -1., 1.));
             c.score += double(d.weight[f]) * (measured - c.factor[f]);
             c.factor[f] = measured;
+        }
+        if (affinity > 0 || room > 0) { // now that it is known where it leads
+            const auto end = evaluate(surfaces, trial.at);
+            const bool stays = trial.at.patch == tip_.patch && trial.at.instance == tip_.instance;
+            auto worth = habitat_->appeal.at(surfaces, trial.at, end).worth;
+            Prospect there{c.worth, c.full};
+            if (stays) { // where it ended and what comes after that
+                worth = (worth + there.worth) / 2;
+            } else {
+                there = prospect(surfaces, trial.at, end, trial.tangent, aheadM, nullptr);
+                if (trial.crossings == 1 && trial.portals[0] >= 0) { // or what it is on its way to
+                    const auto portal = std::uint32_t(trial.portals[0]);
+                    worth = std::max(
+                        worth,
+                        habitat_->appeal.over(tip_.instance, portal,
+                                              shapeHere.portals[portal].patch[0] == trial.at.patch ? 0 : 1));
+                }
+            }
+            prefer(c, worth, there.full, turned(ahead, left, c.turnRad), stays ? onBar : 1);
         }
         c.score -= rules_.fewerVisits * visits(trial);
         if (best < 0 || c.score > bestScore + 1e-9) {

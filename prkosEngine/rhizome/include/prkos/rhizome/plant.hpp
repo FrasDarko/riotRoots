@@ -15,6 +15,10 @@
 /// begins in the next and keeps what it is owed. At most Branching::mostTips grow at once: the main stem
 /// first, then the older ones. The rest are held where they are and owe nothing.
 ///
+/// Its Preferences hold for all tips, main stem included. What they need to know of the plant, how much has
+/// grown in which small cell, is kept for all of it and only while somebody asks: a saturation above 0 or
+/// watchCells(). Tips see what was grown before their turn.
+///
 /// The line of a branch that is done moves to a common store and its tip is free for another. Nothing that
 /// has grown is ever given up for something new; when there is no room, there are no more branches.
 ///
@@ -83,6 +87,8 @@ public:
 
     /// @param points The most points the main stem may have.
     explicit Plant(std::size_t points = 8192);
+    Plant(Plant&&) = default; ///< Its tips share what they are judged by: not to be copied.
+    Plant& operator=(Plant&&) = default;
 
     /// @brief As Growth::setRules; the side branches grow by them too.
     void setRules(const GrowthRules& rules);
@@ -94,6 +100,22 @@ public:
     void setBranching(const Branching& branching);
     const Branching& branching() const {
         return branching_;
+    }
+
+    /// @brief What all of its tips prefer. May change while it grows: it counts from the next choices on.
+    void setPreferences(const Preferences& preferences);
+    const Preferences& preferences() const {
+        return preferences_;
+    }
+    /// @brief From where the level is looked at: what shows (Appeal) follows from that.
+    void setView(const View& view);
+    /// @brief Count the length in every cell also while no tip asks for it, to show it.
+    void watchCells(const Surfaces& surfaces, bool on);
+    const Habitat& habitat() const {
+        return *habitat_;
+    }
+    bool counting() const { ///< Whether habitat().cells holds all of it.
+        return counted_;
     }
 
     /// @brief Begin anew. All branches and counts are gone. @return Whether there is a surface.
@@ -165,7 +187,7 @@ public:
     }
     GrowthCost cost() const;         ///< Of all tips together.
     std::size_t points() const;      ///< Of all lines.
-    std::size_t bytes() const;       ///< Held for lines and branches.
+    std::size_t bytes() const;       ///< Held for lines and branches; not what habitat() holds.
     std::uint64_t planting() const { ///< Another number after every plant() and clear(): ids begin anew.
         return planting_;
     }
@@ -190,6 +212,9 @@ private:
         Growth growth;
         BranchId branch = none; ///< none: free.
     };
+    /// Between two ticks, whatever takes memory or a look at everything: how well a new instance shows, and
+    /// the cells; begin to count them, count anew what can not be right any more, or stop.
+    void prepare(const Surfaces& surfaces);
     GrowthRules sideRules(std::uint64_t key) const;
     std::size_t rooms() const; ///< For side branches that may grow now.
     void takeTurns(const Surfaces& surfaces);
@@ -202,7 +227,12 @@ private:
     void close(BranchId id, GrowthState state, Cause cause, Closed closed);
 
     std::shared_ptr<Growth::Workspace> work_;
+    std::shared_ptr<Habitat> habitat_;
     Growth main_;
+    Preferences preferences_{};
+    bool watched_{}, counted_{},
+        judged_{}; ///< Judged: appeal is ready for all that was there at `topology_`.
+    std::uint64_t topology_{};
     Branching branching_{};
     bool paused_{};
     double waitingS_{};

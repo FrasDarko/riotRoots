@@ -60,7 +60,8 @@ std::string_view nameOf(Refusal refusal) {
     return names[std::size_t(refusal)];
 }
 
-Plant::Plant(std::size_t points) : work_(Growth::makeWorkspace()), main_(points, work_) {
+Plant::Plant(std::size_t points)
+    : work_(Growth::makeWorkspace()), habitat_(std::make_shared<Habitat>()), main_(points, work_) {
     branches_.reserve(1);
 }
 
@@ -72,7 +73,63 @@ GrowthRules Plant::sideRules(std::uint64_t key) const {
     rules.apart = keepsApart;
     return rules;
 }
+void Plant::setPreferences(const Preferences& preferences) {
+    preferences_ = preferences.clamped();
+    if (preferences_.saturation > 0 && !habitat_->cells.reserved()) {
+        habitat_->cells.reserve(main_.rules().heightM);
+    }
+    main_.setPreferences(preferences_, habitat_);
+    for (auto& tip : tips_) {
+        tip.growth.setPreferences(preferences_, habitat_);
+    }
+}
+void Plant::setView(const View& view) {
+    habitat_->appeal.setView(view);
+    judged_ = false;
+}
+void Plant::watchCells(const Surfaces& surfaces, bool on) {
+    watched_ = on;
+    prepare(surfaces);
+}
+void Plant::prepare(const Surfaces& surfaces) {
+    auto& cells = habitat_->cells;
+    const bool changed = topology_ != surfaces.topology();
+    topology_ = surfaces.topology();
+    if (preferences_.any() && (changed || !judged_)) {
+        for (const auto instance : surfaces.instances()) {
+            habitat_->appeal.ready(surfaces, instance);
+        }
+        judged_ = true;
+    }
+    habitat_->counting = watched_ || preferences_.saturation > 0;
+    if (!habitat_->counting) {
+        counted_ = false;
+        return;
+    }
+    counted_ = counted_ && !(changed && cells.orphaned(surfaces));
+    if (counted_) {
+        return;
+    }
+    cells.reserve(main_.rules().heightM);
+    for (BranchId id = 0; id < size(); ++id) {
+        const auto all = line(id);
+        for (const auto& page : all.pages) {
+            if (!surfaces.valid(page.owner)) {
+                continue;
+            }
+            const auto& patches = surfaces.shape(page.owner).patches;
+            const auto points = all.points.subspan(page.first, page.count);
+            for (std::size_t k = 1; k < points.size(); ++k) { // as Growth adds them
+                const auto &a = points[k - 1], &b = points[k];
+                cells.add(page.owner, patches[a.patch].region, a.at.wide(), b.at.wide(),
+                          a.normal.wide() + b.normal.wide(), double(b.alongM) - a.alongM);
+            }
+        }
+    }
+    counted_ = true;
+}
 void Plant::setRules(const GrowthRules& rules) {
+    counted_ = counted_ && rules.heightM == main_.rules().heightM; // cells are shares of it
     main_.setRules(rules);
     setBranching(branching_);
 }
@@ -91,6 +148,7 @@ void Plant::setBranching(const Branching& wanted) {
         }
         while (tips_.size() < std::size_t(branching_.mostTips)) {
             tips_.push_back({Growth(tipPoints, work_), none});
+            tips_.back().growth.setPreferences(preferences_, habitat_);
         }
     }
     if (branching_.spacingH != before) {
@@ -109,6 +167,7 @@ void Plant::setBranching(const Branching& wanted) {
 
 bool Plant::plant(const Surfaces& surfaces, const SurfaceRef& at, Vec3 tangent) {
     clear();
+    prepare(surfaces);
     const bool planted = main_.plant(surfaces, at, tangent);
     if (planted) {
         auto& record = branches_.emplace_back();
@@ -134,6 +193,7 @@ void Plant::clear() {
     turn_ = none;
     waitingS_ = 0;
     paused_ = false;
+    counted_ = false;
     ++planting_;
 }
 void Plant::pause() {
@@ -160,6 +220,7 @@ void Plant::tick(const Surfaces& surfaces) {
         return;
     }
     ++count_.ticks;
+    prepare(surfaces);
     // Who grows in this tick is settled before anything does: what is born in it waits for the next.
     turns_.clear();
     std::size_t room = rooms();
@@ -325,6 +386,9 @@ void Plant::sprout(const Surfaces& surfaces, const Growth& growth, BranchId id, 
             side.lengthM = trial.lengthM;
             side.worth = trial.lengthM / step - growth.crowding(company_, trial.at.instance, end.at,
                                                                 trial.tangent, end.normal, here.at, besideH);
+            if (preferences_.any()) {
+                side.worth += growth.liking(surfaces, at, trial.at, trial.tangent);
+            }
         }
     }
     const std::size_t turn = chance % 2;
@@ -432,6 +496,7 @@ void Plant::stepToDecision(const Surfaces& surfaces, BranchId id) {
     const bool was = paused_;
     resume();
     if (!branching_.on) {
+        prepare(surfaces);
         main_.stepToDecision(surfaces);
         bud(surfaces, main_, mainStem);
     } else {

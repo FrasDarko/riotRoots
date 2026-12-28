@@ -48,6 +48,7 @@ void onPlane(const Shape& shape, const Patch& patch, Vec2 uv, double reachM, boo
                     along = e;
                     out.fold = fold;
                     out.edge = true;
+                    out.border = patch.border + shape.binEdges[k];
                 }
             }
         }
@@ -79,7 +80,7 @@ void onSweep(const Shape& shape, std::uint32_t patchIndex, Vec2 uv, double reach
     }
     // The corners of its section, and its two sides where the surface folds as it goes on.
     out.edgeM = reachM;
-    const auto offer = [&](double v, int fold) {
+    const auto offer = [&](double v, int fold, std::uint32_t border) {
         if (innerOnly && fold <= 0) {
             return;
         }
@@ -89,12 +90,13 @@ void onSweep(const Shape& shape, std::uint32_t patchIndex, Vec2 uv, double reach
             out.edgeM = off;
             out.edge = true;
             out.fold = fold;
+            out.border = border;
             out.edgeToward = within(here.dv * (v - uv.y), out.normal);
         }
     };
     for (auto k = sweep.crease; k < sweep.crease + sweep.creases; ++k) {
         const auto& crease = shape.creases[k];
-        offer((crease.from + crease.to) / 2, crease.inner ? 1 : -1);
+        offer((crease.from + crease.to) / 2, crease.inner ? 1 : -1, none);
     }
     const auto step = std::min(std::uint32_t(std::max(0., uv.x)), sweep.steps() - 1);
     for (const bool high : {false, true}) {
@@ -102,7 +104,7 @@ void onSweep(const Shape& shape, std::uint32_t patchIndex, Vec2 uv, double reach
         const auto& border = shape.borders[patch.border + edge];
         const int fold = border.portal != none ? shape.portals[border.portal].fold : 0;
         if (border.twin == none || fold != 0) {
-            offer(high ? sweep.lanes() : 0, fold);
+            offer(high ? sweep.lanes() : 0, fold, patch.border + edge);
         }
     }
     if (out.edge) {

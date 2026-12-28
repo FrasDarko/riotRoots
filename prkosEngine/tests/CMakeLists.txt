@@ -67,6 +67,7 @@ prkos_engine_test_program(level_daylight_tests levelDaylightTests.cpp LIBS prkos
 prkos_engine_test_program(rhizome_surface_tests rhizomeSurfaceTests.cpp LIBS prkos::rhizome)
 prkos_engine_test_program(rhizome_growth_tests rhizomeGrowthTests.cpp LIBS prkos::rhizome)
 prkos_engine_test_program(rhizome_plant_tests rhizomePlantTests.cpp LIBS prkos::rhizome)
+prkos_engine_test_program(rhizome_preference_tests rhizomePreferenceTests.cpp LIBS prkos::rhizome)
 prkos_engine_test_program(rhizome_building_tests rhizomeBuildingTests.cpp LIBS prkos::level prkos::rhizome)
 prkos_engine_test_program(level_buildings_tests levelBuildingsTests.cpp LIBS prkos::level)
 prkos_engine_test_program(detail_tests detailTests.cpp LIBS prkos::render)
@@ -130,6 +131,7 @@ add_test(NAME engine.buildings.windows COMMAND window_tests)
 add_test(NAME engine.rhizome.surfaces COMMAND rhizome_surface_tests)
 add_test(NAME engine.rhizome.growth COMMAND rhizome_growth_tests)
 add_test(NAME engine.rhizome.plant COMMAND rhizome_plant_tests)
+add_test(NAME engine.rhizome.preferences COMMAND rhizome_preference_tests)
 foreach(room examples/greenhouse:tall-house examples/greenhouse:propagation examples/windows:long-hall
              examples/windows:tower examples/windows:half-buried demos/three-rooms:hall
              examples/set-in-rock-2:tunnel-8)
