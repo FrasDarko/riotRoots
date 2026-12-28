@@ -1,6 +1,7 @@
 #include "game/options.hpp"
 
 #include "director/route.hpp"
+#include "prkos/platform/graphicsDevice.hpp"
 
 #include <algorithm>
 #include <array>
@@ -609,5 +610,23 @@ Options parseOptions(int argc, char** argv) {
         throw std::invalid_argument("--explode needs Aether, remove --no-aether");
     }
     return options;
+}
+
+std::filesystem::path levelToLoad(const Options& options) {
+    if (options.lanternHall) {
+        return prkos::platform::assetRoot() / "levels/demos/lantern-hall.json";
+    }
+    if (options.meadowLab) {
+        return prkos::platform::assetRoot() / "levels/examples/nursery_meadow_lab.json";
+    }
+    if (options.practice && options.level.empty()) {
+        return prkos::platform::assetRoot() / "levels/demos/three-rooms.json";
+    }
+    if (options.grassLab && options.level.empty()) {
+        return prkos::platform::assetRoot() / "levels" / "examples" /
+               (options.fullGrass ? "nursery_grass_lab_100m.json" : "nursery_grass_lab.json");
+    }
+    return options.level.empty() ? prkos::platform::assetRoot() / "levels" / "examples" / "rock-gallery.json"
+                                 : options.level;
 }
 } // namespace seedAndSprocket

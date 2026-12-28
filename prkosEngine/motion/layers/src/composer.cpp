@@ -374,79 +374,68 @@ bool Composer::letGo(const Moment& now) {
     return true;
 }
 
-const biped::Solved& Composer::compose(const Moment& now) {
-    CostLaps time(costs_);
+/// The pose the layers begin with: the shape of her state, or the generators' own pose.
+void Composer::layBase(const Moment& now, Draft& draft) {
     const LayerSettings& layers = animation_->layers;
-    const double spin = layers.weight(Layer::Spin);
-    const Stance stance = stanceAt(now);
-    Placement at{
-        .box = now.box, .yawDeg = stance.yawDeg, .spinRad = now.spinDeg * spin * std::numbers::pi / 180};
-    batSide_ = stance.toLeft ? 1 : -1;
-    time.went(Layer::Facing);
-    std::optional<Shape> shape = shapeOf(now);
+    draft.shape = shapeOf(now);
     balance_.step(animation_->balance, {.state = now.state,
                                         .risePerJump = now.risePerJump,
                                         .alongPerRun = now.alongPerRun,
-                                        .toLeft = stance.toLeft,
+                                        .toLeft = draft.stance.toLeft,
                                         .strikes = now.strike.has_value(),
                                         .betweenWalls = now.leap.betweenWalls,
                                         .otherFirst = now.leap.other,
                                         .seconds = now.seconds});
-    if (shape) {
-        balance_.apply(animation_->balance, layers.weight(Layer::Alive), *shape);
+    if (draft.shape) {
+        balance_.apply(animation_->balance, layers.weight(Layer::Alive), *draft.shape);
     }
-    NeutralPose pose =
-        shape ? posed(*body_, *shape, standingCm_, stance.turn) : neutralOf(*body_, now.generated, now.box);
+    NeutralPose& pose = draft.pose;
+    pose = draft.shape ? posed(*body_, *draft.shape, standingCm_, draft.stance.turn)
+                       : neutralOf(*body_, now.generated, now.box);
     if (now.state == State::Roll && now.outOfFall) {
         // A diagonal roll takes her over one shoulder, leaving room for the tucked head.
         pose = facing(pose, -38, 0);
     }
-    if (!shape) {
-        const math::Quat back = math::rotY(stance.turnedAsideDeg * std::numbers::pi / 180);
+    if (!draft.shape) {
+        const math::Quat back = math::rotY(draft.stance.turnedAsideDeg * std::numbers::pi / 180);
         pose.local[biped::Pelvis] = back * pose.local[biped::Pelvis];
         pose.pelvisCm = math::rotate(back, pose.pelvisCm);
     }
-    const bool lets = letGo(now);
+    draft.letsGo = letGo(now);
     pose.curl = now.generated.curl;
     pose.breath = now.generated.breath;
     pose.hairBend = now.generated.hairBend;
-    change_.advance(now.seconds);
-    const double seconds = std::max(now.seconds, shortestFrame);
-    const auto joints = jointsCm(*body_, pose);
+}
+
+/// Whether the base pose is another one than a moment ago though her state is not: a generator went over to
+/// it by itself.
+bool Composer::jumped(const NeutralPose& base, bool leapsOn, double seconds) {
+    const auto joints = jointsCm(*body_, base);
     // (a limb that goes on as fast as it went is no other pose)
     auto expected = baseWas_;
     for (std::size_t i = 0; i < expected.size(); ++i) {
         expected[i] = expected[i] + baseSpeeds_[i] * seconds;
     }
-    // (nor is a leap, whose shape goes with her half turn: see `hold`)
-    const bool leapsOn = now.state == State::Leap && state_ == State::Leap && now.leap.other == leapsOther_;
-    const bool afresh = !leapsOn && farthestCm(joints, baseWas_) > changedCmPerSecond * seconds &&
-                        farthestCm(joints, expected) > changedCmPerSecond * seconds;
+    const double most = changedCmPerSecond * seconds;
+    const bool afresh =
+        !leapsOn && farthestCm(joints, baseWas_) > most && farthestCm(joints, expected) > most;
     for (std::size_t i = 0; i < expected.size(); ++i) {
         baseSpeeds_[i] = afresh ? math::Vec3{} : (joints[i] - baseWas_[i]) * (1 / seconds);
     }
     baseWas_ = joints;
-    time.went(Layer::Base);
-    const bool strikes = layStrike(now, stance, shape, pose);
-    time.went(Layer::SwingBody);
-    alive_.step(animation_->alive,
-                {.state = now.state, .strikes = now.strike.has_value(), .seconds = now.seconds});
-    alive_.apply(animation_->alive, layers.weight(Layer::Alive), pose);
-    shifts_ = alive_.shifts(animation_->alive, awayFromWall(now), layers.weight(Layer::Alive));
-    time.went(Layer::Alive);
-    contacts_.place(*body_, contactsAt(now));
-    lowerHips(now, at, false, pose);
-    time.went(Layer::Contacts);
-    // (the wind-up and the contact cannot be late: the contact is when it is)
-    const auto& swing = swing_.shown();
-    const bool inTime = swing && swing->phase != SwingPhase::FollowThrough;
-    if (last_ && strikes) {
-        change_.start(*body_, *last_, pose, secondsInto(swing),
-                      inTime ? Transition::Pace::InTime : Transition::Pace::Unhurried);
+    return afresh;
+}
+
+/// A new state, strike or base pose is gone over to from the pose drawn last. @param afresh See `jumped`.
+void Composer::goOver(const Moment& now, bool leapsOn, bool afresh, Draft& draft) {
+    if (last_ && draft.strikes) {
+        change_.start(*body_, *last_, draft.pose, secondsInto(swing_.shown()),
+                      draft.inTime ? Transition::Pace::InTime : Transition::Pace::Unhurried);
         inertia_.restart();
-    } else if (last_ && (now.state != state_ || (now.state == State::Leap && !leapsOn) || afresh || lets)) {
+    } else if (last_ &&
+               (now.state != state_ || (now.state == State::Leap && !leapsOn) || afresh || draft.letsGo)) {
         const bool sink = !inAir(now.state) && now.state != State::Wall && now.state != State::Roll;
-        change_.start(*body_, *last_, pose, secondsInto(now.state),
+        change_.start(*body_, *last_, draft.pose, secondsInto(now.state),
                       sink ? Transition::Pace::ArmsAfter
                       : now.state == State::Leap || now.state == State::PushOff
                           ? Transition::Pace::ArmsApart
@@ -455,88 +444,167 @@ const biped::Solved& Composer::compose(const Moment& now) {
     }
     state_ = now.state;
     leapsOther_ = now.leap.other;
-    const double changing = last_ ? layers.weight(Layer::Transition) : 0;
-    if (changing > 0) {
-        change_.apply(pose, changing);
+    draft.changing = last_ ? animation_->layers.weight(Layer::Transition) : 0;
+    if (draft.changing > 0) {
+        change_.apply(draft.pose, draft.changing);
     }
-    time.went(Layer::Transition);
-    const auto limit = [&] { limitLimbs(*body_, animation_->limits, layers.weight(Layer::Limits), pose); };
-    limit();
-    time.went(Layer::Limits);
-    if (changing > 0) {
+}
+
+void Composer::limitJoints(NeutralPose& pose) const {
+    limitLimbs(*body_, animation_->limits, animation_->layers.weight(Layer::Limits), pose);
+}
+
+/// What her joints were doing goes on for a moment, and nothing goes faster than a body can.
+void Composer::carryOn(const Moment& now, Draft& draft) {
+    if (draft.changing > 0) {
         InertiaRules rules = animation_->inertia;
-        rules.settleSeconds *= inTime ? .3 : 1;
-        inertia_.apply(*body_, rules, at.yawDeg, now.seconds, changing, pose);
+        rules.settleSeconds *= draft.inTime ? .3 : 1;
+        inertia_.apply(*body_, rules, draft.at.yawDeg, now.seconds, draft.changing, draft.pose);
         if (now.state == State::Leap && !now.strike) {
-            followArms(*body_, *last_, lastYawDeg_, at.yawDeg, seconds, changing, pose);
+            followArms(*body_, *last_, lastYawDeg_, draft.at.yawDeg, draft.seconds, draft.changing,
+                       draft.pose);
         }
-        lowerHips(now, at, true, pose);
-        limit(); // (what is carried on stops where the joint does)
-        limitWay(pose, at, changing, seconds, now.strike.has_value());
+        lowerHips(now, draft.at, true, draft.pose);
+        limitJoints(draft.pose); // (what is carried on stops where the joint does)
+        limitWay(draft.pose, draft.at, draft.changing, draft.seconds, now.strike.has_value());
     }
-    last_ = pose;
-    lastYawDeg_ = at.yawDeg;
-    lastAt_ = at;
-    lastWas_ = aboutCentre(*body_, pose, at);
-    inertia_.drawn(pose, at.yawDeg, now.seconds);
-    time.went(Layer::Transition);
+    last_ = draft.pose;
+    lastYawDeg_ = draft.at.yawDeg;
+    lastAt_ = draft.at;
+    lastWas_ = aboutCentre(*body_, draft.pose, draft.at);
+    inertia_.drawn(draft.pose, draft.at.yawDeg, now.seconds);
+}
+
+/// Out of the ground, or down on it: see `raisedUnits`.
+void Composer::raise(const Moment& now, Draft& draft) {
     const double unit = body_->unitsPerCm();
-    const bool rolls = now.state == State::Roll && now.outOfFall && layers.weight(Layer::Contacts) > 0;
-    const double least = rolls ? depthOf(now, placed(*body_, pose, at)) / unit : -1e9;
+    const double least = draft.rolls ? depthOf(now, placed(*body_, draft.pose, draft.at)) / unit : -1e9;
     InertiaRules lifts = animation_->inertia;
-    lifts.settleSeconds *= rolls ? .3 : 1; // (a quick roll has no time to float over the ground)
-    at.box.y -=
-        inertia_.lifted(lifts, raisedUnits(pose, at, now) / unit, now.seconds, changing, least) * unit;
-    time.went(Layer::Contacts);
+    lifts.settleSeconds *= draft.rolls ? .3 : 1; // (a quick roll has no time to float over the ground)
+    draft.at.box.y -= inertia_.lifted(lifts, raisedUnits(draft.pose, draft.at, now) / unit, now.seconds,
+                                      draft.changing, least) *
+                      unit;
+}
+
+/// The arm with the bat, on its arc in a strike.
+void Composer::layBat(const Moment& now, Draft& draft) {
+    const LayerSettings& layers = animation_->layers;
     bat_.apply(*body_, animation_->arcs, animation_->strike,
-               {.at = at,
+               {.at = draft.at,
                 .box = now.box,
                 .strike = now.strike,
-                .spinDegPerSecond = now.spinDegPerSecond * spin,
+                .spinDegPerSecond = now.spinDegPerSecond * layers.weight(Layer::Spin),
                 .batSide = batSide_,
-                .turnDeg = stance.turn.bodyDeg,
+                .turnDeg = draft.stance.turn.bodyDeg,
                 .shoulderDeg = swing_.shoulderDeg(),
                 .legsFree = inAir(now.state),
                 .ground = now.ground,
                 .weight = layers.weight(Layer::Bat),
                 .seconds = now.seconds},
-               pose);
-    time.went(Layer::Bat);
-    limitTrunk(*body_, animation_->limits, layers.weight(Layer::Limits), pose);
-    limitLook(*body_, animation_->limits, layers.weight(Layer::Limits), pose);
-    time.went(Layer::Limits);
-    holdContacts(now, at, contacts_, pose);
-    time.went(Layer::Contacts);
-    late_ = hold(now, at, pose);
-    leans_ = rolls && !now.strike ? std::min(1., leans_ + now.seconds / settleSeconds) : 0;
-    if (rolls) {
-        // (a limb that comes behind lifts her less, or more: what is drawn lies on the ground)
-        if (!now.strike) { // (in a strike the bat has its place against the box)
-            const double deep = depthOf(now, placed(*body_, pose, at)) / unit;
-            const double lies = deep > 0 ? deep : deep * math::smoothstep(rests_) * changing;
-            at.box.y -= lies * unit;
-            inertia_.lift(lies);
-        }
-        detail::armsOverGround(*body_, now.landsIn == 0. ? now.ground : std::nullopt, now.box.y, at,
-                               {math::smoothstep(leans_), 1}, pose);
+               draft.pose);
+}
+
+/// A roll out of a fall lies on the ground as it is drawn, limbs that come behind and all.
+void Composer::lieOnGround(const Moment& now, Draft& draft) {
+    leans_ = draft.rolls && !now.strike ? std::min(1., leans_ + now.seconds / settleSeconds) : 0;
+    if (!draft.rolls) {
+        return;
     }
-    time.went(Layer::Transition);
+    // (a limb that comes behind lifts her less, or more: what is drawn lies on the ground)
+    if (!now.strike) { // (in a strike the bat has its place against the box)
+        const double unit = body_->unitsPerCm();
+        const double deep = depthOf(now, placed(*body_, draft.pose, draft.at)) / unit;
+        const double lies = deep > 0 ? deep : deep * math::smoothstep(rests_) * draft.changing;
+        draft.at.box.y -= lies * unit;
+        inertia_.lift(lies);
+    }
+    detail::armsOverGround(*body_, now.landsIn == 0. ? now.ground : std::nullopt, now.box.y, draft.at,
+                           {math::smoothstep(leans_), 1}, draft.pose);
+}
+
+/// The pose as it is drawn, turned over and put where she is; the next one goes on from it.
+void Composer::finish(const Moment& now, const Draft& draft) {
     for (std::size_t i = 0; i < finalSpeeds_.size() && final_ && now.seconds > 0; ++i) {
-        finalSpeeds_[i] = Inertia::speedOf(final_->local[i], pose.local[i], now.seconds);
+        finalSpeeds_[i] = Inertia::speedOf(final_->local[i], draft.pose.local[i], now.seconds);
     }
-    final_ = pose;
-    finalAt_ = at;
-    armStretch_ = pose.batArmStretch;
-    drawn_ = placed(*body_, pose, at); // (turned over and put where she is)
+    final_ = draft.pose;
+    finalAt_ = draft.at;
+    armStretch_ = draft.pose.batArmStretch;
+    drawn_ = placed(*body_, draft.pose, draft.at);
+    const double unit = body_->unitsPerCm();
+    centre_ = {draft.at.box.x + draft.pose.centreCm.x * unit, draft.at.box.y - draft.pose.centreCm.y * unit,
+               -draft.pose.centreCm.z * unit};
+}
+
+void Composer::layHair(const Moment& now) {
+    const double weight = animation_->layers.weight(Layer::Secondary);
+    if (weight <= 0) {
+        return;
+    }
+    const rig::BoneState& head = drawn_.bones[biped::Head];
+    const double bend = hair_.follow(animation_->hair, head.end * (.01 / body_->unitsPerCm()),
+                                     math::rotate(head.rotation, {1, 0, 0}), now.seconds);
+    drawn_.hairBend = math::lerp(drawn_.hairBend, bend, weight);
+}
+
+// The layers in their order. `time` is told after each which one the time since the last call was for.
+const biped::Solved& Composer::compose(const Moment& now) {
+    CostLaps time(costs_);
+    const LayerSettings& layers = animation_->layers;
+    Draft draft{.stance = stanceAt(now), .seconds = std::max(now.seconds, shortestFrame)};
+    draft.at = {.box = now.box,
+                .yawDeg = draft.stance.yawDeg,
+                .spinRad = now.spinDeg * layers.weight(Layer::Spin) * std::numbers::pi / 180};
+    batSide_ = draft.stance.toLeft ? 1 : -1;
+    time.went(Layer::Facing);
+
+    layBase(now, draft);
+    change_.advance(now.seconds);
+    // (nor is a leap another pose, whose shape goes with her half turn: see `hold`)
+    const bool leapsOn = now.state == State::Leap && state_ == State::Leap && now.leap.other == leapsOther_;
+    const bool afresh = jumped(draft.pose, leapsOn, draft.seconds);
+    time.went(Layer::Base);
+
+    draft.strikes = layStrike(now, draft.stance, draft.shape, draft.pose);
+    // (the wind-up and the contact cannot be late: the contact is when it is)
+    draft.inTime = swing_.shown() && swing_.shown()->phase != SwingPhase::FollowThrough;
+    time.went(Layer::SwingBody);
+
+    alive_.step(animation_->alive,
+                {.state = now.state, .strikes = now.strike.has_value(), .seconds = now.seconds});
+    alive_.apply(animation_->alive, layers.weight(Layer::Alive), draft.pose);
+    shifts_ = alive_.shifts(animation_->alive, awayFromWall(now), layers.weight(Layer::Alive));
+    time.went(Layer::Alive);
+
+    contacts_.place(*body_, contactsAt(now));
+    lowerHips(now, draft.at, false, draft.pose);
+    time.went(Layer::Contacts);
+
+    goOver(now, leapsOn, afresh, draft);
+    time.went(Layer::Transition);
+    limitJoints(draft.pose);
+    time.went(Layer::Limits);
+    carryOn(now, draft);
+    time.went(Layer::Transition);
+
+    draft.rolls = now.state == State::Roll && now.outOfFall && layers.weight(Layer::Contacts) > 0;
+    raise(now, draft);
+    time.went(Layer::Contacts);
+    layBat(now, draft);
+    time.went(Layer::Bat);
+    limitTrunk(*body_, animation_->limits, layers.weight(Layer::Limits), draft.pose);
+    limitLook(*body_, animation_->limits, layers.weight(Layer::Limits), draft.pose);
+    time.went(Layer::Limits);
+    holdContacts(now, draft.at, contacts_, draft.pose);
+    time.went(Layer::Contacts);
+    late_ = hold(now, draft.at, draft.pose);
+    lieOnGround(now, draft);
+    time.went(Layer::Transition);
+
+    finish(now, draft);
     time.went(Layer::Spin);
-    if (const double weight = layers.weight(Layer::Secondary); weight > 0) {
-        const rig::BoneState& head = drawn_.bones[biped::Head];
-        const double bend = hair_.follow(animation_->hair, head.end * (.01 / body_->unitsPerCm()),
-                                         math::rotate(head.rotation, {1, 0, 0}), now.seconds);
-        drawn_.hairBend = math::lerp(drawn_.hairBend, bend, weight);
-    }
+    layHair(now);
     time.went(Layer::Secondary);
-    centre_ = {at.box.x + pose.centreCm.x * unit, at.box.y - pose.centreCm.y * unit, -pose.centreCm.z * unit};
     return drawn_;
 }
 } // namespace prkos::layers

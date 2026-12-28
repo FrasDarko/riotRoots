@@ -3,12 +3,12 @@
 // enemy_effects_tests <assets folder>
 #include "arena/levelArena.hpp"
 #include "enemies/enemies.hpp"
+#include "testing/require.hpp"
 #include "view/followingEffects.hpp"
 
 #include <cstdio>
 #include <exception>
 #include <filesystem>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -16,11 +16,7 @@ using namespace seedAndSprocket;
 using prkos::math::Vec2;
 
 namespace {
-void require(bool ok, const std::string& what) {
-    if (!ok) {
-        throw std::runtime_error(what);
-    }
-}
+using prkos::testing::require;
 
 void shown(const std::filesystem::path& assets) {
     const prkos::BuiltGround ground{prkos::GroundSurvey{}, {}};

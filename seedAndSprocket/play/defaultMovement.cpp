@@ -2,13 +2,15 @@
 
 #include "play/tuningFile.hpp"
 #include "prkos/motion/layers/animation.hpp"
+#include "prkos/settings/settings.hpp"
 
 #include <algorithm>
 #include <array>
-#include <fstream>
-#include <sstream>
-#include <stdexcept>
+#include <optional>
+#include <span>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace seedAndSprocket::play {
 namespace fs = std::filesystem;
@@ -18,22 +20,6 @@ struct File {
     fs::path path;
     std::optional<std::string> text;
 };
-
-std::optional<std::string> textOf(const fs::path& path) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
-        return {};
-    }
-    std::ostringstream text;
-    text << file.rdbuf();
-    return text.str();
-}
-
-fs::path partOf(const fs::path& path) {
-    fs::path part = path;
-    part += ".part";
-    return part;
-}
 
 /// Copies of all that is there, in a folder of their own.
 std::optional<fs::path> backUp(std::span<const File> files, const fs::path& folder,
@@ -87,24 +73,20 @@ MovementExport exportMovement(const SessionTuning& tuning, const prkos::profile:
         File{places.animation, prkos::layers::toJson(tuning.batter.animation)},
         File{places.profile, measured ? std::optional(prkos::profile::serialize(*measured)) : std::nullopt}};
     MovementExport done;
-    if (std::ranges::all_of(files, [](const File& f) { return textOf(f.path) == f.text; })) {
+    if (std::ranges::all_of(files, [](const File& f) { return prkos::settings::textOf(f.path) == f.text; })) {
         return done;
     }
     fs::create_directories(folder);
     done.backup = backUp(files, folder, stamp);
     // All of them beside their places first: a disk that is full leaves the former ones.
+    std::vector<fs::path> beside;
     for (const File& f : files) {
-        if (f.text) {
-            std::ofstream file(partOf(f.path), std::ios::binary);
-            file << *f.text;
-            if (!file.flush()) {
-                throw std::runtime_error(partOf(f.path).string() + ": cannot be written");
-            }
-        }
+        beside.push_back(f.text ? prkos::settings::writeBeside(f.path, *f.text) : fs::path{});
     }
-    for (const File& f : files) {
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        const File& f = files[i];
         if (f.text) {
-            fs::rename(partOf(f.path), f.path);
+            fs::rename(beside[i], f.path);
         } else {
             fs::remove(f.path); // (it is in the backup)
         }

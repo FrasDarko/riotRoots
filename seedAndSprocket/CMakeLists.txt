@@ -23,7 +23,7 @@ target_compile_features(seedAndSprocket_play PUBLIC cxx_std_20)
 target_link_libraries(seedAndSprocket_play
     PUBLIC prkos::animator prkos::layers prkos::crawler prkos::ballistics prkos::strike prkos::input prkos::collision
         prkos::profile
-    PRIVATE prkos::schrodinger nlohmann_json::nlohmann_json)
+    PRIVATE prkos::schrodinger prkos::settings nlohmann_json::nlohmann_json)
 prkos_warnings(seedAndSprocket_play)
 prkos_deterministic_math(seedAndSprocket_play)
 
@@ -77,8 +77,7 @@ add_library(seedAndSprocket_director STATIC ${director_sources})
 add_library(seedAndSprocket::director ALIAS seedAndSprocket_director)
 target_include_directories(seedAndSprocket_director PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(seedAndSprocket_director PUBLIC cxx_std_20)
-target_link_libraries(seedAndSprocket_director PUBLIC prkos::geometry prkos::math prkos::sokrat
-    PRIVATE nlohmann_json::nlohmann_json)
+target_link_libraries(seedAndSprocket_director PUBLIC prkos::geometry prkos::math prkos::sokrat PRIVATE prkos::settings)
 prkos_warnings(seedAndSprocket_director)
 
 # What is worked out about a picture before it is drawn: headless.

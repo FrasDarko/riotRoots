@@ -1,5 +1,6 @@
 // game.loading.progress: the share of a level's loading never goes back and ends at 1, a stage believes its
 // own report, and the time left is known from the last loading or, before one, from the level's rooms.
+#include "testing/require.hpp"
 #include "view/loadProgress.hpp"
 
 #include <cmath>
@@ -9,13 +10,7 @@
 using namespace seedAndSprocket;
 
 namespace {
-int failed = 0;
-void require(bool ok, const char* what) {
-    if (!ok) {
-        ++failed;
-        std::fprintf(stderr, "FAILED %s\n", what);
-    }
-}
+prkos::testing::Count require;
 bool near(double a, double b) {
     return std::abs(a - b) < 1e-9;
 }
@@ -56,6 +51,6 @@ int main() {
     require(near(known.durations()[0], 1.5) && near(known.durations()[1], 1.5) &&
                 near(known.durations()[2], 0) && near(known.durations()[6], 2),
             "the durations are those measured");
-    std::printf("game.loading.progress: %d failed\n", failed);
-    return failed ? 1 : 0;
+    std::printf("game.loading.progress: %d failed\n", require.failed);
+    return require.failed ? 1 : 0;
 }

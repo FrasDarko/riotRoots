@@ -215,6 +215,21 @@ Move BipedAnimator::move() const {
     return state_->mode;
 }
 
+SeenCues BipedAnimator::seenCues() const {
+    return state_->seen;
+}
+
+void BipedAnimator::skipCues(SeenCues seen) {
+    state_->seen = seen;
+}
+
+void takeClimbPhase(const Frame& frame, platformer::Body& body, StepBlend& blend) {
+    if (frame.climbBegins) {
+        body.climbPhase = frame.climbBegins->now;
+        blend.previousClimbPhase = frame.climbBegins->previous;
+    }
+}
+
 const biped::GaitFoot* BipedAnimator::gaitFoot(biped::Side side) const {
     return move() == Move::Gait ? &state_->gait.feet[biped::index(side)] : nullptr;
 }
@@ -361,7 +376,7 @@ Frame::Support supportOf(const Context& c, const biped::Pose& pose) {
 
 const Frame& BipedAnimator::update(const Input& in) {
     State& S = *state_;
-    platformer::Body& p = in.body;
+    const platformer::Body& p = in.body;
     S.tuning = tunings_.motion;
     S.tuning.crouch.depth = platformer::crouchDepthForHeight(in.model.params.crouchHeight);
     static const Joints standJoints = biped::namedPose("stand");
@@ -371,6 +386,7 @@ const Frame& BipedAnimator::update(const Input& in) {
     out.swingContact.reset();
     out.swingEvents = {};
     out.tookOff = false;
+    out.climbBegins.reset();
     out.restarted = false;
 
     const double a = in.blend.alpha;

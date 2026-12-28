@@ -7,23 +7,19 @@
 #include "editing/gridSettings.hpp"
 #include "editing/loadedProfile.hpp"
 #include "editing/playgroundDraft.hpp"
+#include "testing/require.hpp"
 
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <stdexcept>
 #include <string>
 
 using namespace foundry;
 namespace pg = prkos::playground;
 
 namespace {
-void require(bool ok, const std::string& what) {
-    if (!ok) {
-        throw std::runtime_error(what);
-    }
-}
+using prkos::testing::require;
 std::string contents(const std::filesystem::path& file) {
     std::ifstream in(file);
     return {std::istreambuf_iterator<char>(in), {}};

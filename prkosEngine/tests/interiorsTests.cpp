@@ -5,6 +5,7 @@
 #include "prkos/procgen/interiors/lightLayout.hpp"
 #include "prkos/procgen/interiors/lightPlan.hpp"
 #include "prkos/procgen/interiors/survey.hpp"
+#include "testing/require.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -20,11 +21,7 @@ using prkos::Id;
 using prkos::WorldPoint;
 namespace bd = prkos::buildings;
 
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 bool near(double a, double b, double by) {
     return std::abs(a - b) <= by;
 }

@@ -1,18 +1,14 @@
 // The pictures of prkos::backdrops: every kind can be painted, twice the same, and joins at its edges.
 #include "prkos/procgen/backdrops/backdrops.hpp"
+#include "testing/require.hpp"
 
 #include <cstdio>
 #include <cstdlib>
-#include <stdexcept>
 
 namespace {
 using namespace prkos::backdrops;
 
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 /// The mean step between two columns, all channels.
 double step(const Picture& p, int a, int b) {
     double sum = 0;

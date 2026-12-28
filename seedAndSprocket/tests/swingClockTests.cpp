@@ -18,6 +18,8 @@
 //   pace       the same at 30, 60, 120 and 144 frames a second
 // Usage: swing_clock_tests <rule>
 #include "play/session.hpp"
+#include "testing/require.hpp"
+#include "tests/field.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -33,12 +35,7 @@ using namespace seedAndSprocket::play;
 using prkos::math::Vec2;
 
 namespace {
-int failed = 0;
-void require(bool ok, const std::string& what) {
-    if (!ok && ++failed <= 25) {
-        std::fprintf(stderr, "FAILED %s\n", what.c_str());
-    }
-}
+prkos::testing::Count require;
 constexpr double height = 44, STEP = prkos::platformer::fixedStepSeconds;
 constexpr double floorY = 600;
 constexpr int ready = 12;          ///< Steps she gets ready for before she strikes: 100 ms.
@@ -47,29 +44,18 @@ constexpr int ended = ready + 33;  ///< And until the next swing may start.
 
 // Flat ground, a tall wall hanging over it from x 900 on, a ledge at x 1400 to 1700, a steep hill.
 Course ground() {
-    Course c;
-    c.name = "strikes";
-    c.polygons = {{{0, floorY}, {3200, floorY}, {3200, 700}, {0, 700}},
-                  {{900, 60}, {940, 60}, {940, floorY}, {900, floorY}},
-                  {{1400, 400}, {1700, 400}, {1700, 430}, {1400, 430}},
-                  {{1950, floorY}, {2090, 400}, {2200, 400}, {2340, floorY}}};
-    return c;
+    return testing::flatCourse(floorY, {{{900, 60}, {940, 60}, {940, floorY}, {900, floorY}},
+                                        {{1400, 400}, {1700, 400}, {1700, 430}, {1400, 430}},
+                                        {{1950, floorY}, {2090, 400}, {2200, 400}, {2340, floorY}}});
 }
 
 /// A batter in a session of her own, commanded step by step.
-struct Play {
-    CourseMap map;
-    Arena arena;
-    SessionTuning tuning;
-    SeedBehaviours behaviours;
-    SeedKinds kinds{behaviours};
-    Session session;
+struct Play : testing::Stage {
     std::vector<PlayEvent> events; ///< Of all steps, `value` the step they came in.
 
     using Keys = std::function<CharacterButtons(int step)>;
     explicit Play(Vec2 start, Course course = ground(), SessionTuning tuned = {})
-        : map(std::move(course)), arena(at(map, start)), tuning(std::move(tuned)),
-          session(arena, tuning, kinds, behaviours, {.crawlers = 0, .experiment = true}) {
+        : Stage(testing::startingAt(std::move(course), start), std::move(tuned)) {
         session.eachStep = [this](double, std::span<const PlayEvent> now) {
             for (PlayEvent e : now) {
                 e.value = double(session.fixedSteps());
@@ -79,11 +65,6 @@ struct Play {
                 then(int(session.fixedSteps()));
             }
         };
-    }
-    static Arena at(const CourseMap& map, Vec2 start) {
-        Arena arena = map.arena();
-        arena.spawns.batters = {start};
-        return arena;
     }
     void run(int steps, const Keys& keys, double hz = 120) {
         session.commandBy({CharacterKind::Batter, 0}, CommandSource::Test,
@@ -752,6 +733,6 @@ int main(int argc, char** argv) {
         return 2;
     }
     found->second();
-    std::printf("game.strike.%s: %d failed\n", argv[1], failed);
-    return failed ? 1 : 0;
+    std::printf("game.strike.%s: %d failed\n", argv[1], require.failed);
+    return require.failed ? 1 : 0;
 }

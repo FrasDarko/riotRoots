@@ -28,11 +28,16 @@
 #include "game/enemyEffects.hpp"
 #include "game/fileWatch.hpp"
 #include "game/film.hpp"
+#include "game/frameRate.hpp"
+#include "game/grassLab.hpp"
 #include "game/lanterns.hpp"
 #include "game/launchTrail.hpp"
 #include "game/loadingScreen.hpp"
 #include "game/notice.hpp"
 #include "game/options.hpp"
+#include "game/plants.hpp"
+#include "game/playLog.hpp"
+#include "game/probe.hpp"
 #include "game/quality.hpp"
 #include "game/runReport.hpp"
 #include "game/world.hpp"
@@ -46,7 +51,6 @@
 #include "prkos/render/backdrop.hpp"
 #include "prkos/render/terrainLayer.hpp"
 #include "prkos/runtime/levelLamps.hpp"
-#include "prkos/runtime/vegetationScene.hpp"
 #include "prkos/sokrat/lightSteps.hpp"
 #include "stage/cast.hpp"
 #include "view/launchSketch.hpp"
@@ -88,10 +92,11 @@ private:
     static constexpr double switchSeconds = 1;
     /// The way of the camera is told to the rock in places so many seconds apart (lookAlong).
     static constexpr double waySeconds = .12;
-    /// The frame rate in the corner is worked out over so many seconds.
-    static constexpr double frameRateSeconds = 0.5;
 
+    /// @return False when the window is to close.
     bool handleEvents();
+    /// @return False when the key ends this game.
+    bool pressed(const SDL_KeyboardEvent& key);
     /// Change the batter's outfit in place, keeping the session and its current pose.
     void switchSkin();
     /// @brief The last part of loading: until something stands in for every tile of rock that will be late
@@ -110,9 +115,10 @@ private:
     std::vector<prkos::paint::Lamp> levelLamps() const;
     /// @brief Hang the lamps by the plan as its file is now; a file with a mistake changes nothing.
     void rereadLighting();
+    /// @return Whether it is a key of the practice (Practice::act).
+    bool practiceKey(SDL_Keycode key, bool repeat);
     /// @brief The character the keyboard drives starts at this point of the level from now on, and stands
     /// there; the camera follows it again. Nothing happens over the pit.
-    bool practiceKey(SDL_Keycode key, bool repeat);
     void startAt(prkos::WorldPoint point);
     /// @return The middle of a character, a little above its feet, within the level.
     prkos::WorldPoint lookPoint(play::CharacterRef who) const;
@@ -130,14 +136,18 @@ private:
     /// @brief Take the light of this frame, once for all that is made and drawn in it: the sky's, and the way
     /// its shadows are cast, which follows in steps (prkos::sokrat::LightSteps) in a view of `view`'s scale.
     void takeLight(const prkos::Camera& view, const prkos::Viewport& viewport);
+    /// @brief The sky and the far layers behind the level.
+    void drawSky(const prkos::Camera& view, const prkos::Viewport& viewport);
+    /// @brief Save the picture when it is one the options ask for. @param finished No rock was missing.
+    void capture(bool finished);
+    /// @brief What the player is told and shown over the picture.
+    void drawOver(SDL_Renderer* renderer, const prkos::Camera& view, const prkos::Viewport& viewport);
     /// @return False while the picture is incomplete because rock is still being painted.
     bool draw(double alpha);
     /// @brief Play a film instead of the keys and save its pictures (film.hpp). @return The exit code.
     int shoot(const Film& film);
     /// @brief The characters alone on a plain ground, for a film's silhouettes and its view from above.
     bool drawAlone(double alpha);
-    /// @brief Write how play stood after every frame (Options::playLog).
-    void savePlay() const;
     /// @return The exit code of a route that has ended, once its report is written.
     int reportRoute() const;
     /// @return The batter whose eyes light the level. Prefer the one at the keyboard, then the first, or -1.
@@ -145,40 +155,12 @@ private:
     /// @brief Let the quality follow how long the frame took that was just shown.
     /// @param seconds What it stands for in play. @param workMs Making it, without the wait for the limit.
     void followLoad(double seconds, double workMs);
-    /// @brief Count a frame that took `workMs` to make (without the wait for the frame limit), ended at
-    /// `now`, for the frame rate in the corner.
-    void countFrame(Uint64 now, double workMs);
+    /// @brief Say in the corner how the light is set for a trial, if it is.
+    void describeLighting();
     /// @brief Write the frame rate in the top left corner.
     void drawFrameRate(SDL_Renderer* renderer);
     void reportTimings() const;
 
-    bool labKey(SDL_Keycode key);
-    void reloadPlants();
-    std::future<prkos::paint::VegetationScene> preparePlants(const Options& request);
-    void labEdit(bool dense, bool reset = false);
-    void startEdit();
-    void labPoll();
-    void labSave(bool load);
-    void labReport() const;
-    void labOverlay();
-    void labShutter(int width, int height);
-    struct Lab {
-        int bridge = 0;
-        bool fragmented = false, help = false, switchLevel = false, returning = false, walked = false;
-        double cpu{}, latency{}, motionMs{};
-        Uint64 editStart{}, warmup{};
-        std::future<prkos::paint::GrassObject> job;
-        size_t active{};
-        bool editingDense{};
-        Uint64 requested[2]{};
-        std::optional<prkos::paint::GrassObject> pending;
-        struct Measurement {
-            double cpu, latency;
-            prkos::paint::GrassStats stats;
-            size_t shadows;
-        };
-        std::vector<Measurement> samples;
-    } lab;
     Options options;
     prkos::platform::Window& window; ///< Borrowed from run() for this world.
     prkos::platform::GraphicsDevice& graphics;
@@ -207,16 +189,28 @@ private:
     /// @brief Read the default movement (play/defaultMovement.hpp) and over it what the options name, and
     /// follow both: whatever is written last is in force.
     void followMovement();
+    /// @brief Read the effects. @return The decoding of the pictures this level needs, on another thread.
+    std::future<void> loadEffects();
+    /// @brief Put on the skins of the options. @throws std::runtime_error when there is no such skin.
+    void dress();
+    /// @brief Give the keyboard and the gamepads their characters.
+    void bindControls();
+    /// @brief What the scripted player does.
+    void writeDemo();
+    /// @brief The first Crawler starts where the options or the level say, if they do.
+    void placeCrawler();
+    /// @brief The level's lamps, or some along the ground of a level that has none.
+    void hangLanterns();
+    /// @brief Give the rock to the layer that paints it.
+    void showTerrain();
     /// @brief Put the enemies into the level (Options::enemies).
     void placeEnemies();
     /// @return Whom the enemies in the picture go for, and that picture; none before one was shown.
     std::optional<enemies::Quarry> quarry() const;
     prkos::paint::AtmosphereLayer drawEffects(const prkos::Camera& view, const prkos::Viewport& viewport,
                                               const prkos::paint::GrassPass* grass);
-    std::optional<prkos::paint::VegetationScene> vegetation;
-    std::future<prkos::paint::VegetationScene> plantingJob;
+    Plants plants{options, world, levelArena, graphics};
     prkos::input::ActionScript crawlerScript;
-    std::unique_ptr<prkos::paint::VegetationRenderer> vegetationRenderer;
     prkos::platform::InputDevices inputDevices;
     arena::LevelArena levelArena; ///< The level's ground and where characters start.
     play::SeedBehaviours behaviours;
@@ -271,27 +265,13 @@ private:
     std::optional<director::Route> route; ///< What leads the camera instead of the player.
     bool captured = false;                ///< The route's picture is saved.
     RunReport routeReport{double(options.width) * options.height,
-                          targetFrameMs}; ///< The frames of the route.
-    /// How play stood after every frame it played (Options::playLog).
-    struct PlayMark {
-        std::uint64_t fixedSteps{}, digest{}; ///< play::digestOf, of this frame and all before it.
-        std::size_t events{};                 ///< How many things happened in this frame,
-        std::uint64_t happened{};             ///< and a digest of them.
-        std::uint64_t poses{}; ///< Of where every part of every character and seed stands, also out of view.
-    };
-    std::vector<PlayMark> playMarks;
+                          targetFrameMs};          ///< The frames of the route.
+    PlayLog playLog;                               ///< With Options::playLog.
     std::function<void(SDL_Renderer*)> photograph; ///< Called with a finished picture before it is shown.
     enum class Alone { No, Silhouettes, Above } alone = Alone::No; ///< How a film shows the characters.
-    /// The frame rate and the keys in the corner while playing (F3 shows them): the frames since `since` and
-    /// the work in them, the text of the last period.
-    struct FrameRate {
-        bool shown = false;
-        Uint64 since{};
-        int frames{};
-        double workMs{}, worstMs{};
-        std::array<char, 128> text{};
-        std::array<char, 144> lighting{};
-    } frameRate;
+    FrameRate frameRate;
+    GrassLab lab{{options, plants, session, levelArena, tuning, camera, look, graphics, frameMs,
+                  [this](prkos::WorldPoint point) { startAt(point); }}};
 #ifdef PRKOS_ATLAS
     std::optional<director::Director> beforeFlight;
     atlas::Runtime diagnostics;

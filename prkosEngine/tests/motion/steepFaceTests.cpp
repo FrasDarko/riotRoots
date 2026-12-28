@@ -5,6 +5,7 @@
 //   sanity  whatever the ground, the pelvis stays with the box, moves without jumps and is a number: on the
 //           faces, and rolling over an edge with nothing under it
 #include "prkos/motion/animator/fixedStep.hpp"
+#include "testing/require.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -12,18 +13,13 @@
 #include <functional>
 #include <numbers>
 #include <optional>
-#include <stdexcept>
 #include <string>
 
 using namespace prkos;
 
 namespace {
 
-void require(bool ok, const std::string& what) {
-    if (!ok) {
-        throw std::runtime_error(what);
-    }
-}
+using prkos::testing::require;
 
 constexpr double floorY = 560;
 constexpr double topY = 160;

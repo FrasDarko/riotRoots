@@ -6,21 +6,17 @@
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include "prkos/render/buildingVertices.hpp"
 #include "prkos/runtime/buildingScene.hpp"
+#include "testing/require.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
-#include <stdexcept>
 #include <string>
 
 namespace {
 using prkos::paint::BuildingScene;
 
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 struct Level {
     prkos::LevelDocument document;
     std::shared_ptr<const prkos::LevelTerrain> terrain;

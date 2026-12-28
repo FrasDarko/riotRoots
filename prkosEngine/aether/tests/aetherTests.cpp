@@ -20,6 +20,7 @@
 #include "prkos/aether/system.hpp"
 #include "prkos/aether/transfer.hpp"
 #include "prkos/geometry/perspective.hpp"
+#include "testing/require.hpp"
 
 #include <algorithm>
 #include <array>
@@ -30,7 +31,6 @@
 #include <map>
 #include <numbers>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -41,11 +41,7 @@ namespace fs = std::filesystem;
 
 fs::path fixtures;
 
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 
 std::string readFile(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);

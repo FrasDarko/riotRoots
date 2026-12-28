@@ -58,9 +58,17 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(PrkosEngineBuild)
 include(PrkosEngineDependencies)
 
+if(BUILD_TESTING)
+    # What every test program may include (tests/support). A folder of tests asks for it with link_libraries.
+    add_library(prkos_testing INTERFACE)
+    target_include_directories(prkos_testing INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/tests/support")
+    add_library(prkos::testing ALIAS prkos_testing)
+endif()
+
 add_subdirectory(buildInfo) # first: the other modules register with it
 add_subdirectory(core)
 add_subdirectory(math)
+add_subdirectory(settings)
 add_subdirectory(collision)
 add_subdirectory(motion/rig)
 add_subdirectory(motion/biped)
@@ -98,7 +106,7 @@ add_subdirectory(platform)
 # One name for games that want the whole engine.
 add_library(prkos_engine INTERFACE)
 target_link_libraries(prkos_engine INTERFACE
-    prkos::buildInfo prkos::core prkos::math prkos::collision prkos::rig prkos::biped prkos::crawler prkos::platformer prkos::animator prkos::layers prkos::ballistics prkos::schrodinger prkos::profile prkos::strike
+    prkos::buildInfo prkos::core prkos::math prkos::settings prkos::collision prkos::rig prkos::biped prkos::crawler prkos::platformer prkos::animator prkos::layers prkos::ballistics prkos::schrodinger prkos::profile prkos::strike
     prkos::input prkos::model prkos::construction prkos::vegetation prkos::figures prkos::bipedShell prkos::character prkos::geometry prkos::sokrat prkos::backdrops prkos::terrain prkos::terrainPaint
     prkos::buildings prkos::interiors prkos::terrainContact prkos::level prkos::render prkos::runtime prkos::platform prkos::aether)
 add_library(prkos::engine ALIAS prkos_engine)

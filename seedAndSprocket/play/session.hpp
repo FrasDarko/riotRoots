@@ -267,6 +267,16 @@ private:
     /// @brief Forget what was pressed for a character and has not moved it yet.
     void dropPresses(CharacterRef who);
     /// @brief Ask every program for this fixed step's commands, then hand them to the characters.
+    // The parts of `step`, in their order.
+    void readSources(std::span<const prkos::input::ActionFrame> sources);
+    std::optional<CharacterRef> drivenNow(int source, const prkos::input::ActionFrame& keys);
+    void throwFrom(int source);
+    /// @return Seconds from one visual sample of a batter's layers to the next.
+    double runSteps(double dt);
+    void stepCrawler(std::size_t index, double seconds);
+    void poseAll(double dt, double sampleSeconds);
+    void strikeAllSeeds(double dt);
+
     void askPrograms();
     /// @brief The character back at its spawn.
     void toSpawn(CharacterRef who);

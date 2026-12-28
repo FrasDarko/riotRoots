@@ -3,6 +3,8 @@
 #include "prkos/collision/surface.hpp"
 #include "prkos/input/controls.hpp"
 #include "prkos/motion/animator/levelProbes.hpp"
+#include "testing/require.hpp"
+#include "tests/field.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -29,25 +31,17 @@ namespace {
 constexpr double tick = 1. / 120;
 constexpr double floorY = 600;
 
-void require(bool ok, const std::string& what) {
-    if (!ok) {
-        throw std::runtime_error(what);
-    }
-}
+using prkos::testing::require;
 
 // Flat ground, a wall, a shaft, a ledge 8 m up, a steep hill and a low ceiling.
 play::Course ground() {
-    play::Course c;
-    c.name = "layered animation";
-    c.polygons = {{{0, floorY}, {3200, floorY}, {3200, 700}, {0, 700}},
-                  {{0, 0}, {20, 0}, {20, floorY}, {0, floorY}},
-                  {{900, 100}, {940, 100}, {940, 480}, {900, 480}},
-                  {{1080, 100}, {1120, 100}, {1120, 480}, {1080, 480}},
-                  {{1400, 400}, {1700, 400}, {1700, 430}, {1400, 430}},
-                  {{1950, floorY}, {2090, 400}, {2200, 400}, {2340, floorY}},
-                  {{2600, 520}, {2900, 520}, {2900, 545}, {2600, 545}},
-                  {{3180, 0}, {3200, 0}, {3200, floorY}, {3180, floorY}}};
-    return c;
+    return play::testing::flatCourse(floorY, {{{0, 0}, {20, 0}, {20, floorY}, {0, floorY}},
+                                              {{900, 100}, {940, 100}, {940, 480}, {900, 480}},
+                                              {{1080, 100}, {1120, 100}, {1120, 480}, {1080, 480}},
+                                              {{1400, 400}, {1700, 400}, {1700, 430}, {1400, 430}},
+                                              {{1950, floorY}, {2090, 400}, {2200, 400}, {2340, floorY}},
+                                              {{2600, 520}, {2900, 520}, {2900, 545}, {2600, 545}},
+                                              {{3180, 0}, {3200, 0}, {3200, floorY}, {3180, floorY}}});
 }
 
 // Level ground to x 600, and up 12 m from there; rough by so many units either way.
@@ -76,27 +70,20 @@ play::Course slope(double deg, double rough = 0) {
 }
 
 /// Her alone on the course, played by keys held or let go tick by tick.
-struct Play {
-    play::CourseMap map;
-    play::Arena arena = map.arena();
-    play::SessionTuning tuning;
-    play::SeedBehaviours behaviours;
-    play::SeedKinds kinds{behaviours};
-    std::unique_ptr<play::Session> session;
+struct Play : play::testing::Stage {
     prkos::input::ActionScript script;
-    std::unique_ptr<prkos::input::Controls> keys;
+    prkos::input::Controls keys{session.actions().set};
     int ticks = 0;
 
-    explicit Play(Vec2 start, const play::Course& course = ground(), bool layered = true) : map(course) {
-        arena.spawns.batters = {start};
-        arena.spawns.crawlers.clear();
+    explicit Play(Vec2 start, const play::Course& course = ground(), bool layered = true)
+        : Stage(play::testing::startingAt(course, start), animated(layered), {.crawlers = 0}) {}
+    static play::SessionTuning animated(bool layered) {
+        play::SessionTuning tuning;
         tuning.batter.layered = layered;
-        session = std::make_unique<play::Session>(arena, tuning, kinds, behaviours,
-                                                  play::SessionSetup{.batters = 1, .crawlers = 0});
-        keys = std::make_unique<prkos::input::Controls>(session->actions().set);
+        return tuning;
     }
     void hold(const char* key, double at, double seconds) {
-        const auto action = session->actions().set.find(key);
+        const auto action = session.actions().set.find(key);
         require(action.has_value(), std::string("no action ") + key);
         script.hold(*action, at, seconds);
     }
@@ -120,13 +107,13 @@ struct Play {
         }
     }
     play::Batter& step(double seconds = tick) {
-        const auto frame = keys->update(script.valuesAt((ticks + .5) * seconds));
-        session->step(seconds, std::span(&frame, 1));
+        const auto frame = keys.update(script.valuesAt((ticks + .5) * seconds));
+        session.step(seconds, std::span(&frame, 1));
         ++ticks;
         return her();
     }
     play::Batter& her() {
-        return session->batter(0);
+        return session.batter(0);
     }
 };
 
@@ -1875,7 +1862,7 @@ void reads() {
                         a.facing == b.facing && a.onGround == b.onGround && a.jumpsMade == b.jumpsMade &&
                         a.climbPhase == b.climbPhase,
                     "the animation changed how she moves at step " + std::to_string(i));
-            const auto &has = with.session->events(), &had = without.session->events();
+            const auto &has = with.session.events(), &had = without.session.events();
             require(has.size() == had.size(), "the animation changed what happened");
             for (std::size_t k = 0; k < has.size(); ++k) {
                 require(has[k].kind == had[k].kind, "the animation changed what happened");
@@ -1905,7 +1892,7 @@ void lands() {
             ++landings;
         }
         promised.reset();
-        if (const auto ahead = play.session->landingAhead(0, .6)) {
+        if (const auto ahead = play.session.landingAhead(0, .6)) {
             require(!her.body.onGround && ahead->seconds <= .6, "only in the air, and in time");
             promised = {i + int(std::lround(ahead->seconds / tick)), ahead->at.y};
             ++foretold;

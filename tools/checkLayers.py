@@ -24,13 +24,14 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "buildInfo": set(),
     "core": set(),
     "math": set(),
+    "settings": set(),
     "collision": {"math"},
     "motion/rig": {"math"},
     "motion/biped": {"math", "collision", "motion/rig"},
     "motion/crawler": {"math", "collision"},
     "motion/platformer": {"math", "collision"},
     "motion/animator": {"math", "collision", "motion/rig", "motion/biped", "motion/platformer"},
-    "motion/layers": {"math", "collision", "motion/rig", "motion/biped", "motion/platformer", "motion/animator"},
+    "motion/layers": {"math", "settings", "collision", "motion/rig", "motion/biped", "motion/platformer", "motion/animator"},
     "motion/ballistics": {"math", "collision", "schrodinger"},
     "schrodinger": {"math", "collision"},
     "motion/profile": set(),
@@ -142,10 +143,15 @@ def engine_module_of(include: str) -> str | None:
     return ""
 
 
+# What test programs share (prkosEngine/tests/support/testing). Only files in a folder "tests" may use it.
+TEST_SUPPORT = "testing/"
+
+
 def includes(path: Path):
+    """Line, whether in angle brackets, and header of every #include but a test's of TEST_SUPPORT."""
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         match = INCLUDE.match(line)
-        if match:
+        if match and not (match.group(2).startswith(TEST_SUPPORT) and "tests" in path.parts):
             yield number, match.group(1) == "<", match.group(2)
 
 

@@ -2,6 +2,7 @@
 #include "director/director.hpp"
 #include "director/route.hpp"
 #include "director/tuningFile.hpp"
+#include "testing/require.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -11,11 +12,7 @@
 
 namespace {
 using namespace seedAndSprocket::director;
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 constexpr double step = 1. / 120, wide = 25, run = 9.6, gravity = 88;
 
 double widthOf(const prkos::Camera& view) {

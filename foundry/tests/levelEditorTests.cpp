@@ -3,6 +3,7 @@
 //
 //     level_tests <file to write>
 #include "editing/editSession.hpp"
+#include "testing/require.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <limits>
@@ -12,11 +13,7 @@ namespace {
 using foundry::EditSession;
 using prkos::LevelDocument;
 using Json = nlohmann::json;
-void require(bool ok, const char* message) {
-    if (!ok) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 template <class Operation> void rejected(Operation operation) {
     try {
         operation();

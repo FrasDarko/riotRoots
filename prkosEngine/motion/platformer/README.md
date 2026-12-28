@@ -55,8 +55,8 @@ for (int i = 0; i < 30; ++i) { step(ahead, fixedStepSeconds, intent, level, mode
 - What the body reads from an animation is explicit: the gait's cycle at a speed (`WalkCycleQuery`,
   asked only while climbing) and the limbs' phase at the hand-over from a gait to the climb
   (`Body::climbPhase`). Where she goes depends on neither the pictures drawn nor their rate. What an animation reads from the body is
-  marked "for the animation" in `body.hpp`; two cues are latched until the animation clears them
-  (`Body::aerialStarted`, `Body::leftSlopeAtSpeed`).
+  marked "for the animation" in `body.hpp`; its cues are counts that change
+  (`Body::aerialCount`, `Body::slopeLeaveCount`, `Body::wallJumpCount`), and it writes none of them.
 - Two parameters are the animation's and must agree with it: `Params::crouchBelowSpeed` (the gait's
   switch from the run to the walk) and `Params::wallAheadSeconds` (the longest turn of the aerial off a
   wall).

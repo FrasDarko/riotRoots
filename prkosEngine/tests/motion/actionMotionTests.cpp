@@ -1,12 +1,12 @@
 // The action style is measured on the solved character, in world space and in the game's camera.
 #include "prkos/motion/animator/fixedStep.hpp"
+#include "testing/require.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <numbers>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -15,11 +15,7 @@ namespace {
 using namespace prkos;
 using animator::Move;
 
-void require(bool ok, const std::string& what) {
-    if (!ok) {
-        throw std::runtime_error(what);
-    }
-}
+using prkos::testing::require;
 
 struct Terrain {
     bool hill = false;

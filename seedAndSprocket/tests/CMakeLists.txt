@@ -1,5 +1,6 @@
 # game.play.*: the play library (seedAndSprocket/play) against values recorded from the animation
 # prototype (fixtures/, written by the trace scripts of the port) and against its own rules.
+link_libraries(prkos::testing) # require(): prkosEngine/tests/support
 set(play_fixtures "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 function(play_test_program name)
@@ -61,7 +62,7 @@ foreach(part throw seeds shot hits session-pitch session-moves session-timing)
     add_test(NAME game.play.reference.${part}
              COMMAND play_reference_tests ${part} "${play_fixtures}/play-${part}.json")
 endforeach()
-foreach(rule players replay pace crawler kinds swinging strikeables courses presets controls handover commands sliders files
+foreach(rule players replay pace crawler kinds swinging strikeables courses presets controls handover commands sliders restart files
         default-movement)
     add_test(NAME game.play.${rule} COMMAND play_rules_tests ${rule} "${PROJECT_SOURCE_DIR}/assets")
 endforeach()

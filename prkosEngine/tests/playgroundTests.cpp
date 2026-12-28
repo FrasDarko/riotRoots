@@ -9,6 +9,7 @@
 #include "prkos/level/builtGround.hpp"
 #include "prkos/level/levelBuildings.hpp"
 #include "prkos/level/playgroundLevel.hpp"
+#include "testing/require.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -26,11 +27,7 @@ using prkos::WorldPoint;
 using prkos::profile::Measure;
 using prkos::profile::MovementProfile;
 
-void require(bool ok, const std::string& message) {
-    if (!ok) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 bool near(double a, double b, double within = 1e-9) {
     return std::abs(a - b) <= within;
 }

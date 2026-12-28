@@ -8,6 +8,7 @@
 #include "prkos/procgen/figures/batter.hpp"
 #include "prkos/procgen/figures/crawler.hpp"
 #include "prkos/procgen/figures/seed.hpp"
+#include "testing/require.hpp"
 
 #include "prkos/motion/biped/body.hpp"
 #include "prkos/motion/crawler/pose.hpp"
@@ -25,11 +26,7 @@ using math::Vec3;
 // The most joints the renderer's model pass takes (prkos::paint::maxModelJoints).
 constexpr std::size_t maxJoints = 85;
 
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 
 Vec3 position(const model::Vertex& v) {
     return {v.position[0], v.position[1], v.position[2]};

@@ -4,6 +4,7 @@
 #     ctest --preset release -R aether.barrier run one
 #
 # The fixtures are small effect definitions; the GLSL is not compiled or run by these tests.
+link_libraries(prkos::testing) # require(): prkosEngine/tests/support
 add_executable(aether_tests aetherTests.cpp)
 target_link_libraries(aether_tests PRIVATE prkos::aether)
 prkos_warnings(aether_tests)

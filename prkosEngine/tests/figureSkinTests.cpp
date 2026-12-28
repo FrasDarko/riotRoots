@@ -11,6 +11,7 @@
 //
 //     figure_skin_tests <assets> batter|crawler|crawler-j
 #include "figurePoses.hpp"
+#include "testing/require.hpp"
 
 #include "prkos/character/bipedSkin.hpp"
 #include "prkos/character/crawlerSkin.hpp"
@@ -28,11 +29,7 @@ namespace {
 using namespace prkos;
 using math::Vec3;
 
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 
 Vec3 placedAt(const model::JointMatrix& row, Vec3 at) {
     return {row[0] * at.x + row[1] * at.y + row[2] * at.z + row[3],

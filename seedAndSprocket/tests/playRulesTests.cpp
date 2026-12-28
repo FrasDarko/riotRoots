@@ -24,6 +24,8 @@
 #include "play/tuningFile.hpp"
 #include "prkos/input/controls.hpp"
 #include "prkos/motion/layers/animation.hpp"
+#include "testing/require.hpp"
+#include "tests/field.hpp"
 
 #include <algorithm>
 #include <array>
@@ -46,6 +48,7 @@
 
 using namespace seedAndSprocket::play;
 using prkos::math::Vec2;
+using testing::Field, testing::flatCourse;
 namespace input = prkos::input;
 
 namespace {
@@ -55,39 +58,15 @@ constexpr double FRAME = 1.0 / 60;
 class Rules {
 public:
     void require(bool ok, const std::string& what) {
-        ++checked_;
-        if (!ok) {
-            ++failed_;
-            if (failed_ <= 25) {
-                std::fprintf(stderr, "FAILED %s\n", what.c_str());
-            }
-        }
+        count_(ok, what);
     }
     int finish(const std::string& name) const {
-        std::printf("game.play.%s: %d checks, %d failed\n", name.c_str(), checked_, failed_);
-        return failed_ == 0 ? 0 : 1;
+        std::printf("game.play.%s: %d checks, %d failed\n", name.c_str(), count_.checks, count_.failed);
+        return count_.failed == 0 ? 0 : 1;
     }
 
 private:
-    int checked_ = 0;
-    int failed_ = 0;
-};
-
-// A flat course: the floor's top at y 560.
-Course flatCourse() {
-    Course c;
-    c.name = "flat";
-    c.polygons = {{{0, 560}, {3200, 560}, {3200, 700}, {0, 700}}};
-    return c;
-}
-
-// The default kinds: the prototype's pod alone.
-struct Kinds {
-    SeedBehaviours behaviours;
-    SeedKinds kinds{behaviours};
-    Kinds() {
-        kinds.add(SeedKind{});
-    }
+    prkos::testing::Count count_;
 };
 
 // Inputs for a session's sources, frame by frame, through the input module's Controls.
@@ -142,13 +121,10 @@ void playersCase(Rules& r, int players, int active, bool crawler) {
     Course course = flatCourse();
     course.spawns.batters = {{300, 559}, {700, 559}, {1100, 559}};
     course.spawns.crawlers = {{450, 559}, {850, 559}, {1250, 559}};
-    const CourseMap map(course);
-    const Arena arena = map.arena();
-    const SessionTuning tuning;
-    const Kinds k;
+    const Field field(course);
     const SessionSetup setup{players, players, players};
-    Session quiet(arena, tuning, k.kinds, k.behaviours, setup);
-    Session s(arena, tuning, k.kinds, k.behaviours, setup);
+    Session quiet = field.session(setup);
+    Session s = field.session(setup);
     Inputs none(quiet.actions(), players);
     Inputs in(s.actions(), players);
     const PlayActions& A = s.actions();
@@ -203,11 +179,8 @@ void passingCase(Rules& r, int hz) {
     Course course = flatCourse();
     course.spawns.batters = {{300, 559}, {700, 559}};
     course.spawns.crawlers = {{302, 559}, {850, 559}};
-    const CourseMap map(course);
-    const Arena arena = map.arena();
-    const SessionTuning tuning;
-    const Kinds kinds;
-    Session s(arena, tuning, kinds.kinds, kinds.behaviours, {2, 2, 2});
+    const Field field(course);
+    Session s = field.session({2, 2, 2});
     const Batter& b = s.batter(0);
     const auto depth = [&] { return b.depth.drawn(b.blend.alpha); };
     const auto machine = [&] { return s.crawler(0).drawnDepthM(); };
@@ -288,11 +261,8 @@ void interruptedPass(Rules& r, bool ceiling) {
     if (ceiling) {
         course.polygons.push_back({{200, 470}, {400, 470}, {400, 495}, {200, 495}});
     }
-    const CourseMap map(course);
-    const Arena arena = map.arena();
-    const SessionTuning tuning;
-    const Kinds kinds;
-    Session s(arena, tuning, kinds.kinds, kinds.behaviours);
+    const Field field(course);
+    Session s = field.session();
     Inputs in(s.actions(), 1);
     const Batter& batter = s.batter(0);
     int takeoffs = 0;
@@ -328,11 +298,8 @@ int playersRule() {
     Course course = flatCourse();
     course.spawns.batters = {{300, 559}, {700, 559}, {1100, 559}};
     course.spawns.crawlers = {{450, 559}, {850, 559}, {1250, 559}};
-    const CourseMap map(course);
-    const Arena arena = map.arena();
-    const SessionTuning tuning;
-    const Kinds k;
-    Session s(arena, tuning, k.kinds, k.behaviours, {2, 2, 2});
+    const Field field(course);
+    Session s = field.session({2, 2, 2});
     Inputs in(s.actions(), 2);
     const PlayActions& A = s.actions();
     for (int i = 0; i < 10; ++i) {
@@ -408,12 +375,9 @@ int replayRule() {
     Rules r;
     Course course = flatCourse();
     course.spawns.batters = {{400, 559}};
-    const CourseMap map(course);
-    const Arena arena = map.arena();
-    const SessionTuning tuning;
-    const Kinds k;
-    Session a(arena, tuning, k.kinds, k.behaviours);
-    Session b(arena, tuning, k.kinds, k.behaviours);
+    const Field field(course);
+    Session a = field.session();
+    Session b = field.session();
     std::vector<RecordedFrame> recorded;
     a.recording = &recorded;
     Inputs ia(a.actions(), 1);
@@ -438,13 +402,13 @@ int replayRule() {
     r.require(same, "two sessions with the same inputs: the same state every frame");
     r.require(sameEvents, "two sessions with the same inputs: the same events every frame");
     r.require(recorded.size() == 200, "every frame recorded");
-    Session c(arena, tuning, k.kinds, k.behaviours);
+    Session c = field.session();
     replay(c, recorded);
     r.require(sameBits(playState(a), playState(c)), "the recording replayed: the same state");
     r.require(c.fixedSteps() == a.fixedSteps() && c.simulatedSeconds() == a.simulatedSeconds(),
               "the same clock");
     // Slow motion is a time scale: at 1/4 the same inputs take four times the frames.
-    Session slow(arena, tuning, k.kinds, k.behaviours);
+    Session slow = field.session();
     slow.timeScale = 0.25;
     Inputs is(slow.actions(), 1);
     for (int i = 0; i < 240; ++i) {
@@ -563,14 +527,11 @@ void baseballCase(Rules& r, int hz) {
     namespace biped = prkos::biped;
     Course course = flatCourse();
     course.spawns.batters = {{300, 559}};
-    const CourseMap map(course);
-    const Arena arena = map.arena();
-    const SessionTuning tuning = strikingAtOnce();
-    const Kinds kinds;
-    Session s(arena, tuning, kinds.kinds, kinds.behaviours);
+    const Field field(course, strikingAtOnce());
+    Session s = field.session();
     Inputs in(s.actions(), 1);
     const Batter& b = s.batter(0);
-    const auto& swing = tuning.batter.swing;
+    const auto& swing = field.tuning.batter.swing;
     const double scale = b.rig().unitsPerCm();
     const int again = hz * 3 + hz / 5, release = again - hz / 10;
     bool rearStep = false;
@@ -652,11 +613,8 @@ void runningSwingCase(Rules& r, int hz, bool left) {
     namespace bp = prkos::biped;
     Course course = flatCourse();
     course.spawns.batters = {{1600, 559}};
-    const CourseMap map(course);
-    const Arena arena = map.arena();
-    const SessionTuning tuning = earlierAnimation();
-    const Kinds kinds;
-    Session s(arena, tuning, kinds.kinds, kinds.behaviours);
+    const Field field(course, earlierAnimation());
+    Session s = field.session();
     Inputs in(s.actions(), 1);
     const auto& b = s.batter(0);
     const auto& a = s.actions();
@@ -693,7 +651,7 @@ void runningSwingCase(Rules& r, int hz, bool left) {
             }
         }
         if (swing.active) {
-            const auto& k = tuning.batter.swing;
+            const auto& k = field.tuning.batter.swing;
             const auto bat = *bp::swingBat(b.rig(), k, pose);
             const auto plan = bp::swingPlanBat(b.rig(), k, swing.strike, swing.t, *swing.bodyFrame);
             // (in the stride her arms fall a little short of so fast a swing)
@@ -711,11 +669,8 @@ void swingRecoveryCase(Rules& r, int hz, bool brake, bool left) {
     using prkos::math::Vec3;
     Course course = flatCourse();
     course.spawns.batters = {{1600, 559}};
-    const CourseMap map(course);
-    const Arena arena = map.arena();
-    const SessionTuning tuning = earlierAnimation();
-    const Kinds kinds;
-    Session s(arena, tuning, kinds.kinds, kinds.behaviours);
+    const Field field(course, earlierAnimation());
+    Session s = field.session();
     Inputs in(s.actions(), 1);
     const auto& b = s.batter(0);
     const auto& a = s.actions();
@@ -766,7 +721,7 @@ void swingRecoveryCase(Rules& r, int hz, bool brake, bool left) {
                 ++recovering;
             }
         }
-        const auto tip = bp::swingBat(b.rig(), tuning.batter.swing, pose)->tip - origin;
+        const auto tip = bp::swingBat(b.rig(), field.tuning.batter.swing, pose)->tip - origin;
         if (recovery) {
             const double speed = prkos::math::length(tip - barrel) * hz / scale;
             r.require(speed < 1700, "barrel snaps after a swing");
@@ -799,12 +754,9 @@ int strikeablesRule() {
     Course course = flatCourse();
     course.spawns.batters = {{400, 559}};
     course.spawns.seeds = {{{1500, 540}, "pod"}};
-    const CourseMap map(course);
-    const Arena arena = map.arena();
-    const SessionTuning tuning;
-    const Kinds k;
-    Session quiet(arena, tuning, k.kinds, k.behaviours);
-    Session s(arena, tuning, k.kinds, k.behaviours);
+    const Field field(course);
+    Session quiet = field.session();
+    Session s = field.session();
     // two before her, one behind her far off
     const std::uint32_t farId = s.strikeables().add({.position = {440, 520}, .radius = 2});
     const std::uint32_t nearId = s.strikeables().add({.position = {425, 535}, .radius = 3});
@@ -898,8 +850,6 @@ int presetsRule(const std::filesystem::path& assets) {
     Rules r;
     const char* files[] = {"default-course.json", "test-level.json", "obstacle-level.json",
                            "crawler-level.json", "movement-level.json"};
-    const SessionTuning tuning;
-    const Kinds k;
     const prkos::biped::Body rig(prkos::biped::defaultBodySpec());
     for (const char* f : files) {
         const std::string at = f;
@@ -911,11 +861,11 @@ int presetsRule(const std::filesystem::path& assets) {
             continue;
         }
         r.require(!course.polygons.empty() && !course.spawns.batters.empty(), at + ": polygons and a spawn");
-        const CourseMap map(course);
-        const Arena arena = map.arena();
+        const Field field(course);
+        const Arena& arena = field.arena;
         const prkos::platformer::Level level{arena.solid, {0, 0, arena.width, arena.height}};
         for (const Vec2 spawn : course.spawns.batters) {
-            Batter b(rig, tuning.batter, arena, spawn);
+            Batter b(rig, field.tuning.batter, arena, spawn);
             for (int i = 0; i < 120; ++i) {
                 b.fixedStep({}, level, arena, prkos::platformer::fixedStepSeconds);
             }
@@ -925,7 +875,7 @@ int presetsRule(const std::filesystem::path& assets) {
                       at + ": where it was put");
         }
         // a session on it runs, the Crawler stays in the level
-        Session s(arena, tuning, k.kinds, k.behaviours);
+        Session s = field.session();
         for (int i = 0; i < 120; ++i) {
             s.step(FRAME, {});
         }
@@ -1307,10 +1257,7 @@ int crawlerRule(const std::filesystem::path& assets) {
     Course flat = flatCourse();
     flat.spawns.batters = {{400, 559}};
     flat.spawns.crawlers = {{400, 559}};
-    const CourseMap map(flat);
-    const Arena arena = map.arena();
-    const SessionTuning tuning;
-    const Kinds kinds;
+    const Field field(flat);
     constexpr double tick = 1.0 / 120;
     const auto checkContacts = [&](const CrawlerBot& bot) {
         const auto& pose = bot.pose();
@@ -1318,7 +1265,7 @@ int crawlerRule(const std::filesystem::path& assets) {
             const auto& leg = pose.legs[j];
             if (leg.mode == cr::FootMode::Stance) {
                 const auto& anchor = bot.state.feet[j];
-                const auto contact = tuning.batter.projection.project(leg.foot);
+                const auto contact = field.tuning.batter.projection.project(leg.foot);
                 r.require(prkos::math::length(leg.foot - anchor.position) < 1e-6 &&
                               prkos::math::length(contact - anchor.contact) < 1e-6,
                           "a planted leg reaches its anchor even when turning or climbing");
@@ -1327,7 +1274,7 @@ int crawlerRule(const std::filesystem::path& assets) {
     };
     std::vector<double> reference;
     for (const int fps : {120, 30, 75, 144, 240}) {
-        Session s(arena, tuning, kinds.kinds, kinds.behaviours, {1, 1, 2});
+        Session s = field.session({1, 1, 2});
         s.controls().assign(0, {{CharacterKind::Batter, 0}});
         s.controls().assign(1, {{CharacterKind::Crawler, 0}});
         Inputs inputs(s.actions(), 2);
@@ -1357,7 +1304,7 @@ int crawlerRule(const std::filesystem::path& assets) {
             if (i > fps && i < 6 * fps) {
                 // The case also rocks on its suspension. Limit the relative variation
                 // of a frame's travel regardless of how many ticks that frame spans.
-                const double travel = tuning.crawler.speed / fps;
+                const double travel = field.tuning.crawler.speed / fps;
                 r.require(std::abs(x - previousX - travel) < 0.025 * travel,
                           "the drawn body advances between ticks");
                 r.require(pose.gait.kind == cr::GaitKind::Gallop && pose.gait.cycleSeconds >= 0.24,
@@ -1380,11 +1327,11 @@ int crawlerRule(const std::filesystem::path& assets) {
                 }
             }
             if (i + 1 == 7 * fps) {
-                r.require(bot.state.driveVelocity.x < -0.99 * tuning.crawler.speed,
+                r.require(bot.state.driveVelocity.x < -0.99 * field.tuning.crawler.speed,
                           "the Crawler runs the other way after reversing");
             }
             if (i + 1 == 8 * fps) {
-                r.require(std::abs(pose.speed - tuning.crawler.slowSpeed) < 1e-6 &&
+                r.require(std::abs(pose.speed - field.tuning.crawler.slowSpeed) < 1e-6 &&
                               pose.gait.kind != cr::GaitKind::Gallop,
                           "holding walk shortens the step and leaves the gallop");
             }
@@ -1410,7 +1357,7 @@ int crawlerRule(const std::filesystem::path& assets) {
         const auto front = left ? cr::RightHind : cr::RightFront;
         const auto back = left ? cr::RightFront : cr::RightHind;
         for (const int fps : {120, 240, 30}) {
-            Session s(arena, tuning, kinds.kinds, kinds.behaviours, {.batters = 0});
+            Session s = field.session({.batters = 0});
             s.moveSpawn({CharacterKind::Crawler, 0}, {1500, 559});
             Inputs inputs(s.actions(), 1);
             const auto& bot = s.crawler(0);
@@ -1460,10 +1407,10 @@ int crawlerRule(const std::filesystem::path& assets) {
             r.require(squatY - runningY > 0.13 * unitsPerMetre && push > 0.5 * unitsPerMetre,
                       "a deep crouch and a planted hind-leg push precede flight");
             // A 30 Hz frame can miss the apex by half a frame.
-            r.require(launches == 1 && std::abs(rise - tuning.crawler.jumpHeight) < 0.4 &&
+            r.require(launches == 1 && std::abs(rise - field.tuning.crawler.jumpHeight) < 0.4 &&
                           bot.pose().attached,
                       "a running press gives one jump to the selected height and a landing");
-            r.require(direction * (bot.state.centre.x - start.x) > 0.95 * tuning.crawler.speed &&
+            r.require(direction * (bot.state.centre.x - start.x) > 0.95 * field.tuning.crawler.speed &&
                           bot.pose().gait.kind == cr::GaitKind::Gallop,
                       "the Crawler carries its speed through flight and lands running");
             if (arc.empty()) {
@@ -1476,7 +1423,7 @@ int crawlerRule(const std::filesystem::path& assets) {
 
     // A held press cannot turn into a delayed launch on reaching running speed.
     {
-        Session s(arena, tuning, kinds.kinds, kinds.behaviours, {.batters = 0});
+        Session s = field.session({.batters = 0});
         Inputs inputs(s.actions(), 1);
         const auto& a = s.actions();
         for (int i = 0; i < 180; ++i) {
@@ -1501,8 +1448,8 @@ int crawlerRule(const std::filesystem::path& assets) {
         bool crossed = false;
         for (int i = 0; i < 480; ++i) {
             const bool jump = !pressed && runner.state.centre.x >= 673;
-            runner.fixedStep(tick, {.right = true, .jumpPressed = jump}, pit, tuning.crawler,
-                             tuning.batter.model, tuning.batter.projection);
+            runner.fixedStep(tick, {.right = true, .jumpPressed = jump}, pit, field.tuning.crawler,
+                             field.tuning.batter.model, field.tuning.batter.projection);
             pressed |= jump;
             const Vec2 p = runner.state.centre;
             crossed |= p.x > 700 && p.x < 750 && p.y < 520 && runner.pose().air;
@@ -1520,11 +1467,11 @@ int crawlerRule(const std::filesystem::path& assets) {
         runner.place(low, {400, 559});
         bool rose = false;
         for (int i = 0; i < 210; ++i) {
-            runner.fixedStep(tick, {.right = true, .jumpPressed = i == 120}, low, tuning.crawler,
-                             tuning.batter.model, tuning.batter.projection);
+            runner.fixedStep(tick, {.right = true, .jumpPressed = i == 120}, low, field.tuning.crawler,
+                             field.tuning.batter.model, field.tuning.batter.projection);
             rose |= runner.pose().air && runner.state.centre.y < 540;
             for (const auto& leg : runner.pose().legs) {
-                const double knee = tuning.batter.projection.project(leg.knee).y;
+                const double knee = field.tuning.batter.projection.project(leg.knee).y;
                 r.require(knee - runner.rig().radii.knee * unitsPerMetre / 100 >= 514,
                           "the folded knees stay below the ceiling");
             }
@@ -1535,7 +1482,7 @@ int crawlerRule(const std::filesystem::path& assets) {
     // Even in slow motion, a throw between ticks leaves the actual launcher at
     // its simulated location. Its drawn pose can be nearly a full tick behind.
     {
-        Session s(arena, tuning, kinds.kinds, kinds.behaviours, {1, 1, 1});
+        Session s = field.session({1, 1, 1});
         s.controls().assign(0, {{CharacterKind::Crawler, 0}});
         s.timeScale = 0.25;
         Inputs inputs(s.actions(), 1);
@@ -1547,7 +1494,8 @@ int crawlerRule(const std::filesystem::path& assets) {
             s.step(1.0 / 60, inputs.frame(i, drive));
         }
         const auto& bot = s.crawler(0);
-        const auto from = bot.aimThrow(tuning.throwing, s.batter(0).body, kinds.kinds.ball(0).gravity).from;
+        const auto from =
+            bot.aimThrow(field.tuning.throwing, s.batter(0).body, field.kinds.ball(0).gravity).from;
         const auto ticks = s.fixedSteps();
         s.step(1.0 / 60, inputs.frame(80, drive));
         bool thrown = false;
@@ -1570,10 +1518,11 @@ int crawlerRule(const std::filesystem::path& assets) {
         CrawlerBot runner;
         runner.place(slope, {1000, 559});
         for (int i = 0; i < 360; ++i) {
-            runner.fixedStep(tick, {.right = true}, slope, tuning.crawler, tuning.batter.model,
-                             tuning.batter.projection);
+            runner.fixedStep(tick, {.right = true}, slope, field.tuning.crawler, field.tuning.batter.model,
+                             field.tuning.batter.projection);
             if (i > 120) {
-                r.require(!runner.pose().air && std::abs(runner.pose().speed - tuning.crawler.speed) < 1,
+                r.require(!runner.pose().air &&
+                              std::abs(runner.pose().speed - field.tuning.crawler.speed) < 1,
                           "a steady gallop up the ramp");
             }
         }
@@ -1583,12 +1532,12 @@ int crawlerRule(const std::filesystem::path& assets) {
     // empty straight must not put an obstacle in the driver's path.
     {
         CrawlerBot runner;
-        runner.place(arena, {400, 559});
-        CrawlerTuning settings = tuning.crawler;
+        runner.place(field.arena, {400, 559});
+        CrawlerTuning settings = field.tuning.crawler;
         settings.acceleration = 6 * unitsPerMetre;
         for (int i = 0; i < 480; ++i) {
-            runner.fixedStep(tick, {.right = true}, arena, settings, tuning.batter.model,
-                             tuning.batter.projection);
+            runner.fixedStep(tick, {.right = true}, field.arena, settings, field.tuning.batter.model,
+                             field.tuning.batter.projection);
         }
         r.require(std::abs(runner.pose().speed - settings.speed) < 1e-4,
                   "lower acceleration still reaches the requested speed on an open runway");
@@ -1607,14 +1556,15 @@ int crawlerRule(const std::filesystem::path& assets) {
         const double ride = runner.rig().rideHeightCm * unitsPerMetre / 100;
         cr::place(runner.state, 1000 - ride * std::sin(angle), 310 - ride * std::cos(angle), angle);
         const CharacterButtons drive{.right = degrees < 60, .up = degrees >= 60};
-        runner.fixedStep(0, {}, slope, tuning.crawler, tuning.batter.model, tuning.batter.projection);
+        runner.fixedStep(0, {}, slope, field.tuning.crawler, field.tuning.batter.model,
+                         field.tuning.batter.projection);
         for (int i = 0; i < 70; ++i) {
-            runner.fixedStep(tick, drive, slope, tuning.crawler, tuning.batter.model,
-                             tuning.batter.projection);
+            runner.fixedStep(tick, drive, slope, field.tuning.crawler, field.tuning.batter.model,
+                             field.tuning.batter.projection);
             checkContacts(runner);
             if (i > 40) {
                 r.require(!runner.pose().air && runner.pose().gait.kind == cr::GaitKind::Gallop &&
-                              std::abs(runner.pose().speed - tuning.crawler.speed) < 1e-4,
+                              std::abs(runner.pose().speed - field.tuning.crawler.speed) < 1e-4,
                           "the angle of a straight climb does not lower its cruising speed");
             }
         }
@@ -1632,18 +1582,19 @@ int crawlerRule(const std::filesystem::path& assets) {
         const Arena sides = loopMap.arena();
         const double sign = left ? -1 : 1;
         const CharacterButtons drive{.left = left, .right = !left};
-        for (const double maximum : {tuning.crawler.speed, 12 * unitsPerMetre}) {
-            CrawlerTuning settings = tuning.crawler;
+        for (const double maximum : {field.tuning.crawler.speed, 12 * unitsPerMetre}) {
+            CrawlerTuning settings = field.tuning.crawler;
             settings.speed = maximum;
             CrawlerBot bot;
             bot.place(sides, {wall - sign * 420, 559});
-            bot.fixedStep(0, {}, sides, settings, tuning.batter.model, tuning.batter.projection);
+            bot.fixedStep(0, {}, sides, settings, field.tuning.batter.model, field.tuning.batter.projection);
             std::array<int, 3> cruising{};
             bool floorToWall = false, wallToCeiling = false;
             double previous = 0;
             for (int i = 0; i < 960 && cruising[2] < 90; ++i) {
                 const auto before = bot.state.centre;
-                bot.fixedStep(tick, drive, sides, settings, tuning.batter.model, tuning.batter.projection);
+                bot.fixedStep(tick, drive, sides, settings, field.tuning.batter.model,
+                              field.tuning.batter.projection);
                 const auto& pose = bot.pose();
                 const double tilt = sign * pose.pitchRad;
                 const auto& eye = pose.gaze.eyes[0];
@@ -1674,11 +1625,11 @@ int crawlerRule(const std::filesystem::path& assets) {
             r.require(*std::min_element(cruising.begin(), cruising.end()) >= 30,
                       "full-speed gallop on floor, wall and ceiling with the same held key");
             r.require(floorToWall && wallToCeiling, "the eyes lead the body into both bends");
-            bot.fixedStep(tick, {.jumpPressed = true}, sides, settings, tuning.batter.model,
-                          tuning.batter.projection);
+            bot.fixedStep(tick, {.jumpPressed = true}, sides, settings, field.tuning.batter.model,
+                          field.tuning.batter.projection);
             r.require(bot.pose().attached, "a jump alone does not break the ceiling grip");
-            bot.fixedStep(tick, {.jumpPressed = true, .letGo = true}, sides, settings, tuning.batter.model,
-                          tuning.batter.projection);
+            bot.fixedStep(tick, {.jumpPressed = true, .letGo = true}, sides, settings,
+                          field.tuning.batter.model, field.tuning.batter.projection);
             r.require(bot.pose().air && !bot.state.striding, "the driver can let go during a ceiling gallop");
         }
     }
@@ -1693,7 +1644,7 @@ int crawlerRule(const std::filesystem::path& assets) {
         const CourseMap roomMap(room);
         const Arena sides = roomMap.arena();
         CrawlerBot bot;
-        CrawlerTuning settings = tuning.crawler;
+        CrawlerTuning settings = field.tuning.crawler;
         settings.speed = 12 * unitsPerMetre;
         const double ride = bot.rig().rideHeightCm * unitsPerMetre / 100;
         if (ceiling) {
@@ -1701,15 +1652,15 @@ int crawlerRule(const std::filesystem::path& assets) {
         } else {
             cr::place(bot.state, 1420 - ride, 310, std::numbers::pi / 2);
         }
-        bot.fixedStep(0, {}, sides, settings, tuning.batter.model, tuning.batter.projection);
+        bot.fixedStep(0, {}, sides, settings, field.tuning.batter.model, field.tuning.batter.projection);
         for (const bool reverse : {false, true}) {
             const CharacterButtons drive{.left = ceiling && reverse,
                                          .right = ceiling && !reverse,
                                          .up = !ceiling && !reverse,
                                          .down = !ceiling && reverse};
             for (int i = 0; i < 209; ++i) {
-                bot.fixedStep(tick, i < 59 ? drive : CharacterButtons{}, sides, settings, tuning.batter.model,
-                              tuning.batter.projection);
+                bot.fixedStep(tick, i < 59 ? drive : CharacterButtons{}, sides, settings,
+                              field.tuning.batter.model, field.tuning.batter.projection);
                 checkContacts(bot);
                 r.require(!bot.pose().air &&
                               std::any_of(bot.pose().legs.begin(), bot.pose().legs.end(),
@@ -1755,7 +1706,8 @@ int crawlerRule(const std::filesystem::path& assets) {
             CrawlerBot runner;
             runner.place(grade, {start, 515});
             const CharacterButtons drive{.left = left, .right = !left};
-            runner.fixedStep(0, {}, grade, tuning.crawler, tuning.batter.model, tuning.batter.projection);
+            runner.fixedStep(0, {}, grade, field.tuning.crawler, field.tuning.batter.model,
+                             field.tuning.batter.projection);
             double distance = 0;
             double previousSpeed = 0;
             bool slowed = false;
@@ -1764,8 +1716,8 @@ int crawlerRule(const std::filesystem::path& assets) {
             for (int i = 0; i < ticks && distance < 96 * unitsPerMetre; ++i) {
                 const auto before = runner.state.centre;
                 const auto poseBefore = runner.pose();
-                runner.fixedStep(tick, drive, grade, tuning.crawler, tuning.batter.model,
-                                 tuning.batter.projection);
+                runner.fixedStep(tick, drive, grade, field.tuning.crawler, field.tuning.batter.model,
+                                 field.tuning.batter.projection);
                 const auto& pose = runner.pose();
                 const auto centre = runner.state.centre;
                 distance = (left ? -1 : 1) * (centre.x - start);
@@ -1779,13 +1731,13 @@ int crawlerRule(const std::filesystem::path& assets) {
                               "the actual travel changes gradually over a crest or a hollow");
                     r.require(std::abs(pose.pitchRad - poseBefore.pitchRad) < 0.05,
                               "pitch follows the grade smoothly");
-                    slowed = slowed || speed < 0.5 * tuning.crawler.speed;
+                    slowed = slowed || speed < 0.5 * field.tuning.crawler.speed;
                     climbed = climbed || std::abs(pose.pitchRad) > 1.1;
                 }
                 previousSpeed = speed;
                 int supports = 0;
                 for (const auto& leg : pose.legs) {
-                    const auto foot = tuning.batter.projection.project(leg.foot);
+                    const auto foot = field.tuning.batter.projection.project(leg.foot);
                     const bool standing = leg.mode == cr::FootMode::Stance;
                     supports += standing ? 1 : 0;
                     // A cell sideways on a 70 degree face can be 3 cells vertically.
@@ -1818,8 +1770,8 @@ int crawlerRule(const std::filesystem::path& assets) {
         double highest = 560;
         bool climbed = false;
         for (int i = 0; i < (x < 200 ? 600 : 720); ++i) {
-            bot.fixedStep(tick, {.right = true}, level, tuning.crawler, tuning.batter.model,
-                          tuning.batter.projection);
+            bot.fixedStep(tick, {.right = true}, level, field.tuning.crawler, field.tuning.batter.model,
+                          field.tuning.batter.projection);
             const auto& pose = bot.pose();
             r.require(!pose.air && !bot.state.blocked && !level.solid(pose.position.x, pose.position.y),
                       "the case keeps its grip and clears the course without stopping");
@@ -1845,10 +1797,7 @@ int paceRule() {
     Rules r;
     Course course = flatCourse();
     course.spawns.batters = {{400, 559}};
-    const CourseMap map(course);
-    const Arena arena = map.arena();
-    const SessionTuning tuning;
-    const Kinds k;
+    const Field field(course);
     constexpr double STEP = 1.0 / 120;
     struct Run {
         std::vector<std::vector<double>>
@@ -1859,7 +1808,7 @@ int paceRule() {
     // Frames of `steps` fixed steps. The commands change only where every pace has a frame.
     const auto play = [&](int steps) {
         Run run;
-        Session s(arena, tuning, k.kinds, k.behaviours);
+        Session s = field.session();
         Inputs in(s.actions(), 1);
         const PlayActions& A = s.actions();
         const auto script = [&A](int step, int, auto& v) {
@@ -1904,8 +1853,9 @@ int paceRule() {
 
     // A frame that took half a second plays a twentieth of one, and nothing of it is made up for later; a
     // pause plays nothing, and play goes on from where it was as if there had been none.
-    Session late(arena, tuning, k.kinds, k.behaviours), paused(arena, tuning, k.kinds, k.behaviours),
-        plain(arena, tuning, k.kinds, k.behaviours);
+    Session late(field.arena, field.tuning, field.kinds, field.behaviours),
+        paused(field.arena, field.tuning, field.kinds, field.behaviours),
+        plain(field.arena, field.tuning, field.kinds, field.behaviours);
     Inputs il(late.actions(), 1), ip(paused.actions(), 1), in(plain.actions(), 1);
     const auto run = [&](Inputs& inputs, int i) {
         const PlayActions& A = plain.actions();
@@ -1951,17 +1901,14 @@ int handoverRule() {
     Course course = flatCourse();
     course.spawns.batters = {{400, 559}};
     course.spawns.crawlers = {{1200, 559}};
-    const CourseMap map(course);
-    const Arena arena = map.arena();
-    const SessionTuning tuning;
-    const Kinds k;
+    const Field field(course);
     const SessionSetup waits{.sourceThatWaits = 0};
     constexpr int tab = 40, handover = 100, letGo = 130, again = 150, end = 190;
 
     // She runs and jumps just before the change, with the keys held on across it and beyond the hand-over;
     // beside it the same until the change, and then no key at all: the two must not differ until `again`.
     std::vector<RecordedFrame> recorded;
-    Session a(arena, tuning, k.kinds, k.behaviours, waits), b(arena, tuning, k.kinds, k.behaviours, waits);
+    Session a = field.session(waits), b(field.arena, field.tuning, field.kinds, field.behaviours, waits);
     a.recording = &recorded;
     Inputs ia(a.actions(), 1), ib(b.actions(), 1);
     const PlayActions& A = a.actions();
@@ -2007,12 +1954,12 @@ int handoverRule() {
         }
     }
     r.require(a.crawler(0).pose().position.x > crawlerAt + 5, "pressed again, the key drives the new one");
-    Session c(arena, tuning, k.kinds, k.behaviours, waits);
+    Session c = field.session(waits);
     replay(c, recorded);
     r.require(sameBits(playState(a), playState(c)), "a recording with a hand-over replays the same");
 
     // Pressed while it waits: a direction counts from the hand-over on, a jump or a respawn never.
-    Session d(arena, tuning, k.kinds, k.behaviours, waits);
+    Session d = field.session(waits);
     Inputs id(d.actions(), 1);
     const auto early = [&](int i, int, auto& v) {
         value(v, A.switchCharacter) = i == 10 || i == 20 || i == 120 || i == 125 ? 1 : 0; // (there and back)
@@ -2048,9 +1995,9 @@ int handoverRule() {
               "a key held across two changes drives somebody");
 
     // Nobody else waits, and nobody to change to is no change.
-    Session alone(arena, tuning, k.kinds, k.behaviours, {.crawlers = 0, .sourceThatWaits = 0});
+    Session alone = field.session({.crawlers = 0, .sourceThatWaits = 0});
     Inputs one(alone.actions(), 1);
-    Session usual(arena, tuning, k.kinds, k.behaviours);
+    Session usual = field.session();
     Inputs two(usual.actions(), 1);
     const auto press = [&](int i, int, auto& v) { value(v, A.switchCharacter) = i == 3 ? 1 : 0; };
     for (int i = 0; i < 6; ++i) {
@@ -2068,15 +2015,12 @@ int commandsRule() {
     Course course = flatCourse();
     course.spawns.batters = {{400, 559}};
     course.spawns.crawlers = {{1200, 559}};
-    const CourseMap map(course);
-    const Arena arena = map.arena();
-    const SessionTuning tuning;
-    const Kinds k;
+    const Field field(course);
     constexpr double STEP = 1.0 / 120;
     constexpr CharacterRef her{CharacterKind::Batter, 0}, machine{CharacterKind::Crawler, 0};
     const SessionSetup experiment{.experiment = true};
     const auto make = [&](SessionSetup setup) {
-        return std::make_unique<Session>(arena, tuning, k.kinds, k.behaviours, setup);
+        return std::make_unique<Session>(field.arena, field.tuning, field.kinds, field.behaviours, setup);
     };
 
     // A run by hand, its buttons kept step by step; the same given by a test moves both characters the same
@@ -2260,6 +2204,47 @@ int commandsRule() {
     return r.finish("commands");
 }
 
+// ------------------------------------------------------------------------------------------- restart
+// Whatever she was doing: put back at a start, she moves from there on as one who just came into the level.
+int restartRule() {
+    Rules r;
+    const Field field(flatCourse());
+    const CharacterRef her{CharacterKind::Batter, 0};
+    const Vec2 start{600, 300}; // (in the air: how she falls is what is asked)
+    const auto left = [](const CommandMoment&) { return CharacterButtons{.left = true}; };
+    const struct {
+        const char* name;
+        int steps;
+        CharacterButtons once;
+    } doings[] = {{"running", 40, {.right = true}},
+                  {"in an aerial", 60, {.right = true, .aerialPressed = true}},
+                  {"in a jump", 60, {.right = true, .jumpHeld = true, .jumpPressed = true}}};
+    for (const auto& doing : doings) {
+        const SessionSetup alone{.crawlers = 0, .experiment = true};
+        Session moved = field.session(alone), fresh = field.session(alone);
+        // The last thing asked is asked ten steps before she is moved, while it still goes on.
+        moved.commandBy(her, CommandSource::Test, [&](const CommandMoment& now) {
+            return int(now.step) == doing.steps - 10 ? doing.once : CharacterButtons{.right = true};
+        });
+        while (moved.fixedSteps() < std::uint64_t(doing.steps)) {
+            moved.step(1. / 120, {});
+        }
+        for (Session* s : {&moved, &fresh}) {
+            s->commandBy(her, CommandSource::Test, left);
+            s->moveSpawn(her, start);
+        }
+        bool same = true;
+        for (int i = 0; i < 90; ++i) {
+            moved.step(1. / 120, {});
+            fresh.step(1. / 120, {});
+            same = same && moved.batter(0).body.position == fresh.batter(0).body.position;
+        }
+        r.require(same && fresh.batter(0).body.position.x < start.x - 25,
+                  std::string("moved while ") + doing.name + " she starts anew");
+    }
+    return r.finish("restart");
+}
+
 int main(int argc, char** argv) {
     if (argc < 3) {
         std::fprintf(stderr, "usage: play_rules_tests <rule> <assets folder>\n");
@@ -2312,6 +2297,9 @@ int main(int argc, char** argv) {
         }
         if (rule == "sliders") {
             return slidersRule();
+        }
+        if (rule == "restart") {
+            return restartRule();
         }
         std::fprintf(stderr, "no such rule: %s\n", rule.c_str());
         return 2;

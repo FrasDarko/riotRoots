@@ -5,6 +5,7 @@
 #include "editing/editSession.hpp"
 #include "editing/terrainCurves.hpp"
 #include "editing/terrainPreview.hpp"
+#include "testing/require.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -16,11 +17,7 @@ namespace {
 using prkos::Ring;
 using prkos::WorldPoint;
 
-void require(bool ok, const char* message) {
-    if (!ok) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 
 bool valid(const prkos::TerrainBrief& brief) {
     try {

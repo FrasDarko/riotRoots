@@ -1,5 +1,6 @@
 // The section study, fit, live contacts and the two V16 recordings supplied with the design.
 #include "figurePoses.hpp"
+#include "testing/require.hpp"
 
 #include "prkos/character/bipedSkin.hpp"
 #include "prkos/character/skinModel.hpp"
@@ -22,11 +23,7 @@ using namespace prkos::biped;
 using math::Vec3;
 namespace shell = bipedShell;
 
-void require(bool ok, const std::string& message) {
-    if (!ok) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 
 Vec3 point(const model::JointMatrix& m, Vec3 p) {
     return {m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3], m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7],

@@ -126,6 +126,31 @@ private:
     Late hold(const Moment& now, const Placement& at, NeutralPose& pose) const;
     bool letGo(const Moment& now);
 
+    /// A pose on its way through the layers (`compose`).
+    struct Draft {
+        Stance stance{};
+        NeutralPose pose{};
+        Placement at{};
+        std::optional<Shape> shape{}; ///< What the pose began with; none: the generators' pose.
+        double seconds = 0;           ///< Since the last pose, and no less than a short frame.
+        double changing = 0;          ///< How much changes of shape count: the layer's weight, 0 at first.
+        bool letsGo = false;          ///< A foot or a hand has just let go,
+        bool strikes = false;         ///< a strike has just changed its phase,
+        bool inTime = false;          ///< one is on whose contact cannot be late,
+        bool rolls = false;           ///< she rolls out of a fall, on the ground.
+    };
+    // The stages of `compose`, in their order.
+    void layBase(const Moment& now, Draft& draft);
+    bool jumped(const NeutralPose& base, bool leapsOn, double seconds);
+    void goOver(const Moment& now, bool leapsOn, bool afresh, Draft& draft);
+    void limitJoints(NeutralPose& pose) const;
+    void carryOn(const Moment& now, Draft& draft);
+    void raise(const Moment& now, Draft& draft);
+    void layBat(const Moment& now, Draft& draft);
+    void lieOnGround(const Moment& now, Draft& draft);
+    void finish(const Moment& now, const Draft& draft);
+    void layHair(const Moment& now);
+
     const biped::Body* body_;
     const Animation* animation_;
     LayerCosts* costs_ = nullptr;

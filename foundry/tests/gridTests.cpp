@@ -5,12 +5,12 @@
 //   grid_tests <sample profile.json> <file to write>
 #include "editing/gridSettings.hpp"
 #include "editing/loadedProfile.hpp"
+#include "testing/require.hpp"
 
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <stdexcept>
 #include <string>
 
 namespace {
@@ -18,11 +18,7 @@ using namespace foundry;
 using prkos::WorldPoint;
 using prkos::profile::Measure;
 
-void require(bool ok, const std::string& message) {
-    if (!ok) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 bool near(double a, double b) {
     return std::abs(a - b) < 1e-9;
 }

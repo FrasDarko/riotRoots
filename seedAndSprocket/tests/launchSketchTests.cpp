@@ -6,6 +6,7 @@
 //   Of the ways of three aims the aimed one stands out, and that goes over with the aim.
 //   Where two enemies collide the explosion plays without its fire: the same shards and nothing else.
 // Usage: launch_sketch_tests <pollen-burst.json>
+#include "testing/require.hpp"
 #include "view/launchSketch.hpp"
 
 #include <algorithm>
@@ -21,13 +22,7 @@ using namespace seedAndSprocket;
 namespace fx = prkos::aether;
 
 namespace {
-int failed = 0;
-void require(bool ok, const char* what) {
-    if (!ok) {
-        ++failed;
-        std::fprintf(stderr, "FAILED %s\n", what);
-    }
-}
+prkos::testing::Count require;
 using Explosion = std::shared_ptr<const fx::EffectDefinition>;
 
 /// Hues of the shards, without the dark edges under them.
@@ -221,6 +216,6 @@ int main(int argc, char** argv) {
     const auto end = thrown(1), collision = thrown(0);
     require(end.first == 28 && end.second > 0, "shards and fire at its end");
     require(collision.first == end.first && collision.second == 0, "only the shards where two collide");
-    std::printf("game.launch-sketch: %d failed\n", failed);
-    return failed != 0;
+    std::printf("game.launch-sketch: %d failed\n", require.failed);
+    return require.failed != 0;
 }

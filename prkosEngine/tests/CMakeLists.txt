@@ -7,6 +7,7 @@
 #
 # Test input comes from two places: small engine-only fixtures in tests/fixtures, and the shared
 # media folder (levels, materials, characters) that the game and Foundry also use.
+link_libraries(prkos::testing) # require(): prkosEngine/tests/support
 set(PRKOS_TEST_ASSETS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../assets" CACHE PATH
     "Folder with levels/ and materials/ used as engine test input")
 set(assets "${PRKOS_TEST_ASSETS_DIR}")
@@ -34,6 +35,8 @@ endfunction()
 prkos_engine_test_program(metric_tests metricTests.cpp LIBS prkos::geometry)
 prkos_engine_test_program(daylight_tests daylightTests.cpp LIBS prkos::geometry)
 prkos_engine_test_program(sokrat_tests sokratTests.cpp LIBS prkos::sokrat)
+prkos_engine_test_program(settings_tests settingsTests.cpp LIBS prkos::settings)
+add_test(NAME engine.settings COMMAND settings_tests)
 prkos_engine_test_program(input_tests inputTests.cpp LIBS prkos::input)
 prkos_engine_test_program(strike_tests strikeTests.cpp LIBS prkos::strike nlohmann_json::nlohmann_json)
 prkos_engine_test_program(layers_tests layersTests.cpp LIBS prkos::layers)

@@ -10,6 +10,7 @@
 #include "editing/editSession.hpp"
 #include "editing/platformEditing.hpp"
 #include "editing/tunnelEditing.hpp"
+#include "testing/require.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -21,11 +22,7 @@
 namespace {
 using prkos::Bounds;
 
-void require(bool ok, const char* message) {
-    if (!ok) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 
 bool near(double a, double b) {
     return std::abs(a - b) < 1e-9;

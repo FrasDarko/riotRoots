@@ -3,6 +3,7 @@
 ///
 ///     puppetworks_workbench_tests <case>      runs one case (see `cases` below); no argument runs them all
 #include "prkos/model/model.hpp"
+#include "testing/require.hpp"
 #include "workbench/arcHandles.hpp"
 #include "workbench/curveCharts.hpp"
 #include "workbench/layerBench.hpp"
@@ -18,7 +19,6 @@
 #include <cstdio>
 #include <functional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,11 +30,7 @@ namespace biped = prkos::biped;
 using prkos::math::Vec2;
 using prkos::math::Vec3;
 
-void require(bool condition, std::string_view message) {
-    if (!condition) {
-        throw std::runtime_error(std::string(message));
-    }
-}
+using prkos::testing::require;
 bool near(double a, double b, double tolerance = 1e-9) {
     return std::abs(a - b) <= tolerance;
 }

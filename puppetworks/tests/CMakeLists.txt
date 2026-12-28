@@ -4,6 +4,7 @@
 # self tests, the view's geometry and the playground (workbenchTests.cpp), and the Course page's editor, camera,
 # reaction test, texts, players and playfield (playTests.cpp). Interface (run by ctest, skipped without a desktop):
 # each page opened in a hidden window for some frames, the version, an unknown option refused.
+link_libraries(prkos::testing) # require(): prkosEngine/tests/support
 add_executable(puppetworks_workbench_tests workbenchTests.cpp)
 target_link_libraries(puppetworks_workbench_tests PRIVATE puppetworks_workbench)
 prkos_warnings(puppetworks_workbench_tests)

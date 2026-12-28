@@ -261,7 +261,7 @@ void replay(reference::Check& check, const Json& run, const Model& model, const 
         check.require(body.position.x >= PL.width / 2 && body.position.x <= solid.width - PL.width / 2,
                       at + ": the box is inside the level's sides");
 
-        // The animation takes its cues every frame.
+        // The prototype's animation cleared its cues every frame.
         body.leftSlopeAtSpeed = false;
         body.aerialStarted.reset();
     }

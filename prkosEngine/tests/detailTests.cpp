@@ -1,17 +1,13 @@
 // The resolution terrain tiles are painted at for a camera and a detail (prkos/render/detail.hpp).
 #include "prkos/render/detail.hpp"
+#include "testing/require.hpp"
 
 #include <cmath>
 #include <cstdio>
-#include <stdexcept>
 
 namespace {
 using namespace prkos::paint;
-void require(bool condition, const char* message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 /// The camera's pixels per metre decide what terrain tiles are painted at, and with it how far the painter
 /// fades the rock's details: at Full within a factor of 1.43 of the screen for every scale a level is drawn
 /// at, coarser by the detail asked for, and never coarser as the camera comes closer.

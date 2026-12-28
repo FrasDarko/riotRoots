@@ -13,6 +13,8 @@
 #include "play/tuningFile.hpp"
 #include "practice/practice.hpp"
 #include "prkos/schrodinger/disc.hpp"
+#include "testing/require.hpp"
+#include "tests/field.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -28,11 +30,7 @@ using prkos::math::Vec2;
 using Act = Practice::Act;
 
 namespace {
-void require(bool ok, const std::string& what) {
-    if (!ok) {
-        throw std::runtime_error(what);
-    }
-}
+using prkos::testing::require;
 
 // A closed hall 27 m wide and 20 m high.
 play::Course hall() {
@@ -48,19 +46,14 @@ play::Course hall() {
     return c;
 }
 
-struct Room {
-    play::CourseMap map{hall()};
-    play::Arena arena = map.arena();
-    play::SessionTuning tuning;
-    play::SeedBehaviours behaviours;
-    play::SeedKinds kinds{behaviours};
-    play::Session session{arena, tuning, kinds, behaviours, {.crawlers = 0, .experiment = true}};
+struct Room : play::testing::Stage {
     enemies::Enemies foes;
     Practice practice;
 
     explicit Room(std::filesystem::path file = "practice.json",
                   std::vector<enemies::Room> rooms = {{{20, 20}, {680, 560}}})
-        : foes(arena, std::move(rooms)), practice(session, foes, arena, tuning, std::move(file)) {
+        : Stage(hall()), foes(arena, std::move(rooms)),
+          practice(session, foes, arena, tuning, std::move(file)) {
         practice.reset();
     }
     /// @return The button that says so, or none.
