@@ -1046,6 +1046,9 @@ bool Growth::decide(const Surfaces& surfaces, Company company) {
         }
     }
     const double aheadM = cellsAhead * (habitat_ ? habitat_->cells.cellM() : 0);
+    // Where the way to its goal leads over: how that shows is in the cost of the way, and no reason to
+    // hesitate.
+    const auto through = aimed_ && gate_ != none ? shapeHere.gates[gate_].portal : none;
     // What lies over the nearest edge.
     const Border* joined = here.border != none ? &shapeHere.borders[here.border] : nullptr;
     if (joined &&
@@ -1059,7 +1062,8 @@ bool Growth::decide(const Surfaces& surfaces, Company company) {
                : 0};
     // Something worse is to be seen before it is too late to turn. Something better is not: from a side wall
     // that would draw it to the front edge, and along that.
-    const auto* warned = joined && beyond.worth < d.appeal.worth ? &beyond : nullptr;
+    const auto* warned =
+        joined && joined->portal != through && beyond.worth < d.appeal.worth ? &beyond : nullptr;
     const auto bending = [&](double turnRad) {
         const double bent = std::clamp(turnRad * aheadM / (2 * step), -mostBentRad, mostBentRad);
         return prospect(surfaces, tip_, place, turned(ahead, left, bent), aheadM, warned);
@@ -1118,7 +1122,8 @@ bool Growth::decide(const Surfaces& surfaces, Company company) {
         if (affinity > 0 || room > 0) {
             const auto direction = turned(ahead, left, c.turnRad);
             if (joined && math::dot(direction, beyond.toward) * step > beyond.awayM) {
-                prefer(c, beyond.worth, 0, direction, 1); // how full it is there shows once it is tried
+                prefer(c, joined->portal == through ? std::max(beyond.worth, d.appeal.worth) : beyond.worth,
+                       0, direction, 1); // how full it is there shows once it is tried
             } else {
                 const auto there = bending(c.turnRad);
                 prefer(c, affinity > 0 ? there.worth : 0, there.full, direction, onBar);
@@ -1184,6 +1189,9 @@ bool Growth::decide(const Surfaces& surfaces, Company company) {
                 worth = (worth + there.worth) / 2;
             } else {
                 there = prospect(surfaces, trial.at, end, trial.tangent, aheadM, nullptr);
+                if (through != none && trial.crossings > 0 && std::uint32_t(trial.portals[0]) == through) {
+                    worth = std::max(worth, d.appeal.worth);
+                }
                 if (trial.crossings == 1 && trial.portals[0] >= 0) { // or what it is on its way to
                     const auto portal = std::uint32_t(trial.portals[0]);
                     worth = std::max(
