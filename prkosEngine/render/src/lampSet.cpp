@@ -82,7 +82,7 @@ void LampSet::upload(SDL_GPUCommandBuffer* cmd, const Camera& camera, const View
         for (int y = y0; y <= y1; ++y) {
             for (int x = x0; x <= x1; ++x) {
                 auto& bin = bins[size_t(y * columns + x)];
-                bin.push_back({float(at.x), float(at.y), float(half), lamp.reachM});
+                bin.push_back({float(at.x), float(at.y), extent(lamp), lamp.reachM});
                 bin.push_back(
                     {c[0] * lamp.strength, c[1] * lamp.strength, c[2] * lamp.strength, depth(lamp)});
                 bin.push_back(cone(lamp));
@@ -123,6 +123,9 @@ void LampSet::upload(SDL_GPUCommandBuffer* cmd, const Camera& camera, const View
     SDL_EndGPUCopyPass(copy);
 }
 
+float LampSet::extent(const Lamp& lamp) {
+    return float(lamp.bodyM > 0 ? -lamp.bodyM : lamp.stripLengthM / 2);
+}
 LampSet::Row LampSet::cone(const Lamp& lamp) {
     const auto& d = lamp.direction;
     return {d[0], d[1], d[2], lamp.apertureRad > 0 ? std::cos(lamp.apertureRad / 2) : -1.f};
@@ -157,7 +160,7 @@ std::array<float, 16> LampSet::cones() const {
 LampSet::Row LampSet::halves() const {
     Row row{};
     for (size_t i = 0; i < channels.size(); ++i) {
-        row[i] = float(channels[i].stripLengthM / 2);
+        row[i] = extent(channels[i]);
     }
     return row;
 }

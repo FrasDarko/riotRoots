@@ -43,6 +43,7 @@ Lowest first. A layer may include only layers above it in this list (the exact t
 | `prkos::buildings` | [procgen/buildings/](procgen/buildings/) | buildings cast in one piece from drawn rectangles |
 | `prkos::terrainContact` | [procgen/terrainContact/](procgen/terrainContact/) | what buildings set into the rock leave where they meet it |
 | `prkos::interiors` | [procgen/interiors/](procgen/interiors/) | what stands inside finished buildings, by rules: so far their lights |
+| `prkos::lightFixtures` | [procgen/lightFixtures/](procgen/lightFixtures/) | lamps cast into rooms: blown glass held by branches out of the walls |
 | `prkos::playground` | [procgen/playground/](procgen/playground/) | test levels laid out in shares of what a character was measured to do |
 | `prkos::backdrops` | [procgen/backdrops/](procgen/backdrops/) | pictures of what lies far behind a level |
 | `prkos::warren` | [procgen/warren/](procgen/warren/) | levels of buildings grown room by room, over and under the ground, for one character's jumps |

@@ -14,6 +14,7 @@
 #include "prkos/level/levelDaylight.hpp"
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include "prkos/render/terrainLayer.hpp"
+#include "prkos/runtime/levelLamps.hpp"
 #include "prkos/runtime/vegetationScene.hpp"
 #include "toolkit/fileDialog.hpp"
 #include "toolkit/grassPlan.hpp"
@@ -372,9 +373,17 @@ private:
         std::shared_ptr<const std::vector<prkos::paint::BuildingVertex>> front, behind;
         prkos::buildings::Material material;
         prkos::terrain::paint::ochre::Settling settling;
+        std::shared_ptr<const std::vector<prkos::paint::FixtureLook>> fixtures;
         bool operator==(const PaintedBuildings&) const = default;
     };
     PaintedBuildings paintedBuildings;
+    /// The lamps cast into the buildings of a revision: their light and their looks.
+    struct HungLamps {
+        std::uint64_t revision{};
+        std::vector<prkos::paint::Lamp> lights;
+        std::shared_ptr<const std::vector<prkos::paint::FixtureLook>> looks;
+    };
+    HungLamps hungLamps;
     const ContactWorker::Done* verticesOf{}; ///< The `traces` buildingVertices were made with.
     std::shared_ptr<const prkos::buildings::CutField> buildingCut;
     prkos::buildings::CutFieldCache cutCache; ///< Samples again only the buildings whose cut changed.

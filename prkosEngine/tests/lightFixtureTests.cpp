@@ -3,7 +3,11 @@
 //     light_fixture_tests reference <reference-plans.json>   the plans of the reference, to a thousandth
 //     light_fixture_tests ranges                              every number of mounts, balloons and contacts
 //     light_fixture_tests obstacles                           ways round what is blocked, and no way
-#include "prkos/procgen/lightFixtures/plan.hpp"
+//     light_fixture_tests recipes                             what a lamp may be, and who holds which balloon
+//     light_fixture_tests rooms                               where mounts stand in a real room, and where
+//     not light_fixture_tests surfaces                            what is cast, and that nothing else changes
+#include "prkos/procgen/buildings/extrusion.hpp"
+#include "prkos/procgen/lightFixtures/casting.hpp"
 #include "testing/require.hpp"
 
 #include <nlohmann/json.hpp>
@@ -289,16 +293,248 @@ void obstacles() {
     require(!tight.problems.empty(), "too many balloons for a small place are told of");
     sound(tight, cupboard, "in a cupboard");
 }
+// ---- in a real room
+
+namespace buildings = prkos::buildings;
+using prkos::Bounds;
+using prkos::Id;
+
+const buildings::Style style;
+const prkos::Perspective view;
+
+/// Two rooms side by side, one building.
+std::vector<buildings::Room> twoRooms() {
+    return {{.id = u"hall", .bounds = {0, 9, -6.5, 0}}, {.id = u"den", .bounds = {9, 15, -6.5, 0}}};
+}
+/// A lamp of the hall held by one mount.
+Lamp heldBy(Side side, double at) {
+    Lamp lamp{.id = u"lamp", .room = u"hall", .seed = 8245};
+    lamp.mounts = {{u"m1", side, at}};
+    lamp.balloons = {{u"b1", {{.id = u"c1"}, {.id = u"c2"}}}};
+    lamp.supply = u"m1";
+    return lamp;
+}
+/// One of the hall held by three walls and one of the den with three balloons.
+std::vector<Lamp> twoLamps() {
+    Lamp hall = heldBy(Side::Left, .45);
+    hall.mounts.push_back({u"m2", Side::Ceiling, .45});
+    hall.mounts.push_back({u"m3", Side::Floor, .3});
+    hall.balloons = {{u"b1", {{.id = u"c1"}, {.id = u"c2"}, {.id = u"c3"}}}};
+    Lamp den = heldBy(Side::Ceiling, .4);
+    den.id = u"den-lamp";
+    den.room = u"den";
+    den.mounts.push_back({u"m2", Side::Right, .4});
+    den.balloons = {{u"b1", {{.id = u"d1"}, {.id = u"d2"}, {.id = u"d3"}}},
+                    {u"b2", {{.id = u"d4"}, {.id = u"d5"}}},
+                    {u"b3", {{.id = u"d6"}, {.id = u"d7"}}}};
+    return {hall, den};
+}
+bool has(const CastLamp& lamp, LampProblem::Kind kind, const Id& mount = {}) {
+    return std::ranges::any_of(lamp.problems,
+                               [&](const auto& p) { return p.kind == kind && p.mount == mount; });
+}
+/// How far a point is from the nearest cast wall.
+double offWall(const buildings::Building& building, WorldPoint p) {
+    double least = 1e300;
+    for (const auto& part : building.section) {
+        for (std::size_t k = 0; k < part.ring.size(); ++k) {
+            const WorldPoint a = part.ring[k], b = part.ring[(k + 1) % part.ring.size()];
+            const double x = b.x - a.x, y = b.y - a.y;
+            const double t =
+                std::clamp(((p.x - a.x) * x + (p.y - a.y) * y) / std::max(x * x + y * y, 1e-18), 0., 1.);
+            least = std::min(least, std::hypot(a.x + x * t - p.x, a.y + y * t - p.y));
+        }
+    }
+    return least;
+}
+
+void rooms() {
+    const auto rooms = twoRooms();
+    const auto built = buildings::generate(rooms, style);
+    const auto cast = [&](const Lamp& lamp) {
+        require(lamp.valid(), "the lamp is valid");
+        return castLamps({&lamp, 1}, built, style, view).front();
+    };
+    // Every side, from corner to corner.
+    for (const auto side : {Side::Left, Side::Right, Side::Ceiling, Side::Floor}) {
+        for (const double at : {0., .05, .5, .95, 1.}) {
+            const auto what = "side " + std::to_string(int(side)) + " at " + std::to_string(at);
+            const CastLamp lamp = cast(heldBy(side, at));
+            if (has(lamp, LampProblem::Kind::OnOpening,
+                    u"m1")) { // the way between the two rooms, on the right
+                require((side == Side::Right || (side == Side::Floor && at == 1)) && !lamp.surfaces,
+                        what + ": only the partition has an opening");
+                continue;
+            }
+            require(lamp.feet.size() == 1 && lamp.feet[0].stands && lamp.surfaces, what + ": stands");
+            const auto& [foot, inward, stands] = lamp.feet[0];
+            require(offWall(built[0], foot) < 1e-6, what + ": on the cast wall");
+            const WorldPoint out[]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}; // left, right, ceiling, floor
+            const auto& wanted = out[std::size_t(side)];
+            require(inward.x * wanted.x + inward.y * wanted.y > .6, what + ": looks into the room");
+            require(std::ranges::all_of(lamp.plan.branches,
+                                        [&](const auto& branch) {
+                                            return !branch.root ||
+                                                   std::hypot(branch.points.front().x - foot.x,
+                                                              branch.points.front().y - foot.y) < .05;
+                                        }),
+                    what + ": the branches grow out of the foot");
+        }
+    }
+    // Behind the characters and in front of the rear wall, whatever is asked for.
+    for (const double before : {leastBeforeWallM, 1., mostBeforeWallM}) {
+        for (const double size : {leastGlassM, .5, mostGlassM}) {
+            Lamp lamp = heldBy(Side::Ceiling, .3);
+            lamp.beforeWallM = before;
+            lamp.glassM = size;
+            const CastLamp made = cast(lamp);
+            require(made.surfaces != nullptr, "it is cast at every size and depth");
+            for (const auto* surface : {&made.surfaces->glass, &made.surfaces->metal}) {
+                for (const auto& v : *surface) {
+                    require(v.depth > view.gameplayDepthM() + .4, "characters pass in front of it");
+                    require(v.depth < style.depthM + .02, "and it is in front of the rear wall");
+                }
+            }
+        }
+    }
+    // Where it cannot be.
+    Lamp lost = heldBy(Side::Left, .5);
+    lost.room = u"gone";
+    const CastLamp nowhere = cast(lost);
+    require(has(nowhere, LampProblem::Kind::NoRoom) && !nowhere.building && !nowhere.surfaces,
+            "a lamp without its room is told of");
+    require(std::ranges::any_of(built[0].openings, [](const auto& cut) { return !cut.opening.closed; }),
+            "the two rooms are joined");
+    const CastLamp onDoor = cast(heldBy(Side::Right, .9));
+    require(has(onDoor, LampProblem::Kind::OnOpening, u"m1") && !onDoor.surfaces && !onDoor.feet[0].stands,
+            "a mount on a door is told of and nothing hangs in it");
+    auto shallow = style;
+    shallow.depthM = 2.5;
+    const auto thin = buildings::generate(rooms, shallow);
+    const Lamp plain = heldBy(Side::Ceiling, .5);
+    require(has(castLamps({&plain, 1}, thin, shallow, view).front(), LampProblem::Kind::NoDepth),
+            "a building too shallow for it is told of");
+    // A tool finds the place it was pointed at.
+    const auto& box = built[0].hollows[0].box;
+    for (const auto side : {Side::Left, Side::Right, Side::Ceiling, Side::Floor}) {
+        const auto [found, at] = placeNear(box, pointOf(box, side, .4));
+        require(found == side && std::abs(at - .4) < 1e-9, "a place on a side is found again");
+    }
+}
+
+void surfaces() {
+    const auto rooms = twoRooms();
+    auto built = buildings::generate(rooms, style);
+    const auto bare = built;
+    const auto bareMesh = buildings::extrude(built, style, view);
+    auto lamps = twoLamps();
+    const auto cast = castLamps(lamps, built, style, view);
+    for (const auto& lamp : cast) {
+        require(lamp.problems.empty(), "nothing is wrong with the two lamps");
+        require(!lamp.glows.empty(), "they give light");
+        require(!lamp.surfaces->wall.empty() && !lamp.surfaces->metal.empty() &&
+                    !lamp.surfaces->glass.empty(),
+                "each has a boss in the wall, metal and glass");
+        for (const auto* surface : {&lamp.surfaces->wall, &lamp.surfaces->metal, &lamp.surfaces->glass}) {
+            require(surface->size() % 3 == 0, "triangles");
+            for (const auto& v : *surface) {
+                const double size = std::hypot(v.normal[0], v.normal[1], v.normal[2]);
+                require(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.depth) &&
+                            std::abs(size - 1) < 1e-3,
+                        "finite corners with normals of length one");
+            }
+        }
+        for (const auto& v : lamp.surfaces->wall) {
+            require(offWall(built[*lamp.building], {v.x, v.y}) < .25, "a boss stays at its wall");
+        }
+    }
+    require(cast[0].surfaces->glass.size() * 3 == cast[1].surfaces->glass.size(), "a body for every balloon");
+
+    // The same again, and only what changed anew.
+    const auto again = castLamps(lamps, built, style, view);
+    require(*again[0].surfaces == *cast[0].surfaces && *again[1].surfaces == *cast[1].surfaces,
+            "the same lamps give the same surfaces");
+    lamps[0].light = {.on = false, .power = 0, .colour = {10, 20, 30}, .strength = 4};
+    lamps[0].metal.colour = {1, 2, 3};
+    lamps[0].glass.roughness = 1;
+    lamps[0].supply = u"m3";
+    lamps[1].seed = 7;
+    const auto changed = castLamps(lamps, built, style, view, cast);
+    require(changed[0].surfaces == cast[0].surfaces, "its looks, its light and its supply make nothing anew");
+    require(!(*changed[1].surfaces == *cast[1].surfaces), "another seed makes another lamp");
+    // Another lamp beside it, or one less, changes none.
+    const auto alone = castLamps(std::span(lamps).last(1), built, style, view, changed);
+    require(alone[0].surfaces == changed[1].surfaces, "a lamp does not depend on the lamps beside it");
+
+    // For the eye only.
+    hang(cast, built);
+    require(built[0].fittings.size() == 2, "both hang in the one building");
+    auto without = built;
+    without[0].fittings.clear();
+    require(without == bare, "everything else about the building stays as it was");
+    const auto mesh = buildings::extrude(built, style, view);
+    std::size_t metal = 0, glass = 0;
+    std::vector<buildings::MeshVertex> rest;
+    for (const auto& v : mesh.vertices) {
+        metal += v.stuff == buildings::Stuff::Metal;
+        glass += v.stuff == buildings::Stuff::Glass;
+        require(v.stuff == buildings::Stuff::Cast || v.fitting < 2, "a lamp's triangles know their lamp");
+        if (v.stuff == buildings::Stuff::Cast) {
+            rest.push_back(v);
+        }
+    }
+    require(metal > 0 && glass > 0, "the building is drawn with them");
+    // The cast without the bosses is the bare building's, in its order.
+    std::size_t k = 0;
+    for (const auto& v : rest) {
+        k += k < bareMesh.vertices.size() && v == bareMesh.vertices[k];
+    }
+    require(k == bareMesh.vertices.size(), "every triangle of the building is still there, in its order");
+    hang({}, built);
+    require(built[0].fittings.empty() && buildings::extrude(built, style, view).vertices == bareMesh.vertices,
+            "taken down they leave nothing behind");
+}
+
+void recipes() {
+    Lamp lamp = twoLamps()[1];
+    require(lamp.valid(), "a lamp of three balloons");
+    require(mountOf(lamp, 0, 0) == 0 && mountOf(lamp, 0, 1) == 1 && mountOf(lamp, 1, 0) == 1 &&
+                mountOf(lamp, 1, 1) == 0,
+            "contacts take their mounts in turn");
+    lamp.balloons[1].contacts[0].mount = u"m1";
+    lamp.supply = u"m2";
+    std::swap(lamp.mounts[0], lamp.mounts[1]);
+    require(lamp.valid() && lamp.mounts[mountOf(lamp, 1, 0)].id == u"m1" && lamp.supply == u"m2",
+            "what a hand decided stays with its mount when their order changes");
+    const auto refused = [&](auto change, const char* what) {
+        Lamp wrong = lamp;
+        change(wrong);
+        require(!wrong.valid(), what);
+    };
+    refused([](Lamp& l) { l.mounts.clear(); }, "no mount");
+    refused([](Lamp& l) { l.mounts.assign(5, l.mounts[0]); }, "five mounts");
+    refused([](Lamp& l) { l.mounts.erase(l.mounts.begin()); }, "a mount that holds the supply is gone");
+    refused([](Lamp& l) { l.mounts[0].id = u"other"; }, "a contact names a mount that is gone");
+    refused([](Lamp& l) { l.balloons[0].contacts.clear(); }, "a balloon nobody holds");
+    refused([](Lamp& l) { l.balloons[0].contacts[0].id = l.balloons[1].contacts[0].id; }, "one name twice");
+    refused([](Lamp& l) { l.mounts[0].at = std::nan(""); }, "a place that is no number");
+    refused([](Lamp& l) { l.light.power = 1.01; }, "more than full power");
+    refused([](Lamp& l) { l.shape.thick = -1; }, "a shape outside its range");
+}
 } // namespace
 
 int main(int argc, char** argv) {
     const std::map<std::string, std::function<void()>> parts{
         {"reference", [&] { reference(argc > 2 ? argv[2] : ""); }},
         {"ranges", ranges},
-        {"obstacles", obstacles}};
+        {"obstacles", obstacles},
+        {"recipes", recipes},
+        {"rooms", rooms},
+        {"surfaces", surfaces}};
     const auto part = parts.find(argc > 1 ? argv[1] : "");
     if (part == parts.end()) {
-        std::fputs("Usage: light_fixture_tests reference <file>|ranges|obstacles\n", stderr);
+        std::fputs("Usage: light_fixture_tests reference <file>|ranges|obstacles|recipes|rooms|surfaces\n",
+                   stderr);
         return 2;
     }
     try {

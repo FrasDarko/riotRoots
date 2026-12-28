@@ -46,4 +46,32 @@ std::vector<Lamp> levelLamps(std::span<const LevelLamp> lamps, const Perspective
     }
     return made;
 }
+
+std::vector<Lamp> fixtureLamps(const LevelDocument& document, std::span<const lightFixtures::CastLamp> cast) {
+    auto lamps = levelLamps(fixtureLights(document, cast), document.perspective);
+    for (Lamp& lamp : lamps) {
+        lamp.seen = false;
+        lamp.bodyM = 2.8 * lamp.radiusM;
+    }
+    return lamps;
+}
+
+std::shared_ptr<const std::vector<FixtureLook>> fixtureLooks(std::span<const lightFixtures::Lamp> lamps) {
+    if (lamps.empty()) {
+        return nullptr;
+    }
+    std::vector<FixtureLook> looks;
+    looks.reserve(lamps.size());
+    for (const auto& lamp : lamps) {
+        looks.push_back({.metal = lightFixtures::linear(lamp.metal.colour),
+                         .metalRoughness = float(lamp.metal.roughness),
+                         .glass = lightFixtures::linear(lamp.glass.colour),
+                         .glassRoughness = float(lamp.glass.roughness),
+                         .light = lightFixtures::linear(lamp.light.colour),
+                         .fresnel = float(lamp.glass.fresnel),
+                         .metallic = float(lamp.metal.metallic),
+                         .burning = float(lamp.light.burning())});
+    }
+    return std::make_shared<const std::vector<FixtureLook>>(std::move(looks));
+}
 } // namespace prkos::paint

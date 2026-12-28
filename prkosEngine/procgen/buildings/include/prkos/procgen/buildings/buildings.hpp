@@ -104,6 +104,7 @@
 #include "prkos/procgen/buildings/windows.hpp"
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -444,6 +445,28 @@ struct CutPart {
     CutOf of{}; ///< Its elements.
     bool operator==(const CutPart&) const = default;
 };
+/// @brief The surfaces of a fitting, three vertices a triangle, closed or open towards the back: what of them
+/// is turned away from the eye is not drawn.
+struct FittingSurfaces {
+    std::vector<SurfaceVertex> wall;  ///< Of the building's own cast: where the fitting grows out of it.
+    std::vector<SurfaceVertex> metal; ///< Of its own metal, drawn over `wall` and `glass`.
+    std::vector<SurfaceVertex> glass; ///< Its glass, which casts no shadow.
+    bool operator==(const FittingSurfaces&) const = default;
+};
+/// @brief Something that hangs or stands in a building's rooms and is cast into its walls, such as a lamp
+/// (prkos/procgen/lightFixtures/casting.hpp). generate() makes none: whoever derives them adds them. For the
+/// eye only: no part of the solid, the walking lines or the cut.
+struct Fitting {
+    Id id;
+    /// Its number among the caller's fittings: a renderer finds its colours and its light by it, so that
+    /// these can change without its shape.
+    std::uint16_t number{};
+    std::shared_ptr<const FittingSurfaces> surfaces; ///< Shared, as long as the shape stays the same.
+    bool operator==(const Fitting& that) const {
+        return id == that.id && number == that.number &&
+               (surfaces == that.surfaces || (surfaces && that.surfaces && *surfaces == *that.surfaces));
+    }
+};
 /// @brief One building: rooms that touch, and the tunnels that reach them or each other, cast as one piece.
 struct Building {
     std::vector<Id> rooms;   ///< In document order; none for tunnels on their own.
@@ -494,6 +517,7 @@ struct Building {
     std::vector<CastWindow> windows;
     /// The stretches of its roofs that have windows, by room, left to right.
     std::vector<RoofStretch> roofs;
+    std::vector<Fitting> fittings; ///< What was hung in its rooms afterwards. For the eye only.
     /// The rock it takes where it is set into the terrain (Room::terrainMasking, Tunnel::terrainMasking,
     /// Platform::terrainMasking), as cast: the whole envelope of its rooms and of its tunnels (walls, floors,
     /// roofs and the space inside them, to the rear wall), the open openings through it and the slabs of its

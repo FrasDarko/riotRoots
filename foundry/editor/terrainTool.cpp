@@ -489,6 +489,7 @@ prkos::paint::Backdrop LevelEditor::backdrop() const {
         rock.buildingsBehind = hiddenVertices;
         rock.glassBehind = hiddenGlass;
     }
+    rock.fixtures = hungLamps.looks;
     rock.buildingMaterial = session.document().buildingMaterial;
     if (traces && traces->contact) {
         rock.settling = prkos::paint::settlingOn(*traces->terrain);

@@ -6,7 +6,8 @@
 // buildings themselves cast on the shadow lattice (shadow.glsl). A shadow takes as much of a light as on the
 // rock (Light::light) and leaves the ambient. Inside a hollow there is less of the level's light, not of the
 // lamps'. Under the sky's light (prkos::paint::SkyLight) the ambient and the direct light are the sky's; under
-// the ground without windows it is always night (daylight.glsl).
+// the ground without windows it is always night (daylight.glsl). Lamps cast into the buildings are of metal and
+// glass instead (fixture.glsl), which shine, and their glass gives light.
 layout(location = 0) in vec3 materialAt;
 layout(location = 1) in vec2 positionM;
 layout(location = 2) in vec4 facing; // The geometry's normal; w: how open the place lies to the level's light.
@@ -47,6 +48,8 @@ layout(set = 3, binding = 2, std140) uniform Casters { // The models' capsules (
 #include "buildingMaterial.glsl"
 #define LAMP_BINDING 7
 #include "lamp.glsl"
+#define FIXTURE_BINDING 8
+#include "fixture.glsl"
 #include "shadow.glsl"
 #include "daylight.glsl"
 #include "strip.glsl"
@@ -75,7 +78,18 @@ vec3 throughWindows(vec3 own, vec3 normal, float shadowed) {
 
 void main() {
     vec3 n = normalize(facing.xyz);
-    vec3 own = displayColor(ceramicAt(materialAt, n, facing.w, settledThere, positionM));
+    bool ceramic = facing.w > 0.; // else a lamp's metal or glass; alike over a triangle
+    float open = facing.w, exponent = 0.;
+    vec3 own;
+    Fixture fixture;
+    if (ceramic) {
+        own = displayColor(ceramicAt(materialAt, n, facing.w, settledThere, positionM));
+    } else {
+        fixture = fixtureOf(settledThere);
+        own = displayColor(fixture.own);
+        open = fixture.open;
+        exponent = fixture.exponent;
+    }
     float sunCast;
     vec4 lampCast;
     latticeShadows(castShadow, lampShadow, latticeDepth, lattice, latticeSize.xy, positionM, z,
@@ -87,19 +101,48 @@ void main() {
                            positionM + vec2(0., lampFrame.x * (materialAt.z - fill.y))).z;
     vec3 lit = light.x * mix(nightLight.w * nightLight.rgb, skyLight.w * skyLight.rgb, day) +
                day * direct * sunLight.w * sunLight.rgb;
-    vec3 colour = own * facing.w * lit;
+    vec3 colour = own * open * lit;
+    if (!ceramic) {
+        float smoothness = clamp(fixture.shine, 0., 1.);
+        colour *= roomSeen(n, smoothness) * (1. - .6 * fixture.burning);
+        vec3 halfway = normalize(vec3(-.35, -.75, 1.));
+        vec3 shone = mix(vec3(1), own, fixture.metallic);
+        float edge = pow(1. - clamp(n.z, 0., 1.), 3.);
+        colour += open * dot(lit, vec3(.3333)) *
+                  (shone * fixture.shine * pow(max(dot(n, halfway), 0.), exponent) + fixture.rim * 3. * edge);
+    }
     if (latticeSize.w > 0.) {
         colour += throughWindows(own, n, sunCast);
     }
     if (lampFrame.z > 0.) {
-        vec3 ignored;
-        vec3 lamped = tiledLight(n, z, 0., ignored);
+        vec3 shone;
+        // Metal hangs right by a large bright body and before a lit wall: light comes round to its far side.
+        float wrap = ceramic ? 0. : .45;
+        vec3 lamped = tiledLight(n, z, exponent, wrap, shone);
         for (int i = 0; i < int(lampFrame.z); i++) {
             vec3 towards;
             vec3 received = lampLight(i, positionM, z, towards);
-            lamped += received * max(dot(n, towards), 0.) * (1. - light.z * lampCast[i] * lamps[2*i+1].w);
+            received *= 1. - light.z * lampCast[i] * lamps[2*i+1].w;
+            lamped += received * facingLight(n, towards, wrap);
+            if (exponent > 0.) {
+                shone += received * pow(max(dot(n, normalize(towards + vec3(0, 0, 1))), 0.), exponent);
+            }
         }
-        colour = compressed(colour + own * light.y * lamped);
+        if (ceramic) {
+            colour += own * light.y * lamped;
+        } else {
+            // A lamp hangs right by its own light: what it takes of it levels off, or its metal would lose its
+            // shape. Glass lets most light through, and what burns outshines the rest.
+            float most = max(max(lamped.r, lamped.g), lamped.b), shines = max(max(shone.r, shone.g), shone.b);
+            colour += light.y * (own * lamped * (fixture.glass ? .3 : 1.) / (1. + .55 * light.y * most) +
+                                 mix(vec3(1), own, fixture.metallic) * fixture.shine * shone /
+                                     (1. + light.y * shines)) *
+                      (1. - fixture.burning);
+        }
+        colour = compressed(colour);
+    }
+    if (!ceramic && fixture.burning > 0.) {
+        colour = compressed(colour + displayColor(glow(fixture, n)));
     }
     // Inspection channels (prkos::paint::View).
     int view = int(pigments[3].w);

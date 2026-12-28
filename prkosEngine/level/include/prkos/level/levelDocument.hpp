@@ -17,6 +17,7 @@
 #include "prkos/procgen/buildings/buildings.hpp"
 #include "prkos/procgen/buildings/material.hpp"
 #include "prkos/procgen/interiors/survey.hpp"
+#include "prkos/procgen/lightFixtures/lamp.hpp"
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -117,6 +118,9 @@ struct LevelDocument {
     /// What the designer decided about the buildings' openings: proposals moved, resized or closed,
     /// and openings added. At most one per place (buildings::Opening::samePlace).
     std::vector<buildings::Opening> buildingOpenings;
+    /// Lamps cast into the rooms, as decided (prkos/level/levelFixtures.hpp makes them); saved as
+    /// `lightFixturesV1`. One whose room is gone is kept and not cast.
+    std::vector<lightFixtures::Lamp> fixtures;
 
     /// @return The bounds of the building rooms and the points of building tunnels and platforms, in metres;
     /// nullopt for a level without them. The terrain's ground reaches under them (see prkos::terrainExtent).

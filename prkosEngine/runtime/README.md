@@ -8,7 +8,7 @@ does not come from a level file.
 | --- | --- |
 | `prkos/runtime/vegetationScene.hpp` | `prepareVegetation` loads a Nursery assembly, garden or library, binds planting to the remaining rock walks of `BuiltGround` and fits it under the level's solid edges. `VegetationScene::place` follows a camera in metres. Call `VegetationRenderer::upload` on scene replacement and `draw` after each placement. |
 | `prkos/runtime/buildingScene.hpp` | `prkos::paint::prepareBuildingScene`: the buildings of a level (`prkos::castBuildings`) as the renderer draws them: their triangles in front of the rock and behind it, what they take of the rock, their material and what they leave on the rock |
-| `prkos/runtime/levelLamps.hpp` | `prkos::paint::levelLamps`: the lamps of a level as the renderer takes them, drawn where their depth puts them |
+| `prkos/runtime/levelLamps.hpp` | `prkos::paint::levelLamps`: the lamps of a level as the renderer takes them, drawn where their depth puts them; `fixtureLamps` and `fixtureLooks`: the light and the looks of those cast into the rooms |
 
 Depends on: `prkos::level`, `prkos::render`, `prkos::terrainContact`. Target: `prkos::runtime`. The umbrella target
 `prkos::engine` links everything up to here.

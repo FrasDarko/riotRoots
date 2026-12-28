@@ -171,6 +171,7 @@ const std::array<SDL_GPUVertexAttribute, 3> buildingAttributes{{
 const SDL_GPUVertexBufferDescription buildingBuffer{0, sizeof(BuildingVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX,
                                                     0};
 static_assert(sizeof(BuildingVertex) == 20 && offsetof(BuildingVertex, depthM) == 8);
+static_assert(sizeof(FixtureLook) == 64 && offsetof(FixtureLook, metallic) == 48);
 // The buildings set into the rock (building.vert): in their own order, each pixel where it lies in front of
 // the rock's depth, which they leave as it is.
 Pipeline buildingPipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* fragment,
@@ -281,6 +282,8 @@ struct PainterlyRenderer::Impl {
         std::shared_ptr<const std::vector<BuildingVertex>> shown;
     };
     BuildingSet buildingsSet, buildingsBehind;
+    Buffer fixtures; ///< Backdrop::fixtures as fixture.glsl reads them, and the object they are from.
+    std::shared_ptr<const std::vector<FixtureLook>> fixturesShown;
     BuildingSet glassSet, glassBehind;       ///< Their glass (Backdrop::glass, Backdrop::glassBehind).
     bool nearBuildings = true;               ///< Appearance::nearBuildings, of this frame.
     std::vector<TriangleRuns::Run> runsNear; ///< What findTriangles found last.
@@ -457,7 +460,7 @@ struct PainterlyRenderer::Impl {
             loadShader(dev, shaders / "building.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         buildingPaint = buildingPipeline(
             dev, buildingVertex.get(),
-            loadShader(dev, shaders / "building.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 3, 1).get(),
+            loadShader(dev, shaders / "building.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 3, 2).get(),
             depthFormat);
         buildingGlass = buildingPipeline(
             dev, buildingVertex.get(),
@@ -647,6 +650,13 @@ struct PainterlyRenderer::Impl {
             ++buildingUploads;
         }
         show(buildingsBehind, level.buildingsBehind);
+        if (!fixtures || level.fixtures != fixturesShown) {
+            fixturesShown = level.fixtures;
+            static const std::vector<FixtureLook> none(1);
+            const auto& looks = fixturesShown && !fixturesShown->empty() ? *fixturesShown : none;
+            fixtures = uploadBuffer(device, std::as_bytes(std::span{looks}),
+                                    SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
+        }
         show(glassSet, level.glass);
         show(glassBehind, level.glassBehind);
         stats.meshBytes +=
@@ -936,8 +946,8 @@ struct PainterlyRenderer::Impl {
             ++stats.draws;
         }
         SDL_BindGPUGraphicsPipeline(pass, buildingPaint.get());
-        auto* lampBuffer = lamps.tiles();
-        SDL_BindGPUFragmentStorageBuffers(pass, 0, &lampBuffer, 1);
+        const std::array buffers{lamps.tiles(), fixtures.get()};
+        SDL_BindGPUFragmentStorageBuffers(pass, 0, buffers.data(), Uint32(buffers.size()));
         // the lattice, the level's light on a building, the lamps and the sky's light
         std::array<float, 96> lit{};
         std::ranges::copy(latticeBlock({}), lit.begin());

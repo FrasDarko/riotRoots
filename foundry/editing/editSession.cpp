@@ -131,6 +131,7 @@ void EditSession::refreshBuildings() {
         current.buildingPlatforms == castPlatforms && current.buildingStyle == castStyle &&
         current.buildingOpenings == castOpenings && ground == castGround && castWith == castRockRevision &&
         built) {
+        hung = prkos::hangFixtures(current, cast, hung);
         return;
     }
     cast = prkos::castBuildings(current, rock, surroundings(false));
@@ -142,6 +143,7 @@ void EditSession::refreshBuildings() {
     castOpenings = current.buildingOpenings;
     castGround = std::move(ground);
     built.emplace(rock ? rock->ground : prkos::GroundSurvey{}, cast);
+    hung = prkos::hangFixtures(current, cast, hung);
 }
 prkos::buildings::Surroundings EditSession::surroundings(bool draft) const {
     auto around = prkos::rockAround(rock);
@@ -155,8 +157,10 @@ EditSession::draftBuildings(std::span<const prkos::buildings::Room> rooms,
                             std::span<const prkos::buildings::Opening> openings,
                             std::span<const prkos::buildings::Tunnel> tunnels,
                             std::span<const prkos::buildings::Platform> platforms) const {
-    return prkos::buildings::generate(rooms, current.buildingStyle, openings, castGround, tunnels, platforms,
-                                      surroundings(true));
+    auto drafted = prkos::buildings::generate(rooms, current.buildingStyle, openings, castGround, tunnels,
+                                              platforms, surroundings(true));
+    prkos::hangFixtures(current, drafted, hung);
+    return drafted;
 }
 std::shared_ptr<const prkos::LevelTerrain> EditSession::terrainOf(const prkos::LevelDocument& doc) const {
     if (!doc.terrain) {

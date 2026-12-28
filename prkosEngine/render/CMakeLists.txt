@@ -19,7 +19,8 @@ prkos_engine_module(render
 #   places it in the level's oblique view for model.frag. building.vert and building.frag draw the buildings
 #   set into the terrain against the depth rockCut leaves of the rock, in the material of
 #   buildingMaterial.glsl, and buildingSkin the relief of its skin into the texels building.frag looks it up
-#   in (both with the noises of spaceNoise.glsl); glass.frag blends their roof windows over them.
+#   in (both with the noises of spaceNoise.glsl); fixture.glsl holds the metal and the glass of the lamps
+#   cast into them; glass.frag blends their roof windows over them.
 #   lampBody.vert and lampBody.frag draw the lights themselves, strip.glsl holds what makes a lamp a strip.
 #
 #   Aether's passes (prkosEngine/aether/shaders, with shared GLSL includes) go to <output>/aether/
@@ -80,7 +81,8 @@ function(prkos_compile_shaders target output_dir)
                 "${source_dir}/latticeDepth.glsl"
                 "${source_dir}/capsules.glsl" "${source_dir}/strip.glsl" "${source_dir}/terrainCut.glsl"
                 "${source_dir}/buildingMaterial.glsl" "${source_dir}/spaceNoise.glsl"
-                "${source_dir}/rearWindows.glsl" "${source_dir}/daylight.glsl" VERBATIM)
+                "${source_dir}/rearWindows.glsl" "${source_dir}/daylight.glsl"
+                "${source_dir}/fixture.glsl" VERBATIM)
         list(APPEND outputs "${output_dir}/${name}.spv")
     endforeach()
     if(PRKOS_AETHER_SHADER_DIR)

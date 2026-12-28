@@ -102,9 +102,10 @@ the table below on every test run.
 | buildings | `procgen/buildings/` | buildings cast in one piece from drawn rectangles, and drawn in depth | core, geometry | no |
 | terrainContact | `procgen/terrainContact/` | what buildings set into the rock leave on it and on themselves: traces, broken rock, heaps, stones | core, geometry, terrain, buildings | no |
 | interiors | `procgen/interiors/` | what stands inside finished buildings, by rules: so far their lights | core, geometry, buildings | no |
+| lightFixtures | `procgen/lightFixtures/` | lamps cast into rooms: blown glass held by branches that grow out of the walls | core, geometry, buildings | no |
 | playground | `procgen/playground/` | test levels laid out in shares of what a character was measured to do | core, geometry, profile, buildings | no |
 | warren | `procgen/warren/` | levels of buildings grown room by room, over and under the ground, for one character's jumps | core, geometry, profile, buildings | no |
-| level | `level/` | the level document (load, save, validate) and what is generated from it | core, geometry, terrain, buildings, interiors, profile, playground, warren | no |
+| level | `level/` | the level document (load, save, validate) and what is generated from it | core, geometry, terrain, buildings, interiors, lightFixtures, profile, playground, warren | no |
 | sokrat | `sokrat/` | decides what of a large scene is prepared when, and what stands in while it is late | core, geometry | no |
 | backdrops | `procgen/backdrops/` | pictures of what lies far behind a level: stars, nebula, galaxy, clouds, mountains | — | no |
 | aether | `aether/` | particles, fog, world masks and light transfer (R-HRC and local rays), the backdrop with its parallax, GPU plans and CPU reference | core, math, geometry, schrodinger, backdrops | no |

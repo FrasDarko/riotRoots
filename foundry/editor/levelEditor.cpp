@@ -435,10 +435,19 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
         // Buildings follow the level's view and are lit by its sun as the rock is.
         appearance.perspective = visibleView();
         light = daylight.update(session.terrain());
+        if (hungLamps.revision != session.currentRevision()) {
+            auto looks = prkos::paint::fixtureLooks(session.document().fixtures);
+            const bool same = looks && hungLamps.looks && *looks == *hungLamps.looks;
+            hungLamps = {session.currentRevision(),
+                         prkos::paint::fixtureLamps(session.document(), session.lamps()),
+                         same ? hungLamps.looks : std::move(looks)};
+        }
+        auto shownLook = appearance; // with the light of the level's own lamps beside that at the pointer
+        shownLook.lamps.insert(shownLook.lamps.end(), hungLamps.lights.begin(), hungLamps.lights.end());
         const auto rock = backdrop();
         const PaintedBuildings shown{rock.buildings, rock.buildingsBehind, rock.buildingMaterial,
-                                     rock.settling};
-        const bool reuse = paintedRevision == session.currentRevision() && paintedAppearance == appearance &&
+                                     rock.settling, rock.fixtures};
+        const bool reuse = paintedRevision == session.currentRevision() && paintedAppearance == shownLook &&
                            paintedLight == light && lastCamera.center == camera.center &&
                            lastCamera.zoom == camera.zoom && paintedWidth == view.pixelWidth &&
                            paintedHeight == view.pixelHeight && rockUploads == 0 && paintedRock &&
@@ -455,11 +464,11 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
             renderStats.textureBytes = previous.textureBytes;
             renderStats.targetBytes = previous.targetBytes;
         } else {
-            renderStats = painter->draw(camera, view, appearance, false, rock);
+            renderStats = painter->draw(camera, view, shownLook, false, rock);
             paintedRock = !terrainPrepared || terrainLayer->complete();
             paintedRockTiles = !rock.rock.empty();
             paintedBuildings = shown;
-            paintedAppearance = appearance;
+            paintedAppearance = std::move(shownLook);
             paintedLight = light;
             paintedWidth = view.pixelWidth;
             paintedHeight = view.pixelHeight;

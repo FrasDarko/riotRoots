@@ -4,7 +4,9 @@
 // covers it. For its colour (building.frag) and for the shadow lattice (buildingDepth.frag).
 layout(location = 0) in vec3 position; // Where it is drawn, level metres; how far behind the front, metres.
 layout(location = 1) in vec4 normal;   // x right, y down, z towards the viewer; w: how open it lies to the light, below
-                                       // zero on what is thin (prkos::buildings::MeshVertex).
+                                       // zero on what is thin (prkos::buildings::MeshVertex); zero on a lamp cast
+                                       // into the building, which is thin too and says the rest in `settled`
+                                       // (fixture.glsl).
 layout(location = 2) in vec4 settled;  // Minerals and sediment; the clean ceramic of a window; how far across the
                                        // groove round it (prkos::buildings::MeshVertex).
 layout(set = 1, binding = 0, std140) uniform Frame {
@@ -26,6 +28,6 @@ void main() {
     materialAt = vec3(position.x, position.y + view.x * position.z - view.y, position.z);
     positionM = position.xy;
     facing = vec4(normal.xyz, abs(normal.w));
-    thin = normal.w < 0. ? 1. : 0.;
+    thin = normal.w <= 0. ? 1. : 0.;
     settledThere = settled;
 }

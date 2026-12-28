@@ -1,4 +1,5 @@
 #include "prkos/level/levelDocument.hpp"
+#include "fixturesJson.hpp"
 #include "grassJson.hpp"
 #include "prkos/procgen/interiors/lightPlan.hpp"
 #include <algorithm>
@@ -823,6 +824,7 @@ Json written(const LevelDocument& doc) {
     saved["buildingsV1"] = buildingsJson(doc.buildingRooms, doc.buildingStyle, doc.buildingOpenings,
                                          doc.buildingTunnels, doc.buildingPlatforms);
     saved["buildingsV1"]["material"] = buildingMaterialJson(doc.buildingMaterial);
+    saved["lightFixturesV1"] = fixturesJson(doc.fixtures);
     return saved;
 }
 // ---- what a file holds that this version does not know
@@ -898,7 +900,7 @@ void tidy(Json& saved) {
             inside.erase(part);
         }
     }
-    for (const auto* part : {"buildingsV1", "interiorsV1", "view", "places"}) {
+    for (const auto* part : {"buildingsV1", "interiorsV1", "lightFixturesV1", "view", "places"}) {
         if (blank(saved.at(part))) {
             saved.erase(part);
         }
@@ -944,7 +946,8 @@ Id LevelDocument::allocateId(std::string_view prefix) {
             return std::any_of(group.begin(), group.end(), [&](const auto& item) { return item.id == id; });
         };
         return retainedIds.contains(id) || has(atmosphere.lamps) || has(places) || has(buildingRooms) ||
-               has(buildingTunnels) || has(buildingPlatforms) || (terrain && has(terrain->curves));
+               has(buildingTunnels) || has(buildingPlatforms) || has(fixtures) ||
+               (terrain && has(terrain->curves));
     };
     for (;;) {
         ensure(nextId < UINT64_MAX, "Object ID range exhausted");
@@ -1038,6 +1041,9 @@ void LevelDocument::validate() const {
     for (const auto& platform : buildingPlatforms) {
         ensure(!platform.id.empty() && ids.insert(platform.id).second && platform.valid(),
                "Invalid or duplicate building platform");
+    }
+    for (const auto& lamp : fixtures) {
+        ensure(lamp.valid() && ids.insert(lamp.id).second, "Invalid or duplicate lamp in a room");
     }
     ensure(buildingStyle.valid(), "A building style value is outside its range");
     ensure(buildingMaterial.valid(), "A building material value is outside its range");
@@ -1180,6 +1186,13 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                                         "buildingsV1."),
                           std::back_inserter(doc.preservedFields));
     }
+    if (raw.contains("lightFixturesV1")) {
+        const auto& record = raw.at("lightFixturesV1");
+        ensure(record.is_object(), "lightFixturesV1 must be an object");
+        doc.fixtures = fixturesFrom(record);
+        std::ranges::move(unknownFields(record, {"lamps"}, "lightFixturesV1."),
+                          std::back_inserter(doc.preservedFields));
+    }
     if (raw.contains("terrain")) {
         const auto& record = raw.at("terrain");
         doc.terrain = terrainFromJson(record);
@@ -1190,10 +1203,10 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         doc.terrain = terrainFromRetiredWalks(raw);
     }
     // `generation` was the header of earlier files: names of generators, no objects.
-    std::ranges::move(
-        unknownFields(raw, {"version", "units", "generation", "nextObjectId", "view", "terrain",
-                            "buildingsV1", "vegetationV1", "atmosphereV1", "interiorsV1", "places"}),
-        std::back_inserter(doc.preservedFields));
+    std::ranges::move(unknownFields(raw, {"version", "units", "generation", "nextObjectId", "view", "terrain",
+                                          "buildingsV1", "vegetationV1", "atmosphereV1", "interiorsV1",
+                                          "lightFixturesV1", "places"}),
+                      std::back_inserter(doc.preservedFields));
     std::ranges::sort(doc.preservedFields);
     doc.validate();
     return doc;

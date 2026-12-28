@@ -2,6 +2,7 @@
 
 #include "arena/levelArena.hpp"
 #include "prkos/level/levelBuildings.hpp"
+#include "prkos/runtime/levelLamps.hpp"
 
 #include <chrono>
 
@@ -24,8 +25,9 @@ World::World(const std::filesystem::path& levelFile, const std::function<void(Lo
                                                   document.perspective, document.contentBounds());
     }
     stage(LoadStage::Buildings);
-    const auto built = prkos::castBuildings(document, generatedTerrain);
+    auto built = prkos::castBuildings(document, generatedTerrain);
     builtGround.emplace(generatedTerrain ? generatedTerrain->ground : prkos::GroundSurvey{}, built);
+    hungLamps = prkos::paint::fixtureLamps(document, prkos::hangFixtures(document, built));
     stage(LoadStage::Meshes);
     buildingScene =
         prkos::paint::prepareBuildingScene(document, built, generatedTerrain.get(), builtGround->walks);

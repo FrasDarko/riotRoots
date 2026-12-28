@@ -3,6 +3,7 @@
 #pragma once
 #include "prkos/level/builtGround.hpp"
 #include "prkos/level/levelDocument.hpp"
+#include "prkos/level/levelFixtures.hpp"
 #include "prkos/level/levelTerrain.hpp"
 #include <filesystem>
 #include <functional>
@@ -106,6 +107,11 @@ public:
     /// change; supports whose outline stays keep their surface. Borrowed until the next edit, undo or redo.
     const std::vector<prkos::buildings::Building>& buildings() const {
         return cast;
+    }
+    /// @return The lamps cast into those buildings, one for every lamp of the document in its order. Borrowed
+    /// as buildings() is.
+    const std::vector<prkos::lightFixtures::CastLamp>& lamps() const {
+        return hung;
     }
     /// @return What characters meet (prkos::BuiltGround): the terrain's walking lines and solid less what the
     /// buildings take of the rock, and the buildings' floors and solid.
@@ -227,6 +233,7 @@ private:
     std::vector<prkos::buildings::Opening> castOpenings;
     std::vector<prkos::Path> castGround;
     std::optional<prkos::BuiltGround> built; ///< Of `cast` and the rock it was made with.
+    std::vector<prkos::lightFixtures::CastLamp> hung;
     std::vector<Snapshot> past, future;
     std::uint64_t revision{}, savedRevision{}, sequence{}; ///< The first document has revision 1.
     double modificationMs{};
