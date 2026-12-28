@@ -58,6 +58,13 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(PrkosEngineBuild)
 include(PrkosEngineDependencies)
 
+if(BUILD_TESTING)
+    # What every test program may include (tests/support). A folder of tests asks for it with link_libraries.
+    add_library(prkos_testing INTERFACE)
+    target_include_directories(prkos_testing INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/tests/support")
+    add_library(prkos::testing ALIAS prkos_testing)
+endif()
+
 add_subdirectory(buildInfo) # first: the other modules register with it
 add_subdirectory(core)
 add_subdirectory(math)

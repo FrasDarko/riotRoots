@@ -16,6 +16,7 @@
 #include "prkos/schrodinger/ricochet.hpp"
 #include "prkos/schrodinger/steering.hpp"
 #include "prkos/schrodinger/stepper.hpp"
+#include "testing/require.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -28,13 +29,7 @@ using namespace prkos::schrodinger;
 using prkos::math::Vec2;
 
 namespace {
-int failed = 0;
-void require(bool ok, const char* what) {
-    if (!ok) {
-        ++failed;
-        std::fprintf(stderr, "FAILED %s\n", what);
-    }
-}
+prkos::testing::Count require;
 bool near(double a, double b, double by = 1e-9) {
     return std::abs(a - b) <= by;
 }
@@ -365,6 +360,6 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: schrodinger_tests impact|disc|stepper|aim|facing|ricochet|steering\n");
         return 2;
     }
-    std::printf("engine.schrodinger.%s: %d failed\n", argv[1], failed);
-    return failed ? 1 : 0;
+    std::printf("engine.schrodinger.%s: %d failed\n", argv[1], require.failed);
+    return require.failed ? 1 : 0;
 }

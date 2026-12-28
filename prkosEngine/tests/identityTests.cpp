@@ -7,13 +7,13 @@
 #include "prkos/level/levelBuildings.hpp"
 #include "prkos/procgen/terrainContact/terrainContact.hpp"
 #include "prkos/runtime/buildingScene.hpp"
+#include "testing/require.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <map>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -23,11 +23,7 @@ using namespace prkos;
 using buildings::Building;
 using terrainContact::TerrainContact;
 
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 
 /// Everything derived of a level, made afresh or, as an editor does, with what there was before.
 struct Derived {

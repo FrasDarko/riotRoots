@@ -5,6 +5,7 @@
 #include "figurePoses.hpp"
 #include "prkos/character/bipedSkin.hpp"
 #include "prkos/character/skinModel.hpp"
+#include "testing/require.hpp"
 
 #include "prkos/character/skins.hpp"
 
@@ -12,18 +13,13 @@
 #include <cmath>
 #include <cstdio>
 #include <iterator>
-#include <stdexcept>
 #include <string>
 
 namespace {
 using namespace prkos;
 using math::Vec3;
 
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 Vec3 bindOf(const model::Model& m, const char* joint) {
     return m.joints[static_cast<std::size_t>(m.findJoint(joint))].bind.t;
 }

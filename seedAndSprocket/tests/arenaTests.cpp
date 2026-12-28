@@ -36,6 +36,7 @@
 #include "prkos/level/levelDocument.hpp"
 #include "prkos/level/levelTerrain.hpp"
 #include "prkos/motion/platformer/step.hpp"
+#include "testing/require.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -55,11 +56,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-void require(bool ok, const std::string& what) {
-    if (!ok) {
-        throw std::runtime_error(what);
-    }
-}
+using prkos::testing::require;
 
 prkos::GroundSurvey block(prkos::Ring exterior, std::vector<prkos::Ring> holes = {},
                           const char16_t* id = u"a") {

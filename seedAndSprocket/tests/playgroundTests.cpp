@@ -11,6 +11,7 @@
 #include "prkos/level/levelBuildings.hpp"
 #include "prkos/level/levelTerrain.hpp"
 #include "prkos/level/playgroundLevel.hpp"
+#include "testing/require.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -28,14 +29,7 @@ namespace pg = prkos::playground;
 
 namespace {
 constexpr double stepSeconds = 1. / 120;
-int failures = 0, checks = 0;
-void require(bool ok, const std::string& what) {
-    ++checks;
-    if (!ok) {
-        ++failures;
-        std::fprintf(stderr, "FAILED %s\n", what.c_str());
-    }
-}
+prkos::testing::Count require;
 std::string metres(WorldPoint p) {
     char text[64];
     std::snprintf(text, sizeof text, "(%.2f, %.2f)", p.x, p.y);
@@ -310,8 +304,8 @@ int main(int argc, char** argv) try {
     } else {
         wayThrough(level, cast);
     }
-    std::printf("%s: %d checks, %d failed\n", rule.c_str(), checks, failures);
-    return failures == 0 ? 0 : 1;
+    std::printf("%s: %d checks, %d failed\n", rule.c_str(), require.checks, require.failed);
+    return require.failed == 0 ? 0 : 1;
 } catch (const std::exception& error) {
     std::fprintf(stderr, "FAILED: %s\n", error.what());
     return 1;

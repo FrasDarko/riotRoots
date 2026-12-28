@@ -3,6 +3,7 @@
 //   wall_jump_tests            the rules
 //   wall_jump_tests shafts     how wide a shaft can be climbed, printed
 #include "prkos/motion/platformer/step.hpp"
+#include "testing/require.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -20,11 +21,7 @@ namespace {
 constexpr double dt = fixedStepSeconds;
 constexpr double floorY = 6000;
 
-void require(bool ok, const std::string& what) {
-    if (!ok) {
-        throw std::runtime_error(what);
-    }
-}
+using prkos::testing::require;
 
 // Two walls and a floor. The rock stands out by up to `chip` units, differently every 5 units up; the walls
 // lean by `leanDeg` (positive: both to the right going up). A wall ends above `top`.

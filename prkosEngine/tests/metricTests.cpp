@@ -1,17 +1,13 @@
 #include "prkos/core/localSeed.hpp"
 #include "prkos/geometry/camera.hpp"
 #include "prkos/geometry/worldScale.hpp"
+#include "testing/require.hpp"
 
 #include <cmath>
 #include <cstdio>
-#include <stdexcept>
 
 namespace {
-void require(bool condition, const char* message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 
 void near(double actual, double expected, const char* context) {
     // Fixtures use small local displacements. One picometer covers libm rounding in these rotations.

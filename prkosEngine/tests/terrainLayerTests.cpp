@@ -18,6 +18,7 @@
 #include "prkos/procgen/terrain/scene.hpp"
 #include "prkos/procgen/terrainPaint/painter.hpp"
 #include "prkos/render/terrainLayer.hpp"
+#include "testing/require.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -41,11 +42,7 @@ using namespace prkos::paint;
 namespace tp = prkos::terrain::paint;
 
 namespace {
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 
 /// A painter whose tiles at one resolution can be held back or made to fail. It paints no rock but a plain
 /// surface: full everywhere, or without any right of `rockUntil` (units).

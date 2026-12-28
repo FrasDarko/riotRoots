@@ -9,6 +9,7 @@
 #include "prkos/sokrat/scaleSteps.hpp"
 #include "prkos/sokrat/viewPath.hpp"
 #include "prkos/sokrat/workPlan.hpp"
+#include "testing/require.hpp"
 
 #include <algorithm>
 #include <array>
@@ -25,11 +26,7 @@
 
 namespace {
 using namespace prkos::sokrat;
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 
 /// The pieces and the rest of a cover are the wanted cells, each once, and each cell is taken by the first
 /// source that reaches it.

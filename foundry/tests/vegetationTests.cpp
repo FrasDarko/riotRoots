@@ -1,15 +1,12 @@
 #include "editing/editSession.hpp"
 #include "prkos/runtime/vegetationScene.hpp"
+#include "testing/require.hpp"
 #include <algorithm>
 #include <fstream>
 #include <iostream>
 
 namespace {
-void require(bool ok, const char* why) {
-    if (!ok) {
-        throw std::runtime_error(why);
-    }
-}
+using prkos::testing::require;
 template <class F> void rejects(F run) {
     try {
         run();

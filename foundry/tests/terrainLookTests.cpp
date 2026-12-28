@@ -5,6 +5,7 @@
 //   terrain_look_tests
 #include "editing/editSession.hpp"
 #include "editing/terrainLook.hpp"
+#include "testing/require.hpp"
 
 #include <cstdio>
 #include <functional>
@@ -18,11 +19,7 @@ using prkos::terrain::PaletteRole;
 using prkos::terrain::PALETTES;
 using prkos::terrain::Rgb8;
 
-void require(bool ok, const std::string& message) {
-    if (!ok) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 
 const prkos::LookControl& control(std::string_view name) {
     for (const auto& c : prkos::terrainLookControls) {

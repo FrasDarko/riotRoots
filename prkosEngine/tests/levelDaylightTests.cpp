@@ -7,22 +7,18 @@
 #include "prkos/level/levelBuildings.hpp"
 #include "prkos/level/levelDaylight.hpp"
 #include "prkos/level/levelDocument.hpp"
+#include "testing/require.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
-#include <stdexcept>
 #include <string>
 
 namespace {
 using prkos::geometry::Daylight;
 using prkos::geometry::DaylightSample;
 
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 std::shared_ptr<const prkos::LevelTerrain> rockOf(const prkos::LevelDocument& document) {
     return prkos::generateTerrain(*document.terrain, prkos::TerrainDetail::Full, nullptr,
                                   document.perspective, document.contentBounds());

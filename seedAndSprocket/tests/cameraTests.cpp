@@ -1,20 +1,16 @@
 // game.camera.travel: the camera on its way to another place: one movement, however far, that ends exactly as
 // if it had followed there all along; when it shows a place; what stops it.
 #include "director/rig.hpp"
+#include "testing/require.hpp"
 
 #include <cmath>
 #include <cstdio>
-#include <stdexcept>
 #include <string>
 #include <utility>
 
 namespace {
+using prkos::testing::require;
 using seedAndSprocket::director::CameraRig;
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
 constexpr double step = 1. / 120;
 constexpr prkos::WorldPoint here{112, 20}, far{290, 24}, near{114, 20};
 constexpr prkos::Bounds level{.left = 0, .right = 380, .top = -60, .bottom = 20};

@@ -1,10 +1,10 @@
 // The light of dark places on a lattice (prkos/geometry/daylight.hpp): their light in and around them, all of
 // the light everywhere else, the same nodes wherever they lie, and no nodes without such a place.
 #include "prkos/geometry/daylight.hpp"
+#include "testing/require.hpp"
 
 #include <cmath>
 #include <cstdio>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -14,11 +14,7 @@ using prkos::WorldPoint;
 using prkos::geometry::Daylight;
 using prkos::geometry::DaylightSample;
 using prkos::geometry::sampleDaylight;
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 std::string at(const Daylight& d, WorldPoint p) {
     const auto s = d.at(p);
     return " at (" + std::to_string(p.x) + ", " + std::to_string(p.y) + "): sky " + std::to_string(s.sky) +

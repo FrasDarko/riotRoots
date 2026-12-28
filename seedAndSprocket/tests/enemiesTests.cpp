@@ -40,6 +40,8 @@
 #include "enemies/pollenOrb.hpp"
 #include "play/session.hpp"
 #include "prkos/schrodinger/disc.hpp"
+#include "testing/require.hpp"
+#include "tests/field.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -54,13 +56,7 @@ using namespace seedAndSprocket;
 using prkos::math::Vec2;
 
 namespace {
-int failed = 0;
-void require(bool ok, const char* what) {
-    if (!ok) {
-        ++failed;
-        std::fprintf(stderr, "FAILED %s\n", what);
-    }
-}
+prkos::testing::Count require;
 /// From her press: when the bat is there, and by when it has hit what stands before her, seconds.
 constexpr double contactAfter = play::SwingSettings{}.loadSeconds + play::SwingSettings{}.contactSeconds,
                  hitsWithin = play::SwingSettings{}.loadSeconds + .1;
@@ -70,10 +66,7 @@ double distance(Vec2 a, Vec2 b) {
 
 // A floor at y 560 and a wall from x 700 on; `closed`: one on the left and a ceiling too.
 play::Course hall(bool closed = false) {
-    play::Course course;
-    course.name = "hall";
-    course.polygons = {{{0, 560}, {3200, 560}, {3200, 700}, {0, 700}},
-                       {{700, 0}, {720, 0}, {720, 560}, {700, 560}}};
+    play::Course course = play::testing::flatCourse(560, {{{700, 0}, {720, 0}, {720, 560}, {700, 560}}});
     if (closed) {
         course.polygons.push_back({{0, 0}, {20, 0}, {20, 560}, {0, 560}});
         course.polygons.push_back({{0, 0}, {720, 0}, {720, 20}, {0, 20}});
@@ -211,12 +204,8 @@ void rooms() {
 
 void hold() {
     for (const int hz : {30, 60, 120}) {
-        const play::CourseMap map(hall());
-        const play::Arena arena = map.arena();
-        const play::SeedBehaviours behaviours;
-        const play::SeedKinds kinds(behaviours);
-        const play::SessionTuning tuning;
-        play::Session session(arena, tuning, kinds, behaviours, {.crawlers = 0, .experiment = true});
+        play::testing::Stage stage(hall());
+        play::Session& session = stage.session;
         // One is before her at the press; the other comes while the key is held on, and is there as it is let
         // go.
         const auto early = session.strikeables().add({.position = {425, 527}, .radius = 3});
@@ -261,13 +250,10 @@ void bat() {
                                   {{-.4, .6}, false}, {{0, 1}, false}};
     for (const int hz : {30, 60, 120}) {
         for (const Case& test : cases) {
-            const play::CourseMap map(hall(true));
-            const play::Arena arena = map.arena();
-            const play::SeedBehaviours behaviours;
-            const play::SeedKinds kinds(behaviours);
-            const play::SessionTuning tuning;
-            const double speed = tuning.flight.rules(tuning.batter.model.params).launchSpeed;
-            play::Session session(arena, tuning, kinds, behaviours, {.crawlers = 0, .experiment = true});
+            play::testing::Stage stage(hall(true));
+            play::Session& session = stage.session;
+            const play::Arena& arena = stage.arena;
+            const double speed = stage.tuning.flight.rules(stage.tuning.batter.model.params).launchSpeed;
             Foes foes(session, arena);
             foes.spawn(enemies::EnemyKind::PollenOrb, middle + Vec2{test.at.x * 44, -test.at.y * 44});
             // (one farther off, beside the way of the first: a swing sends off one, and never this)
@@ -282,7 +268,7 @@ void bat() {
                               });
             int launched = 0, exploded = 0;
             Vec2 foretold{};
-            for (; frame < int(tuning.flight.mostSeconds + 1) * hz; ++frame) {
+            for (; frame < int(stage.tuning.flight.mostSeconds + 1) * hz; ++frame) {
                 // (what the arrow shows just before the press)
                 if (const auto now = session.launchOf(0); frame == pressedAt) {
                     require(now && now->thing == foes.all()[only ? 1 : 0].thing, "the arrow of the nearest");
@@ -695,12 +681,9 @@ void aim() {
             if (test.wall) {
                 course.polygons.push_back({{540, 470}, {550, 470}, {550, 560}, {540, 560}});
             }
-            const play::CourseMap map(course);
-            const play::Arena arena = map.arena();
-            const play::SeedBehaviours behaviours;
-            const play::SeedKinds kinds(behaviours);
-            const play::SessionTuning tuning;
-            play::Session session(arena, tuning, kinds, behaviours, {.crawlers = 0, .experiment = true});
+            play::testing::Stage stage(course);
+            play::Session& session = stage.session;
+            const play::Arena& arena = stage.arena;
             Foes foes(session, arena);
             foes.spawn(enemies::EnemyKind::PollenOrb, struck);
             for (const Vec2 other : test.others) {
@@ -744,12 +727,9 @@ void aim() {
     }
 
     // One for each aim: all three are told beforehand, whatever the keys say, and the keys choose among them.
-    const play::CourseMap map(hall(true));
-    const play::Arena arena = map.arena();
-    const play::SeedBehaviours behaviours;
-    const play::SeedKinds kinds(behaviours);
-    const play::SessionTuning tuning;
-    play::Session session(arena, tuning, kinds, behaviours, {.crawlers = 0, .experiment = true});
+    play::testing::Stage stage(hall(true));
+    play::Session& session = stage.session;
+    const play::Arena& arena = stage.arena;
     Foes foes(session, arena);
     const Vec2 high = struck + Vec2{0, -22};
     foes.spawn(enemies::EnemyKind::PollenOrb, high);
@@ -1212,6 +1192,6 @@ int main(int argc, char** argv) {
             "anywhere|clear\n");
         return 2;
     }
-    std::printf("game.enemies.%s: %d failed\n", argv[1], failed);
-    return failed ? 1 : 0;
+    std::printf("game.enemies.%s: %d failed\n", argv[1], require.failed);
+    return require.failed ? 1 : 0;
 }

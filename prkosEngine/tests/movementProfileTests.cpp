@@ -2,6 +2,7 @@
 // read back, what is missing or wrong is named, what is optional may be missing, and the reach by height is
 // read only between its samples. Usage: movement_profile_tests <sample.json> <file to write>
 #include "prkos/motion/profile/movementProfile.hpp"
+#include "testing/require.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -15,11 +16,7 @@
 namespace {
 using namespace prkos::profile;
 
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 
 std::string sample; ///< fixtures/profile/sample.json, as text.
 

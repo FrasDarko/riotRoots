@@ -326,7 +326,8 @@ seedAndSprocket/
   stage/              a session shown with the renderer: skins on the GPU, the session as lit model
                       instances (see stage/README.md)
   tests/              game.play.* - the play rules against the prototype's recorded runs and their own rules;
-                      game.camera.*, game.director.* - the camera; game.launch-sketch; game.arena.* - the level's ground as the arena
+                      game.camera.*, game.director.* - the camera; game.launch-sketch; game.arena.* - the level's ground as the arena;
+                      field.hpp: the course and the session such a test begins with
 ```
 
 `play/`, `arena/`, `director/` and `view/` are libraries of their own (`seedAndSprocket::play`, `::arena`,

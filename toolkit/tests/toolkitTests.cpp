@@ -2,6 +2,7 @@
 /// grid steps, dashes, readouts, and the parameter panel's slider rules over tables of sliders.
 ///
 ///     toolkit_tests <case>      runs one case (see `cases` below); no argument runs them all
+#include "testing/require.hpp"
 #include "toolkit/graph.hpp"
 #include "toolkit/params.hpp"
 
@@ -17,11 +18,7 @@ namespace {
 using prkos::math::Vec2;
 using namespace toolkit;
 
-void require(bool condition, std::string_view message) {
-    if (!condition) {
-        throw std::runtime_error(std::string(message));
-    }
-}
+using prkos::testing::require;
 bool near(double a, double b, double tolerance = 1e-9) {
     return std::abs(a - b) <= tolerance;
 }

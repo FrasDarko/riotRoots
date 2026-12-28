@@ -1,5 +1,6 @@
 #include "render/src/buildingFilter.hpp"
 #include "render/src/buildingRanges.hpp"
+#include "testing/require.hpp"
 // engine.render.triangle-runs: which triangles of a level's buildings a view is given. Every triangle whose
 // box reaches into the view is among them, also where it only touches it; they keep their order, none comes
 // twice, runs that follow each other are one; far fewer are given than there are. No GPU.
@@ -8,7 +9,6 @@
 #include <algorithm>
 #include <iostream>
 #include <random>
-#include <stdexcept>
 #include <string>
 
 using namespace prkos;
@@ -17,11 +17,7 @@ using namespace prkos::paint;
 namespace {
 using Run = TriangleRuns::Run;
 
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 /// Small triangles in the order of a walk along an outline from `left` on, each up to `size` wide.
 std::vector<BuildingVertex> outline(std::mt19937& random, std::size_t triangles, float left, float size) {
     std::uniform_real_distribution<float> off(-size, size);

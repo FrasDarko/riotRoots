@@ -11,6 +11,7 @@
 #include "play/defaultMovement.hpp"
 #include "puppetMaster/capabilities.hpp"
 #include "puppetMaster/measurement.hpp"
+#include "testing/require.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -24,14 +25,7 @@ using puppetMaster::Analysis;
 using puppetMaster::Outcome;
 
 namespace {
-int failures = 0, checks = 0;
-void require(bool ok, const std::string& what) {
-    ++checks;
-    if (!ok) {
-        ++failures;
-        std::fprintf(stderr, "FAILED %s\n", what.c_str());
-    }
-}
+prkos::testing::Count require;
 
 void print(const Analysis& found) {
     for (const auto& r : found.results) {
@@ -219,7 +213,7 @@ int main(int argc, char** argv) {
                              "       puppet_master_tests default-movement <assets folder>\n");
         return 2;
     }
-    std::printf("%s: %d checks, %d failed, %.1f s\n", rule.c_str(), checks, failures,
+    std::printf("%s: %d checks, %d failed, %.1f s\n", rule.c_str(), require.checks, require.failed,
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count());
-    return failures == 0 ? 0 : 1;
+    return require.failed == 0 ? 0 : 1;
 }

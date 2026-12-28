@@ -9,6 +9,7 @@
 #include "prkos/motion/layers/neutralPose.hpp"
 #include "prkos/motion/layers/spin.hpp"
 #include "prkos/motion/layers/transition.hpp"
+#include "testing/require.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -25,11 +26,7 @@ using namespace prkos;
 using layers::Layer;
 
 namespace {
-void require(bool ok, const std::string& what) {
-    if (!ok) {
-        throw std::runtime_error(what);
-    }
-}
+using prkos::testing::require;
 
 /// The largest distance between the same joints of two poses, cm, and between their bats.
 double apart(const biped::Body& body, const biped::Solved& a, const biped::Solved& b) {

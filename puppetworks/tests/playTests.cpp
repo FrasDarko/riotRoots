@@ -6,6 +6,7 @@
 #include "play/tuningFile.hpp"
 #include "prkos/input/controls.hpp"
 #include "prkos/motion/layers/drivers.hpp"
+#include "testing/require.hpp"
 #include "workbench/courseEditing.hpp"
 #include "workbench/courseView.hpp"
 #include "workbench/layerBench.hpp"
@@ -33,11 +34,7 @@ using namespace puppetworks;
 namespace sp = seedAndSprocket::play;
 using prkos::math::Vec2;
 
-void require(bool condition, std::string_view message) {
-    if (!condition) {
-        throw std::runtime_error(std::string(message));
-    }
-}
+using prkos::testing::require;
 bool near(double a, double b, double tolerance = 1e-9) {
     return std::abs(a - b) <= tolerance;
 }

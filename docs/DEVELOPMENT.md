@@ -169,7 +169,9 @@ parts of the engine's version are set by hand, in [version.txt](../prkosEngine/v
 
 Write `prkosEngine/tests/<area>/<name>Tests.cpp` with a plain `main` that returns non-zero on failure
 and prints what it expected, then register it in the neighbouring `CMakeLists.txt` with `add_test`.
-There is no test framework to learn. Prefer checking *results* (a hash, a count, an invariant) over
+There is no test framework to learn: `testing/require.hpp` has a `require` that throws and one that
+counts, for every test program, and `seedAndSprocket/tests/field.hpp` has the course and the session that
+the tests of play begin with. Prefer checking *results* (a hash, a count, an invariant) over
 checking calls.
 
 ### Starting a different game on Prkos Engine

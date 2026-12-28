@@ -12,6 +12,7 @@
 #include "play/playState.hpp"
 #include "play/session.hpp"
 #include "prkos/input/controls.hpp"
+#include "tests/field.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -34,16 +35,12 @@ constexpr double floorY = 600;
 
 // Flat ground, a tall wall, a shaft 4.4 m wide, a ledge 8 m up, a steep hill and a low ceiling.
 play::Course ground() {
-    play::Course c;
-    c.name = "movement baseline";
-    c.polygons = {{{0, floorY}, {3200, floorY}, {3200, 700}, {0, 700}},
-                  {{0, 0}, {20, 0}, {20, floorY}, {0, floorY}},
-                  {{900, 100}, {940, 100}, {940, floorY}, {900, floorY}},
-                  {{1050, 100}, {1090, 100}, {1090, 480}, {1050, 480}},
-                  {{1400, 400}, {1700, 400}, {1700, 430}, {1400, 430}},
-                  {{1950, floorY}, {2090, 400}, {2200, 400}, {2340, floorY}},
-                  {{2600, 520}, {2900, 520}, {2900, 545}, {2600, 545}}};
-    return c;
+    return play::testing::flatCourse(floorY, {{{0, 0}, {20, 0}, {20, floorY}, {0, floorY}},
+                                              {{900, 100}, {940, 100}, {940, floorY}, {900, floorY}},
+                                              {{1050, 100}, {1090, 100}, {1090, 480}, {1050, 480}},
+                                              {{1400, 400}, {1700, 400}, {1700, 430}, {1400, 430}},
+                                              {{1950, floorY}, {2090, 400}, {2200, 400}, {2340, floorY}},
+                                              {{2600, 520}, {2900, 520}, {2900, 545}, {2600, 545}}});
 }
 
 struct Press {
@@ -164,10 +161,9 @@ std::string number(double v) {
 // A line per fixed step: place, speed, state and what happened. The Crawler's whole state is a digest.
 // Without `strikes` nothing is written that a swing is meant to change.
 std::vector<std::string> record(const Scenario& s, bool strikes = true) {
-    const play::CourseMap map(ground());
-    play::Arena arena = map.arena();
-    arena.spawns.batters = {s.crawler ? Vec2{3000, 599} : s.start};
-    arena.spawns.crawlers = {s.crawler ? s.start : Vec2{3100, 599}};
+    play::Course course = ground();
+    course.spawns.batters = {s.crawler ? Vec2{3000, 599} : s.start};
+    course.spawns.crawlers = {s.crawler ? s.start : Vec2{3100, 599}};
     play::SessionTuning tuning;
     tuning.batter.layered = true; // (which reads how she moves, and must change nothing of it)
     // (the ways the bat sends things off, and when, as they were when the recordings were made)
@@ -175,9 +171,8 @@ std::vector<std::string> record(const Scenario& s, bool strikes = true) {
     tuning.batter.swingSettings.seekDeg = 10;
     tuning.batter.swingSettings.loadSeconds = 0;
     tuning.batter.swingSettings.recoil = 0; // (nor did a hit move her)
-    const play::SeedBehaviours behaviours;
-    const play::SeedKinds kinds(behaviours);
-    play::Session session(arena, tuning, kinds, behaviours, {.batters = 1, .crawlers = 1});
+    const play::testing::Field field(course, tuning);
+    play::Session session = field.session();
     if (s.crawler) {
         session.controls().drive(0, {play::CharacterKind::Crawler, 0});
     }

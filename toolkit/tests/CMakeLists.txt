@@ -1,4 +1,5 @@
 # Toolkit tests: the head-less half (graph layout and hit-testing, drag limits, grid, dashes, slider rules).
+link_libraries(prkos::testing) # require(): prkosEngine/tests/support
 add_executable(toolkit_tests toolkitTests.cpp)
 target_link_libraries(toolkit_tests PRIVATE prkos_toolkit_core)
 prkos_warnings(toolkit_tests)

@@ -4,6 +4,7 @@
 # terrain editing, the look of the rock, the grid, a playground, save and reload. Interface (run by ctest, skipped without a
 # desktop): the Terrain tool, the Rock look section and the camera, the Building tool and its Tunnel and
 # Platform modes, the rulers and the grid, the Generate Playground dialog.
+link_libraries(prkos::testing) # require(): prkosEngine/tests/support
 set(assets "${PRKOS_ASSETS_SOURCE}")
 set(level_fixtures "${PRKOS_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
 

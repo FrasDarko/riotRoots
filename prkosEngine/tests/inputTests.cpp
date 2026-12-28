@@ -2,6 +2,7 @@
 // drives them; edges are reported once; bindings survive a round trip through their text form; and two
 // players on different devices do not hear each other.
 #include "prkos/input/controls.hpp"
+#include "testing/require.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -11,11 +12,7 @@
 namespace {
 using namespace prkos::input;
 
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 bool near(double a, double b) {
     return std::abs(a - b) < 1e-12;
 }

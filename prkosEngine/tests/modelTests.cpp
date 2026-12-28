@@ -4,6 +4,7 @@
 #include "prkos/math/affine.hpp"
 #include "prkos/model/gltf.hpp"
 #include "prkos/model/model.hpp"
+#include "testing/require.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -19,11 +20,7 @@ using prkos::math::Affine;
 using prkos::math::Vec3;
 using Json = nlohmann::json;
 
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 bool near(Vec3 a, Vec3 b, double tolerance = 1e-5) {
     return prkos::math::length(a - b) < tolerance;
 }

@@ -10,6 +10,7 @@
 #include "prkos/aether/reference.hpp"
 #include "prkos/aether/system.hpp"
 #include "prkos/render/aetherGpu.hpp"
+#include "testing/require.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -19,7 +20,6 @@
 #include <filesystem>
 #include <iostream>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -28,11 +28,7 @@ using namespace prkos;
 using namespace prkos::aether;
 namespace fs = std::filesystem;
 
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 
 /// Sum |a - b| over the sum |b|: the share by which a picture differs, 0 when equal.
 template <class T, class Mag> double relativeL1(const Grid<T>& a, const Grid<T>& b, Mag magnitude) {

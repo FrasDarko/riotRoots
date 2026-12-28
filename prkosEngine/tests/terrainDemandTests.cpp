@@ -4,6 +4,7 @@
 // view that may be shown next, what the shown one asks for stays as it was, and the other's tiles are asked
 // for once, no earlier than it can be shown. On a known way the same holds for every moment of it. No GPU.
 #include "render/src/terrainDemand.hpp"
+#include "testing/require.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -11,7 +12,6 @@
 #include <limits>
 #include <map>
 #include <random>
-#include <stdexcept>
 #include <string>
 #include <tuple>
 
@@ -19,11 +19,7 @@ using namespace prkos;
 using namespace prkos::paint;
 
 namespace {
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 using Found = std::map<std::tuple<int, int, int>, TileWish>;
 Found sorted(const TileDemand& demand, const std::vector<TileWish>& wishes) {
     Found found;

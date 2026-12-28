@@ -4,10 +4,10 @@
 //
 // It needs an SDL GPU device (no window) and exits with 77, skipped, without one.
 #include "render/src/gpuResources.hpp"
+#include "testing/require.hpp"
 
 #include <cstdint>
 #include <iostream>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -15,11 +15,7 @@
 using namespace prkos::paint;
 
 namespace {
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
+using prkos::testing::require;
 
 void run(SDL_GPUDevice* device) {
     constexpr Uint32 n = 64;

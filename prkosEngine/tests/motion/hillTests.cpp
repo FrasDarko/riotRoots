@@ -6,6 +6,7 @@
 //            neither it nor what she does
 // The level is a bitmap of 2 cm cells, as the game's: its slopes are staircases.
 #include "prkos/motion/platformer/step.hpp"
+#include "testing/require.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -20,11 +21,7 @@ using namespace prkos;
 
 namespace {
 
-void require(bool ok, const std::string& what) {
-    if (!ok) {
-        throw std::runtime_error(what);
-    }
-}
+using prkos::testing::require;
 
 constexpr double floorY = 1000, footX = 600, rise = 300, bottom = 1100;
 constexpr double metre = platformer::unitsPerMetre, tick = platformer::fixedStepSeconds;

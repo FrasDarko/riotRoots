@@ -7,6 +7,7 @@
 #
 # Test input comes from two places: small engine-only fixtures in tests/fixtures, and the shared
 # media folder (levels, materials, characters) that the game and Foundry also use.
+link_libraries(prkos::testing) # require(): prkosEngine/tests/support
 set(PRKOS_TEST_ASSETS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../assets" CACHE PATH
     "Folder with levels/ and materials/ used as engine test input")
 set(assets "${PRKOS_TEST_ASSETS_DIR}")

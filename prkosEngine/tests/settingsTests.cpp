@@ -1,5 +1,6 @@
 // engine.settings: files of numbers and switches, read by their names and written back.
 #include "prkos/settings/settings.hpp"
+#include "testing/require.hpp"
 
 #include <cstdio>
 #include <stdexcept>
@@ -8,11 +9,7 @@
 namespace settings = prkos::settings;
 
 namespace {
-void require(bool ok, const std::string& what) {
-    if (!ok) {
-        throw std::runtime_error(what);
-    }
-}
+using prkos::testing::require;
 
 struct Tuning {
     double height = 2, speed = .1;

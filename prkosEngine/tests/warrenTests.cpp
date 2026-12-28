@@ -6,6 +6,7 @@
 //   write   <profile.json> <level.json> [seed]: makes a level of one (how
 //   assets/levels/demos/lantern-hall.json is made)
 #include "prkos/level/warrenLevel.hpp"
+#include "testing/require.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -17,11 +18,7 @@
 
 namespace wr = prkos::warren;
 namespace {
-void require(bool ok, const std::string& what) {
-    if (!ok) {
-        throw std::runtime_error(what);
-    }
-}
+using prkos::testing::require;
 wr::Warren some(const prkos::profile::MovementProfile& her, wr::Options& options) {
     // a seed that finds no arrangement says so; the next one is as good
     for (int tries = 0;; ++tries) {

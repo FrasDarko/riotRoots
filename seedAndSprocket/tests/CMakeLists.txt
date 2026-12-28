@@ -1,5 +1,6 @@
 # game.play.*: the play library (seedAndSprocket/play) against values recorded from the animation
 # prototype (fixtures/, written by the trace scripts of the port) and against its own rules.
+link_libraries(prkos::testing) # require(): prkosEngine/tests/support
 set(play_fixtures "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 function(play_test_program name)
