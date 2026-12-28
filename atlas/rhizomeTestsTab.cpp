@@ -60,7 +60,8 @@ void picture(const RunResult& result) {
     ui::Dummy({wide, tall});
     auto* list = ui::GetWindowDrawList();
     list->AddRectFilled(corner, {corner.x + wide, corner.y + tall}, IM_COL32(14, 18, 24, 255), 4);
-    const float side = corner.x + gap + float((right - left) * scale) + 2 * gap;
+    const float side =
+        std::min(corner.x + gap + float((right - left) * scale) + 2 * gap, corner.x + wide - 34);
     list->AddText({corner.x + 5, corner.y + 3}, IM_COL32(150, 160, 170, 255), "front");
     list->AddText({side, corner.y + 3}, IM_COL32(150, 160, 170, 255), "side");
     list->PushClipRect(corner, {corner.x + wide, corner.y + tall}, true);
@@ -225,14 +226,13 @@ void RhizomeConsole::testsTab() {
                              (unsigned long long)view.ticks);
         }
         const float half = std::max(160.f, ui::GetContentRegionAvail().y * .45f);
-        if (ui::BeginTable("tests", 4,
+        if (ui::BeginTable("tests", 3,
                            ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV |
                                ImGuiTableFlags_Resizable,
                            {0, half})) {
             ui::TableSetupScrollFreeze(0, 1);
             ui::TableSetupColumn("test", ImGuiTableColumnFlags_WidthStretch, 3);
-            ui::TableSetupColumn("status", ImGuiTableColumnFlags_WidthFixed, 66);
-            ui::TableSetupColumn("result", ImGuiTableColumnFlags_WidthStretch, 1.2f);
+            ui::TableSetupColumn("result", ImGuiTableColumnFlags_WidthFixed, 84);
             ui::TableSetupColumn("##run", ImGuiTableColumnFlags_WidthFixed, 38);
             ui::TableHeadersRow();
             for (const auto& test : rhizome::catalog()) {
@@ -254,12 +254,9 @@ void RhizomeConsole::testsTab() {
                                                  test.id.data(), test.title.data());
                 ui::SetItemTooltip("%s\n%s", test.title.data(), test.expects.data());
                 ui::TableNextColumn();
-                if (done > 0 || worst != Status::Waiting) {
-                    stamp(worst);
-                }
-                ui::TableNextColumn();
                 if (done > 0) {
-                    ui::Text("%zu of %zu", good, cases.size());
+                    const auto look = lookOf(worst);
+                    ui::TextColored(look.colour, "%s %zu of %zu", look.sign, good, cases.size());
                 } else {
                     ui::TextDisabled("%zu cases", cases.size());
                 }
@@ -281,12 +278,7 @@ void RhizomeConsole::testsTab() {
                         ui::TableNextColumn();
                         if (found != results.end()) {
                             stamp(found->second->status);
-                        }
-                        ui::TableNextColumn();
-                        if (found != results.end()) {
-                            const auto brief = found->second->brief();
-                            ui::TextUnformatted(brief.c_str());
-                            ui::SetItemTooltip("%s", brief.c_str());
+                            ui::SetItemTooltip("%s", found->second->brief().c_str());
                         }
                         ui::TableNextColumn();
                         if (ui::SmallButton("Run")) {

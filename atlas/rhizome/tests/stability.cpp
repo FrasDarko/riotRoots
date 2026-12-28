@@ -149,53 +149,73 @@ void anew(Probe& t) {
     }
 }
 
+/// Every line is grown three times and each tick counts with its quickest time: the ticks are the same to the
+/// bit, so what differs is what the rest of the computer took. The first time stands beside it as it came.
 void cost(Probe& t) {
     auto& scene = t.scene("S1");
     const auto &from = t.anchor(scene, "P0"), &to = t.anchor(scene, "P7");
     const bool aimed = t.variant() == "to a goal";
     auto rules = t.preset("P01");
-    std::vector<double> times;
+    std::vector<double> times, asTheyCame, line;
     rz::Growth growth;
     rz::GrowthCost sum;
     double search = 0;
     const auto now = [] { return std::chrono::steady_clock::now(); };
     const auto us = [](auto span) { return std::chrono::duration<double, std::micro>(span).count(); };
     for (int run = 0; run < 24; ++run) {
-        t.breathe();
         rules.seed = t.seed() + std::uint64_t(run);
         growth.setRules(rules);
-        plant(t, growth, scene, from, from.towards);
-        if (aimed) {
-            const auto began = now();
-            growth.setGoal(scene.surfaces, to.at);
-            search = std::max(search, us(now() - began));
-        }
-        const auto was = growth.cost();
-        for (int k = 0; k < 600 && growth.state() == GrowthState::Growing && growth.lengthM() < 14 * H; ++k) {
-            const auto began = now();
-            growth.tick(scene.surfaces);
-            const double spent = us(now() - began);
-            if (run > 1) { // the first two only warm the caches
-                times.push_back(spent);
+        line.clear();
+        double quickest = 1e30;
+        for (int time = 0; time < 3; ++time) {
+            t.breathe();
+            plant(t, growth, scene, from, from.towards);
+            if (aimed) {
+                const auto began = now();
+                growth.setGoal(scene.surfaces, to.at);
+                quickest = std::min(quickest, us(now() - began));
             }
+            const auto was = growth.cost();
+            for (std::size_t k = 0;
+                 k < 600 && growth.state() == GrowthState::Growing && growth.lengthM() < 14 * H; ++k) {
+                const auto began = now();
+                growth.tick(scene.surfaces);
+                const double spent = us(now() - began);
+                if (time == 0) {
+                    line.push_back(spent);
+                } else {
+                    line[k] = std::min(line[k], spent);
+                }
+                if (time == 0 && run > 1) { // the first two only warm the caches
+                    asTheyCame.push_back(spent);
+                }
+            }
+            const auto& is = growth.cost();
+            sum.ticks += is.ticks - was.ticks;
+            sum.moves += is.moves - was.moves;
+            sum.tried += is.tried - was.tried;
+            sum.ranked += is.ranked - was.ranked;
+            sum.pieces += is.pieces - was.pieces;
         }
-        const auto& is = growth.cost();
-        sum.ticks += is.ticks - was.ticks;
-        sum.moves += is.moves - was.moves;
-        sum.tried += is.tried - was.tried;
-        sum.ranked += is.ranked - was.ranked;
-        sum.pieces += is.pieces - was.pieces;
+        if (run > 1) {
+            times.insert(times.end(), line.begin(), line.end());
+        }
+        if (aimed) {
+            search = std::max(search, quickest);
+        }
     }
     t.keep(growth, scene, "the last of them");
     if (!t.atLeast("ticks measured", double(times.size()), 1000, "")) {
         return;
     }
     std::ranges::sort(times);
+    std::ranges::sort(asTheyCame);
     const auto at = [&](double share) { return times[std::size_t(share * double(times.size() - 1))]; };
     t.metric("p95 of a tick", at(.95), "us");
     t.metric("median", at(.5), "us");
     t.metric("p99", at(.99), "us");
     t.metric("longest", times.back(), "us");
+    t.metric("p95 beside what else ran", asTheyCame[std::size_t(.95 * double(asTheyCame.size() - 1))], "us");
     if (aimed) {
         t.metric("search for a goal, longest", search, "us");
     }
