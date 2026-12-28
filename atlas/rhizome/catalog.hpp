@@ -19,7 +19,7 @@ namespace atlas::rhizome {
 struct TestSpec {
     std::string_view id{};
     int version = 1;
-    std::string_view group{}; ///< "MOVE", "NAV", "STAB", "BRANCH", "PERF" or "GEO".
+    std::string_view group{}; ///< "MOVE", "NAV", "STAB", "BRANCH", "PREF", "PERF" or "GEO".
     std::string_view title{};
     std::string_view expects{};
     std::string_view scene{};            ///< "S0" to "S5".
@@ -51,5 +51,6 @@ CaseKey keyFrom(std::string_view text);
 void addPaths(std::vector<TestSpec>& all);
 void addStability(std::vector<TestSpec>& all);
 void addBranching(std::vector<TestSpec>& all);
+void addPreferences(std::vector<TestSpec>& all);
 void addGeometry(std::vector<TestSpec>& all);
 } // namespace atlas::rhizome

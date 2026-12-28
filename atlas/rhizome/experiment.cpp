@@ -50,6 +50,13 @@ Recipe loadRecipe(const std::filesystem::path& file) {
         b.mostTips = found->value("mostTips", b.mostTips);
         b = b.clamped();
     }
+    if (const auto found = document.find("preferences"); found != document.end()) {
+        if (!found->is_object()) {
+            throw std::runtime_error(file.string() + ": preferences is not a list of settings");
+        }
+        out.preferences =
+            rz::Preferences{found->value("wallAffinity", 0.), found->value("saturation", 0.)}.clamped();
+    }
     return out;
 }
 
@@ -67,7 +74,9 @@ TickTimes::Summary TickTimes::summary() const {
 }
 
 Experiment::Experiment(std::shared_ptr<Scene> scene, std::size_t points)
-    : scene_(std::move(scene)), plant_(points) {}
+    : scene_(std::move(scene)), plant_(points) {
+    plant_.setView(rz::View::of({.rise = scene_->rise}));
+}
 
 bool Experiment::plant(const rz::SurfaceRef& at, Vec3 towards) {
     origin_ = Anchor{at, towards, {}};
@@ -116,6 +125,7 @@ std::string Experiment::follow(const Recipe& recipe, const rz::GrowthRules& rule
     seeded.seed = recipe.seed;
     setRules(seeded);
     setBranching(recipe.branching);
+    setPreferences(recipe.preferences);
     goal_ = to;
     const auto& where = scene_->surfaces.placement(from->instance);
     return plant(*from, where.unturned(recipe.towards)) ? "" : "its place is not a surface";
@@ -143,6 +153,10 @@ int Experiment::advance(double seconds) {
         const double part = std::min(lateS_, tickS);
         lateS_ -= part;
         timed([&] { ticks += plant_.update(scene_->surfaces, part); });
+        if (pauseAtM > 0 && lengthOf(plant_) >= pauseAtM) {
+            pauseAtM = lateS_ = 0;
+            pause();
+        }
     }
     if (lateS_ < 1e-9) {
         lateS_ = 0;
@@ -180,6 +194,8 @@ void Experiment::keepReference(std::string label) {
     Reference kept{.label = std::move(label),
                    .rules = plant_.rules(),
                    .branching = plant_.branching(),
+                   .preferences = plant_.preferences(),
+                   .cover = coverOf(plant_, scene_->surfaces),
                    .lengthM = growth().lengthM(),
                    .branches = plant_.size() > 0 ? plant_.size() - 1 : 0,
                    .points = {},

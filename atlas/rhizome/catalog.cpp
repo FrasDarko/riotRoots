@@ -13,6 +13,7 @@ constexpr std::array groupList{
     Group{"NAV", "Finding a way"},
     Group{"STAB", "Stability and the same again"},
     Group{"BRANCH", "Side branches"},
+    Group{"PREF", "Surfaces it prefers"},
     Group{"PERF", "Cost"},
     Group{"GEO", "Recognising what is built"},
 };
@@ -21,6 +22,7 @@ std::vector<TestSpec> made() {
     addPaths(all);
     addStability(all);
     addBranching(all);
+    addPreferences(all);
     addGeometry(all);
     for (auto& test : all) {
         if (test.variants.empty()) {

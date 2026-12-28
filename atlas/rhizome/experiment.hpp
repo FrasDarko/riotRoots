@@ -1,6 +1,6 @@
 /// @file
 /// @brief One plant on a scene, with what it needs to be repeated: where it was planted, its rules, how it
-/// branches, its goal, and the lines it grew before, to be compared with.
+/// branches, what it prefers, its goal, and the lines it grew before, to be compared with.
 /// @details The same class runs in the game, in a test and without a window. It adds nothing to how the plant
 /// grows; it only feeds it time, measures it and remembers.
 ///
@@ -14,6 +14,7 @@
 ///   experiment.reset();                             // the same again
 /// @endcode
 #pragma once
+#include "atlas/rhizome/cover.hpp"
 #include "atlas/rhizome/scene.hpp"
 #include "prkos/rhizome/plant.hpp"
 #include <algorithm>
@@ -33,7 +34,8 @@ struct Recipe {
     Vec3 from{}, towards{};            ///< Level metres.
     std::optional<Vec3> goal;
     std::uint64_t seed = 1;
-    rz::Branching branching; ///< Off, unless the file says how it branches.
+    rz::Branching branching;     ///< Off, unless the file says how it branches.
+    rz::Preferences preferences; ///< Both 0, unless the file says otherwise: as every file did once.
 };
 /// @throws std::runtime_error naming what is missing.
 Recipe loadRecipe(const std::filesystem::path& file);
@@ -86,6 +88,15 @@ public:
     void setBranching(const rz::Branching& branching) {
         plant_.setBranching(branching);
     }
+    /// @brief What a new experiment prefers.
+    static constexpr rz::Preferences usual{.wallAffinity = .8, .saturation = .6};
+    void setPreferences(const rz::Preferences& preferences) {
+        plant_.setPreferences(preferences);
+    }
+    /// @brief Whether the cells the plant lies in are wanted, also when it does not prefer empty ones.
+    void showCells(bool on) {
+        plant_.watchCells(scene_->surfaces, on);
+    }
     void pause() {
         plant_.pause();
     }
@@ -123,6 +134,8 @@ public:
         std::string label;
         rz::GrowthRules rules;
         rz::Branching branching;
+        rz::Preferences preferences;
+        Cover cover;                        ///< Nothing for lines that were not grown here.
         double lengthM{};                   ///< Of the main stem.
         std::size_t branches{};             ///< Side branches.
         std::vector<rz::TrailPoint> points; ///< Of all branches, one after the other.
@@ -137,6 +150,8 @@ public:
     std::optional<Reference> reference;
 
     double speed = 1;
+    /// It pauses once all its branches together are so long, metres; 0: never. For comparing two of a length.
+    double pauseAtM{};
     int ticksAtOnce = 400;
     double lateS() const { ///< Simulated time still to be grown because of `ticksAtOnce`.
         return lateS_;

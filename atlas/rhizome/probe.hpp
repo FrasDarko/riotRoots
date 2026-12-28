@@ -184,6 +184,8 @@ public:
     void keep(const rz::Growth& growth, const Scene& scene, std::string label) {
         keep(lineOf(growth), scene, std::move(label));
     }
+    /// @brief All branches of a plant as one line with gaps.
+    void keep(const rz::Plant& plant, const Scene& scene, const std::string& label);
     /// @brief Compare lines with a surface that was found another way, between their points as well.
     /// @param toleranceM By the role of the patch a stretch lies on.
     /// @param inCorners The share of it that may lie further off than that: tolerance("shell.corner").

@@ -500,6 +500,20 @@ void Probe::keep(const rz::Plant::Line& grown, const Scene& scene, std::string l
     }
     result_.lines.push_back(std::move(line));
 }
+void Probe::keep(const rz::Plant& plant, const Scene& scene, const std::string& label) {
+    Line whole;
+    whole.label = label;
+    for (rz::BranchId id = 0; id < plant.size(); ++id) {
+        keep(plant.line(id), scene, label);
+        const auto branch = std::move(result_.lines.back().points);
+        result_.lines.pop_back();
+        if (!whole.points.empty()) {
+            whole.points.back().gap = true;
+        }
+        whole.points.insert(whole.points.end(), branch.begin(), branch.end());
+    }
+    result_.lines.push_back(std::move(whole));
+}
 
 void Probe::onSurface(std::span<const rz::Plant::Line> lines, const Scene& scene, const Reference& reference,
                       const std::function<double(rz::Role)>& toleranceM, double inCorners) {
