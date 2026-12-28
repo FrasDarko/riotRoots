@@ -48,6 +48,12 @@ void Batter::place(const Arena& arena, Vec2 at) {
     clock.reset();
     clockEvents = {};
     passing.clear();
+    // `platformer::place` keeps what a tool that moves a body wants kept, an aerial under way too: she would
+    // hold its direction, without a say in it, down to the ground. She starts anew instead.
+    prkos::platformer::Body anew;
+    anew.facing = body.facing;
+    anew.wallJumpCount = body.wallJumpCount; // (the animation goes by its changes)
+    body = anew;
     prkos::platformer::place(body, tuning_->model.params, levelOf(arena), at);
     drivers_.reset(body);
     blend.keep(body);

@@ -2260,6 +2260,51 @@ int commandsRule() {
     return r.finish("commands");
 }
 
+// ------------------------------------------------------------------------------------------- restart
+// Whatever she was doing: put back at a start, she moves from there on as one who just came into the level.
+int restartRule() {
+    Rules r;
+    const CourseMap map(flatCourse());
+    const Arena arena = map.arena();
+    const CharacterRef her{CharacterKind::Batter, 0};
+    const Vec2 start{600, 300}; // (in the air: how she falls is what is asked)
+    const auto left = [](const CommandMoment&) { return CharacterButtons{.left = true}; };
+    const struct {
+        const char* name;
+        int steps;
+        CharacterButtons once;
+    } doings[] = {{"running", 40, {.right = true}},
+                  {"in an aerial", 60, {.right = true, .aerialPressed = true}},
+                  {"in a jump", 60, {.right = true, .jumpHeld = true, .jumpPressed = true}}};
+    for (const auto& doing : doings) {
+        Kinds k;
+        const SessionTuning tuning;
+        const SessionSetup alone{.crawlers = 0, .experiment = true};
+        Session moved(arena, tuning, k.kinds, k.behaviours, alone),
+            fresh(arena, tuning, k.kinds, k.behaviours, alone);
+        // The last thing asked is asked ten steps before she is moved, while it still goes on.
+        moved.commandBy(her, CommandSource::Test, [&](const CommandMoment& now) {
+            return int(now.step) == doing.steps - 10 ? doing.once : CharacterButtons{.right = true};
+        });
+        while (moved.fixedSteps() < std::uint64_t(doing.steps)) {
+            moved.step(1. / 120, {});
+        }
+        for (Session* s : {&moved, &fresh}) {
+            s->commandBy(her, CommandSource::Test, left);
+            s->moveSpawn(her, start);
+        }
+        bool same = true;
+        for (int i = 0; i < 90; ++i) {
+            moved.step(1. / 120, {});
+            fresh.step(1. / 120, {});
+            same = same && moved.batter(0).body.position == fresh.batter(0).body.position;
+        }
+        r.require(same && fresh.batter(0).body.position.x < start.x - 25,
+                  std::string("moved while ") + doing.name + " she starts anew");
+    }
+    return r.finish("restart");
+}
+
 int main(int argc, char** argv) {
     if (argc < 3) {
         std::fprintf(stderr, "usage: play_rules_tests <rule> <assets folder>\n");
@@ -2312,6 +2357,9 @@ int main(int argc, char** argv) {
         }
         if (rule == "sliders") {
             return slidersRule();
+        }
+        if (rule == "restart") {
+            return restartRule();
         }
         std::fprintf(stderr, "no such rule: %s\n", rule.c_str());
         return 2;
