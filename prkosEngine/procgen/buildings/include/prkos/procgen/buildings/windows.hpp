@@ -100,6 +100,9 @@ struct WindowFrame {
     Ring mouth; ///< Its inner edge on the wall's face, where the surface begins to curve back.
     /// The openings inside `mouth`. Without ribs one, with a point for each of `mouth`, straight in from it.
     std::vector<WindowPane> panes;
+    /// With ribs: how far its edge curves back, and the grid their surface was solved on, metres: what
+    /// RibSurface::of (prkos/procgen/buildings/shell.hpp) finds that surface with again. Else 0.
+    double roundM{}, ribCellM{};
     bool operator==(const WindowFrame&) const = default;
 };
 /// @brief A stretch of a room's roof that has windows in it.

@@ -2,6 +2,7 @@
 #include "casting.hpp"
 #include "prkos/core/localSeed.hpp"
 #include "prkos/geometry/planeField.hpp"
+#include "prkos/procgen/buildings/shell.hpp"
 #include "windowLayout.hpp"
 #include <algorithm>
 #include <array>
@@ -108,11 +109,6 @@ constexpr double roofLeastM = .35, roofCellM = 2, roofCellStretch = 1.3, roofCel
 constexpr double branchRoomM = .2, branchAreaM2 = .2, roofBranchRoomM = .12, roofBranchAreaM2 = .1;
 /// The ribs' surface is solved on a grid this fine, at least a rib's width over this many cells.
 constexpr double ribCellM = .032, cellsPerRib = 5.5;
-/// How a rib lies in the wall: its half depth by its half width, and at most this share of the wall's
-/// thickness; over how far from the frame it widens into it; how oval its section is.
-constexpr double ribDepthShare = 1.15, ribDepthMost = .3, ribRootM = .3, ribPower = 2.5;
-/// How often the ribs' thickness is averaged over five cells each way, so that it changes gently at a fork.
-constexpr int thicknessPasses = 4;
 /// How many arrangements a group of vents is tried in until all of them fit.
 constexpr int ventTries = 6;
 
@@ -497,17 +493,6 @@ private:
         frame.panes.push_back(straightIn(frame.mouth, round));
         return frame;
     }
-    /// The opening `round` metres inside a mouth, point for point.
-    static WindowPane straightIn(const Ring& mouth, double round) {
-        WindowPane pane;
-        const size_t n = mouth.size();
-        for (size_t k = 0; k < n; ++k) {
-            const auto along = unit(minus(mouth[(k + 1) % n], mouth[(k + n - 1) % n]));
-            pane.ring.push_back(plus(mouth[k], times(downward(along), round))); // the opening on the right
-            pane.rimM.push_back(float(round));
-        }
-        return pane;
-    }
     /// A frame of its own in every cell of a shape.
     void frames(std::span<const Ring> outline, const Cells& cells, double wide, double narrowest,
                 double deepest) {
@@ -704,10 +689,10 @@ private:
         const double size = (box.right - box.left + .3) * (box.bottom - box.top + .3);
         const double thinnest =
             window.kind == WindowKind::BranchNetwork ? branchShare * window.ribM : .85 * window.ribM;
-        const auto local = gridOver(
-            box, std::max(std::min(ribCellM, thinnest / cellsPerRib), std::sqrt(size / 220'000)), .15);
+        const auto local = ribGrid(
+            frame.outer, std::max(std::min(ribCellM, thinnest / cellsPerRib), std::sqrt(size / 220'000)));
         const Ring throat = frame.panes[0].ring;
-        const auto inside = distanceField({&throat, 1}, local, .7);
+        auto inside = distanceField({&throat, 1}, local, .7);
         std::vector<Ring> panes;
         if (window.kind == WindowKind::Honeycomb) {
             panes = honeycomb(throat, local, inside);
@@ -717,26 +702,11 @@ private:
         if (panes.size() < 2) {
             return; // no room for a rib: the opening stays whole
         }
-        const double wall = out.thicknessM, middle = wall / 2;
-        const auto edge = distanceField(panes, local, .34); // how far in the ceramic a place lies
-        const auto thick = halfThickness(edge, local);
+        frame.roundM = round;
+        frame.ribCellM = local.cell;
+        const RibSurface surface(local, std::move(inside), panes, out.thicknessM, round);
+        const std::span<const float> edge = surface.edge(), thick = surface.half(), within = surface.inside();
         const auto mouth = distanceField({&frame.mouth, 1}, local, .2);
-        const auto rooted = [&](double in) { return smoothstep(0, ribRootM, in); };
-        // How far behind the wall's face the surface lies, `e` from the edge of an opening.
-        struct Section {
-            double depth, steep; ///< `steep`: by how much it deepens per metre away from the edge.
-        };
-        const auto section = [&](double e, double in, double half) {
-            const double away = rooted(-in);
-            const double deep = std::clamp(ribDepthShare * half, .05, ribDepthMost * wall);
-            const double rim = mix(round, middle, away), front = mix(0, middle - deep, away);
-            const double reach = std::min(.95 * half, mix(round, .17, away)), power = mix(2, ribPower, away);
-            const double x = std::clamp(e / std::max(reach, 1e-6), 0., 1.), left = std::pow(1 - x, power);
-            const double s = std::pow(1 - left, 1 / power);
-            const double rise =
-                x >= 1 ? 0. : std::pow(1 - x, power - 1) * std::pow(std::max(1 - left, 1e-4), 1 / power - 1);
-            return Section{rim + (front - rim) * s, (front - rim) * rise / std::max(reach, 1e-6)};
-        };
         // Its depth and normal at every node of the ceramic inside the mouth.
         const auto slopeOf = [&](std::span<const float> field, int i, int j) {
             return WorldPoint{(field[local.at(i + 1, j)] - field[local.at(i - 1, j)]) / (2 * local.cell),
@@ -755,13 +725,13 @@ private:
                     continue;
                 }
                 const double e = edge[k];
-                const auto at = section(e, inside[k], thick[k]);
+                const auto at = surface.section(e, within[k], thick[k]);
                 const auto away = slopeOf(edge, i, j);
                 double slopeX = at.steep * away.x, slopeY = at.steep * away.y;
                 // The section itself changes along a rib: the same place in its neighbours' sections.
                 const auto other = [&](int oi, int oj) {
                     const size_t o = local.at(oi, oj);
-                    return edge[o] > 0 ? section(e, inside[o], thick[o]).depth : at.depth;
+                    return edge[o] > 0 ? surface.section(e, within[o], thick[o]).depth : at.depth;
                 };
                 slopeX += (other(i + 1, j) - other(i - 1, j)) / (2 * local.cell);
                 slopeY += (other(i, j + 1) - other(i, j - 1)) / (2 * local.cell);
@@ -776,8 +746,9 @@ private:
             const auto p = local.point(ai, aj), q = local.point(bi, bj);
             const WorldPoint at{mix(p.x, q.x, t), mix(p.y, q.y, t)};
             const auto from = slopeOf(edge, ai, aj);
-            const double in = mix(inside[a], inside[b], t);
-            return SurfaceVertex{float(at.x), float(at.y), float(site.faceM + section(0, in, thick[a]).depth),
+            const double in = mix(within[a], within[b], t);
+            return SurfaceVertex{float(at.x), float(at.y),
+                                 float(site.faceM + surface.section(0, in, thick[a]).depth),
                                  normal(-from.x, -from.y, 0)};
         };
         for (int j = 1; j + 2 < local.ny; ++j) {
@@ -814,58 +785,11 @@ private:
         for (auto& ring : panes) {
             WindowPane pane;
             for (const auto p : ring) {
-                pane.rimM.push_back(float(mix(round, middle, rooted(-local.sample(inside, p)))));
+                pane.rimM.push_back(float(surface.rim(local.sample(within, p))));
             }
             pane.ring = std::move(ring);
             frame.panes.push_back(std::move(pane));
         }
-    }
-    /// How thick the ceramic is round every place: the radius of the largest disc in it that covers the
-    /// place, smoothed.
-    static std::vector<float> halfThickness(std::span<const float> edge, const PlaneGrid& grid) {
-        std::vector<float> thick(edge.size(), 0.f);
-        for (int j = 0; j < grid.ny; ++j) {
-            for (int i = 0; i < grid.nx; ++i) {
-                const float r = edge[grid.at(i, j)];
-                if (r <= 0) {
-                    continue;
-                }
-                const int reach = int(r / grid.cell);
-                for (int y = std::max(0, j - reach); y <= std::min(grid.ny - 1, j + reach); ++y) {
-                    for (int x = std::max(0, i - reach); x <= std::min(grid.nx - 1, i + reach); ++x) {
-                        const double dx = (x - i) * grid.cell, dy = (y - j) * grid.cell;
-                        if (dx * dx + dy * dy <= double(r) * r) {
-                            auto& t = thick[grid.at(x, y)];
-                            t = std::max(t, r);
-                        }
-                    }
-                }
-            }
-        }
-        // Smoothed along rows and columns in turn, over the ceramic alone.
-        std::vector<float> weight(edge.size()), other(edge.size());
-        for (size_t k = 0; k < edge.size(); ++k) {
-            weight[k] = edge[k] > 0 ? 1.f : 0.f;
-        }
-        const auto smear = [&](std::vector<float>& field) {
-            for (int pass = 0; pass < 2 * thicknessPasses; ++pass) {
-                const size_t step = pass % 2 == 0 ? 1 : size_t(grid.nx);
-                other = field;
-                for (int j = 2; j + 2 < grid.ny; ++j) {
-                    for (int i = 2; i + 2 < grid.nx; ++i) {
-                        const size_t k = grid.at(i, j);
-                        field[k] = .2f * (other[k - 2 * step] + other[k - step] + other[k] + other[k + step] +
-                                          other[k + 2 * step]);
-                    }
-                }
-            }
-        };
-        smear(thick);
-        smear(weight);
-        for (size_t k = 0; k < edge.size(); ++k) {
-            thick[k] = edge[k] > 0 ? thick[k] / std::max(weight[k], 1e-3f) : 0.f;
-        }
-        return thick;
     }
     /// The openings a field's negative side leaves, their corners round.
     static std::vector<Ring> openings(const std::vector<float>& field, const PlaneGrid& local, double radius,
@@ -957,6 +881,20 @@ private:
     std::vector<float> hidden; ///< How much what stands in front of the wall hides a place, 0 to 1.
 };
 } // namespace
+
+WindowPane straightIn(const Ring& mouth, double round) {
+    WindowPane pane;
+    const size_t n = mouth.size();
+    for (size_t k = 0; k < n; ++k) {
+        const auto along = unit(minus(mouth[(k + 1) % n], mouth[(k + n - 1) % n]));
+        pane.ring.push_back(plus(mouth[k], times(downward(along), round))); // the opening on the right
+        pane.rimM.push_back(float(round));
+    }
+    return pane;
+}
+geometry::PlaneGrid ribGrid(const Ring& outer, double cellM) {
+    return gridOver(boundsOf({&outer, 1}), cellM, .15);
+}
 
 CastWindow castWindow(const Window& window, size_t index, const WindowSite& site,
                       std::span<const CastWindow> before, std::span<const CastWindow* const> previous) {

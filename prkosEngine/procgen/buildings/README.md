@@ -13,6 +13,7 @@ platforms that need them, and draws it all in depth in the level's oblique view.
 | `prkos/procgen/buildings/windows.hpp` | `Window` (authored: a rectangle on a rear wall, or over a roof (`Window::roof`), a `WindowKind` and its sizes), `windowOf` (a window with the sizes that suit its kind) and `CastWindow`: the clean frames, the openings and the ribs cast from it |
 | `prkos/procgen/buildings/terrainCut.hpp` | `cutField`: the rock the buildings take as a field a renderer samples (the signed distance to the edge of the cut, the contact with the shell left in, and how far back it reaches) |
 | `prkos/procgen/buildings/extrusion.hpp` | `extrude`: a building as triangles in draw order (the rear wall with its windows, the supports, faces running back, the front cross-section with its rounded or bevelled edge) and the glass of its roof windows (`Mesh::glass`), where each vertex lies in the material and how much of the light gets there |
+| `prkos/procgen/buildings/shell.hpp` | What the surfaces `extrude` draws are made from, for those who need the surfaces and not the triangles: `shellRings` (the rings of the cross-section with how they are rounded and how far back every edge runs) and `RibSurface` (how far the ribs of a window reach at every place, and what their cross-section is there) |
 | `prkos/procgen/buildings/material.hpp` | `Material`: what a level's buildings are cast from, a ceramic with pigment of four colours in its mass and a skin of shallow, cracked cells; its `palettes`, `pigmentShares`, which pigment lies at a place, and `reliefAt`, the height and slope of its skin there |
 
 Internal: `src/casting.hpp` (the control polygon of a cast ring, shared by rooms, tunnels and
@@ -20,7 +21,8 @@ platforms), `src/tunnels.hpp` (a tunnel's exact space and structure, and their c
 `src/platforms.hpp` (a platform's slab and cast shape, and where its supports go), `src/windows.hpp`
 (casting one window; `src/windowSites.cpp` finds what stands round it, `src/roofWindows.cpp` casts those in
 roofs), `src/windowLayout.hpp` (how a
-window is divided: cells, branches, spans).
+window is divided: cells, branches, spans), `src/faces.hpp` (how the edges of a section are rounded and
+where coves run along them, shared by `extrude` and `shellRings`).
 
 A building carries what others hang in it, for the eye only (`Building::fittings`: lamps, from
 `prkos/procgen/lightFixtures`): `extrude()` draws it with the building, and nothing else knows it.
