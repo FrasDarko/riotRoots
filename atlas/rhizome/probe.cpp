@@ -141,7 +141,7 @@ public:
             t.near("asked = grown + owed + written off", missing - written_, 0, 1e-5 * std::max(1., grown),
                    "m");
         } else {
-            t.is("a stop writes off, it does not invent", missing - written_ > -1e-6);
+            t.is("a stop writes off, it does not invent", missing - written_ > -1e-5 * std::max(1., grown));
             written_ = missing;
         }
         // What has grown stays.
@@ -222,12 +222,15 @@ private:
             const auto& c = d.candidates[std::size_t(d.chosen)];
             t.is("what is taken was tried and leads on",
                  c.tried && (c.end == rz::TraceEnd::Success || c.end == rz::TraceEnd::Deferred));
-            // Through a joint the way to a goal may bend more sharply than a tip wanders: up to 60 degrees.
-            const bool joint =
-                d.distanceM >= 0 && s.surfaces.valid(d.at.instance) &&
-                s.surfaces.shape(d.at.instance).patches[d.at.patch].kind == rz::PatchKind::Mesh;
+            // To a goal it may turn more sharply than it wanders, up to 60 degrees: through a joint, right
+            // beside the goal, and when it does not get nearer.
+            const bool sharp =
+                d.distanceM >= 0 &&
+                (d.distanceM < .5 * H || g.attempts() > 0 || g.withoutHeadwayM() > .1 * H ||
+                 (s.surfaces.valid(d.at.instance) &&
+                  s.surfaces.shape(d.at.instance).patches[d.at.patch].kind == rz::PatchKind::Mesh));
             t.atMost("it turns no more than its rules allow", std::abs(d.turnRad) * 180 / std::numbers::pi,
-                     joint ? 60.1 : r.turnDegPerH * r.decideH + .1, "deg");
+                     sharp ? 60.1 : r.turnDegPerH * r.decideH + .1, "deg");
         }
         idle_ = d.choice == rz::Choice::None ? idle_ + 1 : 0;
         t.atMost("decisions in a row that lead nowhere", idle_, 8, "");

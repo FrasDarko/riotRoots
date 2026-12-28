@@ -56,6 +56,21 @@ ways change. Growing then costs a look at the gates of one patch. In a joint, wh
 crosses, the distance is spread over them corner by corner when the tip arrives there. Distances are those over
 the surface: what is near through a plate is far.
 
+It has to come nearer to the goal over the surface, or it stops. The nearest it ever was is never forgotten, so
+that going round is not taken for getting on. Its last 64 places, `footprintH` apart, lie in a ring: a direction
+that leads along one of them loses score. When it has grown `patienceH` without headway it tries, once each and in
+this order (`Recovery`): to listen less to its own nature, to nothing but the goal, and to another gate than the one
+it did not get through. After the third it is `Dormant` and grows nothing until it gets another goal, a turn, or a
+change that makes its way another one. No step of this searches again or takes memory: another way out is one that
+the distances of the first search already know. `NoRoute` is for what the graph says can not be reached.
+
+A screw round a rib goes round on purpose. While `wrap` pulls on something closed, patience lasts for more than a whole
+turn, and after that a screw is nearer by its pitch. Growing freely, there is nothing to be held to, and nothing of
+this applies.
+
+A flat face with a hole knows its gates and not the way round the hole: to a goal on the far side of a window in the
+same face a tip may end as `Dormant`.
+
 When things move, only what touches is looked at again. A line that lies across two things that part stays on
 both, with nothing drawn between them, and its tip waits as `Suspended`. A thing that was built anew takes the
 line over (`Growth::rehome`) if the same patches lie in the same places; if not, the tip waits rather than jump.

@@ -416,6 +416,110 @@ void detours(Count& require) {
     require(growth.state() == GrowthState::Reached, "and one opened again, it goes by itself");
 }
 
+/// A goal it can not get to, though there is a way: three tries, and it stays where it is.
+void noHeadway(Count& require) {
+    Surfaces surfaces;
+    const auto it = surfaces.add(room());
+    const SurfaceRef from{it, 0, 0, {1, 1.5}}, to{it, 2, 0, {3, 1.5}};
+    const GrowthRules never{.rateH = 1, .goalH = -1, .seed = 3}; // never near enough
+    Growth growth;
+    growth.setRules(never);
+    growth.setGoal(surfaces, to);
+    growth.plant(surfaces, from, {0, 0, -1});
+    auto before = allocations();
+    double longest = 0;
+    int most = 0;
+    for (int k = 0; k < 2000 && growth.state() == GrowthState::Growing; ++k) {
+        growth.tick(surfaces);
+        longest = std::max(longest, growth.withoutHeadwayM() - growth.patienceM());
+        most = std::max(most, growth.attempts());
+    }
+    require(growth.state() == GrowthState::Dormant && growth.cause() == Cause::NoHeadway,
+            "a goal it never gets to puts it to sleep");
+    require(growth.attempts() == mostAttempts && most == mostAttempts, "after three attempts");
+    require(longest < rate * .1 / .25 + .1 && growth.lengthM() < 13.5 + 4 * growth.patienceM(),
+            "none of them longer than its patience");
+    require(growth.cost().searches == 1 && allocations() == before,
+            "on the search the goal was set with, and without taking memory");
+    const double length = growth.lengthM();
+    run(growth, surfaces, 100);
+    require(growth.lengthM() == length && growth.state() == GrowthState::Dormant, "asleep it grows nothing");
+    // Something else changes, and then something on its way.
+    const auto other = surfaces.add(plate(1, 1), {{0, 40, 0}, 0});
+    run(growth, surfaces, 5);
+    require(growth.state() == GrowthState::Dormant && growth.lengthM() == length &&
+                growth.attempts() == mostAttempts,
+            "what changes elsewhere does not wake it");
+    surfaces.remove(other);
+    growth.setGoal(surfaces, from);
+    require(growth.state() == GrowthState::Growing && growth.attempts() == 0 && growth.withoutHeadwayM() == 0,
+            "another goal does");
+    growth.plant(surfaces, from, {0, 0, -1});
+    growth.setGoal(surfaces, to);
+    for (int k = 0; k < 2000 && growth.state() == GrowthState::Growing; ++k) {
+        growth.tick(surfaces);
+    }
+    require(growth.state() == GrowthState::Dormant, "again");
+    growth.turn(surfaces, {1, 0, 0});
+    require(growth.state() == GrowthState::Growing && growth.attempts() == 0, "a turn wakes it");
+    growth.plant(surfaces, from, {0, 0, -1});
+    run(growth, surfaces, 1);
+    surfaces.setOpen(it, 0, false);
+    surfaces.setOpen(it, 1, false);
+    growth.tick(surfaces);
+    require(growth.state() == GrowthState::NoRoute && growth.cause() == Cause::NoRoute,
+            "where no way is left it is that, and no attempt is made");
+
+    // Its own nature against the goal: up, where the goal is below.
+    surfaces.setOpen(it, 0, true);
+    surfaces.setOpen(it, 1, true);
+    for (const std::uint64_t seed : {1, 2, 3}) {
+        Growth climber;
+        climber.setRules({.rateH = 1, .structure = .8, .climb = 1, .goal = .2, .seed = seed});
+        climber.plant(surfaces, {it, 1, 0, {1, 1.5}}, {0, -1, 0});
+        climber.setGoal(surfaces, from);
+        run(climber, surfaces, 60);
+        require(climber.state() == GrowthState::Reached && climber.lengthM() < 12,
+                "a climber listens in the end and gets down to it");
+    }
+
+    // On an edge the last move may end on the other side of it.
+    for (const std::uint64_t seed : {1, 2, 3, 4}) {
+        Growth edge;
+        edge.setRules({.rateH = 1, .seed = seed});
+        edge.plant(surfaces, from, {0, 0, -1});
+        edge.setGoal(surfaces, {it, 1, 0, {0, 1.2}});
+        run(edge, surfaces, 30);
+        require(edge.state() == GrowthState::Reached && edge.attempts() == 0, "a goal on an edge is reached");
+    }
+
+    // A screw goes round as well, and gets there.
+    ShapeBuilder b;
+    b.sweep(bar(0, 12, 49, .06, .06), {Role::Rib, u"bar"});
+    const auto rod = surfaces.add(b.finish(), {{0, 30, 0}, 0});
+    for (const double pitch : {.2, .5, 1.2}) {
+        Growth screw;
+        screw.setRules(
+            {.rateH = 1, .ahead = .1, .structure = .1, .wrap = .9, .organic = 0, .spiralH = pitch});
+        screw.plant(surfaces, {rod, 0, 0, {4, 3}}, {1, 0, 0});
+        screw.setGoal(surfaces, {rod, 0, 0, {44, 3}});
+        int tries = 0;
+        for (int k = 0; k < 900 && screw.state() == GrowthState::Growing; ++k) {
+            screw.tick(surfaces);
+            tries = std::max(tries, screw.attempts());
+        }
+        double turned = 0;
+        const auto points = screw.trail().points();
+        for (std::size_t k = 1; k < points.size(); ++k) {
+            const auto a = points[k - 1].at, c = points[k].at;
+            turned += std::remainder(
+                std::atan2(double(c.z), double(c.y)) - std::atan2(double(a.z), double(a.y)), 2 * pi);
+        }
+        require(screw.state() == GrowthState::Reached && tries == 0 && std::abs(turned) > 2 * 2 * pi,
+                "winding round a bar to its goal is headway all the way");
+    }
+}
+
 void moving(Count& require) {
     Surfaces surfaces;
     const auto shape = plate(2, 1);
@@ -538,6 +642,7 @@ int main() {
     winding(require);
     goals(require);
     detours(require);
+    noHeadway(require);
     moving(require);
     repeated(require);
     std::printf("%d checks, %d failed\n", require.checks, require.failed);

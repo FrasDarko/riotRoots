@@ -10,6 +10,12 @@
 /// A tip that can not go on says why (state(), cause()) and owes nothing while it waits. It never jumps,
 /// never lets go of the surface, and leaves everything behind it as it was.
 ///
+/// With a goal it is held to coming nearer, over the surface. It keeps away from where it lately was, and
+/// when it has grown a while without headway (withoutHeadwayM()) it tries three things in turn
+/// (Recovery): it listens less to its own nature, then to nothing but the goal, then looks for another way
+/// out. When none helps it stops for good (GrowthState::Dormant). Winding round a rib is not mistaken for
+/// going round in circles: it is only judged after a whole turn, and by then a screw has come nearer.
+///
 /// @code
 ///   Growth growth;                                    // takes its memory now, none later
 ///   growth.setRules({.heightM = 1.75, .seed = 37});
@@ -38,8 +44,10 @@ enum class GrowthState : std::uint8_t {
     CapacityReached, ///< Its memory or its longest length is used up. Nothing of the line was given up for
                      ///< it.
     InvalidSurface,  ///< The surface is broken here; it stands where it last was sound.
+    Dormant, ///< There is a way to the goal, but every Recovery failed to get it nearer. Another goal,
+             ///< a turn, or a change that makes the way another one wakes it.
 };
-inline constexpr std::size_t growthStateCount = 9;
+inline constexpr std::size_t growthStateCount = 10;
 /// @brief Why it does not go on, more closely than its state.
 enum class Cause : std::uint8_t {
     None,
@@ -55,6 +63,17 @@ enum class Cause : std::uint8_t {
 };
 std::string_view nameOf(GrowthState state);
 std::string_view nameOf(Cause cause);
+
+/// @brief What a tip does that does not get nearer to its goal. Each comes once for a goal, in this order,
+/// and stays until the next one or the goal.
+enum class Recovery : std::uint8_t {
+    None,
+    Calmer,    ///< It wanders no more, and what else pulls it pulls less.
+    Straight,  ///< Only the goal pulls.
+    Elsewhere, ///< As before, but not through the gate it did not get through.
+};
+inline constexpr int mostAttempts = 3;
+std::string_view nameOf(Recovery recovery);
 
 /// @brief What pulls a direction. The order is that of Candidate::factor and Decision::weight.
 enum class Factor : std::uint8_t {
@@ -105,10 +124,11 @@ inline constexpr int mostCandidates = 15;
 struct Candidate {
     double turnRad{};                        ///< From the way it was going, to the left seen from outside.
     std::array<float, factorCount> factor{}; ///< 0 to 1; what each pull says to it.
-    double score{};                          ///< Their mean by weight, after what the trial found out.
-    bool tried{};                            ///< Moved along in full, as a trial. Otherwise only ranked.
-    TraceEnd end{};                          ///< With `tried`.
-    Closed closed{};                         ///< With `tried`: what it ran into.
+    double score{};  ///< Their mean by weight, after what the trial found out, less `again`.
+    float again{};   ///< What it loses because it leads along where the tip lately was.
+    bool tried{};    ///< Moved along in full, as a trial. Otherwise only ranked.
+    TraceEnd end{};  ///< With `tried`.
+    Closed closed{}; ///< With `tried`: what it ran into.
     float lengthM{};
     Vec3 to{}; ///< Where the trial ended, in the frame of its instance.
 };
@@ -236,10 +256,30 @@ public:
     const Route& route() const {
         return route_;
     }
+    /// @return What it is trying to get nearer to its goal again; with Dormant, what it tried last.
+    Recovery recovery() const {
+        return recovery_;
+    }
+    int attempts() const { ///< 0 to mostAttempts.
+        return int(recovery_);
+    }
+    /// @return How much it has grown since it was last nearer to its goal than ever before. 0 without a goal.
+    double withoutHeadwayM() const {
+        return aimed_ ? lengthM_ - headwayAtM_ : 0;
+    }
+    double patienceM() const { ///< When withoutHeadwayM() comes to this it tries something else.
+        return patienceM_;
+    }
 
 private:
     struct Pull {
         double weight{}, angle{};
+    };
+    /// Where the tip was, in the frame of what it stood on.
+    struct Footprint {
+        Instance instance{};
+        Point3 at{}, normal{}, tangent{};
+        float alongM{};
     };
     /// A place where the line passes from one instance to another.
     struct Seam {
@@ -248,6 +288,7 @@ private:
     };
     bool watch(const Surfaces& surfaces);
     void search(const Surfaces& surfaces);
+    void afresh(); ///< All chances to get nearer to the goal again, from here.
     void spend(const Surfaces& surfaces, int moves);
     bool decide(const Surfaces& surfaces);
     bool accept(const Surfaces& surfaces, const Trace& move);
@@ -256,6 +297,15 @@ private:
     bool arrived(const Surfaces& surfaces) const;
     double wandering() const;
     double visits(const Trace& move) const;
+    void remember(const Trace& move);
+    /// How much a move from here leads along where the tip was not just now, but lately: 0 to 1.
+    double again(Vec3 to, Vec3 direction, Vec3 normal, double withinM) const;
+    /// The gate not to aim at from there.
+    std::uint32_t avoided(Instance there) const {
+        return there == avoidOn_ ? avoid_ : none;
+    }
+    /// Begin the next Recovery. @return Whether there was one left that can do anything.
+    bool recover(const Surfaces& surfaces, const Route::Step& way);
     void halt(GrowthState state, Cause cause);
     void go();
 
@@ -271,7 +321,14 @@ private:
     bool aimed_{};
     SurfaceRef goal_{};
     std::uint32_t gate_ = none, gatePatch_ = none, avoid_ = none;
-    double bestM_{};
+    Instance avoidOn_{};
+    double bestM_{};               ///< The nearest it came to its goal; with Elsewhere, since that began.
+    double headwayAtM_{};          ///< Its length then.
+    double patienceM_{}, awayM_{}; ///< `awayM_`: how far the goal was when it was last looked at.
+    Recovery recovery_ = Recovery::None;
+    static constexpr std::size_t footprintsKept = 64;
+    std::array<Footprint, footprintsKept> footprints_{}; ///< A ring.
+    std::size_t footprint_{};                            ///< How many were ever set.
     int stale_{}, idle_{};
     std::uint64_t seen_{}, seenTopology_{}; ///< Surfaces::revision() and topology() it knows.
     Route route_;

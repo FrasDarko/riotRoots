@@ -367,6 +367,96 @@ void clearOfGlass(Probe& t) {
     t.keep(growth, scene, t.variant());
     againstCast(t, growth, scene);
 }
+
+/// The place at the end of a rib that lies the way it is going, .3 H before what comes there.
+rz::SurfaceRef endOf(const Scene& scene, const Anchor& from) {
+    const auto& shape = scene.surfaces.shape(from.at.instance);
+    const auto& sweep = shape.sweeps[shape.patches[from.at.patch].data];
+    const auto here = evaluate(shape, from.at.patch, from.at.cursor, from.at.uv);
+    auto best = from.at;
+    double furthest = 0;
+    for (int k = 1; k < 100; ++k) {
+        auto at = from.at;
+        at.uv.x = sweep.steps() * k / 100.;
+        const auto way = evaluate(shape, at.patch, at.cursor, at.uv).at - here.at;
+        if (math::dot(way, from.towards) > 0 && math::length(way) > furthest) {
+            furthest = math::length(way);
+            best = at;
+        }
+    }
+    return best;
+}
+/// Whoever can not get nearer to its goal stops, and whoever goes round on purpose does not.
+void roundInCircles(Probe& t) {
+    const auto kind = t.variant();
+    auto& scene = t.scene("S1");
+    const auto& from = t.anchor(scene, kind == "a screw gets there" ? "P8" : "P0");
+    auto rules = t.preset(kind == "against its nature"   ? "P02"
+                          : kind == "a screw gets there" ? "P03"
+                                                         : "P01");
+    auto goal = t.anchor(scene, "P7").at;
+    if (kind == "out of reach") {
+        rules.goalH = -1; // no place is near enough
+    } else if (kind == "no way") {
+        const auto other = std::ranges::find_if(
+            scene.things, [&](const Scene::Thing& thing) { return !(thing.instance == from.at.instance); });
+        if (other == scene.things.end()) {
+            throw CannotRun("the level has one building only");
+        }
+        goal = {other->instance, 0, 0, {}};
+    } else if (kind == "a screw gets there") {
+        goal = endOf(scene, from);
+    } else { // down on the floor, where a climber does not want to go
+        const auto& shape = scene.surfaces.shape(from.at.instance);
+        const auto here = evaluate(shape, from.at.patch, from.at.cursor, from.at.uv);
+        double nearest = 1e30;
+        for (std::uint32_t p = 0; p < shape.patches.size(); ++p) {
+            if (shape.patches[p].role == Role::Floor) {
+                const auto found = project(shape, p, here.at + Vec3{0, 1, -1});
+                if (found.found && found.distanceM < nearest) {
+                    nearest = found.distanceM;
+                    goal = {from.at.instance, found.patch, found.cursor, found.uv};
+                }
+            }
+        }
+    }
+    rz::Growth growth;
+    growth.setRules(rules);
+    plant(t, growth, scene, from, from.towards);
+    growth.setGoal(scene.surfaces, goal);
+    const double away = std::max(0., growth.route().from(scene.surfaces, from.at).distanceM);
+    int most = 0;
+    double longest = 0;
+    const auto state = t.grow(growth, scene, {.heights = 60, .ticks = 3000}, [&](int) {
+        most = std::max(most, growth.attempts());
+        longest = std::max(longest, growth.withoutHeadwayM());
+    });
+    t.keep(growth, scene, kind);
+    t.event("ends " + std::string(nameOf(state)) + ", " + std::string(nameOf(growth.cause())));
+    t.metric("grown", growth.lengthM() / H, "H");
+    t.metric("the way there", away / H, "H");
+    t.metric("longest without headway", longest / H, "H");
+    t.metric("attempts", std::max(most, growth.attempts()), "");
+    t.near("searches", double(growth.cost().searches), 1, 0, "");
+    if (kind == "no way") {
+        t.is("it says that there is no way", state == GrowthState::NoRoute);
+        t.near("grown for it", growth.lengthM(), 0, 1e-9, "m");
+        return;
+    }
+    if (kind != "out of reach") {
+        t.is("it gets there", state == GrowthState::Reached);
+        t.is("a screw is no going round in circles", kind != "a screw gets there" || most == 0);
+        return;
+    }
+    t.is("it falls asleep", state == GrowthState::Dormant && growth.cause() == rz::Cause::NoHeadway);
+    t.near("after so many attempts", growth.attempts(), rz::mostAttempts, 0, "");
+    t.atMost("grown in vain", growth.lengthM() - away, 5 * H, "m");
+    const double length = growth.lengthM();
+    for (int k = 0; k < 500; ++k) {
+        growth.tick(scene.surfaces);
+    }
+    t.near("grown asleep", growth.lengthM() - length, 0, 1e-9, "m");
+}
 } // namespace
 
 void addPaths(std::vector<TestSpec>& all) {
@@ -434,5 +524,12 @@ void addPaths(std::vector<TestSpec>& all) {
                    .main = true,
                    .variants = {"to the other side", "P01", "P02", "P03", "P04", "P05"},
                    .run = clearOfGlass});
+    all.push_back({.id = "NAV-03",
+                   .group = "NAV",
+                   .title = "On to its goal or asleep, never round",
+                   .expects = "At its goal, or stopped after three attempts; a screw is no circle",
+                   .scene = "S1",
+                   .variants = {"against its nature", "out of reach", "no way", "a screw gets there"},
+                   .run = roundInCircles});
 }
 } // namespace atlas::rhizome

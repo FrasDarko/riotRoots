@@ -71,7 +71,24 @@ void RhizomeConsole::experimentTab() {
     }
     line("Grown", "%.2f m   %.2f H", growth.lengthM(), growth.lengthM() / growth.rules().heightM);
     if (growth.hasGoal()) {
-        line("Still to go", "%.2f m", std::max(0., growth.decision().distanceM));
+        if (state == rz::GrowthState::NoRoute) {
+            line("Still to go", "%s", "nothing leads there");
+        } else {
+            line("Still to go", "%.2f m", std::max(0., growth.decision().distanceM));
+        }
+        const double h = growth.rules().heightM, barren = growth.withoutHeadwayM();
+        line("No headway for", "%.2f m   %.2f of %.2f H", barren, barren / h, growth.patienceM() / h);
+        ui::SetItemTooltip("Grown since it was last nearer to its goal than ever before.\nAt the second "
+                           "number it tries something else.");
+        if (growth.attempts() == 0) {
+            line("Recovery", "0 of %d", rz::mostAttempts);
+        } else {
+            line("Recovery", "%d of %d, %s", growth.attempts(), rz::mostAttempts,
+                 text(nameOf(growth.recovery())).c_str());
+        }
+        ui::SetItemTooltip("1  calmer: it wanders no more, and what else pulls it pulls less\n2  straight "
+                           "for the goal: nothing else pulls\n3  another way out: not through the border it "
+                           "aimed at\nThen it is dormant and grows no more.");
     }
     section("Place");
     const auto choose = [&](const char* label, Tool which) {
@@ -318,12 +335,12 @@ void RhizomeConsole::inspectorTab() {
         line("Aims at", "gate %u of portal %u", d.gate,
              shape.gates.size() > d.gate ? shape.gates[d.gate].portal : 0u);
     }
-    if (ui::BeginTable("candidates", 11,
+    if (ui::BeginTable("candidates", 12,
                        ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
                            ImGuiTableFlags_BordersInnerV,
                        {0, ui::GetTextLineHeightWithSpacing() * float(d.count + 3)})) {
         for (const char* title : {"deg", "score", "ahead", "axis", "edge", "climb", "wrap", "goal", "wander",
-                                  "trial", "length"}) {
+                                  "again", "trial", "length"}) {
             ui::TableSetupColumn(title);
         }
         ui::TableHeadersRow();
@@ -348,6 +365,7 @@ void RhizomeConsole::inspectorTab() {
             for (const float f : c.factor) {
                 cell("%.2f", double(f));
             }
+            cell("%.2f", double(-c.again));
             // Told apart: turned down by a trial, and never tried.
             cell("%s", !c.tried                         ? "not tried"
                        : c.end == rz::TraceEnd::Success ? "leads on"

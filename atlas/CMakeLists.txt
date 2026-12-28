@@ -23,7 +23,7 @@ target_link_libraries(rhizome-tests PRIVATE atlas_rhizome)
 prkos_warnings(rhizome-tests)
 if(BUILD_TESTING)
     # What a tick costs (PERF) is left out: it means nothing beside other tests.
-    add_test(NAME atlas.rhizome.growth COMMAND rhizome-tests "${PROJECT_SOURCE_DIR}/assets" --run MOVE,STAB)
+    add_test(NAME atlas.rhizome.growth COMMAND rhizome-tests "${PROJECT_SOURCE_DIR}/assets" --run MOVE,NAV,STAB)
     add_test(NAME atlas.rhizome.architecture COMMAND rhizome-tests "${PROJECT_SOURCE_DIR}/assets" --run GEO -j 2)
 endif()
 add_library(atlas_ui STATIC runtime.cpp panels.cpp effects.cpp rhizomeConsole.cpp rhizomeLines.cpp rhizomePanel.cpp

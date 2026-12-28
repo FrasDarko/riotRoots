@@ -10,6 +10,7 @@ namespace atlas::rhizome {
 namespace {
 constexpr std::array groupList{
     Group{"MOVE", "Basic paths"},
+    Group{"NAV", "Finding a way"},
     Group{"STAB", "Stability and the same again"},
     Group{"PERF", "Cost"},
     Group{"GEO", "Recognising what is built"},

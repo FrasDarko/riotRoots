@@ -19,7 +19,7 @@ namespace atlas::rhizome {
 struct TestSpec {
     std::string_view id{};
     int version = 1;
-    std::string_view group{}; ///< "MOVE", "STAB", "PERF" or "GEO".
+    std::string_view group{}; ///< "MOVE", "NAV", "STAB", "PERF" or "GEO".
     std::string_view title{};
     std::string_view expects{};
     std::string_view scene{};            ///< "S0" to "S5".
