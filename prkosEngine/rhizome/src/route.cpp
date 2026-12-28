@@ -289,7 +289,7 @@ double Route::beside(const Surfaces& surfaces, const SurfaceRef& at, std::uint32
     return best;
 }
 
-void Route::spread(const Surfaces& surfaces, Instance instance, std::uint32_t patchIndex) {
+void Route::spread(const Surfaces& surfaces, Instance instance, std::uint32_t patchIndex) const {
     const auto& shape = surfaces.shape(instance);
     const auto& patch = shape.patches[patchIndex];
     const auto& mesh = shape.meshes[patch.data];
@@ -361,7 +361,7 @@ bool Route::meshStep(const Surfaces& surfaces, const SurfaceRef& at, Step& out) 
 }
 
 Route::Step Route::from(const Surfaces& surfaces, const SurfaceRef& at, std::uint32_t keep,
-                        std::uint32_t avoid) {
+                        std::uint32_t avoid) const {
     Step out;
     if (empty() || !surfaces.valid(at.instance) || at.instance.index >= base_.size() ||
         !(owners_[at.instance.index] == at.instance)) {
@@ -538,7 +538,7 @@ Route::Step Route::from(const Surfaces& surfaces, const SurfaceRef& at, std::uin
     return out;
 }
 
-void Route::plan(const Surfaces& surfaces, const SurfaceRef& at, std::vector<Stop>& out) {
+void Route::plan(const Surfaces& surfaces, const SurfaceRef& at, std::vector<Stop>& out) const {
     out.clear();
     const auto first = from(surfaces, at);
     if (!first.reachable || first.gate == none) {
@@ -559,7 +559,7 @@ void Route::plan(const Surfaces& surfaces, const SurfaceRef& at, std::vector<Sto
 }
 
 bool Route::leadsThrough(const Surfaces& surfaces, const SurfaceRef& at, Instance instance,
-                         std::uint32_t portal) {
+                         std::uint32_t portal) const {
     std::vector<Stop> stops;
     plan(surfaces, at, stops);
     return std::ranges::any_of(stops, [&](const Stop& stop) {

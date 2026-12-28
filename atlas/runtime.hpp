@@ -7,6 +7,7 @@
 /// @endcode
 #pragma once
 #include "atlas/core.hpp"
+#include "atlas/rhizomeConsole.hpp"
 #include "prkos/render/atmosphere.hpp"
 #include "prkos/render/grass.hpp"
 #include "prkos/render/painterlyRenderer.hpp"
@@ -48,6 +49,16 @@ public:
     const std::filesystem::path& levelRequest() const;
     /// Keep the current world and return the load dialog to editing.
     void levelFailed(const char* problem);
+    /// How to describe the level's buildings as surfaces to grow over. Called on a worker, when RHIZOME is
+    /// on.
+    void surfaces(RhizomeConsole::Source source) {
+        surfaceSource = std::move(source);
+    }
+    /// Follow a RHIZOME recipe of the assets without a panel, with `seconds` of its clock passed at once.
+    /// `look` names layers and a tab of its panel (RhizomeConsole::look).
+    void follow(const std::filesystem::path& recipe, double seconds, std::string_view look = {});
+    /// The lines to draw on the buildings in this frame. Valid until the next begin().
+    std::span<const paint::LineSpan> lines() const;
     void begin(Id frame, Id tick, double elapsed);
     double time(double seconds);
     bool fly() const;
@@ -77,6 +88,8 @@ private:
     double target;
     Id epoch;
     prkos::render::Atmosphere* atmosphere;
+    RhizomeConsole::Source surfaceSource;
+    RhizomeConsole& rhizome();
     void wake(std::string_view mode);
 };
 } // namespace atlas

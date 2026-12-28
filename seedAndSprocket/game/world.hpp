@@ -64,6 +64,10 @@ public:
     const prkos::buildings::Style& style() const {
         return document.buildingStyle;
     }
+    /// @return All that was authored: for tools that derive something of their own from it.
+    const prkos::LevelDocument& authored() const {
+        return document;
+    }
     const prkos::LevelAtmosphere& atmosphere() const {
         return document.atmosphere;
     }

@@ -61,17 +61,17 @@ public:
     /// @param keep A gate that was aimed at before: stays so unless another is clearly better.
     /// @param avoid A gate not to aim at.
     Step from(const Surfaces& surfaces, const SurfaceRef& at, std::uint32_t keep = none,
-              std::uint32_t avoid = none);
+              std::uint32_t avoid = none) const;
 
     /// @brief One gate after another from a place to the goal, for a picture of the plan.
     struct Stop {
         Instance instance{};
         std::uint32_t gate = none;
     };
-    void plan(const Surfaces& surfaces, const SurfaceRef& at, std::vector<Stop>& out);
+    void plan(const Surfaces& surfaces, const SurfaceRef& at, std::vector<Stop>& out) const;
     /// @return Whether the plan from a place leads through a portal.
     bool leadsThrough(const Surfaces& surfaces, const SurfaceRef& at, Instance instance,
-                      std::uint32_t portal);
+                      std::uint32_t portal) const;
 
 private:
     /// A side of a gate, or of a contact between two instances.
@@ -84,7 +84,7 @@ private:
     /// How far it still is from a place right over a border from patch `from`, not going back there.
     double beside(const Surfaces& surfaces, const SurfaceRef& at, std::uint32_t from,
                   std::uint32_t portal) const;
-    void spread(const Surfaces& surfaces, Instance instance, std::uint32_t patch);
+    void spread(const Surfaces& surfaces, Instance instance, std::uint32_t patch) const;
     bool meshStep(const Surfaces& surfaces, const SurfaceRef& at, Step& out) const;
 
     SurfaceRef goal_{};
@@ -101,7 +101,7 @@ private:
         Instance instance{};
         std::uint32_t patch = none;
     };
-    Field field_;
+    mutable Field field_; ///< Only saves work: who asks changes no answer.
     std::unique_ptr<detail::MeshDistance> wave_;
 };
 } // namespace prkos::rhizome

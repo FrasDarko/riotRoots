@@ -65,6 +65,9 @@ struct Features {
 struct Options {
 #ifdef PRKOS_ATLAS
     std::string atlasMode;
+    std::filesystem::path rhizome; ///< A RHIZOME recipe of the assets to follow from the start.
+    double rhizomeSeconds = 0;     ///< How much of its clock has passed when the level appears.
+    std::string rhizomeLook;       ///< The layers and the tab to show (atlas::RhizomeConsole::look).
 #endif
 
     std::filesystem::path level; ///< Level to load. Empty selects the default staged level.

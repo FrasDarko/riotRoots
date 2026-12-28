@@ -92,7 +92,7 @@ struct Runtime::State {
     ~State();
     std::unique_ptr<toolkit::UiContext> context;
     float dpi{};
-    bool left{}, right{}, bottom{}, hud{}, layout{}, frozen{}, step{}, shutdown{};
+    bool left{}, right{}, bottom{}, garden{}, gardenKept{}, hud{}, layout{}, frozen{}, step{}, shutdown{};
     GpuFeed* gpu{};
     Id gpuFrame{}, missing{};
     double gpuMs{};
@@ -125,6 +125,8 @@ struct Runtime::State {
     float loopSeconds = 1.5f;
     char filter[64]{};
     std::unique_ptr<Preview> effects;
+    std::unique_ptr<RhizomeConsole> rhizome;
+    std::optional<prkos::WorldPoint> pointer; ///< Over the scene, while a tool of RHIZOME is chosen.
     prkos::render::Atmosphere* air{};
     prkos::render::Environment base{};
     prkos::Camera original{};
@@ -174,7 +176,7 @@ struct Runtime::State {
 
     State(Runtime& runtime);
     bool visible() const {
-        return left || right || bottom;
+        return left || right || bottom || garden;
     }
     bool indicator() const {
         return overrides() || deepEnd || previewing() || stress.saved;

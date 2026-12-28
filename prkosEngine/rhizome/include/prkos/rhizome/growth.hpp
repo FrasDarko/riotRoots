@@ -233,9 +233,6 @@ public:
     const GrowthCost& cost() const {
         return cost_;
     }
-    Route& route() {
-        return route_;
-    }
     const Route& route() const {
         return route_;
     }

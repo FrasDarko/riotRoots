@@ -1,0 +1,128 @@
+/// @file
+/// @brief RHIZOME in the running game: one experiment on the level's buildings, the panel that controls it
+/// and the lines it shows.
+/// @details The panel only reads what the last step left and queues what is to be done; Runtime does that on
+/// the boundary between frames (obey()). The experiment lives on while the panel is closed. Without one
+/// nothing is cast, stepped or drawn.
+/// @code
+///   RhizomeConsole console(assets, [&] { return levelScene(document, terrain, name); }); // on a worker
+///   console.ask({.what = Order::Enable});
+///   console.obey();  console.grow(seconds);  console.gather();              // once a frame
+/// @endcode
+#pragma once
+#include "atlas/rhizome/experiment.hpp"
+#include "atlas/rhizome/presets.hpp"
+#include "atlas/rhizomeLines.hpp"
+#include "prkos/geometry/camera.hpp"
+#include <array>
+#include <filesystem>
+#include <functional>
+#include <future>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace atlas {
+struct Scene;
+class RhizomeConsole {
+public:
+    using Source = std::function<std::shared_ptr<rhizome::Scene>()>;
+    struct Order {
+        enum What {
+            Enable,
+            Disable,
+            Plant, ///< At `at`, towards `towards`.
+            Goal,
+            ClearGoal,
+            Turn,
+            Run,
+            Pause,
+            Step,
+            Decision,
+            Reset,
+            Clear,
+            Rules,
+            Speed,
+            Keep, ///< The line so far as the reference.
+            Forget,
+            Follow, ///< The recipe `text`, a file below the assets.
+        } what{};
+        prkos::rhizome::SurfaceRef at{};
+        prkos::rhizome::Vec3 towards{};
+        prkos::rhizome::GrowthRules rules{};
+        double value{};
+        std::string text{};
+    };
+    /// What the next press in the scene does.
+    enum class Tool { None, Plant, Goal, Turn };
+
+    RhizomeConsole(std::filesystem::path assets, Source source);
+    ~RhizomeConsole();
+    void ask(Order order) {
+        orders_.push_back(std::move(order));
+    }
+    /// @brief Do what was asked for. Between two frames.
+    void obey();
+    void grow(double seconds);
+    /// @brief The lines of this frame.
+    void gather();
+    std::span<const prkos::paint::LineSpan> spans() const {
+        return lines_.spans();
+    }
+    /// @return Whether there is something that must go on while no panel is open.
+    bool alive() const {
+        return bool(live_) || loading_.valid() || !orders_.empty();
+    }
+    /// @brief Wait for the scene, follow a recipe and let `seconds` pass at once: for a picture.
+    void show(const std::filesystem::path& recipe, double seconds);
+    /// @brief Choose layers and the tab of the panel by name, as "borders,plan,inspector".
+    /// @throws std::invalid_argument for a name that is neither.
+    void look(std::string_view names);
+
+    /// @brief The pointer over the scene, level metres as drawn: for planting by a press and a drag.
+    void hover(prkos::math::Vec2 drawn);
+    bool press(prkos::math::Vec2 drawn); ///< @return Whether the tool took it.
+    void release(prkos::math::Vec2 drawn);
+    void drop() { ///< Put the tool away.
+        tool = Tool::None;
+        dragged_.reset();
+    }
+    Tool tool = Tool::None;
+
+    void panel(); ///< Dear ImGui, in the window that is open.
+    void overlay(const Scene& scene);
+    RhizomeLayers layers;
+    double gatherMs{};
+
+private:
+    void enable(bool wait);
+    void ready();
+    void experimentTab();
+    void rulesTab();
+    void inspectorTab();
+    void costTab();
+    prkos::rhizome::Pick under(prkos::math::Vec2 drawn) const;
+
+    std::filesystem::path assets_;
+    Source source_;
+    rhizome::Presets presets_;
+    std::future<std::shared_ptr<rhizome::Scene>> loading_;
+    std::unique_ptr<rhizome::Experiment> live_;
+    std::vector<Order> orders_, doing_;
+    RhizomeLines lines_;
+    prkos::rhizome::GrowthRules rules_; ///< As the panel shows them; sent when they change.
+    int preset_ = 0;
+    int tab_ = -1; ///< To be opened next; -1: as the user left it.
+    struct Drag {
+        prkos::rhizome::SurfaceRef at;
+        prkos::rhizome::Vec3 from, to; ///< In the instance's frame.
+    };
+    std::optional<Drag> dragged_;
+    prkos::rhizome::Pick hovered_{};
+    std::string message_;
+    std::array<bool, 16> locked_{};
+};
+} // namespace atlas

@@ -49,8 +49,8 @@ the optional Linux timestamp provider. The snapshot bridge needs a separate opt-
   roll out at high frame rates. A worker writes `capture.json`, `frames.csv` and `events.jsonl`
   under `atlas-captures/atlas-<timestamp>` in the working directory. Another export while writing
   returns Busy. Shutdown joins a pending write. Each export is a read-only history.
-- Startup modes are `--atlas hud`, `--atlas panels`, `--atlas record`, `--atlas scenario` and
-  `--atlas stress`. Omit the option for dormant operation.
+- Startup modes are `--atlas hud`, `--atlas panels`, `--atlas record`, `--atlas scenario`,
+  `--atlas stress` and `--atlas rhizome`, which opens the RHIZOME window alone. Omit the option for dormant operation.
 
 ## Follow one grant
 
@@ -74,6 +74,35 @@ the optional Linux timestamp provider. The snapshot bridge needs a separate opt-
    continue simulating. The test wall interacts with the CPU medium and covers the image.
    **Reset Aether** removes parameter changes, solo, custom fog, lights and quality settings. **Reset SOKRAT** removes policy
    overrides. **F12** also clears previews and ends any stress test.
+
+## RHIZOME
+
+**Systems → RHIZOME** grows one tip over the surfaces of the level's buildings
+([prkos::rhizome](../prkosEngine/rhizome/README.md)). Nothing of the game changes. Until **Enable** is pressed
+nothing is computed; then a worker casts the level's buildings again and describes them as surfaces.
+
+- **Plant**, then press on a building and drag the way it should grow. **Set goal** and press where it should
+  get to. **Turn** and drag from the tip. **Esc** puts the tool away.
+- **Pause**, **Step** (one tick of its clock) and **To next decision** look at it closely; **clock** lets its
+  time pass faster. It stands still while the simulation does and goes on while the window is closed.
+- **Keep as A, grow B** leaves the line in amber and grows the next from the same place.
+- **Behaviour** starts from a preset (`assets/rhizome/presets.json`). **Inspector** shows where the tip stands
+  and every candidate of its last decision: what each pull said, whether it was tried, what it ran into.
+  **Cost** shows the time of a tick, the work done and the memory held.
+- **Show** draws, on the buildings and hidden by them: the line and its tip, borders that lead on (turquoise),
+  are closed (red) or are glass, the triangles of joints, the surfaces of ribs, candidates and the planned way.
+  **through walls** is for finding what is hidden.
+
+For a picture or a measurement a recipe of `assets/rhizome/recipes` can be followed from the start:
+
+```sh
+build/atlas/bin/seed-and-sprocket assets/levels/examples/greenhouse.json --focus 56 -7.5 22 \
+    --rhizome rhizome/recipes/greenhouse-left-arm.json --rhizome-seconds 30 \
+    --atlas rhizome --rhizome-look plan,candidates,inspector
+```
+
+`atlas/rhizome/` holds scenes, experiments and presets without a window; `rhizomeLines` makes what the renderer
+draws of them (`prkos/render/surfaceLines.hpp`), `rhizomeConsole` and `rhizomePanel` are the tool.
 
 ## Fog and lights
 

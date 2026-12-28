@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "name": "Greenhouse: below the window, over its ribs and the left arm of a joint, to above it",
+  "level": "levels/examples/greenhouse.json",
+  "building": "tall-house",
+  "from": [54.6, -1.2, 3.8],
+  "towards": [1, -0.3, 0],
+  "goal": [53, -13.75, 3.8],
+  "seed": 39
+}

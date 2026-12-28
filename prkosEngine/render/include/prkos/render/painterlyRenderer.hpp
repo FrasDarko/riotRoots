@@ -21,6 +21,7 @@
 #include "prkos/procgen/terrainPaint/ochre.hpp"
 #include "prkos/render/detail.hpp"
 #include "prkos/render/models.hpp"
+#include "prkos/render/surfaceLines.hpp"
 #include "prkos/render/terrainLayer.hpp"
 #include <array>
 #include <cstdint>
@@ -246,6 +247,7 @@ struct RenderStats {
     ShadowWork shadows{};
     BuildingWork buildings{};
     OcclusionWork occlusion{};
+    LineWork lines{};
 };
 /// @brief A vertex of the buildings set into the rock (Backdrop::buildings), three to a triangle.
 struct BuildingVertex {
@@ -331,7 +333,8 @@ struct Backdrop {
     /// Premultiplied Aether image at its own resolution, in front of actors and behind near plants.
     AtmosphereLayer atmosphere{};
     float layerLight = 1;
-    const GrassPass* grass = nullptr; ///< Optional direct draws on both sides of the characters.
+    const GrassPass* grass = nullptr;  ///< Optional direct draws on both sides of the characters.
+    std::span<const LineSpan> lines{}; ///< On the surfaces of `buildings` (prkos/render/surfaceLines.hpp).
 };
 /// @brief Owns disposable GPU objects on one borrowed SDL GPU device and renderer.
 /// @details Both SDL handles must outlive this object and refer to the same device. What a Backdrop shows is

@@ -1,0 +1,61 @@
+/// @file
+/// @brief What an experiment grows over: shapes that stand in a level, and named places on them.
+/// @code
+///   Scene scene;
+///   scene.add("hall", shapeOf(building, style));
+///   const auto place = scene.near({54.6, -1.2, 3.8});        // the nearest surface, level metres
+///   scene.anchors["P0"] = {*place, {1, 0, 0}, "below the window"};
+/// @endcode
+#pragma once
+#include "prkos/rhizome/walk.hpp"
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace atlas::rhizome {
+namespace rz = prkos::rhizome;
+using prkos::rhizome::Vec3;
+
+/// @brief A shape and what it is of.
+struct NamedShape {
+    std::string name;
+    std::shared_ptr<const rz::Shape> shape;
+};
+/// @brief A place an experiment starts from or wants to get to.
+struct Anchor {
+    rz::SurfaceRef at;
+    Vec3 towards{}; ///< In the instance's frame.
+    std::string what;
+};
+struct Scene {
+    std::string id, title;
+    std::string level; ///< The level file it was built from, below the assets; empty: made here.
+    double rise = .17632698, frontM = 1. / 3; ///< How the view leans, and how much lower things are drawn.
+    rz::Surfaces surfaces;
+    struct Thing {
+        std::string name;
+        rz::Instance instance;
+    };
+    std::vector<Thing> things;
+    std::map<std::string, Anchor, std::less<>> anchors;
+    std::vector<std::string> missing; ///< Anchors its building should have had.
+
+    rz::Instance add(NamedShape shape, const rz::Placement& where = {});
+    rz::Instance find(std::string_view name) const;
+    std::string nameOf(rz::Instance instance) const;
+    const Anchor* anchor(std::string_view name) const;
+    /// @return The nearest place of any thing, or of the one named, within `reachM` of the point `at` of the
+    /// level.
+    std::optional<rz::SurfaceRef> near(Vec3 at, double reachM = .1, std::string_view name = {}) const;
+    /// @return Where a place lies in the level, and which way it faces.
+    rz::Evaluation inLevel(const rz::SurfaceRef& at) const;
+    /// @return Where something that lies there is drawn: level metres in the picture's plane.
+    prkos::math::Vec2 drawn(Vec3 at) const {
+        return {at.x, at.y - rise * at.z + frontM};
+    }
+    std::size_t bytes() const; ///< Of the shapes, each counted once.
+};
+} // namespace atlas::rhizome

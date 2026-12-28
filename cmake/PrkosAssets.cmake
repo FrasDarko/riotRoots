@@ -8,6 +8,7 @@
 #     assets/levels/examples/...    levels offered in Foundry's File > Examples menu
 #     assets/lighting/*.json        how the insides of buildings are lit
 #     assets/characters/, items/, seeds/   the skins of characters and what they hold, the seed kinds
+#     assets/rhizome/               behaviours of a growing tip and experiments with it (ATLAS)
 #     assets/movement/              the default movement (a link to the repository's folder)
 #     assets/backdrops/             the sky and the layers behind a level (a link as well)
 #     assets/director/              the numbers of the camera of play (a link too)
@@ -47,6 +48,7 @@ prkos_stage_directory(lighting lighting)
 prkos_stage_directory(characters characters) # the batters' and Crawlers' skins (the game, Puppetworks)
 prkos_stage_directory(items items)
 prkos_stage_directory(seeds seeds)
+prkos_stage_directory(rhizome rhizome)
 
 # The default movement is written too: Puppetworks exports it (seedAndSprocket/play/defaultMovement.hpp), and
 # backdrops and the camera's numbers are edited while the game runs. Here the staged folders are links to the

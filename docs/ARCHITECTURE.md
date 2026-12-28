@@ -267,6 +267,7 @@ assets/
   movement/     the default movement: the batter's tuning, animation and measures, as Puppetworks exports them,
                 and the former ones in backups/
   effects/      Aether effects and their pictures
+  rhizome/      behaviours of a growing tip and experiments with it, for ATLAS (prkosEngine/rhizome)
   lighting/     how the insides of buildings are lit, by rules (prkosEngine/procgen/interiors)
   michelsonMorley/  MichelsonMorley's preview scenes, quality profiles and templates
   licenses/     licence texts of bundled third-party material

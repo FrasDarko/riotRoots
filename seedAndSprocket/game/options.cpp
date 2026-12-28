@@ -65,7 +65,11 @@ std::string usage() {
            "  --no-meadow-contact  --no-meadow-wind   Additional modes: depth, overdraw, cycle, reload\n"
 
 #ifdef PRKOS_ATLAS
-           "  --atlas panels|hud|record|scenario|stress   F8 toggle, F12 stop diagnostics\n"
+           "  --atlas panels|hud|record|scenario|stress|rhizome   F8 toggle, F12 stop diagnostics\n"
+           "  --rhizome RECIPE  grow a tip over the buildings, such as "
+           "rhizome/recipes/greenhouse-left-arm.json\n"
+           "  --rhizome-seconds S  how long it has grown when the level appears\n"
+           "  --rhizome-look borders,joints,surfaces,plan,candidates,normal,through,inspector,cost\n"
 #endif
            "  --frames N    stop after N frames and print frame timings (no frame limit; play is held\n"
            "                to 120 frames a second)\n"
@@ -309,9 +313,15 @@ Options parseOptions(int argc, char** argv) {
             options.atlasMode = argv[i];
             if (options.atlasMode != "panels" && options.atlasMode != "hud" &&
                 options.atlasMode != "record" && options.atlasMode != "scenario" &&
-                options.atlasMode != "stress") {
+                options.atlasMode != "stress" && options.atlasMode != "rhizome") {
                 throw std::invalid_argument("Unknown ATLAS mode");
             }
+        } else if (argument == "--rhizome") {
+            options.rhizome = textAfter("--rhizome", "a recipe below the assets", argc, argv, i);
+        } else if (argument == "--rhizome-look") {
+            options.rhizomeLook = textAfter("--rhizome-look", "names with commas between", argc, argv, i);
+        } else if (argument == "--rhizome-seconds") {
+            options.rhizomeSeconds = numberAfter("--rhizome-seconds", argc, argv, i);
 #endif
         } else if (argument == "--frames") {
             if (i + 1 >= argc) {

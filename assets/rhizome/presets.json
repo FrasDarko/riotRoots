@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "comment": "Kinds of growth for one tip (atlas/rhizome/presets.hpp). Weights are percent; lengths are in heights of the heroine.",
+  "common": {
+    "rateHPerSecond": 0.25, "ticksPerSecond": 10, "substeps": 16, "decideH": 0.04, "turnDegPerH": 300,
+    "candidates": 7, "goal": 25, "organic": 15, "hand": "right", "edgeReachH": 0.6, "goalH": 0.03
+  },
+  "presets": [
+    {
+      "id": "P01", "name": "Explorer", "version": 1,
+      "ahead": 55, "structure": 60, "edge": 30, "axis": 35, "climb": 10, "wrap": 10,
+      "wideTurnDeg": 20, "wideH": 1.5, "fineTurnDeg": 6, "fineH": 0.25, "spiralH": 1.2,
+      "fewerVisits": 5
+    },
+    {
+      "id": "P02", "name": "Climber", "version": 1,
+      "ahead": 70, "structure": 80, "edge": 35, "axis": 85, "climb": 85, "wrap": 5,
+      "wideTurnDeg": 10, "wideH": 2.0, "fineTurnDeg": 3, "fineH": 0.4, "spiralH": 1.5
+    },
+    {
+      "id": "P03", "name": "Wrapper", "version": 1,
+      "ahead": 55, "structure": 90, "edge": 20, "axis": 55, "climb": 10, "wrap": 95,
+      "wideTurnDeg": 8, "wideH": 1.2, "fineTurnDeg": 3, "fineH": 0.3, "spiralH": 0.45
+    },
+    {
+      "id": "P04", "name": "Crawler", "version": 1,
+      "ahead": 65, "structure": 95, "edge": 95, "axis": 30, "climb": 0, "wrap": 5,
+      "wideTurnDeg": 12, "wideH": 1.6, "fineTurnDeg": 4, "fineH": 0.35, "spiralH": 1.0,
+      "innerOnly": true
+    },
+    {
+      "id": "P05", "name": "Wanderer", "version": 1,
+      "ahead": 30, "structure": 20, "edge": 10, "axis": 10, "climb": 5, "wrap": 12,
+      "wideTurnDeg": 34, "wideH": 0.85, "fineTurnDeg": 9, "fineH": 0.18, "spiralH": 0.9
+    }
+  ]
+}

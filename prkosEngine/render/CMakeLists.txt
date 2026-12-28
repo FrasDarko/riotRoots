@@ -22,6 +22,7 @@ prkos_engine_module(render
 #   in (both with the noises of spaceNoise.glsl); fixture.glsl holds the metal and the glass of the lamps
 #   cast into them; glass.frag blends their roof windows over them.
 #   lampBody.vert and lampBody.frag draw the lights themselves, strip.glsl holds what makes a lamp a strip.
+#   surfaceLine.vert and surfaceLine.frag draw lines on the buildings against the depths depthOnly.frag leaves.
 #
 #   Aether's passes (prkosEngine/aether/shaders, with shared GLSL includes) go to <output>/aether/
 #   for the game and effect workbench (see prkosEngine/aether/README.md).
@@ -52,6 +53,9 @@ function(prkos_compile_shaders target output_dir)
         "shadowSoften.frag|shadowSoften.frag|"
         "lampMarch.frag|lampMarch.frag|"
         "lampBody.vert|lampBody.vert|"
+        "surfaceLine.vert|surfaceLine.vert|"
+        "surfaceLine.frag|surfaceLine.frag|"
+        "depthOnly.frag|depthOnly.frag|"
         "lampBody.frag|lampBody.frag|"
         "plant.vert|plant.vert|"
         "plant.frag|plant.frag|"
