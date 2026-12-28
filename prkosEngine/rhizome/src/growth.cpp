@@ -264,6 +264,15 @@ bool Growth::recover(const Surfaces& surfaces, const Route::Step& way) {
     return true;
 }
 
+/// @return How far it is from one place to another over the edge from `a` to `b`, straight on either side.
+static double lengthOver(Vec3 a, Vec3 b, Vec3 from, Vec3 to) {
+    const double whole = math::length(b - a);
+    const auto way = (b - a) * (1 / std::max(whole, 1e-12));
+    const double s = math::dot(from - a, way), t = math::dot(to - a, way);
+    const double off = math::length(from - a - way * s), beyond = math::length(to - a - way * t);
+    const auto over = a + way * std::clamp(s + (t - s) * off / std::max(off + beyond, 1e-12), 0., whole);
+    return math::length(over - from) + math::length(to - over);
+}
 bool Growth::arrived(const Surfaces& surfaces) const {
     if (!aimed_ || !(goal_.instance == tip_.instance) || !surfaces.valid(tip_.instance)) {
         return false;
@@ -274,14 +283,17 @@ bool Growth::arrived(const Surfaces& surfaces) const {
         return lengthBetween(shape, tip_.patch, tip_.cursor, tip_.uv, goal_.cursor, goal_.uv) <= there &&
                clearWay(shape, tip_.patch, tip_.uv, goal_.uv);
     }
-    // A goal on an edge is as well reached from the other side of it.
+    // A goal by an edge is as well reached from the other side of it, over that edge.
     const auto at = evaluate(shape, tip_.patch, tip_.cursor, tip_.uv),
                goal = evaluate(shape, goal_.patch, goal_.cursor, goal_.uv);
     const auto& patch = shape.patches[tip_.patch];
-    return goal.valid && math::length(goal.at - at.at) <= there && math::dot(at.normal, goal.normal) > -.3 &&
-           std::ranges::any_of(
-               std::span(shape.borders).subspan(patch.border, patch.borders),
-               [&](const Border& b) { return b.twin != none && shape.borders[b.twin].patch == goal_.patch; });
+    return goal.valid && math::length(goal.at - at.at) <= there &&
+           std::ranges::any_of(std::span(shape.borders).subspan(patch.border, patch.borders),
+                               [&](const Border& b) {
+                                   return b.twin != none && shape.borders[b.twin].patch == goal_.patch &&
+                                          lengthOver(cornerOf(shape, b, false), cornerOf(shape, b, true),
+                                                     at.at, goal.at) <= there;
+                               });
 }
 
 /// Looks at what changed in the world since the last tick. @return Whether it can grow.

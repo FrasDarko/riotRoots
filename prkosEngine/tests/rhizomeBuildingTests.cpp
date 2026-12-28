@@ -213,8 +213,12 @@ void forks(const std::shared_ptr<const Shape>& shape) {
                     run(growth, world, 40);
                     const auto way = wentOver(growth);
                     ++tries;
-                    require(growth.state() == GrowthState::Reached &&
-                                growth.route().from(world, growth.tip()).distanceM <= .03 * 1.75 + 1e-6,
+                    // The route counts from gate to gate: a little more than the way over the edge itself.
+                    const double off = length(evaluate(world, growth.tip()).at -
+                                              evaluate(world, on(b, 1 - lane)).at),
+                                 there = rules.goalH * rules.heightM + 1e-6;
+                    require(growth.state() == GrowthState::Reached && off <= there &&
+                                growth.route().from(world, growth.tip()).distanceM <= 1.3 * there,
                             "through a joint it gets from each rib to each other");
                     // So near the goal it may stand just before the last border.
                     straight +=
