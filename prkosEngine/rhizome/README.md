@@ -84,6 +84,13 @@ section with their roundings and coves, and the surface of the ribs in its windo
 read. Ribs become sweeps along the middle line between two panes; where ribs meet, a small mesh takes the place of
 the joint, cut from the same surface.
 
+- A platform's slab is cast into the section of its building, so its top, underside and ends are strips like floors
+  and ceilings, of its own (`Region::owner`), and its front edge lies in the front. Its foot is taken out of the
+  rear wall it runs back to: what lies inside the slab is no surface, and round the foot the wall and the slab are
+  joined. Were a slab to end before the wall, the wall would go on behind it.
+- Supports are no surface yet. Where one carries a slab or stands on a floor of its own building, its head and its
+  foot are closed; a foot on another building or on the ground is not known here.
+- The backs of slabs that stand free outside are not described: their rear edges are closed.
 - A rounding is drawn in where it would run into another one: in a corner tighter than itself, on a wall thinner
   than two. The picture lets the two pass through each other there, over a few millimetres.
 - The rear wall of a tunnel and that of the room it opens into are not joined beside the doorway: the jamb stands

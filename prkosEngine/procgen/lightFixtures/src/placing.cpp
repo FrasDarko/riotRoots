@@ -88,7 +88,8 @@ std::optional<Hit> wallAt(const buildings::Building& building, WorldPoint nomina
     std::optional<Hit> nearest;
     double least = mostM;
     const WorldPoint across{-inward.y, inward.x};
-    for (const auto& [ring, inner, depth] : building.section) {
+    for (const auto& part : building.section) {
+        const auto& ring = part.ring;
         for (std::size_t k = 0; k < ring.size(); ++k) {
             const WorldPoint a = ring[k] - nominal, b = ring[(k + 1) % ring.size()] - nominal;
             const double sideA = dot(a, across), sideB = dot(b, across);

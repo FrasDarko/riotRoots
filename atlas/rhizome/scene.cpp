@@ -5,8 +5,11 @@
 namespace atlas::rhizome {
 rz::Instance Scene::add(NamedShape shape, const rz::Placement& where) {
     const auto instance = surfaces.add(std::move(shape.shape), where);
-    things.push_back({std::move(shape.name), instance});
+    things.push_back({std::move(shape.name), instance, std::move(shape.platforms)});
     return instance;
+}
+bool Scene::Thing::ofPlatform(const rz::Region& region) const {
+    return std::ranges::find(platforms, region.owner) != platforms.end();
 }
 rz::Instance Scene::find(std::string_view name) const {
     const auto found = std::ranges::find(things, name, &Thing::name);
@@ -15,6 +18,23 @@ rz::Instance Scene::find(std::string_view name) const {
 std::string Scene::nameOf(rz::Instance instance) const {
     const auto found = std::ranges::find(things, instance, &Thing::instance);
     return found == things.end() ? "?" : found->name;
+}
+std::string Scene::describe(rz::Instance instance, std::uint32_t patch) const {
+    const auto found = std::ranges::find(things, instance, &Thing::instance);
+    if (found == things.end() || !surfaces.valid(instance)) {
+        return "?";
+    }
+    const auto& shape = surfaces.shape(instance);
+    const auto& region = shape.regions[shape.patches[patch].region];
+    std::string what(rz::nameOf(shape.patches[patch].role));
+    if (found->ofPlatform(region)) {
+        what += " of the platform ";
+        for (const auto c : region.owner) {
+            what += c < 128 ? char(c) : '?';
+        }
+        return what + " in " + found->name;
+    }
+    return what + " of " + found->name;
 }
 const Anchor* Scene::anchor(std::string_view name) const {
     const auto found = anchors.find(name);

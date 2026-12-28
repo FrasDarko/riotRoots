@@ -1,5 +1,6 @@
 #include "prkos/rhizome/buildingShape.hpp"
 #include "curve.hpp"
+#include "prkos/geometry/polygonBooleans.hpp"
 #include "prkos/procgen/buildings/shell.hpp"
 #include "windowShape.hpp"
 #include <algorithm>
@@ -151,7 +152,7 @@ public:
         front();
         rears();
         for (const auto& strip : strips_) {
-            jambs(strip);
+            standing(strip);
         }
         return builder_.finish();
     }
@@ -164,6 +165,8 @@ private:
         bool rear{};
         double depthM{};
         Id owner;
+        bool outside{};             ///< It runs back from the outside of the section.
+        std::int32_t platform = -1; ///< Of which slab it is, into Building::platforms.
         bool operator==(const Class&) const = default;
     };
     struct Strip {
@@ -231,7 +234,8 @@ private:
         const auto footOf = [&](Foot f, bool end) {
             const auto& of = ring(f.ring);
             const auto v = (f.k + (end ? 1 : 0)) % of.ring.size();
-            return flat(along(of.ring[v], of.out[v], way * (of.*reach)[v]));
+            const bool none = way > 0 && !of.rear[f.k]; // a slab in the open has no cove
+            return flat(along(of.ring[v], of.out[v], none ? 0 : way * (of.*reach)[v]));
         };
         for (int pass = 0; pass < 40; ++pass) {
             std::map<std::pair<int, int>, std::vector<Foot>> cells;
@@ -241,7 +245,7 @@ private:
                 const auto n = std::uint32_t(ring(r).ring.size());
                 crossed.emplace_back(n);
                 for (std::uint32_t k = 0; k < n; ++k) {
-                    if (way > 0 && !ring(r).rear[k]) {
+                    if (way > 0 && !ring(r).rear[k] && ring(r).platform[k] < 0) {
                         continue;
                     }
                     const Foot foot{r, k};
@@ -315,6 +319,9 @@ private:
         };
         if (inner) {
             for (const auto& floor : building_.floors) {
+                if (std::ranges::find(building_.platforms, floor.id) != building_.platforms.end()) {
+                    continue; // a slab has its own faces and no others
+                }
                 for (std::size_t k = 0; k + 1 < floor.points.size(); ++k) {
                     offer(floor.points[k], floor.points[k + 1], floor.id);
                 }
@@ -346,16 +353,21 @@ private:
                 Class what;
                 what.rear = ring.rear[k];
                 what.depthM = ring.depthM[k];
-                if (ring.inner[k]) {
-                    what.role = out.y < -std::numbers::sqrt2 / 2  ? Role::Floor
-                                : out.y > std::numbers::sqrt2 / 2 ? Role::Ceiling
-                                                                  : Role::Wall;
-                    what.owner = ownerOf(along(middle, {out.x, out.y}, .1), true);
-                } else {
+                what.outside = !ring.inner[k];
+                what.platform = ring.platform[k];
+                what.role = out.y < -std::numbers::sqrt2 / 2  ? Role::Floor
+                            : out.y > std::numbers::sqrt2 / 2 ? Role::Ceiling
+                                                              : Role::Wall;
+                if (what.platform >= 0) {
+                    what.owner = building_.platforms[std::size_t(what.platform)];
+                } else if (what.outside) {
                     what.role = Role::Outside;
                     what.owner = ownerOf(middle, false);
-                    what.buried = options_.rock && options_.rock(along(middle, {out.x, out.y}, .05));
+                } else {
+                    what.owner = ownerOf(along(middle, {out.x, out.y}, .1), true);
                 }
+                what.buried =
+                    what.outside && options_.rock && options_.rock(along(middle, {out.x, out.y}, .05));
                 classes.push_back(std::move(what));
             }
         }
@@ -551,6 +563,41 @@ private:
         }
     }
 
+    /// @return The outlines of a rear wall without the feet of the slabs that run back to it: there is no
+    /// wall to grow on inside a slab, and round its foot the wall passes into its faces.
+    std::vector<Ring> bare(const buildings::Interior& inside) const {
+        std::vector<geometry::LabelledRing> wall, solid;
+        for (const auto& ring : inside.rings) {
+            wall.push_back(geometry::labelled(ring, 0));
+        }
+        bool any = false;
+        for (const auto& ring : rings_) {
+            const auto n = ring.ring.size();
+            for (std::size_t k = 0; k < n; ++k) {
+                if (ring.platform[k] < 0) {
+                    continue;
+                }
+                const auto a = ring.ring[k], b = ring.ring[(k + 1) % n];
+                if (!geometry::covers(wall, {(a.x + b.x) / 2, (a.y + b.y) / 2})) {
+                    continue;
+                }
+                if (ring.depthM[k] < inside.depthM - 1e-9) {
+                    return inside.rings; // it ends before the wall, which goes on behind it
+                }
+                any = true;
+            }
+            solid.push_back(geometry::labelled(ring.ring, 0));
+        }
+        if (!any) {
+            return inside.rings;
+        }
+        std::vector<Ring> left;
+        for (auto& ring : geometry::combine(wall, solid, geometry::BooleanOp::Difference)) {
+            left.push_back(std::move(ring.ring));
+        }
+        return left;
+    }
+
     void rears() {
         // The section's points by place. A rear wall's corners are sharp where the section's are a little
         // rounded: its point is then the nearest one.
@@ -583,9 +630,10 @@ private:
         std::set<At> taken; // where a tunnel meets a room, both of their walls reach the same faces
         std::uint32_t part = 0;
         for (const auto& inside : building_.interior) {
+            const auto rings = bare(inside);
             const auto reaches = [&](At edge) { // a face of the building runs back to this wall there
                 const auto& [r, v] = edge;
-                return rings_[r].rear[v] && stripAt[r][v].first != nullptr &&
+                return (rings_[r].rear[v] || rings_[r].platform[v] >= 0) && stripAt[r][v].first != nullptr &&
                        std::abs(rings_[r].depthM[v] - inside.depthM) < 1e-9;
             };
             const auto stands = [&](At edge) { return reaches(edge) && !taken.contains(edge); };
@@ -623,11 +671,11 @@ private:
                 return area;
             };
             double largest = 0;
-            for (const auto& ring : inside.rings) {
+            for (const auto& ring : rings) {
                 const double area = areaOf(ring);
                 largest = std::abs(area) > std::abs(largest) ? area : largest;
             }
-            for (auto ring : inside.rings) {
+            for (auto ring : rings) {
                 if (std::abs(areaOf(ring)) < leastWallM2) {
                     continue;
                 }
@@ -637,15 +685,27 @@ private:
                 kept.push_back(ring);
                 auto& outline = outlines.emplace_back();
                 const auto n = ring.size();
-                const auto foot = [&](At v) {
+                // A face that has a cove ends that far from the section; a slab in the open has none.
+                const auto foot = [&](At v, bool cove) {
                     return onPlate(flat(along(rings_[v.first].ring[v.second], rings_[v.first].out[v.second],
-                                              coveAt(v.first, v.second))));
+                                              cove ? coveAt(v.first, v.second) : 0)));
+                };
+                std::optional<Vec2> ends, begins; // where the face before ends, where the first begins
+                const auto step = [&](Vec2 from, std::optional<Vec2> to, Behind what) {
+                    if (ends && math::length(*ends - from) > 1e-6) { // the end of a cove beside a slab
+                        outline.push_back(*ends);
+                        behind.push_back({});
+                    }
+                    outline.push_back(from);
+                    behind.push_back(what);
+                    begins = begins ? begins : from;
+                    ends = to;
                 };
                 const auto joined = [&](At edge) {
                     taken.insert(edge);
-                    outline.push_back(foot(edge));
-                    behind.push_back(
-                        {stripAt[edge.first][edge.second].first, stripAt[edge.first][edge.second].second});
+                    const auto [r, v] = edge;
+                    step(foot(edge, rings_[r].rear[v]), foot(beside(edge, 1), rings_[r].rear[v]),
+                         {stripAt[r][v].first, stripAt[r][v].second});
                 };
                 for (std::size_t k = 0; k < n; ++k) {
                     // Along the section from one of its points to the next, over those put in between, from
@@ -681,12 +741,16 @@ private:
                         joined(edge);
                     }
                     if (!w || w != u) { // what lies between leads nowhere
-                        outline.push_back(w ? foot(*w) : onPlate(from));
-                        behind.push_back({});
+                        const auto coved = [&](At v) { return bool(rings_[v.first].rear[v.second]); };
+                        step(w ? foot(*w, coved(*w) || coved(beside(*w, -1))) : onPlate(from), {}, {});
                     }
                     for (std::size_t i = last.size(); i-- > 0;) {
                         joined(last[i]);
                     }
+                }
+                if (ends && math::length(*ends - *begins) > 1e-6) {
+                    outline.push_back(*ends);
+                    behind.push_back({});
                 }
             }
             if (outlines.empty()) {
@@ -776,14 +840,60 @@ private:
         }
         return boxes;
     }
-    /// What stands on a strip, or in it, is cut out of it: the feet and heads of jambs, the windows of a
-    /// roof.
-    void jambs(const Strip& strip) {
+    /// Where a support meets a line, as places of the plane and of the depth: what of a slab's underside or
+    /// of a floor its head and its foot cover.
+    /// @param lineAt The line's height at an x; none beside it.
+    template <class LineAt>
+    std::vector<std::vector<Vec2>> seats(const buildings::Support& support, double depthM,
+                                         const LineAt& lineAt) const {
+        constexpr double nearM = .06, rimM = .1, gapM = .25, stepM = .1; // nearM: the grid it was cast on
+        std::vector<Vec2> close;                                         // x and depth
+        double rim = 0;
+        for (const auto& v : support.surface) {
+            const std::optional<double> line = lineAt(v.x);
+            if (const double off = line ? std::abs(v.y - *line) : 1e30; off < rimM) {
+                rim = std::max(rim, double(v.depth));
+                if (off < nearM) {
+                    close.push_back({v.x, v.depth});
+                }
+            }
+        }
+        std::ranges::sort(close, {}, &Vec2::x);
+        std::vector<std::vector<Vec2>> found;
+        for (std::size_t first = 0, last = 0; first < close.size(); first = last) {
+            while (++last < close.size() && close[last].x - close[last - 1].x < gapM) {
+            }
+            const double left = close[first].x, right = close[last - 1].x;
+            if (right - left < .02) {
+                continue;
+            }
+            // Its face as it is drawn, and as far behind its rim as that comes forward.
+            const auto steps = std::size_t((right - left) / stepM) + 2;
+            std::vector<double> face(steps, rim);
+            for (std::size_t k = first; k < last; ++k) {
+                const double at = (close[k].x - left) / (right - left) * double(steps - 1);
+                for (const auto i : {std::size_t(at), std::min(std::size_t(at) + 1, steps - 1)}) {
+                    face[i] = std::min(face[i], close[k].y);
+                }
+            }
+            auto& ring = found.emplace_back();
+            for (std::size_t i = 0; i < steps; ++i) {
+                ring.push_back({left + (right - left) * double(i) / double(steps - 1), face[i]});
+            }
+            const double back = std::min(2 * rim - std::ranges::min(face), depthM - nearM);
+            ring.push_back({right, std::max(back, rim + .01)});
+            ring.push_back({left, std::max(back, rim + .01)});
+        }
+        return found;
+    }
+    /// What stands on a strip, or in it, is cut out of it: the feet and heads of jambs and of supports, the
+    /// windows of a roof.
+    void standing(const Strip& strip) {
         const auto& from = ring(strip.ring);
         const auto n = from.ring.size();
         const auto stations = strip.count + (strip.whole ? 0u : 1u);
-        const bool level = strip.what->role == Role::Floor || strip.what->role == Role::Ceiling ||
-                           strip.what->role == Role::Outside;
+        const bool level =
+            strip.what->role == Role::Floor || strip.what->role == Role::Ceiling || strip.what->outside;
         if (!level || strip.whole) {
             return;
         }
@@ -832,7 +942,25 @@ private:
             }
             return Vec2{best + share, lane};
         };
-        if (strip.what->role != Role::Outside) {
+        const auto lineAt = [&](double x) -> std::optional<double> {
+            for (std::uint32_t k = 0; k + 1 < stations; ++k) {
+                const auto a = pointAt(k), b = pointAt(k + 1);
+                if (a.x != b.x && x >= std::min(a.x, b.x) && x <= std::max(a.x, b.x)) {
+                    return a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x);
+                }
+            }
+            return {};
+        };
+        for (const auto& support : building_.supports) {
+            for (const auto& seat : seats(support, strip.what->depthM, lineAt)) {
+                std::vector<Vec2> hole;
+                for (const auto p : seat) {
+                    hole.push_back(placeOf(p.x, p.y));
+                }
+                builder_.cut(strip.patch, hole, Closed::Unmodelled);
+            }
+        }
+        if (!strip.what->outside) {
             for (const auto& box : jambBoxes()) {
                 const double line = strip.what->role == Role::Floor ? box.bottom : box.top;
                 if (box.right <= left || box.left >= right || line < top - .3 || line > bottom + .3) {

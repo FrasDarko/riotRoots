@@ -12,7 +12,8 @@ using prkos::paint::SurfacePoint;
 using rz::Vec3;
 constexpr std::array<float, 4> green{.36f, 1.f, .42f, 1.f}, white{1, 1, 1, 1}, amber{1, .7f, .2f, .85f},
     yellow{1, .92f, .3f, .8f}, orange{1, .55f, .15f, .7f}, turquoise{.2f, .95f, .9f, .9f},
-    red{1, .22f, .2f, 1}, blue{.45f, .65f, 1, 1}, grey{.75f, .78f, .8f, .7f}, ice{.7f, .9f, 1, .8f};
+    red{1, .22f, .2f, 1}, blue{.45f, .65f, 1, 1}, grey{.75f, .78f, .8f, .7f}, ice{.7f, .9f, 1, .8f},
+    violet{.74f, .5f, 1, .95f};
 constexpr float lineM = .012f, thinM = .004f;
 
 SurfacePoint pointOf(Vec3 at, Vec3 normal, double along, bool gap = false) {
@@ -88,11 +89,12 @@ void RhizomeLines::stroke(const rhizome::Experiment& experiment, rz::Instance ow
     show(experiment, kept, style);
 }
 
-/// What only changes with the scene: borders by kind, and the triangles of joints.
+/// What only changes with the scene: borders by kind, the triangles of joints, and platforms.
 void RhizomeLines::still(const rhizome::Experiment& experiment, const RhizomeLayers& layers) {
     const auto& surfaces = experiment.scene().surfaces;
     const bool same = layers.portals == stillFor_.portals && layers.joints == stillFor_.joints &&
-                      layers.surfaces == stillFor_.surfaces && layers.through == stillFor_.through;
+                      layers.surfaces == stillFor_.surfaces && layers.platforms == stillFor_.platforms &&
+                      layers.through == stillFor_.through;
     if (same && stillTopology_ == surfaces.topology()) {
         return;
     }
@@ -100,16 +102,20 @@ void RhizomeLines::still(const rhizome::Experiment& experiment, const RhizomeLay
     stillTopology_ = surfaces.topology();
     still_.clear();
     stillStyles_.clear();
+    platforms_ = {};
     struct Kind {
         Style style;
         Kept* open{};
     };
-    std::array<Kind, 6> kinds{{{{turquoise, thinM, 0, layers.through}},
+    std::array<Kind, 9> kinds{{{{turquoise, thinM, 0, layers.through}},
                                {{red, thinM, .02f, layers.through}},
                                {{ice, thinM, 0, layers.through}},
                                {{orange, .002f, 0, layers.through}},
                                {{yellow, .0025f, 0, layers.through}},
-                               {{red, .008f, .04f, layers.through}}}};
+                               {{red, .008f, .04f, layers.through}},
+                               {{violet, thinM, 0, layers.through}},
+                               {{white, .011f, 0, layers.through}},
+                               {{red, .011f, .03f, layers.through}}}};
     const auto add = [&](std::size_t which, rz::Instance owner, Vec3 a, Vec3 b, Vec3 normal) {
         auto& kind = kinds[which];
         const auto joins = [&] {
@@ -145,16 +151,36 @@ void RhizomeLines::still(const rhizome::Experiment& experiment, const RhizomeLay
             continue;
         }
         const auto& shape = surfaces.shape(thing.instance);
-        for (std::uint32_t b = 0; layers.portals && b < shape.borders.size(); ++b) {
+        std::vector<bool> ofPlatform(shape.patches.size());
+        for (std::size_t p = 0; layers.platforms && p < shape.patches.size(); ++p) {
+            ofPlatform[p] = thing.ofPlatform(shape.regions[shape.patches[p].region]);
+            platforms_.surfaces += ofPlatform[p];
+        }
+        for (const auto& portal : shape.portals) {
+            platforms_.joints += ofPlatform[portal.patch[0]] != ofPlatform[portal.patch[1]];
+        }
+        for (std::uint32_t b = 0; (layers.portals || layers.platforms) && b < shape.borders.size(); ++b) {
             const auto& border = shape.borders[b];
             if (border.twin != rz::none && border.twin < b) {
                 continue; // drawn with the other side
+            }
+            const bool one = ofPlatform[border.patch],
+                       other = border.twin != rz::none && ofPlatform[shape.borders[border.twin].patch];
+            if (!layers.portals && !one && !other) {
+                continue;
             }
             const auto from = cornerOf(shape, border, false), to = cornerOf(shape, border, true);
             std::uint32_t cursor{};
             prkos::math::Vec2 uv{};
             placeOn(shape, b, .5, cursor, uv);
             const auto normal = evaluate(shape, border.patch, cursor, uv).normal;
+            if (one || other) {
+                const bool closed =
+                    border.twin == rz::none || !surfaces.isOpen(thing.instance, border.portal);
+                platforms_.closedM += closed ? math::length(to - from) : 0;
+                add(closed ? 8 : one && other ? 6 : 7, thing.instance, from, to, normal);
+                continue;
+            }
             const std::size_t kind = border.twin == rz::none ? (border.closed == rz::Closed::Glass ? 2 : 1)
                                      : surfaces.isOpen(thing.instance, border.portal) ? 0
                                                                                       : 5;
@@ -171,17 +197,22 @@ void RhizomeLines::still(const rhizome::Experiment& experiment, const RhizomeLay
                     add(3, thing.instance, p, q, normal);
                     add(3, thing.instance, q, r, normal);
                 }
-            } else if (patch.kind == rz::PatchKind::Sweep && layers.surfaces) {
+                continue;
+            }
+            const auto p = std::uint32_t(&patch - shape.patches.data());
+            if (patch.kind == rz::PatchKind::Sweep && (layers.surfaces || ofPlatform[p])) {
                 const auto& sweep = shape.sweeps[patch.data];
-                const auto p = std::uint32_t(&patch - shape.patches.data());
                 const auto line = [&](prkos::math::Vec2 from, prkos::math::Vec2 to) {
                     if (contains(shape, p, (from + to) * .5)) {
                         const auto a = evaluate(shape, p, 0, from), e = evaluate(shape, p, 0, to);
-                        add(4, thing.instance, a.at, e.at, a.normal);
+                        add(ofPlatform[p] ? 6 : 4, thing.instance, a.at, e.at, a.normal);
                     }
                 };
                 const std::uint32_t every = std::max(1u, sweep.lanes() / 8);
                 for (std::uint32_t j = 0; j <= sweep.lanes(); j += every) {
+                    if (ofPlatform[p] && (j == 0 || j == sweep.lanes())) {
+                        continue; // its borders are drawn there
+                    }
                     for (std::uint32_t i = 0; i < sweep.steps(); ++i) {
                         line({double(i), double(j)}, {i + 1., double(j)});
                     }
@@ -222,7 +253,7 @@ void RhizomeLines::gather(const rhizome::Experiment& experiment, const RhizomeLa
         }
         return kept;
     };
-    if (layers.portals || layers.joints || layers.surfaces) {
+    if (layers.portals || layers.joints || layers.surfaces || layers.platforms) {
         still(experiment, layers);
         for (const auto& [kept, style] : stillStyles_) {
             show(experiment, *kept, style);

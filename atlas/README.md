@@ -92,6 +92,8 @@ nothing is computed; then a worker casts the level's buildings again and describ
 - **Show** draws, on the buildings and hidden by them: the line and its tip, borders that lead on (turquoise),
   are closed (red) or are glass, the triangles of joints, the surfaces of ribs, candidates and the planned way.
   **through walls** is for finding what is hidden.
+- **platforms** draws the surfaces of the level's platforms in violet, their joints to walls, floors and the front
+  in white and what is closed in red, and counts them. **NAV-04** among the tests grows from a wall over one.
 
 - **Tests** runs any test, or a single case of it, beside the game and in scenes of its own: **Run the ten** are
   the ones that show that growth works. A case shows what was found against what was expected, its line from the

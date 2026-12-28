@@ -397,6 +397,39 @@ void joints(const std::shared_ptr<const Shape>& shape) {
 }
 } // namespace
 
+namespace {
+/// Where a support carries a slab or stands on a floor there is nothing to grow on.
+void supported(const Shape& shape, const buildings::Building& building) {
+    int met = 0;
+    for (const auto& support : building.supports) {
+        double top = 1e30, bottom = -1e30;
+        for (const auto& v : support.surface) {
+            top = std::min(top, double(v.y));
+            bottom = std::max(bottom, double(v.y));
+        }
+        for (const double end : {top, bottom}) {
+            double left = 1e30, right = -1e30, face = 1e30;
+            for (const auto& v : support.surface) {
+                if (std::abs(v.y - end) < .01) {
+                    left = std::min(left, double(v.x));
+                    right = std::max(right, double(v.x));
+                    face = std::min(face, double(v.depth));
+                }
+            }
+            for (const auto& v : support.surface) {
+                const bool within = v.x > left + .1 && v.x < right - .1 && v.depth < face + .05;
+                if (std::abs(v.y - end) < .01 && within) {
+                    ++met;
+                    require(!projectAny(shape, {v.x, end, v.depth + .1}, .02).found,
+                            "nothing to grow on under a support");
+                }
+            }
+        }
+    }
+    std::printf("%zu supports, %d places under them, ", building.supports.size(), met);
+}
+} // namespace
+
 int main(int argc, char** argv) {
     if (argc < 3) {
         std::fprintf(stderr, "rhizome_building_tests <level.json> <room>\n");
@@ -434,6 +467,7 @@ int main(int argc, char** argv) {
         joints(shape);
         forks(shape);
         free(shape);
+        supported(*shape, building);
         for (const auto& recipe : recipes) {
             if (wanted == recipe.room) {
                 shown(shape, recipe);

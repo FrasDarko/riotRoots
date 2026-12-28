@@ -1,12 +1,14 @@
 /// @file
 /// @brief A cast building as surfaces to grow over.
 /// @details Everything comes from the numbers the building was cast with, not from its triangles: the front
-/// with its rounded edge, the faces that run back from it with the coves into the rear walls, the rear walls,
-/// the frames of windows, their ribs and the places where ribs join. Undersides and backs of ribs are there
-/// too, although the view never shows them.
+/// with its rounded edge, the faces that run back from it with the coves into the rear walls, those of
+/// platforms among them, the rear walls without what the slabs of platforms cover, the frames of windows,
+/// their ribs and the places where ribs join. Undersides and backs of ribs are there too, although the view
+/// never shows them.
 ///
-/// Left out, and closed where they begin: supports, lamps, the frames and ribs of windows in roofs, the jambs
-/// at the back of doorways and the outside of the rear walls (Closed::Unmodelled).
+/// Left out, and closed where they begin: supports, the backs of slabs that stand free, lamps, the frames and
+/// ribs of windows in roofs, the jambs at the back of doorways and the outside of the rear walls
+/// (Closed::Unmodelled).
 ///
 /// @code
 ///   const auto shape = shapeOf(building, document.buildingStyle, {.rock = rockOfTheLevel});

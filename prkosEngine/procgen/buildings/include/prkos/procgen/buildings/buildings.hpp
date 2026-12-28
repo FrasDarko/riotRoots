@@ -418,6 +418,9 @@ struct SectionRing {
     /// For each edge: how far back the face running back from it reaches, metres: the style's depth on a
     /// room, its tunnel's on a tunnel.
     std::vector<double> depth;
+    /// For each edge: which platform's slab it is of, into Building::platforms; -1 for the rest. For what
+    /// tells the parts of a finished building apart, not for the eye.
+    std::vector<std::int32_t> platform;
     bool operator==(const SectionRing&) const = default;
 };
 /// @brief The part of a building's inside that a rear wall closes at one depth.

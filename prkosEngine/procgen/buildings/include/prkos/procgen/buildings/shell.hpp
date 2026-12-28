@@ -41,9 +41,10 @@ struct ShellRing {
     /// to nothing where a smooth curve leads out of the building.
     std::vector<double> coveM;
     // By edge, from point k to k + 1:
-    std::vector<bool> inner;    ///< It faces into the building.
-    std::vector<bool> rear;     ///< A rear wall stands behind it, which its face meets in the cove.
-    std::vector<double> depthM; ///< How far back its face reaches.
+    std::vector<bool> inner;            ///< It faces into the building.
+    std::vector<bool> rear;             ///< A rear wall stands behind it, which its face meets in the cove.
+    std::vector<double> depthM;         ///< How far back its face reaches.
+    std::vector<std::int32_t> platform; ///< SectionRing::platform.
 };
 /// @return The rings of Building::section. Costs what extrude() spends on them.
 std::vector<ShellRing> shellRings(const Building& building, const Style& style);

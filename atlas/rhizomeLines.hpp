@@ -19,7 +19,7 @@ namespace atlas {
 /// @brief What is drawn over the scene. Only the line and its tip unless asked for.
 struct RhizomeLayers {
     bool trail = true, reference = true;
-    bool portals{}, joints{}, surfaces{}, normals{}, candidates{}, plan{}, goal = true;
+    bool portals{}, joints{}, surfaces{}, platforms{}, normals{}, candidates{}, plan{}, goal = true;
     bool through{}; ///< Look through the buildings.
     bool operator==(const RhizomeLayers&) const = default;
 };
@@ -29,6 +29,14 @@ public:
     void clear();
     std::span<const prkos::paint::LineSpan> spans() const {
         return spans_;
+    }
+    /// What the layer of the platforms shows, counted.
+    struct Platforms {
+        std::size_t surfaces{}, joints{}; ///< Joints: portals to surfaces that are of no platform.
+        double closedM{};                 ///< Edges of theirs that lead nowhere.
+    };
+    const Platforms& platforms() const {
+        return platforms_;
     }
 
 private:
@@ -63,6 +71,7 @@ private:
         Style style;
     };
     std::vector<StillStyle> stillStyles_;
+    Platforms platforms_;
     std::vector<prkos::paint::LineSpan> spans_;
 };
 } // namespace atlas

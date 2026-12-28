@@ -22,6 +22,7 @@ std::vector<ShellRing> shellRings(const Building& building, const Style& style) 
         out.roundM = std::move(faces.roundM);
         out.inner = refined[r].inner;
         out.depthM = refined[r].depth;
+        out.platform = refined[r].platform;
         for (size_t k = 0; k < count; ++k) {
             out.rear.push_back(faces.coveM[k] > 0);
             out.coveM.push_back(std::max(faces.coveM[k], faces.coveM[(k + count - 1) % count]) *

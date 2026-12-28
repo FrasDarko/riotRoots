@@ -23,6 +23,7 @@ using prkos::rhizome::Vec3;
 struct NamedShape {
     std::string name;
     std::shared_ptr<const rz::Shape> shape;
+    std::vector<std::u16string> platforms{}; ///< The owners among its patches that are platforms.
 };
 /// @brief A place an experiment starts from or wants to get to.
 struct Anchor {
@@ -38,6 +39,9 @@ struct Scene {
     struct Thing {
         std::string name;
         rz::Instance instance;
+        std::vector<std::u16string> platforms{}; ///< As in NamedShape.
+        /// @return Whether a region is of a platform, not of the rooms it is cast into.
+        bool ofPlatform(const rz::Region& region) const;
     };
     std::vector<Thing> things;
     std::map<std::string, Anchor, std::less<>> anchors;
@@ -46,6 +50,8 @@ struct Scene {
     rz::Instance add(NamedShape shape, const rz::Placement& where = {});
     rz::Instance find(std::string_view name) const;
     std::string nameOf(rz::Instance instance) const;
+    /// @return What a patch is and of what: "floor of the platform gallery in propagation".
+    std::string describe(rz::Instance instance, std::uint32_t patch) const;
     const Anchor* anchor(std::string_view name) const;
     /// @return The nearest place of any thing, or of the one named, within `reachM` of the point `at` of the
     /// level.

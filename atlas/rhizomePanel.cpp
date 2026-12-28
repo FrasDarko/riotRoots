@@ -194,7 +194,15 @@ void RhizomeConsole::experimentTab() {
     ui::Checkbox("joints", &layers.joints);
     ui::SameLine();
     ui::Checkbox("surfaces", &layers.surfaces);
+    ui::SameLine();
+    ui::Checkbox("platforms", &layers.platforms);
+    ui::SetItemTooltip("Violet: their surfaces.  White: their joints to walls, floors and the front.  "
+                       "Red: closed.");
     ui::Checkbox("through walls", &layers.through);
+    if (layers.platforms) {
+        const auto& all = lines_.platforms();
+        line("Platforms", "%zu surfaces, %zu joints, %.2f m closed", all.surfaces, all.joints, all.closedM);
+    }
 }
 
 void RhizomeConsole::rulesTab() {
@@ -302,7 +310,7 @@ void RhizomeConsole::inspectorTab() {
     const auto& patch = shape.patches[tip.patch];
     const auto here = evaluate(scene.surfaces, tip);
     constexpr const char* kinds[] = {"plane", "sweep", "mesh"};
-    line("On", "%s, %s", scene.nameOf(tip.instance).c_str(), text(nameOf(patch.role)).c_str());
+    line("On", "%s", scene.describe(tip.instance, tip.patch).c_str());
     line("Patch", "%u, %s  key %016llx", tip.patch, kinds[int(patch.kind)], (unsigned long long)patch.key);
     if (patch.kind == rz::PatchKind::Mesh) {
         line("Triangle", "%u   %.3f %.3f", tip.cursor, tip.uv.x, tip.uv.y);
@@ -469,8 +477,7 @@ void RhizomeConsole::overlay(const Scene& scene) {
                    b = project(hovered_.ref.instance, here.at + here.normal * .25);
         list->AddCircle(a, 6, colour, 20, 2);
         list->AddLine(a, b, IM_COL32(120, 170, 255, 255), 2);
-        label += "\n" + text(nameOf(surfaces.shape(hovered_.ref.instance).patches[hovered_.ref.patch].role)) +
-                 " of " + live_->scene().nameOf(hovered_.ref.instance);
+        label += "\n" + live_->scene().describe(hovered_.ref.instance, hovered_.ref.patch);
     } else {
         label += hovered_.glass ? "\nglass" : "\nno surface";
     }

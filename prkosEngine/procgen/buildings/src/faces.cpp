@@ -54,6 +54,7 @@ std::vector<SectionRing> withEndPoints(std::span<const SectionRing> section) {
                 out.ring.push_back(p);
                 out.inner.push_back(part.inner[k]);
                 out.depth.push_back(part.depth[k]);
+                out.platform.push_back(part.platform[k]);
             };
             add(a);
             if (std::hypot(b.x - a.x, b.y - a.y) > 2 * endReachM) {

@@ -14,7 +14,7 @@ std::shared_ptr<Scene> levelScene(const prkos::LevelDocument& document,
         if (!building.rooms.empty()) {
             name.assign(building.rooms.front().begin(), building.rooms.front().end());
         }
-        scene->add({std::move(name), rz::shapeOf(building, document.buildingStyle)});
+        scene->add({std::move(name), rz::shapeOf(building, document.buildingStyle), building.platforms});
     }
     return scene;
 }

@@ -178,7 +178,7 @@ void RhizomeConsole::look(std::string_view names) {
         Layer{"borders", &RhizomeLayers::portals},       Layer{"joints", &RhizomeLayers::joints},
         Layer{"surfaces", &RhizomeLayers::surfaces},     Layer{"normal", &RhizomeLayers::normals},
         Layer{"candidates", &RhizomeLayers::candidates}, Layer{"plan", &RhizomeLayers::plan},
-        Layer{"through", &RhizomeLayers::through}};
+        Layer{"platforms", &RhizomeLayers::platforms},   Layer{"through", &RhizomeLayers::through}};
     while (!names.empty()) {
         const auto name = names.substr(0, names.find(','));
         names.remove_prefix(std::min(names.size(), name.size() + 1));
