@@ -574,6 +574,14 @@ bool contains(const Shape& shape, std::uint32_t patch, Vec2 uv) {
            (sweep.tube || (uv.y >= 0 && uv.y <= sweep.lanes())) &&
            !insideEdges(shape, p, sweep.cuts, uv, true);
 }
+bool inCut(const Shape& shape, std::uint32_t patch, Vec2 uv) {
+    const auto& p = shape.patches[patch];
+    if (p.kind == PatchKind::Mesh) {
+        return false;
+    }
+    const auto first = p.kind == PatchKind::Sweep ? shape.sweeps[p.data].cuts : 0;
+    return first < p.borders && insideEdges(shape, p, first, uv, true);
+}
 Vec3 cornerOf(const Shape& shape, const Border& border, bool end) {
     const auto& patch = shape.patches[border.patch];
     if (patch.kind == PatchKind::Mesh) {
@@ -1263,6 +1271,16 @@ private:
         }
         return cornerOf(*shape_, edge, true) - cornerOf(*shape_, edge, false);
     }
+    /// Whether something stands on a patch right behind this place of its edge.
+    static bool blockedBeyond(const Shape& shape, std::uint32_t border, Vec2 uv) {
+        const auto& edge = shape.borders[border];
+        if (shape.patches[edge.patch].kind == PatchKind::Mesh) {
+            return false;
+        }
+        const auto d = wide(edge.b) - wide(edge.a);
+        const double l = math::length(d); // the patch lies on the left
+        return l > 0 && inCut(shape, edge.patch, uv + Vec2{-d.y, d.x} * (1e-3 / l));
+    }
     /// Over an edge of the patch into the next one. @return Whether the move goes on.
     bool cross(std::uint32_t border, double share) {
         out_.border = border;
@@ -1326,10 +1344,18 @@ private:
             stop(TraceEnd::Invalid, Closed::Invalid);
             return false;
         }
+        if (blockedBeyond(next, to.border, uv)) {
+            instance_ = fromInstance;
+            patch_ = fromPatch;
+            enter(fromCursor, fromPlace);
+            stop(TraceEnd::Boundary, Closed::Unmodelled);
+            return false;
+        }
         entered_ = to.border;
         tangent_ = carried(tangent, edge, normal, normal_);
-        if (out_.crossings < 8) {
-            out_.portals[out_.crossings] = portal == none ? -1 : int(portal);
+        if (out_.crossings < Trace::crossingsKept) {
+            out_.portals[std::size_t(out_.crossings)] = portal == none ? -1 : int(portal);
+            out_.borders[std::size_t(out_.crossings)] = border;
         }
         ++out_.crossings;
         if (same) {

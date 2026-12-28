@@ -181,6 +181,8 @@ std::uint32_t ShapeBuilder::mesh(const MeshPlan& plan, const Label& label) {
     mesh.triangle = std::uint32_t(shape_.triangles.size());
     const auto patch = add(PatchKind::Mesh, std::uint32_t(shape_.meshes.size()), label);
     const auto base = std::uint32_t(shape_.vertices.size());
+    mesh.vertex = base;
+    mesh.vertices = std::uint32_t(plan.points.size());
     for (const auto p : plan.points) {
         shape_.vertices.push_back(Point3::of(p));
     }
@@ -520,6 +522,7 @@ void ShapeBuilder::findPortals(double gateM) {
                         reach *= .6;
                     }
                     uv = uv + in * reach;
+                    gate.insideM[side] = float(reach);
                 }
                 gate.inside[side] = narrow(uv);
             }
@@ -567,6 +570,100 @@ void ShapeBuilder::findRegions() {
         }
         shape_.patches[p].region = number[r];
         ++shape_.regions[number[r]].patches;
+    }
+}
+
+void ShapeBuilder::findFolds() {
+    // The section of a sweep turns by its normals from knot to knot; stretches that turn the same way far
+    // enough are one corner. What closes round itself has none.
+    constexpr double corner = std::numbers::pi / 6, turning = .02;
+    for (std::uint32_t p = 0; p < shape_.patches.size(); ++p) {
+        if (shape_.patches[p].kind != PatchKind::Sweep) {
+            continue;
+        }
+        auto& sweep = shape_.sweeps[shape_.patches[p].data];
+        sweep.crease = std::uint32_t(shape_.creases.size());
+        if (sweep.tube) {
+            continue;
+        }
+        const double u = sweep.steps() / 2 + .5;
+        double sum = 0;
+        float from = 0;
+        const auto finishAt = [&](float to) {
+            if (std::abs(sum) > corner) {
+                shape_.creases.push_back({from, to, sum > 0});
+                ++sweep.creases;
+            }
+            sum = 0;
+        };
+        for (std::uint32_t j = 0; j < sweep.lanes(); ++j) {
+            // Within a lane that curves, and from it into the next.
+            for (const double step : {0., .5}) {
+                const auto a = evaluate(shape_, p, 0, {u, j + step + .25});
+                const double next = j + step + .75;
+                if (next > sweep.lanes()) {
+                    break;
+                }
+                const auto b = evaluate(shape_, p, 0, {u, next});
+                if (!a.valid || !b.valid) {
+                    continue;
+                }
+                const double turn = std::acos(std::clamp(math::dot(a.normal, b.normal), -1., 1.)) *
+                                    (math::dot(b.at - a.at, a.normal) > 0 ? 1 : -1);
+                if (std::abs(turn) < turning || (sum != 0 && (turn > 0) != (sum > 0))) {
+                    finishAt(float(j + step + .25));
+                }
+                if (std::abs(turn) >= turning) {
+                    if (sum == 0) {
+                        from = float(j + step + .25);
+                    }
+                    sum += turn;
+                }
+            }
+        }
+        finishAt(float(sweep.lanes()));
+    }
+    // A portal: what lies a little way in on either side.
+    constexpr double asideM = .2;
+    const auto beside = [&](std::uint32_t border, double share) {
+        const auto& edge = shape_.borders[border];
+        const auto& patch = shape_.patches[edge.patch];
+        std::uint32_t cursor{};
+        Vec2 uv{};
+        placeOn(shape_, border, share, cursor, uv);
+        const auto start = evaluate(shape_, edge.patch, cursor, uv);
+        if (patch.kind == PatchKind::Mesh) {
+            return evaluate(shape_, edge.patch, cursor, {1. / 3, 1. / 3});
+        }
+        const auto e = wide(edge.b) - wide(edge.a);
+        const Vec2 in = Vec2{-e.y, e.x} * (1 / std::max(math::length(e), 1e-9));
+        if (patch.kind == PatchKind::Plane) {
+            return evaluate(shape_, edge.patch, 0, uv + in * asideM);
+        }
+        const auto& sweep = shape_.sweeps[patch.data];
+        auto here = start;
+        for (double way = .25; way < 64; way += .25) {
+            const auto to = uv + in * way;
+            if (to.x < 0 || to.y < 0 || to.x > sweep.steps() || to.y > sweep.lanes()) {
+                break;
+            }
+            here = evaluate(shape_, edge.patch, 0, to);
+            if (math::length(here.at - start.at) >= asideM) {
+                break;
+            }
+        }
+        return here;
+    };
+    for (const auto& gate : shape_.gates) {
+        auto& portal = shape_.portals[gate.portal];
+        if (portal.fold != 0) {
+            continue;
+        }
+        const auto a = beside(gate.border[0], gate.share), b = beside(gate.border[1], 1 - gate.share);
+        const auto d = b.at - a.at;
+        const double rise =
+            (math::dot(d, a.normal) - math::dot(d, b.normal)) / std::max(math::length(d), 1e-9);
+        portal.fold = std::int8_t(rise > .25 ? 1 : rise < -.25 ? -1 : 0);
     }
 }
 
@@ -753,6 +850,7 @@ std::shared_ptr<const Shape> ShapeBuilder::finish(double gateM) {
     indexPlanes();
     findPortals(gateM);
     findRegions();
+    findFolds();
     findWays();
     check();
     const auto fit = [&](auto& list) {
@@ -767,6 +865,7 @@ std::shared_ptr<const Shape> ShapeBuilder::finish(double gateM) {
     fit(shape_.sweeps);
     fit(shape_.stations);
     fit(shape_.knots);
+    fit(shape_.creases);
     fit(shape_.meshes);
     fit(shape_.vertices);
     fit(shape_.triangles);

@@ -9,6 +9,10 @@ rib, and never through glass or through the air to what only looks near.
 | `prkos/rhizome/surface.hpp` | `Shape`: one rigid thing as patches (planes, sweeps, small meshes) joined edge to edge, with its regions, portals and the ways between them; `ShapeBuilder` puts one together and reports what does not fit |
 | `prkos/rhizome/buildingShape.hpp` | `shapeOf`: a cast building as a `Shape`, with the undersides and backs the view never shows |
 | `prkos/rhizome/walk.hpp` | `Surfaces`: the shapes that stand in a level, moved, shut or touching each other; `evaluate`, `project`, `pick`; `trace`: a move of a length over them, tried and not yet taken |
+| `prkos/rhizome/route.hpp` | `Route`: how far it is over the surface from anywhere to one goal, and which way next |
+| `prkos/rhizome/sense.hpp` | `sense`: which way a surface runs at a place, whether it closes round itself, its nearest edge or corner |
+| `prkos/rhizome/trail.hpp` | `Trail`: the line that was grown, in pages of one owner each |
+| `prkos/rhizome/growth.hpp` | `Growth`: one tip with its clock, its states and its choices; `GrowthRules` |
 
 Depends on: `prkos::buildings`, `prkos::math`. No SDL, deterministic. Target: `prkos::rhizome`. Metres in a shape's
 own frame, x right, y down, z away from the viewer; normals point out of the solid.
@@ -35,6 +39,29 @@ surface.
 What leads nowhere stops a move from either side, so that there is no slipping out of a patch where two such edges
 cross.
 
+## Growing
+
+`Growth` runs on fixed ticks. Each tick owes a length (rate x time) and pays it with moves; what its moves of one
+tick can not cover stays owed and is counted (`GrowthCost::unpaid`), so that no border is ever skipped to keep up.
+While it waits, whatever for, it owes nothing. The wandering is noise over the length grown, not over time or
+calls: whoever looks on, and at whatever frame rate, changes nothing.
+
+It chooses a direction every `decideH`. A fan of candidates is ranked by the pulls of `Factor`, each a direction
+with a weight; the best two are tried in full with `trace` and the better one is the next move. A candidate that
+does not lead on is out whatever it scores. When all are, it follows the border it met, then turns more sharply
+than its rules allow, then says `Blocked` and at what.
+
+With a goal, `Route` searches once, from the goal outwards over the gates on the portals, and again only when the
+ways change. Growing then costs a look at the gates of one patch. In a joint, whose triangles no straight line
+crosses, the distance is spread over them corner by corner when the tip arrives there. Distances are those over
+the surface: what is near through a plate is far.
+
+When things move, only what touches is looked at again. A line that lies across two things that part stays on
+both, with nothing drawn between them, and its tip waits as `Suspended`. A thing that was built anew takes the
+line over (`Growth::rehome`) if the same patches lie in the same places; if not, the tip waits rather than jump.
+
+Memory is taken when a `Growth` is made. Planting, growing and winding allocate nothing; `Route::find` does.
+
 ## Buildings
 
 `shapeOf` works from the numbers a building was cast with (`prkos/procgen/buildings/shell.hpp`): the rings of its
@@ -47,4 +74,5 @@ the joint, cut from the same surface.
 - The rear wall of a tunnel and that of the room it opens into are not joined beside the doorway: the jamb stands
   there. The way leads over the floor or the ceiling.
 - `ShapeReport::problems` is empty for every building of the example levels, and `rhizome_building_tests` keeps it
-  so: on each, moves from thousands of places, any way, end where they should.
+  so: on each, moves from thousands of places, any way, end where they should, and a tip gets through its joints
+  from each rib to each other.

@@ -1,0 +1,834 @@
+#include "prkos/rhizome/growth.hpp"
+#include "prkos/rhizome/sense.hpp"
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <ranges>
+#include <utility>
+
+namespace prkos::rhizome {
+namespace {
+constexpr double pi = std::numbers::pi;
+/// So many choices in a row without getting on, and it stops.
+constexpr int mostIdle = 8;
+/// So many choices without getting nearer to the goal: it wanders less, then aims elsewhere, then searches
+/// anew, then gives up.
+constexpr int calmAfter = 6, elsewhereAfter = 12, searchAfter = 18, giveUpAfter = 40;
+/// The course it wanders about follows where it really went over this length, in heights.
+constexpr double courseH = 1.5;
+/// It keeps this far from an edge it follows, in heights, and turns towards it by up to this much.
+constexpr double besideH = .05, towardsRad = 60 * pi / 180;
+/// A sharper turn where nothing else leads on, by steps up to the most.
+constexpr double tightStep = 20 * pi / 180;
+constexpr int tightSteps = 7;
+/// With a goal, nothing pulls from further round than this.
+constexpr double behindRad = 100 * pi / 180;
+/// This near the goal it may turn as sharply as it has to, in heights.
+constexpr double homeH = .5;
+/// The most passages that are remembered, and the last of them that Explorer looks back at.
+constexpr std::size_t passagesKept = 64, visitsKept = 8;
+
+std::size_t slot(Factor f) {
+    return std::size_t(f);
+}
+double angleOf(Vec3 d, Vec3 ahead, Vec3 left) {
+    return std::atan2(math::dot(d, left), math::dot(d, ahead));
+}
+Vec3 turned(Vec3 ahead, Vec3 left, double by) {
+    return ahead * std::cos(by) + left * std::sin(by);
+}
+/// Smooth noise over a line, -1 to 1: values at whole numbers, eased between them.
+double noise(std::uint64_t seed, double x) {
+    const auto value = [&](std::int64_t k) {
+        auto z = seed + std::uint64_t(k) * 0x9e3779b97f4a7c15ull;
+        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+        z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+        z ^= z >> 31;
+        return double(z >> 11) * (2. / double(1ull << 53)) - 1;
+    };
+    const double k = std::floor(x), t = x - k;
+    const double s = t * t * t * (t * (t * 6 - 15) + 10);
+    return std::lerp(value(std::int64_t(k)), value(std::int64_t(k) + 1), s);
+}
+bool runsBetween(const Contact& c, Instance a, std::uint32_t borderA, Instance b, std::uint32_t borderB) {
+    return (c.a == a && c.b == b && c.borderA == borderA && c.borderB == borderB) ||
+           (c.a == b && c.b == a && c.borderA == borderB && c.borderB == borderA);
+}
+} // namespace
+
+std::string_view nameOf(GrowthState state) {
+    constexpr std::array<std::string_view, growthStateCount> names{
+        "empty",   "growing",   "paused",           "blocked",        "no route",
+        "reached", "suspended", "capacity reached", "invalid surface"};
+    return names[std::size_t(state)];
+}
+std::string_view nameOf(Cause cause) {
+    constexpr std::array<std::string_view, 10> names{
+        "none",        "no way on",  "no headway", "no route",   "no room left",
+        "long enough", "owner gone", "parted",     "built anew", "broken surface"};
+    return names[std::size_t(cause)];
+}
+std::string_view nameOf(Factor factor) {
+    constexpr std::array<std::string_view, factorCount> names{"ahead", "axis", "edge",   "climb",
+                                                              "wrap",  "goal", "organic"};
+    return names[std::size_t(factor)];
+}
+std::string_view nameOf(Choice choice) {
+    constexpr std::array<std::string_view, 5> names{"fan", "tight turn", "along the border", "home", "none"};
+    return names[std::size_t(choice)];
+}
+
+Growth::Growth(std::size_t points) : trail_(points) {
+    passages_.reserve(passagesKept);
+    seams_.reserve(64);
+    buffer_.reserve(Trace::capacity);
+    setRules({});
+}
+
+void Growth::setRules(const GrowthRules& rules) {
+    rules_ = rules;
+    rules_.candidates = std::clamp(rules.candidates | 1, 3, mostCandidates);
+    const double most = rules_.turnDegPerH * rules_.decideH * pi / 180;
+    for (int k = 0; k < rules_.candidates; ++k) {
+        fan_[std::size_t(k)] = most * (2. * k / (rules_.candidates - 1) - 1);
+    }
+    winner_ = -1;
+}
+
+void Growth::halt(GrowthState state, Cause cause) {
+    state_ = state;
+    cause_ = cause;
+    if (state != GrowthState::Paused) {
+        owedM_ = 0;
+        waitingS_ = 0;
+        lastM_ = lengthM_;
+    }
+}
+void Growth::go() {
+    state_ = GrowthState::Growing;
+    cause_ = Cause::None;
+    untilM_ = 0;
+    idle_ = stale_ = 0;
+    winner_ = -1;
+}
+
+bool Growth::plant(const Surfaces& surfaces, const SurfaceRef& at, Vec3 tangent) {
+    clear();
+    const auto here = evaluate(surfaces, at);
+    if (!here.valid) {
+        halt(GrowthState::InvalidSurface, Cause::Broken);
+        return false;
+    }
+    tangent = tangent - here.normal * math::dot(tangent, here.normal);
+    if (!(math::length(tangent) > 1e-6)) {
+        const double u = math::length(here.du);
+        tangent = u > 1e-9 ? here.du : here.dv;
+        tangent = tangent - here.normal * math::dot(tangent, here.normal);
+    }
+    tip_ = at;
+    tangent_ = math::normalized(tangent);
+    seen_ = surfaces.revision();
+    seenTopology_ = surfaces.topology();
+    const TrailPoint first{Point3::of(here.at), Point3::of(here.normal), 0, at.patch};
+    trail_.append(at.instance, {&first, 1}, false);
+    go();
+    if (aimed_) {
+        search(surfaces);
+    }
+    return true;
+}
+
+void Growth::clear() {
+    halt(GrowthState::Empty, Cause::None);
+    before_ = GrowthState::Growing;
+    closed_ = Closed::Open;
+    tip_ = {};
+    tangent_ = {};
+    lengthM_ = lastM_ = untilM_ = bend_ = 0;
+    gate_ = gatePatch_ = avoid_ = none;
+    trail_.clear();
+    decision_ = {};
+    cost_ = {};
+    passages_.clear();
+    seams_.clear();
+    winner_ = -1;
+}
+void Growth::pause() {
+    if (state_ == GrowthState::Growing) {
+        state_ = GrowthState::Paused;
+    }
+}
+void Growth::resume() {
+    if (state_ == GrowthState::Paused) {
+        state_ = GrowthState::Growing;
+    }
+}
+void Growth::turn(const Surfaces& surfaces, Vec3 tangent) {
+    const auto here = evaluate(surfaces, tip_);
+    tangent = tangent - here.normal * math::dot(tangent, here.normal);
+    if (!here.valid || !(math::length(tangent) > 1e-6)) {
+        return;
+    }
+    tangent_ = math::normalized(tangent);
+    bend_ = 0;
+    if (state_ == GrowthState::Blocked) {
+        go();
+    }
+    untilM_ = 0;
+    winner_ = -1;
+}
+
+void Growth::setGoal(const Surfaces& surfaces, const SurfaceRef& goal) {
+    goal_ = goal;
+    aimed_ = true;
+    if (state_ != GrowthState::Empty) {
+        const bool paused = state_ == GrowthState::Paused;
+        if (state_ == GrowthState::Blocked || state_ == GrowthState::NoRoute ||
+            state_ == GrowthState::Reached || state_ == GrowthState::Growing || paused) {
+            go();
+            search(surfaces);
+            if (paused && state_ == GrowthState::Growing) {
+                state_ = GrowthState::Paused;
+            }
+        }
+    }
+}
+void Growth::clearGoal() {
+    aimed_ = false;
+    goal_ = {};
+    route_.clear();
+    gate_ = none;
+    if (state_ == GrowthState::Blocked || state_ == GrowthState::NoRoute || state_ == GrowthState::Reached) {
+        go();
+    }
+}
+
+void Growth::search(const Surfaces& surfaces) {
+    ++cost_.searches;
+    route_.find(surfaces, goal_);
+    gate_ = avoid_ = none;
+    stale_ = 0;
+    untilM_ = 0;
+    winner_ = -1;
+    const auto step = route_.from(surfaces, tip_);
+    bestM_ = step.distanceM;
+    if (!step.reachable) {
+        halt(GrowthState::NoRoute, Cause::NoRoute);
+    }
+}
+
+bool Growth::arrived(const Surfaces& surfaces) const {
+    if (!aimed_ || !(goal_.instance == tip_.instance) || goal_.patch != tip_.patch) {
+        return false;
+    }
+    const auto& shape = surfaces.shape(tip_.instance);
+    return lengthBetween(shape, tip_.patch, tip_.cursor, tip_.uv, goal_.cursor, goal_.uv) <=
+               rules_.goalH * rules_.heightM &&
+           clearWay(shape, tip_.patch, tip_.uv, goal_.uv);
+}
+
+/// Looks at what changed in the world since the last tick. @return Whether it can grow.
+bool Growth::watch(const Surfaces& surfaces) {
+    if (surfaces.revision() == seen_) {
+        return state_ == GrowthState::Growing;
+    }
+    seen_ = surfaces.revision();
+    const bool other = std::exchange(seenTopology_, surfaces.topology()) != surfaces.topology();
+    winner_ = -1;
+    const auto wait = [&](Cause cause) {
+        if (state_ != GrowthState::Suspended) {
+            before_ = state_;
+        }
+        halt(GrowthState::Suspended, cause);
+        return false;
+    };
+    if (cause_ == Cause::Regenerated) {
+        return false; // only rehome() or a new planting helps
+    }
+    for (const auto& page : trail_.pages()) {
+        if (!surfaces.valid(page.owner)) {
+            return wait(Cause::OwnerGone);
+        }
+    }
+    for (const auto& seam : seams_) {
+        if (std::ranges::none_of(surfaces.contacts(), [&](const Contact& c) {
+                return c.touching && runsBetween(c, seam.a, seam.borderA, seam.b, seam.borderB);
+            })) {
+            return wait(Cause::Parted);
+        }
+    }
+    if (state_ == GrowthState::Suspended) {
+        state_ = before_;
+        cause_ = Cause::None;
+        untilM_ = 0;
+    }
+    if (aimed_ && route_.topology() != surfaces.topology() &&
+        (state_ == GrowthState::Growing || state_ == GrowthState::NoRoute ||
+         state_ == GrowthState::Blocked)) {
+        go();
+        search(surfaces);
+    } else if (state_ == GrowthState::Blocked && other) {
+        go(); // whatever closed its way may be gone
+    }
+    return state_ == GrowthState::Growing;
+}
+
+void Growth::tick(const Surfaces& surfaces) {
+    if (state_ == GrowthState::Empty || state_ == GrowthState::Paused) {
+        return;
+    }
+    if (!watch(surfaces)) {
+        return;
+    }
+    ++cost_.ticks;
+    lastM_ = lengthM_;
+    owedM_ += rules_.rateH * rules_.heightM * rules_.tickS;
+    spend(surfaces, rules_.substeps);
+    if (state_ == GrowthState::Growing && owedM_ > 1e-7) {
+        ++cost_.unpaid;
+    }
+}
+int Growth::update(const Surfaces& surfaces, double seconds) {
+    if (state_ == GrowthState::Empty || state_ == GrowthState::Paused) {
+        return 0;
+    }
+    waitingS_ += seconds;
+    int ticks = 0;
+    // A hair of slack: ten times a tenth of a second is a second.
+    while (waitingS_ >= rules_.tickS * (1 - 1e-6)) {
+        waitingS_ = std::max(0., waitingS_ - rules_.tickS);
+        tick(surfaces);
+        ++ticks;
+    }
+    return ticks;
+}
+void Growth::step(const Surfaces& surfaces) {
+    const bool paused = state_ == GrowthState::Paused;
+    resume();
+    tick(surfaces);
+    if (paused) {
+        pause();
+    }
+}
+void Growth::stepToDecision(const Surfaces& surfaces) {
+    const bool paused = state_ == GrowthState::Paused;
+    resume();
+    if (watch(surfaces)) {
+        lastM_ = lengthM_;
+        const double owed = owedM_;
+        const auto number = decision_.number;
+        for (int k = 0; k < rules_.substeps && state_ == GrowthState::Growing; ++k) {
+            owedM_ = std::max(untilM_, 1e-6);
+            if (untilM_ <= 1e-9 && decision_.number != number) {
+                break;
+            }
+            spend(surfaces, 1);
+        }
+        if (state_ == GrowthState::Growing) {
+            owedM_ = owed;
+        }
+    }
+    if (paused) {
+        pause();
+    }
+}
+double Growth::payOff(const Surfaces& surfaces) {
+    if (watch(surfaces)) {
+        spend(surfaces, rules_.substeps);
+    }
+    return owedM_;
+}
+
+void Growth::spend(const Surfaces& surfaces, int moves) {
+    const auto limits = WalkLimits::forHeight(rules_.heightM);
+    for (int k = 0; k < moves && owedM_ > 1e-7 && state_ == GrowthState::Growing; ++k) {
+        if (untilM_ <= 1e-9 && !decide(surfaces)) {
+            return;
+        }
+        double ds = std::min(owedM_, untilM_);
+        if (rules_.longestH > 0) {
+            ds = std::min(ds, rules_.longestH * rules_.heightM - lengthM_);
+            if (ds <= 1e-9) {
+                halt(GrowthState::CapacityReached, Cause::LongEnough);
+                return;
+            }
+        }
+        // The trial that won is the move itself when all of it is owed and nothing changed since.
+        const Trace* move = nullptr;
+        if (winner_ >= 0 && winnerSeen_ == surfaces.revision() && ds >= winnerM_ - 1e-9) {
+            move = &trial_[std::size_t(winner_)];
+        } else {
+            auto& own = trial_[2];
+            trace(surfaces, tip_, tangent_, ds, limits, own);
+            cost_.pieces += own.count;
+            move = &own;
+        }
+        winner_ = -1;
+        ++cost_.moves;
+        if (!accept(surfaces, *move)) {
+            return;
+        }
+    }
+}
+
+bool Growth::accept(const Surfaces& surfaces, const Trace& move) {
+    if (move.end == TraceEnd::Invalid && move.lengthM < 1e-6) {
+        halt(GrowthState::InvalidSurface, Cause::Broken);
+        closed_ = move.closed;
+        return false;
+    }
+    if (!trail_.fits(move.count + std::size_t(move.crossings))) {
+        halt(GrowthState::CapacityReached, Cause::NoRoom);
+        return false;
+    }
+    // The line, owner by owner.
+    const auto line = move.line();
+    for (std::size_t first = 0; first < line.size();) {
+        auto end = first;
+        buffer_.clear();
+        while (end < line.size() && line[end].instance == line[first].instance) {
+            const auto& p = line[end++];
+            buffer_.push_back({Point3::of(p.at), Point3::of(p.normal), float(lengthM_ + p.lengthM), p.patch});
+        }
+        const bool flat =
+            surfaces.shape(line[first].instance).patches[line[first].patch].kind == PatchKind::Plane;
+        trail_.append(line[first].instance, buffer_, flat && line.size() == 2);
+        first = end;
+    }
+    // What it went over.
+    auto from = tip_.instance;
+    for (int k = 0; k < std::min(move.crossings, Trace::crossingsKept); ++k) {
+        const auto border = move.borders[std::size_t(k)];
+        const auto& shape = surfaces.shape(from);
+        Passage passage{lengthM_ + move.lengthM, from, shape.borders[border].patch, none,
+                        move.portals[std::size_t(k)]};
+        if (passage.portal >= 0) {
+            passage.to = shape.borders[shape.borders[border].twin].patch;
+        } else {
+            for (const auto& c : surfaces.contacts()) {
+                const bool ours = c.a == from && c.borderA == border,
+                           theirs = c.b == from && c.borderB == border;
+                if (c.touching && (ours || theirs)) {
+                    const auto next = ours ? c.b : c.a;
+                    const auto over = ours ? c.borderB : c.borderA;
+                    passage.instance = next;
+                    passage.to = surfaces.shape(next).borders[over].patch;
+                    if (std::ranges::none_of(seams_, [&](const Seam& s) {
+                            return (s.a == from && s.borderA == border && s.b == next) ||
+                                   (s.b == from && s.borderB == border && s.a == next);
+                        })) {
+                        seams_.push_back({from, next, border, over});
+                    }
+                    from = next;
+                    break;
+                }
+            }
+        }
+        if (passages_.size() == passagesKept) {
+            passages_.erase(passages_.begin());
+        }
+        passages_.push_back(passage);
+        ++cost_.passages;
+    }
+    tip_ = move.at;
+    tangent_ = move.tangent;
+    lengthM_ += move.lengthM;
+    owedM_ = std::max(0., owedM_ - move.lengthM);
+    untilM_ = std::max(0., untilM_ - move.lengthM);
+    bend_ *= std::exp(-move.lengthM / (courseH * rules_.heightM));
+    idle_ = move.lengthM > 1e-5 ? 0 : idle_ + 1;
+    if (move.end == TraceEnd::Boundary || move.end == TraceEnd::Invalid || move.lengthM < 1e-6) {
+        closed_ = move.closed;
+        untilM_ = 0; // it chooses again right here
+    }
+    if (arrived(surfaces)) {
+        halt(GrowthState::Reached, Cause::None);
+        return false;
+    }
+    if (idle_ >= mostIdle) {
+        halt(GrowthState::Blocked, Cause::NoHeadway);
+        return false;
+    }
+    return true;
+}
+
+double Growth::wandering() const {
+    const double h = lengthM_ / rules_.heightM;
+    const double wide = rules_.wideH > 0 ? noise(rules_.seed, h / rules_.wideH) : 0,
+                 fine = rules_.fineH > 0 ? noise(rules_.seed ^ 0x5bd1e995u, h / rules_.fineH) : 0;
+    return (wide * rules_.wideTurnDeg + fine * rules_.fineTurnDeg) * pi / 180;
+}
+/// How often it lately went through what a trial goes through.
+double Growth::visits(const Trace& move) const {
+    if (move.crossings == 0) {
+        return 0;
+    }
+    double count = 0;
+    const auto n = std::min(passages_.size(), visitsKept);
+    for (const auto& passage : passages_ | std::views::drop(std::ptrdiff_t(passages_.size() - n))) {
+        count +=
+            passage.portal >= 0 && passage.portal == move.portals[0] && passage.instance == tip_.instance;
+    }
+    return count;
+}
+bool Growth::usable(const Trace& move, double askedM) const {
+    return move.end == TraceEnd::Success || (move.end == TraceEnd::Deferred && move.lengthM > askedM / 4);
+}
+void Growth::take(const Trace& trial, double turnRad, Choice choice) {
+    decision_.choice = choice;
+    decision_.turnRad = turnRad;
+    bend_ += turnRad;
+    winner_ = int(&trial - trial_.data());
+    winnerM_ = trial.lengthM;
+    // A trial that stopped short for want of work goes on with the next move.
+    untilM_ = trial.lengthM;
+}
+
+bool Growth::decide(const Surfaces& surfaces) {
+    const double h = rules_.heightM;
+    const auto limits = WalkLimits::forHeight(h);
+    const auto here = sense(surfaces, tip_, rules_.edgeReachH * h, rules_.innerOnly);
+    if (!(math::length(here.normal) > .5)) {
+        halt(GrowthState::InvalidSurface, Cause::Broken);
+        return false;
+    }
+    ++cost_.decisions;
+    const auto ahead = tangent_, left = math::cross(here.normal, tangent_);
+    auto& d = decision_;
+    const auto number = d.number + 1;
+    d.number = number;
+    d.alongM = lengthM_;
+    d.at = tip_;
+    d.where = here.at;
+    d.normal = here.normal;
+    d.tangent = ahead;
+    d.chosen = -1;
+    d.choice = Choice::None;
+    d.turnRad = 0;
+    d.distanceM = -1;
+    d.gate = none;
+    d.count = rules_.candidates;
+
+    // Where to.
+    double step = rules_.decideH * h, most = rules_.turnDegPerH * rules_.decideH * pi / 180, calm = 1;
+    Route::Step way;
+    double aim = 0;
+    if (aimed_) {
+        if (arrived(surfaces)) {
+            halt(GrowthState::Reached, Cause::None);
+            return false;
+        }
+        way = route_.from(surfaces, tip_, tip_.patch == gatePatch_ ? gate_ : none, avoid_);
+        if (!way.reachable) {
+            halt(GrowthState::NoRoute, Cause::NoRoute);
+            return false;
+        }
+        if (way.distanceM <= rules_.goalH * h) { // over a border: arrived() sees only its own patch
+            halt(GrowthState::Reached, Cause::None);
+            return false;
+        }
+        if (way.distanceM < bestM_ - .02 * h) {
+            bestM_ = way.distanceM;
+            stale_ = 0;
+            avoid_ = none;
+        } else if (++stale_ == elsewhereAfter) {
+            avoid_ = way.gate;
+            way = route_.from(surfaces, tip_, none, avoid_);
+        } else if (stale_ == searchAfter) {
+            search(surfaces);
+            stale_ = searchAfter;
+            if (state_ != GrowthState::Growing) {
+                return false;
+            }
+            way = route_.from(surfaces, tip_);
+        } else if (stale_ >= giveUpAfter) {
+            halt(GrowthState::Blocked, Cause::NoHeadway);
+            return false;
+        }
+        gate_ = way.gate;
+        gatePatch_ = tip_.patch;
+        d.distanceM = way.distanceM;
+        d.gate = way.gate;
+        aim = angleOf(way.direction, ahead, left);
+        calm = stale_ >= calmAfter ? 0 : std::min(1., way.distanceM / h);
+        if (way.gate == none && !way.crosses && way.aimM <= step * 1.5) {
+            // One move away.
+            auto& trial = trial_[0];
+            trace(surfaces, tip_, way.direction, way.aimM, limits, trial);
+            cost_.pieces += trial.count;
+            ++cost_.tried;
+            if (usable(trial, way.aimM)) {
+                tangent_ = way.direction;
+                d.count = 0;
+                take(trial, aim, Choice::Home);
+                winnerSeen_ = surfaces.revision();
+                return true;
+            }
+        }
+        step = std::clamp(way.distanceM, step / 4, step); // not past it
+        if (way.distanceM < homeH * h || stale_ >= calmAfter) {
+            most = std::max(most, std::min(60 * pi / 180, std::abs(aim)));
+        }
+    }
+
+    // What pulls, and where to.
+    std::array<Pull, factorCount> pull{};
+    const auto set = [&](Factor f, double weight, double angle) {
+        // To what lies behind it one way round is as good as the other, and pulls no harder than from aside.
+        pull[slot(f)] = {std::max(0., weight), aimed_ ? std::clamp(angle, -behindRad, behindRad) : angle};
+    };
+    // With a goal, what is built only counts as far as it leads there.
+    const auto agrees = [&](double angle) {
+        const double c = std::cos(angle - aim);
+        return aimed_ ? c * c : 1.;
+    };
+    const auto signedAlong = [&](Vec3 line) { // the end of a line that lies nearer to where it is going
+        const double angle = angleOf(line, ahead, left);
+        const double other = angle > 0 ? angle - pi : angle + pi;
+        const double towards = aimed_ ? aim : 0;
+        return std::cos(angle - towards) >= std::cos(other - towards) ? angle : other;
+    };
+    set(Factor::Ahead, rules_.ahead * (aimed_ ? .25 + .75 * std::max(0., std::cos(aim)) : 1), 0);
+    double axisAngle = 0;
+    if (here.axis) {
+        axisAngle = signedAlong(here.axisAlong);
+        const double wound = here.closed ? 1 - rules_.wrap : 1;
+        set(Factor::Axis, rules_.structure * rules_.axis * here.axisShare * wound * agrees(axisAngle),
+            axisAngle);
+    }
+    if (here.edge && here.fold != 0) {
+        const double angle = signedAlong(here.edgeAlong), side = angleOf(here.edgeToward, ahead, left);
+        const double off = std::clamp((here.edgeM - besideH * h) / (.3 * h), -1., 1.);
+        const double lean = towardsRad * off * (std::sin(side - angle) > 0 ? 1 : -1);
+        set(Factor::Edge,
+            rules_.structure * rules_.edge * (1 - here.edgeM / (rules_.edgeReachH * h)) * agrees(angle),
+            angle + lean);
+    }
+    if (rules_.climb > 0) {
+        const auto up = surfaces.placement(tip_.instance).unturned({0, -1, 0});
+        const auto rise = up - here.normal * math::dot(up, here.normal);
+        const double much = math::length(rise);
+        if (much > .1) {
+            set(Factor::Climb, rules_.climb * much, angleOf(rise, ahead, left));
+        }
+    }
+    if (rules_.wrap > 0 && here.closed) {
+        const double pitch = std::atan2(here.girthM, std::max(rules_.spiralH * h, 1e-3));
+        const auto axis = turned(ahead, left, axisAngle);
+        const auto round = math::cross(axis, here.normal) * double(rules_.hand < 0 ? -1 : 1);
+        set(Factor::Wrap, rules_.wrap,
+            angleOf(axis * std::cos(pitch) + round * std::sin(pitch), ahead, left));
+    }
+    if (aimed_) {
+        set(Factor::Goal, rules_.goal * (stale_ >= calmAfter ? 2 : 1), aim);
+    }
+    const double organic = aimed_ ? aim + wandering() * calm : wandering() - bend_;
+    set(Factor::Organic, rules_.organic * (aimed_ ? calm : 1), organic);
+    double sum = 0;
+    for (std::size_t f = 0; f < factorCount; ++f) {
+        sum += pull[f].weight;
+    }
+    for (std::size_t f = 0; f < factorCount; ++f) {
+        d.weight[f] = float(sum > 0 ? pull[f].weight / sum : f == slot(Factor::Ahead) ? 1 : 0);
+    }
+
+    // Rank them all: cheap, and before anything is tried.
+    std::array<int, mostCandidates> order{};
+    const double wider = most / std::max(fan_[std::size_t(d.count - 1)], 1e-9);
+    for (int k = 0; k < d.count; ++k) {
+        auto& c = d.candidates[std::size_t(k)];
+        c = {};
+        c.turnRad = fan_[std::size_t(k)] * wider;
+        for (std::size_t f = 0; f < factorCount; ++f) {
+            c.factor[f] = float((1 + std::cos(c.turnRad - pull[f].angle)) / 2);
+            c.score += double(d.weight[f]) * c.factor[f];
+        }
+        if (here.edge && here.fold == 0 && here.edgeM < 2 * step) { // it only ends there
+            const double into = math::dot(turned(ahead, left, c.turnRad), here.edgeToward);
+            c.score -= .15 * std::max(0., into) * (1 - here.edgeM / (2 * step));
+        }
+        order[std::size_t(k)] = k;
+    }
+    cost_.ranked += std::uint64_t(d.count);
+    std::sort(order.begin(), order.begin() + d.count, [&](int a, int b) {
+        const auto &x = d.candidates[std::size_t(a)], &y = d.candidates[std::size_t(b)];
+        if (std::abs(x.score - y.score) > 1e-9) {
+            return x.score > y.score;
+        }
+        const double p = std::abs(x.turnRad), q = std::abs(y.turnRad);
+        return std::abs(p - q) > 1e-9 ? p < q : a < b;
+    });
+
+    // Try the best two in full, and more only while none leads on.
+    const auto attempt = [&](Trace& trial, double turn) {
+        trace(surfaces, tip_, turned(ahead, left, turn), step, limits, trial);
+        cost_.pieces += trial.count;
+        ++cost_.tried;
+        return usable(trial, step);
+    };
+    int best = -1, bestTrial = 0;
+    double bestScore = 0;
+    std::uint32_t ranInto = none;
+    Closed why = Closed::Open;
+    for (int k = 0; k < d.count && (k < 2 || best < 0); ++k) {
+        auto& c = d.candidates[std::size_t(order[std::size_t(k)])];
+        const int in = best >= 0 && bestTrial == 0 ? 1 : 0;
+        auto& trial = trial_[std::size_t(in)];
+        const bool passes = attempt(trial, c.turnRad);
+        c.tried = true;
+        c.end = trial.end;
+        c.closed = trial.closed;
+        c.lengthM = float(trial.lengthM);
+        c.to = trial.count > 0 ? trial.points[trial.count - 1].at : here.at;
+        if (!passes) {
+            if (ranInto == none && trial.end == TraceEnd::Boundary && trial.at.instance == tip_.instance) {
+                ranInto = trial.border;
+                why = trial.closed;
+            }
+            continue;
+        }
+        if (aimed_) { // what it really gains
+            const auto after = route_.from(surfaces, trial.at, none, avoid_);
+            const double gain =
+                after.reachable ? (way.distanceM - after.distanceM) / std::max(trial.lengthM, 1e-6) : -1;
+            const auto f = slot(Factor::Goal);
+            const float measured = float(.5 + .5 * std::clamp(gain, -1., 1.));
+            c.score += double(d.weight[f]) * (measured - c.factor[f]);
+            c.factor[f] = measured;
+        }
+        c.score -= rules_.fewerVisits * visits(trial);
+        if (best < 0 || c.score > bestScore + 1e-9) {
+            best = order[std::size_t(k)];
+            bestScore = c.score;
+            bestTrial = in;
+        }
+    }
+    winnerSeen_ = surfaces.revision();
+    if (best >= 0) {
+        d.chosen = best;
+        const double turn = d.candidates[std::size_t(best)].turnRad;
+        tangent_ = turned(ahead, left, turn);
+        take(trial_[std::size_t(bestTrial)], turn, Choice::Fan);
+        return true;
+    }
+    closed_ = why;
+    // Along what it ran into, the way that agrees better first.
+    const auto wish = [&](double turn) {
+        double score = 0;
+        for (std::size_t f = 0; f < factorCount; ++f) {
+            score += double(d.weight[f]) * (1 + std::cos(turn - pull[f].angle)) / 2;
+        }
+        return score;
+    };
+    if (ranInto != none) {
+        const auto& shape = surfaces.shape(tip_.instance);
+        const auto& edge = shape.borders[ranInto];
+        if (edge.patch == tip_.patch) {
+            const auto line = cornerOf(shape, edge, true) - cornerOf(shape, edge, false);
+            const double one = angleOf(line, ahead, left), other = one > 0 ? one - pi : one + pi;
+            const double first = wish(one) >= wish(other) ? one : other;
+            const auto in = math::cross(here.normal, line);
+            for (const double along : {first, first > 0 ? first - pi : first + pi}) {
+                // A little away from it, so that the next bend of the border does not stop it at once.
+                const double off = .06 * (math::dot(turned(ahead, left, along + .1), in) >
+                                                  math::dot(turned(ahead, left, along), in)
+                                              ? 1
+                                              : -1);
+                if (std::abs(along) < 100 * pi / 180 && attempt(trial_[0], along + off)) {
+                    tangent_ = turned(ahead, left, along + off);
+                    take(trial_[0], along + off, Choice::Slide);
+                    return true;
+                }
+            }
+        }
+    }
+    for (int k = 1; k <= tightSteps; ++k) {
+        const double turn = most + k * tightStep;
+        const double first = wish(turn) >= wish(-turn) ? turn : -turn;
+        for (const double t : {first, -first}) {
+            if (attempt(trial_[0], t)) {
+                tangent_ = turned(ahead, left, t);
+                take(trial_[0], t, Choice::Tight);
+                return true;
+            }
+        }
+    }
+    halt(GrowthState::Blocked, Cause::NoWayOn);
+    return false;
+}
+
+double Growth::shownM(double share) const {
+    return std::lerp(lastM_, lengthM_, std::clamp(share, 0., 1.));
+}
+
+bool Growth::rehome(const Surfaces& surfaces, Instance from, Instance to) {
+    if (state_ == GrowthState::Empty) {
+        return false;
+    }
+    const double tolerance = .005 * rules_.heightM;
+    const auto fail = [&] {
+        if (state_ != GrowthState::Suspended) {
+            before_ = state_;
+        }
+        halt(GrowthState::Suspended, Cause::Regenerated);
+        return false;
+    };
+    if (!surfaces.valid(from) || !surfaces.valid(to)) {
+        return fail();
+    }
+    const auto &old = surfaces.shape(from), &anew = surfaces.shape(to);
+    // The same patch by what it is, and on it the same place.
+    const auto find = [&](std::uint32_t patch, Vec3 at, Vec3 normal) {
+        const auto same = std::ranges::find(anew.patches, old.patches[patch].key, &Patch::key);
+        auto found = same == anew.patches.end()
+                         ? Projection{}
+                         : project(anew, std::uint32_t(same - anew.patches.begin()), at, normal);
+        found.found = found.found && found.distanceM <= tolerance &&
+                      math::dot(evaluate(anew, found.patch, found.cursor, found.uv).normal, normal) > .95;
+        return found;
+    };
+    std::vector<TrailPoint> points(trail_.points().begin(), trail_.points().end());
+    for (const auto& page : trail_.pages()) {
+        for (auto k = page.first; page.owner == from && k < page.first + page.count; ++k) {
+            const auto at = find(points[k].patch, points[k].at.wide(), points[k].normal.wide());
+            if (!at.found) {
+                return fail();
+            }
+            points[k].patch = at.patch;
+            points[k].at = Point3::of(evaluate(anew, at.patch, at.cursor, at.uv).at);
+        }
+    }
+    if (std::ranges::any_of(seams_, [&](const Seam& s) { return s.a == from || s.b == from; }) &&
+        old.borders.size() != anew.borders.size()) {
+        return fail();
+    }
+    if (tip_.instance == from) {
+        const auto here = evaluate(old, tip_.patch, tip_.cursor, tip_.uv);
+        const auto at = find(tip_.patch, here.at, here.normal);
+        if (!at.found) {
+            return fail();
+        }
+        tip_ = {to, at.patch, at.cursor, at.uv};
+    }
+    if (aimed_ && goal_.instance == from) {
+        const auto there = evaluate(old, goal_.patch, goal_.cursor, goal_.uv);
+        const auto at = find(goal_.patch, there.at, there.normal);
+        goal_ = at.found ? SurfaceRef{to, at.patch, at.cursor, at.uv} : SurfaceRef{}; // none: no route
+    }
+    for (auto& seam : seams_) {
+        seam.a = seam.a == from ? to : seam.a;
+        seam.b = seam.b == from ? to : seam.b;
+    }
+    trail_.rehome(from, to, points);
+    if (state_ == GrowthState::Suspended) {
+        state_ = before_;
+        cause_ = Cause::None;
+    }
+    untilM_ = 0;
+    winner_ = -1;
+    if (aimed_ && state_ == GrowthState::Growing) {
+        search(surfaces);
+    }
+    return true;
+}
+} // namespace prkos::rhizome

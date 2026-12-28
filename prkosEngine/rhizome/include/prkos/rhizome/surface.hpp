@@ -129,6 +129,7 @@ struct Sweep {
     bool tube{};          ///< The section does: past the last knot comes the first.
     bool smooth{};        ///< The section curves through its knots; otherwise straight from one to the next.
     std::uint32_t cuts{}; ///< The edges after those of its four sides lie inside it (Border::cut).
+    std::uint32_t crease{}, creases{}; ///< Into Shape::creases.
 
     /// Intervals along the line and across it.
     std::uint32_t steps() const {
@@ -138,6 +139,11 @@ struct Sweep {
         return tube ? knots : knots - 1;
     }
 };
+/// @brief A line along a sweep where its section turns a corner, over a few knots or at one.
+struct Crease {
+    float from{}, to{}; ///< Counted in knots.
+    bool inner{};       ///< One stands in it, as between a wall and a floor; otherwise on it.
+};
 struct Triangle {
     std::array<std::uint32_t, 3> corner{}; ///< Into Shape::vertices.
     /// Across the edge from corner k to k + 1: another triangle, or with `border` set an edge of the patch.
@@ -146,6 +152,7 @@ struct Triangle {
 };
 struct Mesh {
     std::uint32_t triangle{}, triangles{}; ///< Into Shape::triangles.
+    std::uint32_t vertex{}, vertices{};    ///< Into Shape::vertices.
 };
 /// @brief One surface: how it is described, what it is of, and where its edges are.
 struct Patch {
@@ -171,6 +178,8 @@ struct Portal {
     std::uint32_t patch[2]{none, none};
     float lengthM{};
     Point3 middle{};
+    /// How the surface folds there: 1 where one stands in a corner, -1 on an edge, 0 where it is about flat.
+    std::int8_t fold{};
 };
 /// @brief A place on a portal the search for a way goes through; a long portal has several.
 struct Gate {
@@ -180,6 +189,7 @@ struct Gate {
     Point3 at{};
     /// On either patch, a little inside it: what is aimed for while the way stays on that patch.
     std::array<float, 2> inside[2]{};
+    float insideM[2]{}; ///< How far from the gate that is.
 };
 /// @brief From one gate to another across the patch both lie on.
 struct Way {
@@ -210,6 +220,7 @@ struct Shape {
     std::vector<Sweep> sweeps;
     std::vector<Station> stations;
     std::vector<Knot> knots;
+    std::vector<Crease> creases;
     std::vector<Mesh> meshes;
     std::vector<Point3> vertices;
     std::vector<Triangle> triangles;
@@ -306,6 +317,7 @@ private:
     void indexPlanes();
     void findPortals(double gateM);
     void findRegions();
+    void findFolds();
     void findWays();
     /// @return A place where edges of a flat patch that lead on cross each other.
     std::optional<Vec2> crossingIn(const Patch& patch) const;

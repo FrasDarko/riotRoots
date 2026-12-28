@@ -21,6 +21,7 @@
 /// @endcode
 #pragma once
 #include "prkos/rhizome/surface.hpp"
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -127,6 +128,8 @@ Evaluation evaluate(const Shape& shape, std::uint32_t patch, std::uint32_t curso
 Evaluation evaluate(const Surfaces& surfaces, const SurfaceRef& ref);
 /// @return Whether a place lies on its patch and in none of its cuts.
 bool contains(const Shape& shape, std::uint32_t patch, Vec2 uv);
+/// @return Whether a place lies in a part that was taken out of its patch (ShapeBuilder::cut).
+bool inCut(const Shape& shape, std::uint32_t patch, Vec2 uv);
 
 /// @brief The nearest place of a patch.
 struct Projection {
@@ -187,7 +190,9 @@ struct Trace {
     double lengthM{};            ///< How far it came over the surface.
     std::uint32_t border = none; ///< The edge it stopped at, or the last one it crossed.
     int crossings{};
-    int portals[8]{}; ///< The portals it went through, as many as `crossings` up to 8; -1: a contact.
+    static constexpr int crossingsKept = 8;
+    std::array<int, crossingsKept> portals{}; ///< The portals it went through, in order; -1: a contact.
+    std::array<std::uint32_t, crossingsKept> borders{}; ///< Likewise the borders, of the side it came from.
     std::size_t count{};
     std::array<TracePoint, capacity> points{};
     std::span<const TracePoint> line() const {

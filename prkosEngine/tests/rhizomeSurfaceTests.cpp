@@ -1,31 +1,15 @@
 // Moves over small surfaces whose answers are known: lengths, borders, round bodies and what is broken.
 #include "prkos/rhizome/walk.hpp"
+#include "rhizomeBodies.hpp"
+#include "testing/allocations.hpp"
 #include "testing/require.hpp"
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
-#include <new>
 #include <numbers>
 #include <random>
 
-namespace {
-std::size_t allocations = 0;
-}
-void* operator new(std::size_t size) {
-    ++allocations;
-    if (void* p = std::malloc(size)) {
-        return p;
-    }
-    throw std::bad_alloc();
-}
-void operator delete(void* p) noexcept {
-    std::free(p);
-}
-void operator delete(void* p, std::size_t) noexcept {
-    std::free(p);
-}
-
 using namespace prkos::rhizome;
+using prkos::testing::allocations;
 using prkos::testing::Count;
 
 namespace {
@@ -63,42 +47,6 @@ TraceEnd travel(const Surfaces& surfaces, SurfaceRef& at, Vec3& tangent, double 
         }
     }
     return TraceEnd::Deferred;
-}
-
-/// A round bar along x, its knots on a circle; its section may change along it.
-SweepPlan bar(double from, double to, int stations, double r0, double r1, int knots = 16, bool ends = true) {
-    SweepPlan plan;
-    plan.tube = plan.smooth = true;
-    for (int k = 0; k < stations; ++k) {
-        const double f = double(k) / (stations - 1);
-        const auto r = float(r0 + (r1 - r0) * f);
-        plan.stations.push_back(
-            {Point3::of({from + (to - from) * f, 0, 0}), {0, 1, 0}, {0, 0, 1}, {r, r, r}, 0});
-    }
-    const double step = 2 * pi / knots;
-    for (int k = 0; k < knots; ++k) {
-        const double a = -k * step; // this way round the normal points out
-        // The slope a cubic needs to follow a circle through its knots.
-        const double slope = 4 * std::tan(step / 4);
-        plan.knots.push_back({{float(std::cos(a)), 0, 0},
-                              {float(std::sin(a)), 0, 0},
-                              {float(std::sin(a) * slope), 0, 0},
-                              {float(-std::cos(a) * slope), 0, 0}});
-    }
-    if (!ends) {
-        plan.first = plan.last = Closed::Unmodelled;
-    }
-    return plan;
-}
-/// A floor 4 x 3, a wall at its right end 5 high, a ceiling back over it.
-std::shared_ptr<const Shape> room() {
-    ShapeBuilder b;
-    b.plane({{0, 0, 0}, {1, 0, 0}, {0, 0, 1}}, {{{0, 0}, {4, 0}, {4, 3}, {0, 3}}}, {Role::Floor, u"room"});
-    b.plane({{4, 0, 0}, {0, -1, 0}, {0, 0, 1}}, {{{0, 0}, {5, 0}, {5, 3}, {0, 3}}}, {Role::Wall, u"room"});
-    b.plane({{4, -5, 0}, {-1, 0, 0}, {0, 0, 1}}, {{{0, 0}, {4, 0}, {4, 3}, {0, 3}}},
-            {Role::Ceiling, u"room"});
-    b.joinCoincident();
-    return b.finish();
 }
 
 void planes(Count& require) {
@@ -474,12 +422,12 @@ void cost(Count& require) {
     b.sweep(bar(0, 6, 60, .06, .05), {Role::Rib, u"bar"});
     Surfaces surfaces;
     const auto it = surfaces.add(shape), rib = surfaces.add(b.finish(), {{20, 0, 0}, 0});
-    const auto before = allocations;
+    const auto before = allocations();
     for (int k = 0; k < 50; ++k) {
         trace(surfaces, {it, 0, 0, {2, 1}}, {1, 0, k * .01}, 3, limits, path);
         trace(surfaces, {rib, 0, 0, {5, 1}}, {1, k * .05, 0}, 2, limits, path);
     }
-    require(allocations == before, "a move allocates nothing");
+    require(allocations() == before, "a move allocates nothing");
     require(path.count < Trace::capacity, "nor more points than it has");
 }
 } // namespace

@@ -1,0 +1,292 @@
+/// @file
+/// @brief One tip that grows over surfaces: where it is planted, how it chooses its way, when it stops and
+/// why.
+/// @details It lives on a clock of its own of fixed ticks, so that the same planting grows the same line
+/// whatever the frame rate, and measures its way over the surface: rate times time is owed, moves pay it off.
+/// Every so often (GrowthRules::decideH) it chooses a direction: a fan of candidates is ranked by how well
+/// each goes on, follows what is built, nears the goal and wanders; the best two are tried as moves and the
+/// better one is taken. What can not be grown on never wins, whatever its rank.
+///
+/// A tip that can not go on says why (state(), cause()) and owes nothing while it waits. It never jumps,
+/// never lets go of the surface, and leaves everything behind it as it was.
+///
+/// @code
+///   Growth growth;                                    // takes its memory now, none later
+///   growth.setRules({.heightM = 1.75, .seed = 37});
+///   growth.plant(surfaces, pick.ref, direction);
+///   growth.setGoal(surfaces, other);                  // or none: it grows freely
+///   growth.update(surfaces, 1. / 60);                 // every frame; or tick() on a clock of the caller's
+///   growth.state();                                   // Growing, Reached, Blocked, ...
+///   growth.trail();                                   // to be drawn
+///   growth.decision();                                // the last choice, with all it was made of
+/// @endcode
+#pragma once
+#include "prkos/rhizome/route.hpp"
+#include "prkos/rhizome/trail.hpp"
+#include <array>
+#include <string_view>
+
+namespace prkos::rhizome {
+enum class GrowthState : std::uint8_t {
+    Empty, ///< Nothing is planted.
+    Growing,
+    Paused,          ///< By hand. step() still makes single ticks.
+    Blocked,         ///< No way on from here. A turn, a goal or a change of what touches it sets it going.
+    NoRoute,         ///< Nothing leads to the goal. It is not searched for again until something changes.
+    Reached,         ///< At the goal.
+    Suspended,       ///< What it stands on is gone or has parted; it goes on when that is back.
+    CapacityReached, ///< Its memory or its longest length is used up. Nothing of the line was given up for
+                     ///< it.
+    InvalidSurface,  ///< The surface is broken here; it stands where it last was sound.
+};
+inline constexpr std::size_t growthStateCount = 9;
+/// @brief Why it does not go on, more closely than its state.
+enum class Cause : std::uint8_t {
+    None,
+    NoWayOn,   ///< Every way on is closed: Growth::closed().
+    NoHeadway, ///< It moved without getting anywhere.
+    NoRoute,
+    NoRoom,     ///< The memory for its line is used up.
+    LongEnough, ///< GrowthRules::longestH.
+    OwnerGone,
+    Parted,      ///< Two things its line passes between no longer touch.
+    Regenerated, ///< What it stood on was built anew and is no longer the same there.
+    Broken,
+};
+std::string_view nameOf(GrowthState state);
+std::string_view nameOf(Cause cause);
+
+/// @brief What pulls a direction. The order is that of Candidate::factor and Decision::weight.
+enum class Factor : std::uint8_t {
+    Ahead,   ///< To go on as before.
+    Axis,    ///< Along the rib or the wall.
+    Edge,    ///< Along the nearest edge or corner, and near it.
+    Climb,   ///< Up.
+    Wrap,    ///< Round a rib, as a screw.
+    Goal,    ///< Towards the next portal on the way to the goal.
+    Organic, ///< To the side the wandering of its kind asks for.
+};
+inline constexpr std::size_t factorCount = 7;
+std::string_view nameOf(Factor factor);
+
+/// @brief How it grows. Lengths are shares of `heightM`; weights 0 to 1, where 0 switches a pull off.
+struct GrowthRules {
+    double heightM = 1.75; ///< The heroine's height: the measure of all lengths here.
+    double rateH = .25;    ///< Per second.
+    double tickS = .1;
+    int substeps = 16;        ///< The most moves in one tick. What is owed beyond stays owed.
+    double decideH = .04;     ///< So far apart it chooses its way.
+    double turnDegPerH = 300; ///< The most it turns.
+    int candidates = 7;       ///< 3 to mostCandidates, odd.
+
+    double ahead = .40;
+    double structure = .20; ///< Times the two below: how much what is built counts at all.
+    double axis = 1, edge = .5;
+    double climb = 0, wrap = 0;
+    double goal = .25; ///< Counts only while there is a goal.
+    double organic = .15;
+
+    double wideTurnDeg = 20, wideH = 1.5; ///< The slow wandering: how far to either side, over what length.
+    double fineTurnDeg = 6, fineH = .25;  ///< The quick one on top.
+    double spiralH = 1.2;                 ///< How far along a rib one turn round it takes.
+    int hand = 1;                         ///< 1: a right-handed screw, -1: a left-handed one.
+    double edgeReachH = .6;               ///< Edges further away do not pull.
+    bool innerOnly{};                     ///< Only corners it stands in pull, not edges it stands on.
+    double fewerVisits = 0;               ///< How much a portal it lately went through puts it off, per time.
+
+    double goalH = .03;     ///< So near over the surface is there.
+    double longestH = 0;    ///< It stops at this length; 0: only for want of memory.
+    std::uint64_t seed = 1; ///< Of the wandering.
+    bool operator==(const GrowthRules&) const = default;
+};
+inline constexpr int mostCandidates = 15;
+
+/// @brief A direction that was considered.
+struct Candidate {
+    double turnRad{};                        ///< From the way it was going, to the left seen from outside.
+    std::array<float, factorCount> factor{}; ///< 0 to 1; what each pull says to it.
+    double score{};                          ///< Their mean by weight, after what the trial found out.
+    bool tried{};                            ///< Moved along in full, as a trial. Otherwise only ranked.
+    TraceEnd end{};                          ///< With `tried`.
+    Closed closed{};                         ///< With `tried`: what it ran into.
+    float lengthM{};
+    Vec3 to{}; ///< Where the trial ended, in the frame of its instance.
+};
+/// @brief How a direction was chosen.
+enum class Choice : std::uint8_t {
+    Fan,   ///< Among the candidates.
+    Tight, ///< None of them led on: a sharper turn than it usually makes.
+    Slide, ///< Along the border it had run into.
+    Home,  ///< Straight to the goal, which is one move away.
+    None,  ///< Nothing led on.
+};
+std::string_view nameOf(Choice choice);
+struct Decision {
+    std::uint64_t number{}; ///< From 1; 0: none was made yet.
+    double alongM{};        ///< Where on the line.
+    SurfaceRef at{};
+    Vec3 where{}, normal{}, tangent{}; ///< In the frame of its instance, before the turn.
+    std::array<Candidate, mostCandidates> candidates{};
+    int count{};
+    int chosen = -1; ///< With Choice::Fan.
+    Choice choice = Choice::None;
+    double turnRad{};
+    std::array<float, factorCount>
+        weight{};              ///< What counted here: 0 where a pull has nothing to pull towards.
+    double distanceM = -1;     ///< To the goal; negative: there is none.
+    std::uint32_t gate = none; ///< Aimed at.
+};
+/// @brief A border it went over.
+struct Passage {
+    double alongM{};
+    Instance instance{};        ///< It arrived on.
+    std::uint32_t from{}, to{}; ///< Patches; `from` is of the instance it left.
+    int portal = -1;            ///< Of the instance it left; -1: a contact between two.
+};
+/// @brief What it cost so far.
+struct GrowthCost {
+    std::uint64_t ticks{}, moves{}, decisions{};
+    std::uint64_t ranked{}, tried{}; ///< Candidates.
+    std::uint64_t passages{}, searches{};
+    std::uint64_t unpaid{}; ///< Ticks that ended with something still owed.
+    std::uint64_t pieces{}; ///< That all moves were made of, trials included.
+};
+
+class Growth {
+public:
+    /// @param points The most points its line may have. All memory is taken now.
+    explicit Growth(std::size_t points = 8192);
+
+    /// @brief Rules may change while it grows; what has grown stays.
+    void setRules(const GrowthRules& rules);
+    const GrowthRules& rules() const {
+        return rules_;
+    }
+
+    /// @brief Begin anew at a place. The old line is gone.
+    /// @param tangent Which way, in the instance's frame; where it says nothing along the surface, the way
+    /// the surface runs is taken. @return Whether there is a surface.
+    bool plant(const Surfaces& surfaces, const SurfaceRef& at, Vec3 tangent);
+    void clear();
+    void pause();
+    void resume();
+    /// @brief Send it another way, as far as the surface allows.
+    void turn(const Surfaces& surfaces, Vec3 tangent);
+    void setGoal(const Surfaces& surfaces, const SurfaceRef& goal);
+    void clearGoal();
+    bool hasGoal() const {
+        return aimed_;
+    }
+
+    /// @brief One tick of its clock. Does nothing while paused.
+    void tick(const Surfaces& surfaces);
+    /// @brief Let time pass. @return How many ticks that made.
+    int update(const Surfaces& surfaces, double seconds);
+    /// @brief One tick, also while paused, and paused after it if it was.
+    void step(const Surfaces& surfaces);
+    /// @brief On to where it next chooses, at whatever rate, in at most GrowthRules::substeps moves.
+    void stepToDecision(const Surfaces& surfaces);
+    /// @brief Moves without new time, as long as something is owed. @return What still is, metres.
+    double payOff(const Surfaces& surfaces);
+    /// @brief What it stood on was built anew, as another instance: go on there if it is the same where the
+    /// line lies, else wait (Cause::Regenerated). @pre Both are in `surfaces`.
+    /// @return Whether it went over.
+    bool rehome(const Surfaces& surfaces, Instance from, Instance to);
+
+    GrowthState state() const {
+        return state_;
+    }
+    Cause cause() const {
+        return cause_;
+    }
+    Closed closed() const { ///< What the last way on ran into.
+        return closed_;
+    }
+    const SurfaceRef& tip() const {
+        return tip_;
+    }
+    Vec3 tangent() const {
+        return tangent_;
+    }
+    double lengthM() const {
+        return lengthM_;
+    }
+    double owedM() const {
+        return owedM_;
+    }
+    /// @return The length to draw up to between two ticks, `share` of the way from the last but one to the
+    /// last: along the line, so that it never cuts a corner.
+    double shownM(double share) const;
+    double shareOfTick() const {
+        return rules_.tickS > 0 ? waitingS_ / rules_.tickS : 1;
+    }
+    const Trail& trail() const {
+        return trail_;
+    }
+    const Decision& decision() const {
+        return decision_;
+    }
+    /// @return The last passages, the newest at the back.
+    std::span<const Passage> passages() const {
+        return passages_;
+    }
+    const GrowthCost& cost() const {
+        return cost_;
+    }
+    Route& route() {
+        return route_;
+    }
+    const Route& route() const {
+        return route_;
+    }
+
+private:
+    struct Pull {
+        double weight{}, angle{};
+    };
+    /// A place where the line passes from one instance to another.
+    struct Seam {
+        Instance a, b;
+        std::uint32_t borderA{}, borderB{};
+    };
+    bool watch(const Surfaces& surfaces);
+    void search(const Surfaces& surfaces);
+    void spend(const Surfaces& surfaces, int moves);
+    bool decide(const Surfaces& surfaces);
+    bool accept(const Surfaces& surfaces, const Trace& move);
+    bool usable(const Trace& move, double askedM) const;
+    void take(const Trace& trial, double turnRad, Choice choice);
+    bool arrived(const Surfaces& surfaces) const;
+    double wandering() const;
+    double visits(const Trace& move) const;
+    void halt(GrowthState state, Cause cause);
+    void go();
+
+    GrowthRules rules_{};
+    std::array<double, mostCandidates> fan_{};
+    GrowthState state_ = GrowthState::Empty, before_ = GrowthState::Growing;
+    Cause cause_ = Cause::None;
+    Closed closed_ = Closed::Open;
+    SurfaceRef tip_{};
+    Vec3 tangent_{};
+    double lengthM_{}, lastM_{}, owedM_{}, untilM_{}, waitingS_{};
+    double bend_{}; ///< How far it has turned from the course it wanders about.
+    bool aimed_{};
+    SurfaceRef goal_{};
+    std::uint32_t gate_ = none, gatePatch_ = none, avoid_ = none;
+    double bestM_{};
+    int stale_{}, idle_{};
+    std::uint64_t seen_{}, seenTopology_{}; ///< Surfaces::revision() and topology() it knows.
+    Route route_;
+    Trail trail_;
+    Decision decision_{};
+    GrowthCost cost_{};
+    std::array<Trace, 3> trial_{}; ///< The two that are compared, and any other.
+    int winner_ = -1;              ///< Which of them the next move is, if the world has not changed.
+    double winnerM_{};
+    std::uint64_t winnerSeen_{};
+    std::vector<Passage> passages_;
+    std::vector<Seam> seams_;
+    std::vector<TrailPoint> buffer_;
+};
+} // namespace prkos::rhizome

@@ -4,7 +4,7 @@
 #include "prkos/level/levelDocument.hpp"
 #include "prkos/procgen/buildings/shell.hpp"
 #include "prkos/rhizome/buildingShape.hpp"
-#include "prkos/rhizome/walk.hpp"
+#include "prkos/rhizome/growth.hpp"
 #include "testing/require.hpp"
 #include <algorithm>
 #include <cmath>
@@ -158,6 +158,168 @@ void walkable(const std::shared_ptr<const Shape>& shape) {
     require(glazed == (glass > 0), "glass stops what comes to it, and only where there is some");
 }
 
+/// The patches a tip came onto, one after the other.
+std::vector<std::uint32_t> wentOver(const Growth& growth) {
+    std::vector<std::uint32_t> out;
+    for (const auto& passage : growth.passages()) {
+        out.push_back(passage.to);
+    }
+    return out;
+}
+void run(Growth& growth, const Surfaces& world, double lengthM) {
+    for (int k = 0; k < 20000 && growth.state() == GrowthState::Growing && growth.lengthM() < lengthM; ++k) {
+        growth.tick(world);
+    }
+}
+/// A tip that comes to a joint of three ribs along one of them and wants to one of the others takes that one.
+void forks(const std::shared_ptr<const Shape>& shape) {
+    Surfaces world;
+    const auto instance = world.add(shape);
+    Growth growth;
+    int tested = 0, straight = 0, tries = 0;
+    for (std::uint32_t p = 0; p < shape->patches.size() && tested < 3; ++p) {
+        const auto& patch = shape->patches[p];
+        std::set<std::uint32_t> ends;
+        for (std::uint32_t b = patch.border; b < patch.border + patch.borders; ++b) {
+            if (const auto twin = shape->borders[b].twin; twin != none) {
+                ends.insert(shape->borders[twin].patch);
+            }
+        }
+        if (patch.role != Role::Joint || ends.size() != 3 ||
+            std::ranges::any_of(ends,
+                                [&](std::uint32_t end) { return shape->patches[end].role != Role::Rib; })) {
+            continue;
+        }
+        ++tested;
+        for (const auto a : ends) {
+            for (const auto b : ends) {
+                if (a == b) {
+                    continue;
+                }
+                const auto on = [&](std::uint32_t rib, double lane) {
+                    const auto& sweep = shape->sweeps[shape->patches[rib].data];
+                    return SurfaceRef{instance, rib, 0, {sweep.steps() * .5, sweep.lanes() * lane}};
+                };
+                for (const double lane : {.1, .6}) { // the seam of a rib lies at 0
+                    GrowthRules rules;
+                    rules.seed = 3 + a + b;
+                    growth.setRules(rules);
+                    growth.setGoal(world, on(b, 1 - lane));
+                    // Towards the joint, whichever way the rib counts.
+                    const auto start = on(a, lane);
+                    const auto here = evaluate(world, start);
+                    const auto to = (patch.low.wide() + patch.high.wide()) * .5 - here.at;
+                    growth.plant(world, start, dot(to, here.du) > 0 ? here.du : -here.du);
+                    run(growth, world, 40);
+                    const auto way = wentOver(growth);
+                    ++tries;
+                    require(growth.state() == GrowthState::Reached &&
+                                growth.route().from(world, growth.tip()).distanceM <= .03 * 1.75 + 1e-6,
+                            "through a joint it gets from each rib to each other");
+                    // So near the goal it may stand just before the last border.
+                    straight +=
+                        way == std::vector<std::uint32_t>{p, b} || way == std::vector<std::uint32_t>{p};
+                }
+            }
+        }
+    }
+    if (tested > 0) {
+        std::printf("%d of %d straight through %d joints, ", straight, tries, tested);
+        require(straight * 10 >= tries * 9, "mostly over the joint once and out by one of its ribs");
+    }
+}
+/// Grown freely it stays on the building, whatever it comes to, and never invents a way.
+void free(const std::shared_ptr<const Shape>& shape) {
+    Surfaces world;
+    const auto instance = world.add(shape);
+    Growth growth;
+    std::mt19937 random(5);
+    int planted = 0, stuck = 0;
+    for (int k = 0; k < 24; ++k) {
+        const auto p = std::uint32_t(random() % shape->patches.size());
+        const auto& patch = shape->patches[p];
+        if (patch.kind != PatchKind::Sweep) {
+            continue;
+        }
+        const auto& sweep = shape->sweeps[patch.data];
+        const SurfaceRef from{instance, p, 0, {sweep.steps() * .5, sweep.lanes() * .5}};
+        if (!contains(*shape, p, from.uv)) {
+            continue;
+        }
+        ++planted;
+        GrowthRules rules;
+        rules.seed = std::uint64_t(k);
+        rules.candidates = k % 2 ? 7 : 3;
+        growth.setRules(rules);
+        growth.plant(world, from, {});
+        run(growth, world, 12);
+        stuck += growth.state() != GrowthState::Growing;
+        require(growth.state() == GrowthState::Growing || growth.state() == GrowthState::Blocked,
+                "it grows, or says that nothing leads on");
+        bool close = true, onIt = true;
+        const auto points = growth.trail().points();
+        for (std::size_t q = 0; q < points.size(); ++q) {
+            const auto at = points[q].at.wide();
+            const auto found = project(*shape, points[q].patch, at, points[q].normal.wide());
+            onIt &= found.found && found.distanceM < .005 * 1.75;
+            close &= q == 0 || length(at - points[q - 1].at.wide()) <
+                                   points[q].alongM - points[q - 1].alongM + 2 * limits.joinM + 1e-4;
+        }
+        require(onIt, "all of its line lies on the patches it names");
+        require(close, "without a jump anywhere");
+    }
+    require(planted > 5 && stuck * 5 <= planted, "it rarely comes to where nothing leads on");
+}
+/// The way that is shown: from below a window over its ribs and a joint's left arm to above it.
+/// Coordinates are the level's; a building is found by its room, a patch by what lies nearest.
+struct Recipe {
+    const char* room;
+    Vec3 from, towards, goal;
+    std::uint64_t seed;
+    std::vector<Role> over;
+    double lengthM; ///< At most.
+};
+const std::vector<Recipe> recipes{
+    {"tall-house",
+     {54.6, -1.2, 3.8},
+     {1, -.3, 0},
+     {53, -13.75, 3.8},
+     39,
+     {Role::Joint, Role::Rib, Role::Joint, Role::Rib, Role::Joint, Role::Rib, Role::Joint, Role::Rear},
+     17.5},
+};
+void shown(const std::shared_ptr<const Shape>& shape, const Recipe& recipe) {
+    Surfaces world;
+    const auto instance = world.add(shape);
+    const auto at = [&](Vec3 place) {
+        const auto found = projectAny(*shape, place, .1);
+        require(found.found, "the recipe's places are on the building");
+        return SurfaceRef{instance, found.patch, found.cursor, found.uv};
+    };
+    std::uint32_t rejected = 0;
+    for (const int candidates : {7, 3}) {
+        Growth growth;
+        GrowthRules rules;
+        rules.seed = recipe.seed;
+        rules.candidates = candidates;
+        growth.setRules(rules);
+        growth.plant(world, at(recipe.from), recipe.towards);
+        growth.setGoal(world, at(recipe.goal));
+        run(growth, world, 40);
+        std::vector<Role> over;
+        for (const auto patch : wentOver(growth)) {
+            over.push_back(shape->patches[patch].role);
+        }
+        require(growth.state() == GrowthState::Reached && growth.lengthM() < recipe.lengthM,
+                "it goes the way that is shown");
+        require(candidates != 7 || over == recipe.over, "over the same things as ever");
+        require(growth.cost().searches == 1 && growth.cost().unpaid == 0, "on one search, owing nothing");
+        rejected += std::uint32_t(growth.cost().ranked - growth.cost().tried);
+        std::printf("%d candidates: %.2f m, ", candidates, growth.lengthM());
+    }
+    require(rejected > 0, "candidates were turned down");
+}
+
 /// A joint of three ribs lets something through from each of them to each other one, whichever side of the
 /// rib it comes along, and out of nothing but the ends of its ribs.
 void joints(const std::shared_ptr<const Shape>& shape) {
@@ -266,6 +428,13 @@ int main(int argc, char** argv) {
         asCast(*shape, building);
         walkable(shape);
         joints(shape);
+        forks(shape);
+        free(shape);
+        for (const auto& recipe : recipes) {
+            if (wanted == recipe.room) {
+                shown(shape, recipe);
+            }
+        }
         std::printf("%s: %zu patches, %zu KB, ", argv[2], shape->patches.size(), shape->report.bytes / 1024);
     }
     require(found, "the level has the room");
