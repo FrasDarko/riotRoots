@@ -449,8 +449,8 @@ struct CutPart {
 /// is turned away from the eye is not drawn.
 struct FittingSurfaces {
     std::vector<SurfaceVertex> wall;  ///< Of the building's own cast: where the fitting grows out of it.
-    std::vector<SurfaceVertex> metal; ///< Of its own metal, drawn over `wall` and `glass`.
-    std::vector<SurfaceVertex> glass; ///< Its glass, which casts no shadow.
+    std::vector<SurfaceVertex> metal; ///< Of its own metal, drawn over `wall` and `glass`; casts no shadow.
+    std::vector<SurfaceVertex> glass; ///< Its glass, which casts none either.
     bool operator==(const FittingSurfaces&) const = default;
 };
 /// @brief Something that hangs or stands in a building's rooms and is cast into its walls, such as a lamp

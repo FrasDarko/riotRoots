@@ -250,7 +250,8 @@ Lamps cast into the buildings (`buildings::Stuff::Metal` and `Glass`) are drawn 
 light. Their vertices have a `normal[3]` of 0 and say in `settled` which lamp they are of; colours, roughness and
 how strongly it burns come from `Backdrop::fixtures`, a small table on the GPU, so that a lamp is dimmed without
 new triangles (`shaders/fixture.glsl`). Their glass is opaque: it hides what is behind it and glows where it burns.
-It is left out of the shadow lattice, for the light comes from inside it. A `Lamp::bodyM` gives such a light its
+Neither their metal nor their glass is in the shadow lattice: a lamp shadows nothing around it, from its own light
+or any other, and the light of its room stays even. A `Lamp::bodyM` gives such a light its
 size: near it the light grows no more, where a point's would burn out the branch beside it.
 `showFittings(vertices, FittingView)` turns a mesh into what a tool shows of its lamps: without their glass, or all
 in one stuff.

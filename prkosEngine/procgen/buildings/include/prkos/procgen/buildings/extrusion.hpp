@@ -85,8 +85,8 @@ enum class Face : std::uint8_t {
 /// @brief What a triangle is made of.
 enum class Stuff : std::uint8_t {
     Cast,  ///< The building's material.
-    Metal, ///< Of a fitting (Fitting): whose, MeshVertex::fitting says.
-    Glass, ///< Of a fitting. Drawn with everything else, in its place; it casts no shadow.
+    Metal, ///< Of a fitting (Fitting): whose, MeshVertex::fitting says. Drawn in its place; casts no shadow.
+    Glass, ///< Of a fitting. Drawn in its place too; casts no shadow either.
 };
 /// @brief One corner of a triangle.
 struct MeshVertex {
