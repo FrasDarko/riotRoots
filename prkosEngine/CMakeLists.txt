@@ -36,6 +36,7 @@
 #     terrainPaint   paints terrain scenes into pictures on the CPU -> terrain
 #     buildings      buildings cast in one piece from rectangles    -> geometry
 #     lightFixtures  lamps cast into the rooms of buildings       -> buildings
+#     rhizome        what grows over the surfaces of buildings     -> math, geometry, buildings
 #     terrainContact what buildings set into the rock leave on it  -> buildings, terrain
 #     level          level document, its terrain and buildings      -> buildings, terrain
 #     render         terrain tiles, buildings, models on SDL GPU    -> sokrat, buildings, terrainContact, terrainPaint, model
@@ -100,6 +101,7 @@ add_subdirectory(procgen/lightFixtures)
 add_subdirectory(procgen/terrainContact)
 add_subdirectory(procgen/playground)
 add_subdirectory(procgen/warren)
+add_subdirectory(rhizome)
 add_subdirectory(level)
 add_subdirectory(render)
 add_subdirectory(runtime)
@@ -110,7 +112,7 @@ add_library(prkos_engine INTERFACE)
 target_link_libraries(prkos_engine INTERFACE
     prkos::buildInfo prkos::core prkos::math prkos::settings prkos::collision prkos::rig prkos::biped prkos::crawler prkos::platformer prkos::animator prkos::layers prkos::ballistics prkos::schrodinger prkos::profile prkos::strike
     prkos::input prkos::model prkos::construction prkos::vegetation prkos::figures prkos::bipedShell prkos::character prkos::geometry prkos::sokrat prkos::backdrops prkos::terrain prkos::terrainPaint
-    prkos::buildings prkos::interiors prkos::lightFixtures prkos::terrainContact prkos::level prkos::render prkos::runtime prkos::platform prkos::aether)
+    prkos::buildings prkos::interiors prkos::lightFixtures prkos::terrainContact prkos::rhizome prkos::level prkos::render prkos::runtime prkos::platform prkos::aether)
 add_library(prkos::engine ALIAS prkos_engine)
 
 if(BUILD_TESTING)
