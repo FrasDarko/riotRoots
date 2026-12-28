@@ -175,8 +175,8 @@ prkos::paint::AtmosphereLayer Game::drawEffects(const prkos::Camera& view, const
     frame.cameraCut = !visible.expanded(visible.width())
                            .contains(frame.previous.camera.center.x, frame.previous.camera.center.y);
     frame.marginM = std::min(4.5, visible.width() * .5);
-    if (vegetation && vegetationRenderer && (!options.grassLab || vegetation->grass.enabled)) {
-        air.plants(vegetation->field, vegetation->view, grass);
+    if (plants.scene && (!options.grassLab || plants.scene->grass.enabled)) {
+        air.plants(plants.scene->field, plants.scene->view, grass);
     }
     air.begin(frame, env, painter, look, cast.instances());
     auto config = particles.medium().settings();

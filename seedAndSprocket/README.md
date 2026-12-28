@@ -291,6 +291,11 @@ changes. A camera cut, grid change or explosion resets that history.
 seedAndSprocket/
   app/main.cpp        options, error reporting, exit codes (0 ok, 1 runtime error, 2 wrong usage)
   game/options.*      the command line
+  game/plants.*       the level's plants: prepared beside the loading, brushed by the characters, drawn
+  game/grassLab.*     the Grass Lab: its keys, edits, checkpoints and scripted tests
+  game/probe.*        the numbers of every frame of a bounded run, as a table
+  game/playLog.*      how play stood after every frame, to compare two runs
+  game/frameRate.*    the frame rate in the corner
   game/world.*        a loaded level: document → terrain → buildings → drawable scene
   game/dayCycle.*     the day passing: sunlight and moonlight, the hour of the backdrop
   game/lanterns.*     the lamps: lanterns hung along the ground, the batter's eye beams, their glow

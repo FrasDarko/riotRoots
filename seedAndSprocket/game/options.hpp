@@ -168,6 +168,9 @@ struct Options {
 /// @throws std::invalid_argument with a message that names the offending argument.
 Options parseOptions(int argc, char** argv);
 
+/// @return The level these options ask for: a named one, that of a mode, or the rock gallery.
+std::filesystem::path levelToLoad(const Options& options);
+
 /// @return The usage text shown for `--help` and after a parse error.
 std::string usage();
 } // namespace seedAndSprocket
