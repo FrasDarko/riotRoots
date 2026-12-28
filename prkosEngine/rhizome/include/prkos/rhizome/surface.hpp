@@ -33,6 +33,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -271,11 +272,18 @@ public:
     bool join(std::uint32_t patchA, std::uint32_t edgeA, std::uint32_t patchB, std::uint32_t edgeB);
     /// @brief Make twins of all edges without one whose ends coincide the other way round, within a
     /// tolerance. Where more than two meet, or two run the same way, they are closed and reported.
-    void joinCoincident(double toleranceM = 5e-4);
+    /// @param patches Only the edges of these; none named: of all.
+    void joinCoincident(double toleranceM = 5e-4, std::span<const std::uint32_t> patches = {});
     /// @brief Close an edge that has no twin, for a reason.
     void close(std::uint32_t patch, std::uint32_t edge, Closed why);
     /// @return How many edges a patch has.
     std::uint32_t edges(std::uint32_t patch) const;
+    bool joined(std::uint32_t patch, std::uint32_t edge) const;
+    /// @return Where an edge begins and ends.
+    std::array<Vec3, 2> ends(std::uint32_t patch, std::uint32_t edge) const;
+    const Sweep& sweepOf(std::uint32_t patch) const; ///< @pre It is one.
+    /// @brief Say what is wrong with something that was left out.
+    void report(std::string problem);
     /// @return Which edge of a sweep it is: along its first knot from `station`, and so on.
     static std::uint32_t edgeAtLow(const Sweep& sweep, std::uint32_t station);
     static std::uint32_t edgeAtHigh(const Sweep& sweep, std::uint32_t station);
@@ -299,6 +307,8 @@ private:
     void findPortals(double gateM);
     void findRegions();
     void findWays();
+    /// @return A place where edges of a flat patch that lead on cross each other.
+    std::optional<Vec2> crossingIn(const Patch& patch) const;
     void check();
 
     Shape shape_;

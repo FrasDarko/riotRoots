@@ -270,6 +270,19 @@ void ShapeBuilder::pane(const std::vector<Vec2>& ring, double z) {
 std::uint32_t ShapeBuilder::edges(std::uint32_t patch) const {
     return std::uint32_t(own_[patch].size());
 }
+bool ShapeBuilder::joined(std::uint32_t patch, std::uint32_t edge) const {
+    return own_[patch][edge].twinPatch != none;
+}
+std::array<Vec3, 2> ShapeBuilder::ends(std::uint32_t patch, std::uint32_t edge) const {
+    const auto& border = own_[patch][edge].border;
+    return {cornerOf(shape_, border, false), cornerOf(shape_, border, true)};
+}
+const Sweep& ShapeBuilder::sweepOf(std::uint32_t patch) const {
+    return shape_.sweeps[shape_.patches[patch].data];
+}
+void ShapeBuilder::report(std::string problem) {
+    shape_.report.problems.push_back(std::move(problem));
+}
 double ShapeBuilder::gapBetween(const Border& a, const Border& b) const {
     return std::max(math::length(cornerOf(shape_, a, false) - cornerOf(shape_, b, true)),
                     math::length(cornerOf(shape_, a, true) - cornerOf(shape_, b, false)));
@@ -304,13 +317,14 @@ void ShapeBuilder::close(std::uint32_t patch, std::uint32_t edge, Closed why) {
     }
 }
 
-void ShapeBuilder::joinCoincident(double toleranceM) {
+void ShapeBuilder::joinCoincident(double toleranceM, std::span<const std::uint32_t> patches) {
     struct Loose {
         std::uint32_t patch, edge;
         Vec3 a, b;
     };
     std::vector<Loose> loose;
-    for (std::uint32_t p = 0; p < own_.size(); ++p) {
+    for (std::uint32_t n = 0; n < (patches.empty() ? own_.size() : patches.size()); ++n) {
+        const auto p = patches.empty() ? n : patches[n];
         for (std::uint32_t e = 0; e < own_[p].size(); ++e) {
             const auto& edge = own_[p][e];
             if (edge.twinPatch == none && !edge.border.cut) {
@@ -638,6 +652,29 @@ void ShapeBuilder::findWays() {
     shape_.firstWay.push_back(std::uint32_t(shape_.ways.size()));
 }
 
+std::optional<Vec2> ShapeBuilder::crossingIn(const Patch& patch) const {
+    const auto& plane = shape_.planes[patch.data];
+    for (auto bin = plane.bins; bin < plane.bins + plane.columns * plane.rows; ++bin) {
+        const auto edges =
+            std::span(shape_.binEdges).subspan(shape_.bins[bin], shape_.bins[bin + 1] - shape_.bins[bin]);
+        for (std::size_t i = 0; i < edges.size(); ++i) {
+            for (std::size_t j = i + 1; j < edges.size(); ++j) {
+                const auto &one = shape_.borders[patch.border + edges[i]],
+                           &two = shape_.borders[patch.border + edges[j]];
+                if (one.twin == none || two.twin == none || one.a == two.b || one.b == two.a) {
+                    continue;
+                }
+                const auto a = wide(one.a), b = wide(one.b), c = wide(two.a), d = wide(two.b);
+                const auto side = [](Vec2 p, Vec2 q, Vec2 r) { return math::cross(q - p, r - p); };
+                if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) {
+                    return a;
+                }
+            }
+        }
+    }
+    return {};
+}
+
 void ShapeBuilder::check() {
     for (std::uint32_t p = 0; p < shape_.patches.size(); ++p) {
         auto& patch = shape_.patches[p];
@@ -650,6 +687,10 @@ void ShapeBuilder::check() {
         if (patch.kind == PatchKind::Plane) {
             for (std::uint32_t k = 0; k < patch.borders; ++k) {
                 cover(cornerOf(shape_, shape_.borders[patch.border + k], false));
+            }
+            if (const auto twice = crossingIn(patch)) {
+                problem(p, "its outline crosses itself at " + std::to_string(twice->x) + ", " +
+                               std::to_string(twice->y));
             }
         } else if (patch.kind == PatchKind::Sweep) {
             const auto& sweep = shape_.sweeps[patch.data];

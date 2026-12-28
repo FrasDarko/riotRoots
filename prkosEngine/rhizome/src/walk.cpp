@@ -115,8 +115,10 @@ Exit firstExit(const Shape& shape, const Patch& patch, Vec2 from, Vec2 d, double
         const auto& border = shape.borders[patch.border + k];
         const auto a = wide(border.a), e = wide(border.b) - a;
         const double turn = math::cross(e, d), l = math::length(e);
-        if (l == 0 || patch.border + k == entered || (turn >= 0 && !border.cut) ||
-            std::abs(turn) < 1e-12 * l) {
+        // What leads nowhere stops a move from either side: where such edges cross each other, as rear walls
+        // behind doorways have them, there is no getting out between them.
+        const bool open = border.twin != none;
+        if (l == 0 || patch.border + k == entered || (turn >= 0 && open) || std::abs(turn) < 1e-12 * l) {
             return;
         }
         const double inside = math::cross(e, from - a);
@@ -124,7 +126,7 @@ Exit firstExit(const Shape& shape, const Patch& patch, Vec2 from, Vec2 d, double
         if (inside < 0 && turn < 0 && inside > -onEdgeM * l) {
             t = 0; // a hair past it, and still going out
         }
-        if (!(t >= 0) || t > most || t >= best.t) {
+        if (!(t >= 0) || t > most || t >= best.t || (turn > 0 && !border.cut && t < onEdgeM)) {
             return;
         }
         const double share = math::dot(from + d * t - a, e) / (l * l);
@@ -199,9 +201,13 @@ double wrapped(double value, double most) {
     return value < 0 ? value + most : value;
 }
 
-bool insideEdges(const Shape& shape, const Patch& patch, std::uint32_t first, Vec2 p) {
+/// Whether a place lies inside the edges of a patch from `first` on: those round its cuts, or the others.
+bool insideEdges(const Shape& shape, const Patch& patch, std::uint32_t first, Vec2 p, bool cuts) {
     bool inside = false;
     for (auto k = first; k < patch.borders; ++k) {
+        if (shape.borders[patch.border + k].cut != cuts) {
+            continue;
+        }
         const auto a = wide(shape.borders[patch.border + k].a), b = wide(shape.borders[patch.border + k].b);
         if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) {
             inside = !inside;
@@ -558,14 +564,15 @@ Evaluation evaluate(const Surfaces& surfaces, const SurfaceRef& ref) {
 bool contains(const Shape& shape, std::uint32_t patch, Vec2 uv) {
     const auto& p = shape.patches[patch];
     if (p.kind == PatchKind::Plane) {
-        return insideEdges(shape, p, 0, uv);
+        return insideEdges(shape, p, 0, uv, false) && !insideEdges(shape, p, 0, uv, true);
     }
     if (p.kind == PatchKind::Mesh) {
         return uv.x >= -1e-9 && uv.y >= -1e-9 && uv.x + uv.y <= 1 + 1e-9;
     }
     const auto& sweep = shape.sweeps[p.data];
     return (sweep.ring || (uv.x >= 0 && uv.x <= sweep.steps())) &&
-           (sweep.tube || (uv.y >= 0 && uv.y <= sweep.lanes())) && !insideEdges(shape, p, sweep.cuts, uv);
+           (sweep.tube || (uv.y >= 0 && uv.y <= sweep.lanes())) &&
+           !insideEdges(shape, p, sweep.cuts, uv, true);
 }
 Vec3 cornerOf(const Shape& shape, const Border& border, bool end) {
     const auto& patch = shape.patches[border.patch];
@@ -1051,8 +1058,17 @@ private:
                                    : patch.role == Role::Rib ? limits_.ribStepM
                                                              : limits_.filletStepM);
         Evaluation next;
-        double f = f_, g = g_, length = 0;
+        double f = f_, g = g_, chord = 0, bend = 0, length = 0;
         int line = 0;
+        // The way bends as far as the normal turns along it. That it also turns across it, as on the way up a
+        // screw, makes it no longer.
+        const auto measure = [&] {
+            const auto span = next.at - here.at;
+            chord = math::length(span);
+            bend = chord > 0 ? std::abs(math::dot(next.normal - here.normal, span)) / chord : 0;
+            const double sine = std::min(bend / 2, 1.);
+            length = chord * (1 + sine * sine * (1. / 6 + sine * sine * (3. / 40))); // asin(x) / x
+        };
         for (int attempt = 0; attempt < 12; ++attempt) {
             const auto q = held(pulledBack(here, tangent_));
             const double first = std::min(reach(q, line), h);
@@ -1085,17 +1101,16 @@ private:
                 broken_ = true;
                 return none;
             }
-            // The way bends as far as the normal turns along it. That it also turns across it, as on the way
-            // up a screw, makes it no longer.
-            const auto span = next.at - here.at;
-            const double chord = math::length(span);
-            const double bend = chord > 0 ? std::abs(math::dot(next.normal - here.normal, span)) / chord : 0;
-            const double sine = std::min(bend / 2, 1.);
-            length = chord * (1 + sine * sine * (1. / 6 + sine * sine * (3. / 40))); // asin(x) / x
-            if (chord * bend / 8 <= limits_.errorM && bend <= mostBend) {
+            measure();
+            if (chord * bend / 8 > limits_.errorM || bend > mostBend) {
+                h = t / 2;
+            } else if (attempt < 6 &&
+                       (length > left_ + 1e-5 || (line == 0 && std::abs(length - h) > 1e-4 * h))) {
+                // What the metric promised at three places is not quite what there is.
+                h = t * std::min(h, left_) / length;
+            } else {
                 break;
             }
-            h = t / 2;
         }
         std::uint32_t cut = none;
         if (sweep.cuts != patch.borders) {
@@ -1106,7 +1121,7 @@ private:
                 f = f_ + (f - f_) * part;
                 g = g_ + (g - g_) * part;
                 next = cell.at(f, g);
-                length *= part;
+                measure();
                 cut = found.border;
                 share = found.share;
                 line = 0;
@@ -1279,9 +1294,30 @@ private:
         const auto& next = surfaces_.shape(to.instance);
         std::uint32_t cursor{};
         Vec2 uv{};
-        placeOn(next, to.border, to.share, cursor, uv);
         instance_ = to.instance;
         patch_ = next.borders[to.border].patch;
+        // The two sides may count along the edge differently, one by a curve and one by its chord: the place
+        // is the same one in space, not the same share.
+        double there = to.share;
+        placeOn(next, to.border, there, cursor, uv);
+        if (next.patches[patch_].kind == PatchKind::Sweep) {
+            const auto d = wide(next.borders[to.border].b) - wide(next.borders[to.border].a);
+            for (int pass = 0; pass < 3; ++pass) {
+                const auto here = evaluate(next, patch_, cursor, uv);
+                const auto by = here.du * d.x + here.dv * d.y;
+                const double step = math::dot(at - here.at, by) / std::max(math::dot(by, by), 1e-18);
+                if (std::abs(step) < 1e-7) {
+                    break;
+                }
+                there = std::clamp(there + step, 0., 1.);
+                placeOn(next, to.border, there, cursor, uv);
+            }
+        } else if (shape_->patches[fromPatch].kind == PatchKind::Sweep) {
+            const auto a = cornerOf(next, next.borders[to.border], false),
+                       e = cornerOf(next, next.borders[to.border], true) - a;
+            there = std::clamp(math::dot(at - a, e) / std::max(math::dot(e, e), 1e-18), 0., 1.);
+            placeOn(next, to.border, there, cursor, uv);
+        }
         // Two instances that touch may lie a little further apart than the patches of one.
         if (!enter(cursor, uv) || math::length(at_ - at) > (same ? 1 : 3) * limits_.joinM) {
             instance_ = fromInstance;
